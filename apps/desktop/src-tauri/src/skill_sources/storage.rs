@@ -1,6 +1,8 @@
 use super::source::{clone_source, discover, valid_relative};
 use super::{Metadata, Source, MAX_BYTES, MAX_FILES, META};
-use crate::agent_customizations::{roots, valid_skill_name, CustomizationId};
+use crate::agent_customizations::{
+    require_skill_provider_installed, roots, valid_skill_name, CustomizationId,
+};
 use sha2::{Digest, Sha256};
 use std::{
     collections::BTreeMap,
@@ -109,7 +111,7 @@ pub(super) fn install(
         return Err("无效的 skill 路径".into());
     }
     let root = skill_root(id)?;
-    fs::create_dir_all(&root).map_err(|e| format!("创建 skill 目录失败：{e}"))?;
+    require_skill_provider_installed(&id.provider)?;
     let target = root.join(&id.name);
     if fs::symlink_metadata(&target).is_ok() {
         return Err("目标 skill 已存在，请选择其他名称".into());
@@ -127,6 +129,8 @@ pub(super) fn install(
     if !files.contains_key("SKILL.md") {
         return Err("缺少 SKILL.md".into());
     }
+    require_skill_provider_installed(&id.provider)?;
+    fs::create_dir_all(&root).map_err(|e| format!("创建 skill 目录失败：{e}"))?;
     let staging = stage(&root)?;
     let result = (|| {
         copy_skill(&from, &staging, &files)?;

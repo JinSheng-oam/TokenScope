@@ -1,4 +1,6 @@
-use super::{paths::check_target, resolve, CustomizationId, Root};
+use super::{
+    paths::check_target, require_skill_provider_installed, resolve, CustomizationId, Root,
+};
 use std::{
     fs,
     io::Write,
@@ -78,6 +80,9 @@ pub(super) fn save(
     content: String,
 ) -> Result<(), String> {
     let (root, path) = resolve(id)?;
+    if root.kind == "skill" && expected.is_none() {
+        require_skill_provider_installed(&id.provider)?;
+    }
     save_path(&root, &path, expected, content)
 }
 pub(crate) fn save_path(

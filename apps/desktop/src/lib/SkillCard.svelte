@@ -22,6 +22,7 @@
 
   export let item: SkillLibraryItem;
   export let providerScope: 'all' | Provider = 'all';
+  export let installedProviders: readonly Provider[];
   export let providerSyncPrefs: ProviderSyncPrefs = DEFAULT_PROVIDER_SYNC_PREFS;
   export let batchState: BatchItemState | undefined = undefined;
   export let updateState: SkillUpdateItemState | undefined = undefined;
@@ -143,7 +144,7 @@
             : scopeEnabled
               ? `在当前工具中禁用 ${item.name}`
               : `在当前工具中启用 ${item.name}（${syncModeLabel(getProviderConfiguredSyncMode(providerSyncPrefs, providerScope))}）`}
-          disabled={busy}
+          disabled={busy || !installedProviders.length}
           onclick={(e) => {
             e.stopPropagation();
             onToggleEnabled(item);
@@ -207,6 +208,7 @@
 
     <div class="provider-strip" aria-label="快速切换各工具启用状态">
       {#each ALL_PROVIDERS as p (p.id)}
+        {@const installed = installedProviders.includes(p.id)}
         {@const isOn = isProviderEnabled(item, p.id)}
         {@const pMode = getProviderSyncMode(item, p.id)}
         {@const cfgMode = getProviderConfiguredSyncMode(providerSyncPrefs, p.id)}
@@ -216,9 +218,10 @@
           class:inactive={!isOn}
           class:focused={providerScope === p.id}
           style={`--p-color: ${p.color}; --p-bg: ${p.bg}`}
-          disabled={item.builtin || busy}
+          disabled={item.builtin || busy || !installed}
           aria-pressed={isOn}
-          title={item.builtin
+          title={!installed ? `${p.label} 未安装`
+            : item.builtin
             ? `${p.label}（内置）`
             : isOn
               ? `${p.label}：已启用（${pMode === 'copy' ? '复制' : '链接'}）· 点击禁用`

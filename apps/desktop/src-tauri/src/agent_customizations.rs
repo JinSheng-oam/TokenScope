@@ -14,6 +14,14 @@ use paths::check_target;
 use paths::valid_instruction_name;
 pub(crate) use paths::{display_path, is_link, resolve, roots, valid_skill_name};
 
+pub(crate) fn require_skill_provider_installed(provider: &str) -> Result<(), String> {
+    if provider == "library" || paths::skill_provider_installed(provider) {
+        Ok(())
+    } else {
+        Err("目标 Agent 未安装或尚未初始化，请先安装并启动，再刷新技能库。".into())
+    }
+}
+
 #[derive(Clone, Debug, Serialize, Deserialize)]
 pub(crate) struct CustomizationId {
     pub(crate) provider: String,

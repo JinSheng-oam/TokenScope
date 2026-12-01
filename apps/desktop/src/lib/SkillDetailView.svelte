@@ -28,6 +28,7 @@
 
   export let item: SkillLibraryItem;
   export let batchState: BatchItemState | undefined = undefined;
+  export let installedProviders: readonly Provider[];
   export let providerSyncPrefs: ProviderSyncPrefs = DEFAULT_PROVIDER_SYNC_PREFS;
   export let hasAiConfig = false;
   export let dirty = false;
@@ -71,7 +72,7 @@
   $: brief = deriveCardBrief(item);
   $: analyzable = isSkillAnalyzable(item);
   $: isAnalyzing = batchState?.status === 'running' || batchState?.status === 'retrying';
-  $: enabledCount = ALL_PROVIDERS.filter((p) => isProviderEnabled(item, p.id)).length;
+  $: enabledCount = installedProviders.filter((provider) => isProviderEnabled(item, provider)).length;
 
   $: overviewBlocks = parseSummaryMarkdown(item.summary?.overview ?? '');
   $: scenarioBlocks = parseSummaryMarkdown(item.summary?.scenarios ?? '');
@@ -258,12 +259,13 @@
       <div class="detail-meta-strip">
         <div class="provider-icons-row">
           {#each ALL_PROVIDERS as p (p.id)}
+            {@const installed = installedProviders.includes(p.id)}
             {@const isOn = isProviderEnabled(item, p.id)}
             <span
               class="provider-chip"
               class:inactive={!isOn}
               style={`--p-color: ${p.color}; --p-bg: ${p.bg}`}
-              title={`${p.label}（${isOn ? '已启用' : '已禁用'}）`}
+              title={`${p.label}（${!installed ? '未安装' : isOn ? '已启用' : '已禁用'}）`}
             >
               {@html p.icon}
             </span>
@@ -605,12 +607,13 @@
     <div class="detail-card-head">
       <div class="card-head-left">
         <strong>工具工作区</strong>
-        <span class="sync-pill">已启用 {enabledCount} / {ALL_PROVIDERS.length}</span>
+        <span class="sync-pill">已启用 {enabledCount} / {installedProviders.length}</span>
       </div>
     </div>
 
     <div class="workspace-matrix">
       {#each ALL_PROVIDERS as p (p.id)}
+        {@const installed = installedProviders.includes(p.id)}
         {@const isOn = isProviderEnabled(item, p.id)}
         {@const pMode = getProviderSyncMode(item, p.id)}
         {@const cfgMode = getProviderConfiguredSyncMode(providerSyncPrefs, p.id)}
@@ -618,8 +621,9 @@
           <button
             type="button"
             class="agent-toggle-main"
-            disabled={item.builtin || saving}
-            title={item.builtin
+            disabled={item.builtin || saving || !installed}
+            title={!installed ? `${p.label} 未安装`
+              : item.builtin
               ? `${p.label}（系统内置）`
               : isOn
                 ? `${p.label}：已启用（${pMode === 'copy' ? '文件复制' : '静态链接'}）· 点击禁用`
@@ -638,7 +642,7 @@
             </span>
           </button>
 
-          {#if !item.builtin}
+          {#if !item.builtin && installed}
             <div class="sync-seg" role="group" aria-label={`${p.label} 同步方式`}>
               <button
                 type="button"

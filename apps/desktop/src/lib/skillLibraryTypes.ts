@@ -44,6 +44,11 @@ export type SkillLibraryItem = {
   deployments: SkillDeployment[];
 };
 
+export type SkillLibrary = {
+  items: SkillLibraryItem[];
+  installed_providers: Provider[];
+};
+
 export type SkillViewMode = 'grid' | 'list';
 export type SkillStatusFilter = 'all' | 'enabled' | 'disabled';
 export type SkillAiFilter = 'all' | 'analyzed' | 'unanalyzed' | 'failed';

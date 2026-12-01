@@ -21,6 +21,73 @@ pub(super) fn path_has_command(names: &[&str]) -> bool {
     })
 }
 
+pub(super) fn skill_provider_installed(provider: &str) -> bool {
+    let Ok(h) = home() else { return false };
+    let (commands, config, markers): (&[&str], _, &[&str]) = match provider {
+        "codex" => (
+            &["codex", "codex.exe", "codex.cmd", "codex.ps1"],
+            configured("CODEX_HOME", h.join(".codex")),
+            &[
+                "config.toml",
+                "sessions",
+                "archived_sessions",
+                "skills/.system",
+            ],
+        ),
+        "claude" => (
+            &["claude", "claude.exe", "claude.cmd", "claude.ps1"],
+            configured("CLAUDE_CONFIG_DIR", h.join(".claude")),
+            &["settings.json", "projects", "history.jsonl"],
+        ),
+        "antigravity" => (
+            &[
+                "antigravity",
+                "antigravity.exe",
+                "antigravity.cmd",
+                "agy",
+                "agy.exe",
+                "agy.cmd",
+            ],
+            configured("TOKENSCOPE_GEMINI_HOME", h.join(".gemini")),
+            &[
+                "antigravity/brain",
+                "antigravity/conversations",
+                "antigravity/installation_id",
+                "antigravity-cli/installation_id",
+            ],
+        ),
+        "pi" => (
+            &["pi", "pi.exe", "pi.cmd", "pi.ps1"],
+            configured("PI_CODING_AGENT_DIR", h.join(".pi/agent")),
+            &["settings.json", "models.json", "sessions"],
+        ),
+        "deepseek" => (
+            &["dsh", "dsh.exe", "dsh.cmd", "dsh.ps1"],
+            configured("DSH_HOME", h.join(".dsh")),
+            &["settings.yaml", "sessions", "dsh-session-archive"],
+        ),
+        _ => return false,
+    };
+    has_installation_markers(&config, markers)
+        || path_has_command(commands)
+        || (provider == "antigravity"
+            && (env::var_os("LOCALAPPDATA").is_some_and(|appdata| {
+                Path::new(&appdata)
+                    .join("Programs/Antigravity/Antigravity.exe")
+                    .is_file()
+            }) || Path::new("/Applications/Antigravity.app/Contents/MacOS/Antigravity")
+                .is_file()))
+        || (provider == "pi"
+            && env::var_os("PI_CODING_AGENT_SESSION_DIR")
+                .filter(|path| !path.is_empty())
+                .is_some_and(|path| Path::new(&path).is_dir()))
+}
+
+fn has_installation_markers(config: &Path, markers: &[&str]) -> bool {
+    // A skills directory can be shared or left behind by a skill manager.
+    markers.iter().any(|marker| config.join(marker).exists())
+}
+
 fn deepseek_bundled_skills() -> Option<PathBuf> {
     // The desktop installer puts dsh.cmd in resources/runtime/cli/bin.
     let path = env::var_os("PATH")?;
@@ -227,5 +294,31 @@ pub(crate) fn display_path(path: &Path) -> String {
         format!(r"\\{unc}")
     } else {
         text.strip_prefix(r"\\?\").unwrap_or(&text).to_owned()
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn skill_folders_do_not_prove_agent_installation() {
+        let config = env::temp_dir().join(format!(
+            "tokenscope-agent-installation-{}-{}",
+            std::process::id(),
+            std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .unwrap()
+                .as_nanos()
+        ));
+        let skill = config.join("skills/example");
+        fs::create_dir_all(&skill).unwrap();
+        fs::write(skill.join("SKILL.md"), "# Example").unwrap();
+        let markers = &["settings.json", "sessions"];
+        assert!(!has_installation_markers(&config, markers));
+        assert!(!config.join("sessions").exists());
+        fs::write(config.join("settings.json"), "{}").unwrap();
+        assert!(has_installation_markers(&config, markers));
+        fs::remove_dir_all(config).unwrap();
     }
 }

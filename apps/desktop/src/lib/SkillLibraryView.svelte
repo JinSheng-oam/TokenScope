@@ -12,6 +12,7 @@
     isSkillAnalyzable,
     type SkillAiFilter,
     type SkillFilterState,
+    type SkillLibrary,
     type SkillLibraryItem,
     type SkillSourceFilter,
     type SkillStatusFilter,
@@ -92,6 +93,8 @@
   };
 
   let providerSyncPrefs: ProviderSyncPrefs = loadProviderSyncPrefs();
+  let installedProviders: Provider[] = [];
+  let installationStatusLoaded = false;
   let showSyncSettings = false;
 
   let multiSelect = false;
@@ -183,7 +186,17 @@
     loading = true;
     error = '';
     try {
-      items = await invoke<SkillLibraryItem[]>('list_skill_library');
+      const library = await invoke<SkillLibrary>('list_skill_library');
+      items = library.items;
+      installedProviders = library.installed_providers;
+      installationStatusLoaded = true;
+      if (filter.provider !== 'all' && !installedProviders.includes(filter.provider)) {
+        filter = { ...filter, provider: 'all' };
+      }
+      if (!installedProviders.includes(targetProvider)) {
+        if (installedProviders[0]) handleTargetProviderChange(installedProviders[0]);
+        else panelMode = 'none';
+      }
       if (activeItemKey && !items.some((i) => i.key === activeItemKey)) {
         activeItemKey = null;
       }
@@ -201,6 +214,7 @@
   }
 
   async function handleChangeProviderSyncMode(targetProviderId: Provider, mode: SkillSyncMode) {
+    if (busy || !installedProviders.includes(targetProviderId)) return;
     providerSyncPrefs = setProviderConfiguredSyncMode(providerSyncPrefs, targetProviderId, mode);
     const label = ALL_PROVIDERS.find((p) => p.id === targetProviderId)?.label ?? targetProviderId;
     busy = true;
@@ -224,7 +238,7 @@
   }
 
   async function toggleProviderEnabled(item: SkillLibraryItem, targetProviderId: Provider, enabled: boolean) {
-    if (busy || item.builtin) return;
+    if (busy || item.builtin || !installedProviders.includes(targetProviderId)) return;
     const syncMode = getProviderConfiguredSyncMode(providerSyncPrefs, targetProviderId);
     busy = true;
     error = '';
@@ -249,7 +263,7 @@
   }
 
   async function toggleCardEnabled(item: SkillLibraryItem) {
-    if (busy || item.builtin) return;
+    if (busy || item.builtin || !installedProviders.length) return;
     if (filter.provider !== 'all') {
       const currentlyOn = isItemEnabledInScope(item, filter.provider);
       await toggleProviderEnabled(item, filter.provider, !currentlyOn);
@@ -265,7 +279,7 @@
         sourceId: item.primary_id,
         enabled: nextEnabled,
         syncMode: 'link',
-        targetProviders: ALL_PROVIDERS.map((p) => p.id),
+        targetProviders: installedProviders,
         providerSyncModes: providerSyncPrefs,
       });
       await refresh();
@@ -289,7 +303,7 @@
     const targetProviders =
       filter.provider !== 'all'
         ? [filter.provider]
-        : Array.from(bulkTargetProviders);
+        : installedProviders.filter((provider) => bulkTargetProviders.has(provider));
     if (targetProviders.length === 0) {
       error = '请至少选择一个目标应用工具。';
       return;
@@ -478,6 +492,7 @@
   }
 
   function openCreateSkill() {
+    if (!installedProviders.includes(targetProvider)) return;
     panelMode = 'create';
     skillName = '';
     skillRoot = providerRoots[targetProvider][0].id;
@@ -486,6 +501,7 @@
   }
 
   function openImportSkill() {
+    if (!installedProviders.includes(targetProvider)) return;
     panelMode = 'import';
     skillRoot = providerRoots[targetProvider][0].id;
     error = '';
@@ -541,6 +557,7 @@
   <div class="detail-scroll-wrap">
     <SkillDetailView
       item={activeItem}
+      {installedProviders}
       batchState={batchProgress.items[activeItem.key]}
       {providerSyncPrefs}
       {hasAiConfig}
@@ -560,13 +577,15 @@
       <span class="overlay-label">目标工具：</span>
       <div class="overlay-provider-pills">
         {#each ALL_PROVIDERS as p (p.id)}
+          {@const installed = installedProviders.includes(p.id)}
           <button
             type="button"
             class="overlay-provider-btn"
             class:selected={targetProvider === p.id}
+            disabled={busy || !installed}
             onclick={() => handleTargetProviderChange(p.id)}
           >
-            {p.label}
+            {p.label}{installed ? '' : ' · 未安装'}
           </button>
         {/each}
       </div>
@@ -709,12 +728,12 @@
           {/if}
         </button>
 
-        <button type="button" class="toolbar-btn" disabled={busy} onclick={openCreateSkill}>
+        <button type="button" class="toolbar-btn" disabled={busy || !installedProviders.length} onclick={openCreateSkill}>
           <span class="btn-svg" aria-hidden="true">{@html icons.plus}</span>
           <span>新建</span>
         </button>
 
-        <button type="button" class="toolbar-btn" disabled={busy} onclick={openImportSkill}>
+        <button type="button" class="toolbar-btn" disabled={busy || !installedProviders.length} onclick={openImportSkill}>
           <span class="btn-svg" aria-hidden="true">{@html icons.arrowDown}</span>
           <span>导入</span>
         </button>
@@ -853,16 +872,18 @@
             全部应用
           </button>
           {#each ALL_PROVIDERS as p (p.id)}
+            {@const installed = installedProviders.includes(p.id)}
             <button
               type="button"
               class="provider-filter-chip"
               class:active={filter.provider === p.id}
+              disabled={!installed}
               style={`--p-color: ${p.color}; --p-bg: ${p.bg}`}
-              title={`切换到 ${p.label} 视图（当前：${syncModeLabel(getProviderConfiguredSyncMode(providerSyncPrefs, p.id))}）`}
+              title={installed ? `切换到 ${p.label} 视图（当前：${syncModeLabel(getProviderConfiguredSyncMode(providerSyncPrefs, p.id))}）` : undefined}
               onclick={() => setProviderFilter(p.id)}
             >
               <span class="pf-icon">{@html p.icon}</span>
-              <span>{p.shortLabel}</span>
+              <span>{p.shortLabel}{!installed && installationStatusLoaded ? ' · 未安装' : ''}</span>
             </button>
           {/each}
         </div>
@@ -878,17 +899,18 @@
         <div class="psp-grid">
           {#each ALL_PROVIDERS as p (p.id)}
             {@const mode = getProviderConfiguredSyncMode(providerSyncPrefs, p.id)}
+            {@const installed = installedProviders.includes(p.id)}
             <div class="psp-item">
               <div class="psp-app">
                 <span class="pf-icon" style={`--p-color: ${p.color}`}>{@html p.icon}</span>
-                <span>{p.label}</span>
+                <span>{p.label}{!installed && installationStatusLoaded ? ' · 未安装' : ''}</span>
               </div>
               <div class="global-sync-toggle">
                 <button
                   type="button"
                   class="sync-opt"
                   class:active={mode === 'link'}
-                  disabled={busy}
+                  disabled={busy || !installed}
                   onclick={() => void handleChangeProviderSyncMode(p.id, 'link')}
                 >
                   静态链接
@@ -897,7 +919,7 @@
                   type="button"
                   class="sync-opt"
                   class:active={mode === 'copy'}
-                  disabled={busy}
+                  disabled={busy || !installed}
                   onclick={() => void handleChangeProviderSyncMode(p.id, 'copy')}
                 >
                   文件复制
@@ -957,7 +979,7 @@
         <div class="bulk-actions">
           {#if filter.provider === 'all'}
             <div class="bulk-app-picker" title="选择批量启用或禁用的目标应用">
-              {#each ALL_PROVIDERS as p (p.id)}
+              {#each ALL_PROVIDERS.filter((p) => installedProviders.includes(p.id)) as p (p.id)}
                 <button
                   type="button"
                   class="bulk-app-chip"
@@ -975,7 +997,7 @@
           <button
             type="button"
             class="btn-secondary btn-xs"
-            disabled={selectedKeys.size === 0 || busy}
+            disabled={selectedKeys.size === 0 || busy || !installedProviders.length}
             onclick={() => void bulkApplyProviders(true)}
           >
             {activeProviderLabel ? `启用到 ${activeProviderLabel}` : '批量启用'}
@@ -983,7 +1005,7 @@
           <button
             type="button"
             class="btn-secondary btn-xs"
-            disabled={selectedKeys.size === 0 || busy}
+            disabled={selectedKeys.size === 0 || busy || !installedProviders.length}
             onclick={() => void bulkApplyProviders(false)}
           >
             {activeProviderLabel ? `在 ${activeProviderLabel} 禁用` : '批量禁用'}
@@ -1168,6 +1190,7 @@
                 <div class="skills-grid">
                   {#each grp.items as item (item.key)}
                     <SkillCard
+                      {installedProviders}
                       {item}
                       providerScope={filter.provider}
                       {providerSyncPrefs}
@@ -1189,6 +1212,7 @@
                 <div class="skills-list">
                   {#each grp.items as item (item.key)}
                     <SkillListRow
+                      {installedProviders}
                       {item}
                       providerScope={filter.provider}
                       {providerSyncPrefs}
@@ -1215,6 +1239,7 @@
       <div class="skills-grid">
         {#each filteredItems as item (item.key)}
           <SkillCard
+            {installedProviders}
             {item}
             providerScope={filter.provider}
             {providerSyncPrefs}
@@ -1236,6 +1261,7 @@
       <div class="skills-list">
         {#each filteredItems as item (item.key)}
           <SkillListRow
+            {installedProviders}
             {item}
             providerScope={filter.provider}
             {providerSyncPrefs}
@@ -1614,7 +1640,7 @@
     transition: all var(--transition-fast);
   }
 
-  .provider-filter-chip:hover,
+  .provider-filter-chip:hover:not(:disabled),
   .bulk-app-chip:hover {
     border-color: var(--border-default);
     color: var(--text-primary);

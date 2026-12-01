@@ -1,4 +1,7 @@
-use super::{display_path, is_link, list, resolve, roots, valid_skill_name, CustomizationId};
+use super::{
+    display_path, is_link, list, paths::skill_provider_installed, require_skill_provider_installed,
+    resolve, roots, valid_skill_name, CustomizationId,
+};
 use crate::{
     ai_assistant::{read_cached_summary_in_dir, SkillSummary},
     skill_sources::{load_manager_source_index, read_local_source_record},
@@ -293,7 +296,18 @@ fn dir_from_file_path(path: &str) -> Option<PathBuf> {
     Some(fs::canonicalize(parent).unwrap_or_else(|_| parent.to_path_buf()))
 }
 
-fn build_skill_library() -> Result<Vec<SkillLibraryItem>, String> {
+#[derive(Serialize)]
+pub(crate) struct SkillLibrary {
+    items: Vec<SkillLibraryItem>,
+    installed_providers: Vec<&'static str>,
+}
+
+fn build_skill_library() -> Result<SkillLibrary, String> {
+    let installed_providers: Vec<_> = PROVIDERS
+        .iter()
+        .copied()
+        .filter(|provider| skill_provider_installed(provider))
+        .collect();
     let manager_index = load_manager_source_index();
     let mut items: BTreeMap<String, SkillLibraryItem> = BTreeMap::new();
 
@@ -355,7 +369,7 @@ fn build_skill_library() -> Result<Vec<SkillLibraryItem>, String> {
                 provider: entry.id.provider.clone(),
                 root: entry.id.root.clone(),
                 path: entry.path.clone(),
-                enabled: entry.enabled,
+                enabled: entry.enabled && installed_providers.contains(provider),
                 linked: entry.linked,
                 sync_mode: if entry.linked {
                     "link".into()
@@ -428,7 +442,7 @@ fn build_skill_library() -> Result<Vec<SkillLibraryItem>, String> {
                     editable: entry.editable,
                     builtin: entry.builtin,
                     linked: entry.linked,
-                    enabled: entry.enabled,
+                    enabled: deployment.enabled,
                     description,
                     summary,
                     source,
@@ -449,7 +463,10 @@ fn build_skill_library() -> Result<Vec<SkillLibraryItem>, String> {
             })
             .then_with(|| a.key.cmp(&b.key))
     });
-    Ok(result)
+    Ok(SkillLibrary {
+        items: result,
+        installed_providers,
+    })
 }
 
 fn dedicated_skill_root_id(provider: &str) -> Result<&'static str, String> {
@@ -687,6 +704,7 @@ fn set_provider_enabled(
         .ok_or("无效的 skill 目录")?
         .to_path_buf();
     let target_root_id = dedicated_skill_root_id(target_provider)?;
+    require_skill_provider_installed(target_provider)?;
     let target_roots = roots(target_provider)?;
     let dedicated_root = target_roots
         .iter()
@@ -772,7 +790,7 @@ fn set_provider_enabled(
                 let canon = fs::canonicalize(&dir).unwrap_or_else(|_| source_dir.clone());
                 if is_shared {
                     for sibling in ["codex", "pi", "deepseek"] {
-                        if sibling == target_provider {
+                        if sibling == target_provider || !skill_provider_installed(sibling) {
                             continue;
                         }
                         if let Ok(sib_root_id) = dedicated_skill_root_id(sibling) {
@@ -808,7 +826,7 @@ fn set_provider_enabled(
                 if is_shared {
                     if let Ok(anchor) = ensure_central_anchor(&dir, &source_id.name) {
                         for sibling in ["codex", "pi", "deepseek"] {
-                            if sibling == target_provider {
+                            if sibling == target_provider || !skill_provider_installed(sibling) {
                                 continue;
                             }
                             if let Ok(sib_root_id) = dedicated_skill_root_id(sibling) {
@@ -843,11 +861,15 @@ fn set_all_providers_enabled(
     target_providers: Vec<String>,
     provider_sync_modes: &HashMap<String, String>,
 ) -> Result<bool, String> {
-    let providers_to_touch: Vec<String> = if target_providers.is_empty() {
+    let mut providers_to_touch: Vec<String> = if target_providers.is_empty() {
         PROVIDERS.iter().map(|s| (*s).to_string()).collect()
     } else {
         target_providers
     };
+    providers_to_touch.retain(|provider| skill_provider_installed(provider));
+    if providers_to_touch.is_empty() {
+        return Err("没有已安装的目标 Agent，请先安装并刷新技能库。".into());
+    }
 
     let mode_for = |provider: &str| -> &str {
         provider_sync_modes
@@ -891,6 +913,7 @@ fn set_all_providers_enabled(
 }
 
 fn convert_provider_sync_mode(target_provider: &str, sync_mode: &str) -> Result<usize, String> {
+    require_skill_provider_installed(target_provider)?;
     let target_roots = roots(target_provider)?;
     let mut converted = 0;
 
@@ -928,7 +951,7 @@ fn convert_provider_sync_mode(target_provider: &str, sync_mode: &str) -> Result<
 }
 
 #[tauri::command]
-pub(crate) async fn list_skill_library() -> Result<Vec<SkillLibraryItem>, String> {
+pub(crate) async fn list_skill_library() -> Result<SkillLibrary, String> {
     tauri::async_runtime::spawn_blocking(build_skill_library)
         .await
         .map_err(|_| "读取技能库任务失败")?

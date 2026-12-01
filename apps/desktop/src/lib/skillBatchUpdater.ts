@@ -1,4 +1,4 @@
-import type { UpdateInfo } from './agentSkillSourceTypes';
+import type { UpdateInfo, UpdateOutcome } from './agentSkillSourceTypes';
 import type { SkillLibraryItem } from './skillLibraryTypes';
 
 export type SkillUpdateCheckStatus =
@@ -18,6 +18,7 @@ export type SkillUpdateItemState = {
   status: SkillUpdateCheckStatus;
   detail: string;
   source?: string | null;
+  info?: UpdateInfo;
 };
 
 export type BatchUpdateProgress = {
@@ -27,6 +28,8 @@ export type BatchUpdateProgress = {
   availableCount: number;
   updatedCount: number;
   errorCount: number;
+  lastCheckedAt: number | null;
+  lastUpdated: Record<string, number>;
   items: Record<string, SkillUpdateItemState>;
 };
 
@@ -38,6 +41,8 @@ export function emptyBatchUpdateProgress(): BatchUpdateProgress {
     availableCount: 0,
     updatedCount: 0,
     errorCount: 0,
+    lastCheckedAt: null,
+    lastUpdated: {},
     items: {},
   };
 }
@@ -47,20 +52,27 @@ export function normalizeCheckStatus(raw: string): SkillUpdateCheckStatus {
   if (raw === 'current' || raw === 'up_to_date') return 'current';
   if (raw === 'local_changes') return 'local_changes';
   if (raw === 'unsupported' || raw === 'source_missing') return 'unsupported';
-  return 'current';
+  return 'error';
+}
+
+export function skillUpdateIdentity(item: SkillLibraryItem): string {
+  return JSON.stringify([item.path, item.name]);
 }
 
 export function createSkillBatchUpdater(options: {
-  checkOne: (item: SkillLibraryItem) => Promise<UpdateInfo>;
-  updateOne: (item: SkillLibraryItem) => Promise<string>;
+  checkBatch: (items: SkillLibraryItem[]) => Promise<Array<{ Ok: UpdateInfo } | { Err: string }>>;
+  updateOne: (item: SkillLibraryItem) => Promise<UpdateOutcome>;
   onChange: (progress: BatchUpdateProgress) => void;
-  onFinishedUpdate?: () => Promise<void> | void;
+  savedUpdateTimes?: Record<string, number>;
+  persistUpdateTimes?: (times: Record<string, number>) => void;
 }) {
   let phase: 'idle' | 'checking' | 'updating' = 'idle';
   let total = 0;
   let completed = 0;
-  let abortController: AbortController | null = null;
   let itemStates: Record<string, SkillUpdateItemState> = {};
+  const identities = new Map<string, string>();
+  const lastUpdated = { ...options.savedUpdateTimes };
+  let lastCheckedAt: number | null = null;
 
   function emit() {
     const values = Object.values(itemStates);
@@ -79,6 +91,8 @@ export function createSkillBatchUpdater(options: {
       availableCount,
       updatedCount,
       errorCount,
+      lastCheckedAt,
+      lastUpdated: { ...lastUpdated },
       items: { ...itemStates },
     });
   }
@@ -86,12 +100,11 @@ export function createSkillBatchUpdater(options: {
   async function runWorkers<T>(
     list: T[],
     concurrency: number,
-    signal: AbortSignal,
     fn: (entry: T) => Promise<void>
   ) {
     let cursor = 0;
     const workers = Array.from({ length: Math.min(Math.max(1, concurrency), list.length) }, async () => {
-      while (!signal.aborted) {
+      while (true) {
         const idx = cursor;
         cursor += 1;
         if (idx >= list.length) break;
@@ -101,8 +114,84 @@ export function createSkillBatchUpdater(options: {
     await Promise.all(workers);
   }
 
+  function recordCheck(item: SkillLibraryItem, info: UpdateInfo) {
+    itemStates[item.key] = {
+      key: item.key,
+      name: item.name,
+      status: normalizeCheckStatus(info.status),
+      detail: info.detail,
+      source: info.source,
+      info,
+    };
+  }
+
+  function isCurrentItem(item: SkillLibraryItem): boolean {
+    return identities.get(item.key) === skillUpdateIdentity(item);
+  }
+
+  function recordError(item: SkillLibraryItem, err: unknown) {
+    itemStates[item.key] = {
+      key: item.key,
+      name: item.name,
+      status: 'error',
+      detail: err instanceof Error ? err.message : String(err),
+    };
+  }
+
+  async function applyOne(item: SkillLibraryItem): Promise<string> {
+    try {
+      const result = await options.updateOne(item);
+      if (result.updated_at_ms !== null) {
+        lastUpdated[skillUpdateIdentity(item)] = result.updated_at_ms;
+        options.persistUpdateTimes?.(lastUpdated);
+      }
+      if (isCurrentItem(item)) {
+        itemStates[item.key] = {
+          key: item.key,
+          name: item.name,
+          status: result.updated_at_ms !== null ? 'updated' : 'current',
+          detail: result.detail,
+        };
+      }
+      return result.detail;
+    } catch (err) {
+      if (isCurrentItem(item)) recordError(item, err);
+      throw err;
+    } finally {
+      completed += 1;
+      emit();
+    }
+  }
+
+  function beginUpdate(items: SkillLibraryItem[]) {
+    phase = 'updating';
+    total = items.length;
+    completed = 0;
+    for (const item of items) {
+      identities.set(item.key, skillUpdateIdentity(item));
+      itemStates[item.key] = { key: item.key, name: item.name, status: 'updating', detail: '正在更新…' };
+    }
+    emit();
+  }
+
   return {
-    async checkBatch(items: SkillLibraryItem[], concurrency = 3) {
+    reconcile(items: SkillLibraryItem[]) {
+      const current = new Map(items.map((item) => [item.key, skillUpdateIdentity(item)]));
+      for (const key of Object.keys(itemStates)) {
+        if (!current.has(key) || (identities.has(key) && identities.get(key) !== current.get(key))) delete itemStates[key];
+      }
+      identities.clear();
+      current.forEach((value, key) => identities.set(key, value));
+      emit();
+    },
+
+    recordCheck(item: SkillLibraryItem, info: UpdateInfo) {
+      if (!isCurrentItem(item)) return;
+      recordCheck(item, info);
+      emit();
+    },
+
+    async checkBatch(items: SkillLibraryItem[]) {
       if (phase !== 'idle') return;
       const targets = items.filter((i) => !i.builtin && i.exists);
       if (targets.length === 0) return;
@@ -110,10 +199,9 @@ export function createSkillBatchUpdater(options: {
       phase = 'checking';
       total = targets.length;
       completed = 0;
-      abortController = new AbortController();
-      const signal = abortController.signal;
 
       for (const item of targets) {
+        identities.set(item.key, skillUpdateIdentity(item));
         itemStates[item.key] = {
           key: item.key,
           name: item.name,
@@ -123,32 +211,22 @@ export function createSkillBatchUpdater(options: {
       }
       emit();
 
-      await runWorkers(targets, concurrency, signal, async (item) => {
-        try {
-          const info = await options.checkOne(item);
-          itemStates[item.key] = {
-            key: item.key,
-            name: item.name,
-            status: normalizeCheckStatus(info.status),
-            detail: info.detail,
-            source: info.source,
-          };
-        } catch (err) {
-          itemStates[item.key] = {
-            key: item.key,
-            name: item.name,
-            status: 'error',
-            detail: err instanceof Error ? err.message : String(err),
-          };
-        } finally {
-          completed += 1;
-          emit();
+      try {
+        const results = await options.checkBatch(targets);
+        for (const [index, item] of targets.entries()) {
+          if (!isCurrentItem(item)) continue;
+          const result = results[index];
+          if (result && 'Ok' in result) recordCheck(item, result.Ok);
+          else recordError(item, result?.Err ?? '未收到技能检查结果');
         }
-      });
-
-      phase = 'idle';
-      abortController = null;
-      emit();
+      } catch (error) {
+        for (const item of targets) if (isCurrentItem(item)) recordError(item, error);
+      } finally {
+        lastCheckedAt = Date.now();
+        completed = total;
+        phase = 'idle';
+        emit();
+      }
     },
 
     async updateAvailable(items: SkillLibraryItem[], concurrency = 2, onlyKeys?: ReadonlySet<string>) {
@@ -157,61 +235,30 @@ export function createSkillBatchUpdater(options: {
         if (item.builtin || !item.exists) return false;
         if (onlyKeys && !onlyKeys.has(item.key)) return false;
         const st = itemStates[item.key];
-        return st ? st.status === 'available' : Boolean(onlyKeys);
+        return st?.status === 'available';
       });
       if (targets.length === 0) return;
 
-      phase = 'updating';
-      total = targets.length;
-      completed = 0;
-      abortController = new AbortController();
-      const signal = abortController.signal;
-
-      for (const item of targets) {
-        itemStates[item.key] = {
-          key: item.key,
-          name: item.name,
-          status: 'updating',
-          detail: '正在更新…',
-        };
-      }
-      emit();
-
-      await runWorkers(targets, concurrency, signal, async (item) => {
+      beginUpdate(targets);
+      await runWorkers(targets, concurrency, async (item) => {
         try {
-          const msg = await options.updateOne(item);
-          itemStates[item.key] = {
-            key: item.key,
-            name: item.name,
-            status: 'updated',
-            detail: msg || '已更新至最新版本',
-          };
-        } catch (err) {
-          itemStates[item.key] = {
-            key: item.key,
-            name: item.name,
-            status: 'error',
-            detail: err instanceof Error ? err.message : String(err),
-          };
-        } finally {
-          completed += 1;
-          emit();
-        }
+          await applyOne(item);
+        } catch { /* The individual error is already recorded. */ }
       });
 
       phase = 'idle';
-      abortController = null;
       emit();
-      await options.onFinishedUpdate?.();
     },
 
     async updateSingle(item: SkillLibraryItem) {
-      if (phase !== 'idle' || item.builtin) return;
-      await this.updateAvailable([item], 1, new Set([item.key]));
-    },
-
-    stop() {
-      abortController?.abort();
+      if (phase !== 'idle' || item.builtin || !item.exists) throw new Error('暂时无法更新此技能');
+      beginUpdate([item]);
+      try {
+        return await applyOne(item);
+      } finally {
+        phase = 'idle';
+        emit();
+      }
     },
   };
 }

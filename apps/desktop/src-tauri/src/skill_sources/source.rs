@@ -110,7 +110,7 @@ pub(super) fn git(args: &[&str], cwd: Option<&Path>) -> Result<String, String> {
         .map(|s| s.trim().to_owned())
         .map_err(|_| "Git 输出格式无效".into())
 }
-pub(super) fn clone_source(source: &Source) -> Result<(Temp, PathBuf, String), String> {
+pub(super) fn validate_source(source: &Source) -> Result<(), String> {
     let canonical = source_from(&source.url)?;
     if canonical.url != source.url
         || source.branch.as_deref().is_some_and(|s| !safe_part(s))
@@ -122,6 +122,41 @@ pub(super) fn clone_source(source: &Source) -> Result<(Temp, PathBuf, String), S
     {
         return Err("来源信息无效".into());
     }
+    Ok(())
+}
+
+pub(super) fn remote_revision(source: &Source) -> Result<String, String> {
+    let mut args = vec![
+        "-c",
+        "protocol.file.allow=never",
+        "ls-remote",
+        "--exit-code",
+        "--",
+        &source.url,
+    ];
+    let names = match &source.branch {
+        Some(branch) => vec![
+            format!("refs/heads/{branch}"),
+            format!("refs/tags/{branch}^{{}}"),
+            format!("refs/tags/{branch}"),
+        ],
+        None => vec!["HEAD".into()],
+    };
+    args.extend(names.iter().map(String::as_str));
+    let response = git(&args, None)?;
+    names
+        .iter()
+        .find_map(|name| {
+            response.lines().find_map(|line| {
+                let (sha, reference) = line.split_once('\t')?;
+                (reference == name).then_some(sha.to_owned())
+            })
+        })
+        .ok_or_else(|| "找不到来源分支或标签的版本".into())
+}
+
+pub(super) fn clone_source(source: &Source) -> Result<(Temp, PathBuf, String), String> {
+    validate_source(source)?;
     let tmp = Temp::new()?;
     let repo = tmp.0.join("repo");
     let target = repo.to_str().ok_or("临时路径无法表示")?;

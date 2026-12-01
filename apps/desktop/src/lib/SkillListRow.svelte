@@ -19,12 +19,14 @@
   } from './skillSyncPrefs';
   import type { BatchItemState } from './skillBatchAnalyzer';
   import type { SkillUpdateItemState } from './skillBatchUpdater';
+  import { formatSkillUpdateTime } from './skillUpdateState';
 
   export let item: SkillLibraryItem;
   export let providerScope: 'all' | Provider = 'all';
   export let installedProviders: readonly Provider[];
   export let providerSyncPrefs: ProviderSyncPrefs = DEFAULT_PROVIDER_SYNC_PREFS;
   export let batchState: BatchItemState | undefined = undefined;
+  export let lastUpdatedAt: number | undefined = undefined;
   export let updateState: SkillUpdateItemState | undefined = undefined;
   export let multiSelect = false;
   export let selected = false;
@@ -156,6 +158,9 @@
 
     <span class="row-source">{sourceTypeLabel(item.source.source_type)}</span>
     <span class="row-group" title={groupTag}>{groupTag}</span>
+    {#if lastUpdatedAt}
+      <time class="last-skill-update" datetime={new Date(lastUpdatedAt).toISOString()}>上次更新 {formatSkillUpdateTime(lastUpdatedAt)}</time>
+    {/if}
 
     {#if analyzable && !multiSelect}
       <button
@@ -195,6 +200,11 @@
 </div>
 
 <style>
+  .last-skill-update {
+    color: var(--text-muted);
+    font-size: 0.6875rem;
+  }
+
   .skill-row {
     position: relative;
     display: flex;

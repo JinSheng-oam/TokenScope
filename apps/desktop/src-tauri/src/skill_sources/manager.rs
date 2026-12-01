@@ -2,7 +2,7 @@ use crate::agent_customizations::{resolve, CustomizationId};
 use serde::Deserialize;
 use std::{env, fs, path::PathBuf, process::Command};
 
-#[derive(Deserialize)]
+#[derive(Clone, Deserialize)]
 pub(super) struct ManagerSkill {
     pub(super) id: String,
     path: String,
@@ -50,32 +50,26 @@ pub(super) fn manager(args: &[&str]) -> Result<serde_json::Value, String> {
     serde_json::from_slice(&output.stdout).map_err(|_| "Skills Manager 返回格式无效".into())
 }
 pub(super) fn list_manager_index() -> std::collections::HashMap<PathBuf, ManagerSkill> {
+    read_manager_index().unwrap_or_default()
+}
+
+pub(super) fn read_manager_index(
+) -> Result<std::collections::HashMap<PathBuf, ManagerSkill>, String> {
     let mut index = std::collections::HashMap::new();
-    let Ok(Some(_)) = manager_exe() else {
-        return index;
+    if manager_exe()?.is_none() {
+        return Ok(index);
     };
-    let Ok(val) = manager(&["skills", "list"]) else {
-        return index;
-    };
-    let Ok(items) = serde_json::from_value::<Vec<ManagerSkill>>(val) else {
-        return index;
-    };
+    let items = serde_json::from_value::<Vec<ManagerSkill>>(manager(&["skills", "list"])?)
+        .map_err(|_| "Skills Manager 列表格式无效")?;
     for item in items {
         if let Ok(canon) = fs::canonicalize(&item.path) {
             index.insert(canon, item);
         }
     }
-    index
+    Ok(index)
 }
 pub(super) fn managed(id: &CustomizationId) -> Result<Option<ManagerSkill>, String> {
     let (_, path) = resolve(id)?;
     let target = path.parent().ok_or("无效的 skill 路径")?;
-    if manager_exe()?.is_none() {
-        return Ok(None);
-    }
-    let items: Vec<ManagerSkill> = serde_json::from_value(manager(&["skills", "list"])?)
-        .map_err(|_| "Skills Manager 列表格式无效")?;
-    Ok(items
-        .into_iter()
-        .find(|s| fs::canonicalize(&s.path).is_ok_and(|p| p == target)))
+    Ok(read_manager_index()?.remove(target))
 }

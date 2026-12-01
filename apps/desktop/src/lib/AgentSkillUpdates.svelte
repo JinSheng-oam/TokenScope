@@ -6,11 +6,13 @@
 
   export let selected: Entry;
   export let updateInfo: UpdateInfo | null;
+  export let updateBusy: boolean;
   export let busy: boolean;
   export let dirty: boolean;
   export let error: string;
   export let notice: string;
-  export let onEntries: (entries: Entry[]) => void;
+  export let onAdopted: (info: UpdateInfo) => void;
+  export let onApplyUpdate: () => Promise<string>;
   export let onContent: (value: string | null) => void;
 
   // Adopt state
@@ -49,10 +51,9 @@
         sourceInput: adoptSourceInput.trim(),
         candidatePath: null,
       });
-      updateInfo = info;
       adopting = false;
       notice = `纳管成功！来源已绑定，当前状态：${info.detail}`;
-      onEntries(await invoke<Entry[]>('list_customizations', { provider: selected.id.provider }));
+      onAdopted(info);
     } catch (e) {
       error = String(e);
     } finally {
@@ -61,19 +62,14 @@
   }
 
   async function applyUpdate() {
-    if (!updateInfo || dirty) return;
+    if (!updateInfo || dirty || updateBusy) return;
     const msg = updateInfo.kind === 'manager' ? 'Skills Manager 更新可能覆盖该 skill 的本地修改，也会影响引用同一目标的其他工具。继续更新？' : '将从来源更新此 skill；更新前会再次检查本地文件是否被修改。继续？';
     if (!(await confirmDialog({ title: '确认更新 Skill', message: msg, confirmText: '继续更新' }))) return;
     busy = true; error = ''; notice = '';
     try {
-      notice = await invoke<string>('update_skill_source', { id: selected.id });
+      notice = await onApplyUpdate();
       const value = await invoke<string | null>('read_customization', { id: selected.id });
       onContent(value);
-      try {
-        onEntries(await invoke<Entry[]>('list_customizations', { provider: selected.id.provider }));
-      } finally {
-        updateInfo = null;
-      }
     } catch (e) { error = String(e); }
     finally { busy = false; }
   }
@@ -88,12 +84,12 @@
     </div>
     <div class="update-actions">
       {#if updateInfo.status === 'unsupported' && selected.kind === 'skill'}
-        <button type="button" class="btn-primary btn-compact" disabled={busy} onclick={() => void beginAdoptSkill()}>
+        <button type="button" class="btn-primary btn-compact" disabled={busy || updateBusy} onclick={() => void beginAdoptSkill()}>
           纳入更新管理
         </button>
       {/if}
       {#if updateInfo.kind === 'manager' || updateInfo.status === 'available'}
-        <button type="button" class="btn-secondary btn-compact" disabled={busy} onclick={() => void applyUpdate()}>
+        <button type="button" class="btn-secondary btn-compact" disabled={busy || updateBusy || dirty} onclick={() => void applyUpdate()}>
           更新 skill
         </button>
       {/if}

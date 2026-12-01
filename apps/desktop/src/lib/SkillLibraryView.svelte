@@ -4,7 +4,7 @@
   import { icons } from './icons';
   import { ALL_PROVIDERS } from './providerBadges';
   import type { Id, Provider } from './agentCustomizationEntries';
-  import type { SkillSummary, UpdateInfo } from './agentSkillSourceTypes';
+  import type { SkillSummary } from './agentSkillSourceTypes';
   import {
     filterSkillItems,
     groupSkillItemsBySource,
@@ -36,11 +36,8 @@
     type BatchAnalysisPrefs,
     type BatchProgress,
   } from './skillBatchAnalyzer';
-  import {
-    createSkillBatchUpdater,
-    emptyBatchUpdateProgress,
-    type BatchUpdateProgress,
-  } from './skillBatchUpdater';
+  import { skillUpdateIdentity } from './skillBatchUpdater';
+  import { formatSkillUpdateTime, skillBatchUpdater, skillUpdateProgress } from './skillUpdateState';
   import SkillBatchPanel from './SkillBatchPanel.svelte';
   import SkillCard from './SkillCard.svelte';
   import SkillListRow from './SkillListRow.svelte';
@@ -74,6 +71,7 @@
   };
 
   let items: SkillLibraryItem[] = [];
+  let refreshGeneration = 0;
   let loading = false;
   let busy = false;
   let error = '';
@@ -115,9 +113,6 @@
   let batchPrefs: BatchAnalysisPrefs = loadBatchAnalysisPrefs();
   let batchProgress: BatchProgress = emptyBatchProgress();
 
-  // Batch Update Checker & Updater state
-  let updateProgress: BatchUpdateProgress = emptyBatchUpdateProgress();
-
   const batchController = createSkillBatchController({
     analyze: (item) => invoke<SkillSummary>('generate_skill_summary', { id: item.primary_id }),
     onItemSuccess: (item, summary) => {
@@ -125,17 +120,6 @@
     },
     onChange: (next) => {
       batchProgress = next;
-    },
-  });
-
-  const batchUpdater = createSkillBatchUpdater({
-    checkOne: (item) => invoke<UpdateInfo>('check_skill_update', { id: item.primary_id }),
-    updateOne: (item) => invoke<string>('update_skill_source', { id: item.primary_id }),
-    onChange: (next) => {
-      updateProgress = next;
-    },
-    onFinishedUpdate: async () => {
-      await refresh();
     },
   });
 
@@ -160,6 +144,8 @@
   }
 
   $: userItems = items.filter((i) => !i.builtin);
+  $: latestSkillUpdate = userItems.reduce((latest, item) =>
+    Math.max(latest, $skillUpdateProgress.lastUpdated[skillUpdateIdentity(item)] ?? 0), 0);
   $: builtinCount = items.length - userItems.length;
   $: totalCount = filter.showBuiltin ? items.length : userItems.length;
   $: dirty = detailDirty;
@@ -183,11 +169,14 @@
 
   async function refresh() {
     if (!runtimeAvailable) return;
+    const generation = ++refreshGeneration;
     loading = true;
     error = '';
     try {
       const library = await invoke<SkillLibrary>('list_skill_library');
+      if (generation !== refreshGeneration) return;
       items = library.items;
+      skillBatchUpdater.reconcile(items);
       installedProviders = library.installed_providers;
       installationStatusLoaded = true;
       if (filter.provider !== 'all' && !installedProviders.includes(filter.provider)) {
@@ -207,9 +196,9 @@
       }
       selectedKeys = nextSelected;
     } catch (e) {
-      error = String(e);
+      if (generation === refreshGeneration) error = String(e);
     } finally {
-      loading = false;
+      if (generation === refreshGeneration) loading = false;
     }
   }
 
@@ -351,35 +340,38 @@
     const scope = multiSelect && selectedKeys.size > 0
       ? userItems.filter((i) => selectedKeys.has(i.key))
       : userItems;
-    await batchUpdater.checkBatch(scope, 3);
-    if (updateProgress.availableCount > 0) {
-      notice = `检查完成：发现 ${updateProgress.availableCount} 个技能有新版本可更新。`;
-    } else if (updateProgress.errorCount > 0) {
-      notice = `检查完成：暂无可更新项（${updateProgress.errorCount} 项检查出错）。`;
-    } else {
-      notice = '检查完成：所有已纳管技能均已是最新版本。';
-    }
+    await skillBatchUpdater.checkBatch(scope);
+    const statuses = scope.map(({ key }) => $skillUpdateProgress.items[key]?.status);
+    const available = statuses.filter((status) => status === 'available').length;
+    const failed = statuses.filter((status) => status === 'error').length;
+    notice = available ? `检查完成：${available} 个技能可更新。` : '检查完成：未发现可更新项。';
+    if (failed) error = `${failed} 个技能检查失败，请查看详情或重试。`;
   }
 
   async function handleUpdateAllAvailable() {
     error = '';
     notice = '';
     const onlyKeys = multiSelect && selectedKeys.size > 0 ? selectedKeys : undefined;
-    await batchUpdater.updateAvailable(userItems, 2, onlyKeys);
-    if (updateProgress.updatedCount > 0) {
-      notice = `更新完成：已成功更新 ${updateProgress.updatedCount} 个技能。`;
-    }
-    if (updateProgress.errorCount > 0) {
-      error = `有 ${updateProgress.errorCount} 个技能更新失败，请查看详情或重试。`;
-    }
+    const targets = userItems.filter(({ key }) =>
+      (!onlyKeys || onlyKeys.has(key)) && $skillUpdateProgress.items[key]?.status === 'available');
+    await skillBatchUpdater.updateAvailable(userItems, 2, onlyKeys);
+    const statuses = targets.map(({ key }) => $skillUpdateProgress.items[key]?.status);
+    const updated = statuses.filter((status) => status === 'updated').length;
+    const failed = statuses.filter((status) => status === 'error').length;
+    if (updated) notice = `更新完成：已成功更新 ${updated} 个技能。`;
+    if (failed) error = `${failed} 个技能更新失败，请查看详情或重试。`;
   }
 
   async function handleUpdateSingle(item: SkillLibraryItem) {
     error = '';
     notice = '';
-    await batchUpdater.updateSingle(item);
-    const st = updateProgress.items[item.key];
-    if (st?.status === 'updated') {
+    try {
+      await skillBatchUpdater.updateSingle(item);
+    } catch (e) {
+      error = String(e);
+    }
+    const st = $skillUpdateProgress.items[item.key];
+    if (st?.status === 'updated' || st?.status === 'current') {
       notice = `${item.name}：${st.detail}`;
     } else if (st?.status === 'error') {
       error = `${item.name} 更新失败：${st.detail}`;
@@ -545,11 +537,16 @@
   onMount(() => {
     loadViewPrefs();
     void refresh();
+    let wasUpdating = false;
+    return skillUpdateProgress.subscribe(({ phase }) => {
+      if (wasUpdating && phase === 'idle') void refresh();
+      wasUpdating = phase === 'updating';
+    });
   });
 
   onDestroy(() => {
+    refreshGeneration += 1;
     batchController.stop();
-    batchUpdater.stop();
   });
 </script>
 
@@ -557,6 +554,11 @@
   <div class="detail-scroll-wrap">
     <SkillDetailView
       item={activeItem}
+      updateState={$skillUpdateProgress.items[activeItem.key]}
+      updateBusy={$skillUpdateProgress.phase !== 'idle'}
+      onCheckUpdate={(item) => skillBatchUpdater.checkBatch([item])}
+      onApplyUpdate={skillBatchUpdater.updateSingle}
+      onAdopted={skillBatchUpdater.recordCheck}
       {installedProviders}
       batchState={batchProgress.items[activeItem.key]}
       {providerSyncPrefs}
@@ -675,17 +677,20 @@
       </div>
 
       <div class="toolbar-right">
+        {#if latestSkillUpdate}
+          <span class="last-skill-update">上次更新 <time datetime={new Date(latestSkillUpdate).toISOString()}>{formatSkillUpdateTime(latestSkillUpdate)}</time></span>
+        {/if}
         <button
           type="button"
           class="toolbar-btn"
-          disabled={updateProgress.phase !== 'idle' || userItems.length === 0}
+          disabled={$skillUpdateProgress.phase !== 'idle' || userItems.length === 0}
           onclick={() => void handleCheckAllUpdates()}
-          title="批量检查所有技能是否有远程更新"
+          title={$skillUpdateProgress.lastCheckedAt ? "上次检查 " + formatSkillUpdateTime($skillUpdateProgress.lastCheckedAt) : "检查技能是否有远程更新"}
         >
-          <span class="btn-svg" class:spin={updateProgress.phase === 'checking'} aria-hidden="true">{@html icons.refresh}</span>
+          <span class="btn-svg" class:spin={$skillUpdateProgress.phase === 'checking'} aria-hidden="true">{@html icons.refresh}</span>
           <span>
-            {updateProgress.phase === 'checking'
-              ? `检查中 ${updateProgress.completed}/${updateProgress.total}`
+            {$skillUpdateProgress.phase === 'checking'
+              ? `正在检查 ${$skillUpdateProgress.total} 个技能…`
               : '检查全部'}
           </span>
         </button>
@@ -693,15 +698,15 @@
         <button
           type="button"
           class="toolbar-btn update-all-btn"
-          class:has-updates={updateProgress.availableCount > 0}
-          disabled={updateProgress.phase !== 'idle' || updateProgress.availableCount === 0}
+          class:has-updates={$skillUpdateProgress.availableCount > 0}
+          disabled={$skillUpdateProgress.phase !== 'idle' || $skillUpdateProgress.availableCount === 0}
           onclick={() => void handleUpdateAllAvailable()}
           title="批量更新所有检测到新版本的技能"
         >
           <span>
-            {updateProgress.phase === 'updating'
-              ? `更新中 ${updateProgress.completed}/${updateProgress.total}`
-              : `全部更新 (${updateProgress.availableCount})`}
+            {$skillUpdateProgress.phase === 'updating'
+              ? `更新中 ${$skillUpdateProgress.completed}/${$skillUpdateProgress.total}`
+              : `全部更新 (${$skillUpdateProgress.availableCount})`}
           </span>
         </button>
 
@@ -1013,7 +1018,7 @@
           <button
             type="button"
             class="btn-secondary btn-xs"
-            disabled={selectedKeys.size === 0 || updateProgress.phase !== 'idle'}
+            disabled={selectedKeys.size === 0 || $skillUpdateProgress.phase !== 'idle'}
             onclick={() => void handleCheckAllUpdates()}
           >
             检查更新
@@ -1195,7 +1200,8 @@
                       providerScope={filter.provider}
                       {providerSyncPrefs}
                       batchState={batchProgress.items[item.key]}
-                      updateState={updateProgress.items[item.key]}
+                      updateState={$skillUpdateProgress.items[item.key]}
+                      lastUpdatedAt={$skillUpdateProgress.lastUpdated[skillUpdateIdentity(item)]}
                       {multiSelect}
                       selected={selectedKeys.has(item.key)}
                       {busy}
@@ -1217,7 +1223,8 @@
                       providerScope={filter.provider}
                       {providerSyncPrefs}
                       batchState={batchProgress.items[item.key]}
-                      updateState={updateProgress.items[item.key]}
+                      updateState={$skillUpdateProgress.items[item.key]}
+                      lastUpdatedAt={$skillUpdateProgress.lastUpdated[skillUpdateIdentity(item)]}
                       {multiSelect}
                       selected={selectedKeys.has(item.key)}
                       {busy}
@@ -1244,7 +1251,8 @@
             providerScope={filter.provider}
             {providerSyncPrefs}
             batchState={batchProgress.items[item.key]}
-            updateState={updateProgress.items[item.key]}
+            updateState={$skillUpdateProgress.items[item.key]}
+            lastUpdatedAt={$skillUpdateProgress.lastUpdated[skillUpdateIdentity(item)]}
             {multiSelect}
             selected={selectedKeys.has(item.key)}
             {busy}
@@ -1266,7 +1274,8 @@
             providerScope={filter.provider}
             {providerSyncPrefs}
             batchState={batchProgress.items[item.key]}
-            updateState={updateProgress.items[item.key]}
+            updateState={$skillUpdateProgress.items[item.key]}
+            lastUpdatedAt={$skillUpdateProgress.lastUpdated[skillUpdateIdentity(item)]}
             {multiSelect}
             selected={selectedKeys.has(item.key)}
             {busy}
@@ -1306,6 +1315,11 @@
     min-height: 12rem;
     overflow-y: auto;
     padding-right: 4px;
+  }
+
+  .last-skill-update {
+    color: var(--text-muted);
+    font-size: 0.6875rem;
   }
 
   .toolbar-row {

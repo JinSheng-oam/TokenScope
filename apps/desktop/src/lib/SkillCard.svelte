@@ -19,12 +19,14 @@
   } from './skillSyncPrefs';
   import type { BatchItemState } from './skillBatchAnalyzer';
   import type { SkillUpdateItemState } from './skillBatchUpdater';
+  import { formatSkillUpdateTime } from './skillUpdateState';
 
   export let item: SkillLibraryItem;
   export let providerScope: 'all' | Provider = 'all';
   export let installedProviders: readonly Provider[];
   export let providerSyncPrefs: ProviderSyncPrefs = DEFAULT_PROVIDER_SYNC_PREFS;
   export let batchState: BatchItemState | undefined = undefined;
+  export let lastUpdatedAt: number | undefined = undefined;
   export let updateState: SkillUpdateItemState | undefined = undefined;
   export let multiSelect = false;
   export let selected = false;
@@ -194,6 +196,9 @@
       {/if}
       <span>{brief.text || '暂无简介，点击右上角 AI 按钮生成中文功能摘要'}</span>
     </p>
+    {#if lastUpdatedAt}
+      <time class="last-skill-update" datetime={new Date(lastUpdatedAt).toISOString()}>上次更新 {formatSkillUpdateTime(lastUpdatedAt)}</time>
+    {/if}
   </div>
 
   <div class="card-foot">
@@ -239,6 +244,11 @@
 </div>
 
 <style>
+  .last-skill-update {
+    color: var(--text-muted);
+    font-size: 0.6875rem;
+  }
+
   .skill-card {
     position: relative;
     display: flex;

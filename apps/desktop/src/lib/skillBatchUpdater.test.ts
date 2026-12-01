@@ -38,22 +38,22 @@ describe('skillBatchUpdater', () => {
     const updatedNames: string[] = [];
 
     const updater = createSkillBatchUpdater({
-      checkOne: async (item) => ({
+      checkBatch: async (targets) => targets.map((item) => ({ Ok: {
         kind: 'git',
         source: item.source.source_ref,
         status: item.name === 'b' ? 'available' : 'current',
         detail: item.name === 'b' ? '检测到更新' : '已是最新',
-      }),
+      }})),
       updateOne: async (item) => {
         updatedNames.push(item.name);
-        return '已更新';
+        return { detail: '已更新', updated_at_ms: 123 };
       },
       onChange: (p) => {
         latest = p;
       },
     });
 
-    await updater.checkBatch(items, 2);
+    await updater.checkBatch(items);
     expect(latest.availableCount).toBe(1);
     expect(latest.items['skill:b'].status).toBe('available');
     expect(latest.items['skill:a'].status).toBe('current');
@@ -62,5 +62,24 @@ describe('skillBatchUpdater', () => {
     expect(updatedNames).toEqual(['b']);
     expect(latest.updatedCount).toBe(1);
     expect(latest.availableCount).toBe(0);
+    expect(Object.values(latest.lastUpdated)).toEqual([123]);
+  });
+
+  it('retains the last actual update when the source reports no change', async () => {
+    const item = makeSkill('a');
+    let latest = emptyBatchUpdateProgress();
+    const updater = createSkillBatchUpdater({
+      checkBatch: async () => [{ Err: '网络不可用' }],
+      updateOne: async () => ({ detail: '当前已是最新版本', updated_at_ms: null }),
+      onChange: (progress) => { latest = progress; },
+      savedUpdateTimes: { [JSON.stringify([item.path, item.name])]: 123 },
+    });
+
+    await updater.checkBatch([item]);
+    updater.reconcile([item]);
+    expect(latest.items[item.key].status).toBe('error');
+    await updater.updateSingle(item);
+    expect(latest.items[item.key].status).toBe('current');
+    expect(Object.values(latest.lastUpdated)).toEqual([123]);
   });
 });

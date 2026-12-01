@@ -113,6 +113,7 @@ pub fn run() {
             skill_sources::inspect_skill_source,
             skill_sources::install_skill_source,
             skill_sources::check_skill_update,
+            skill_sources::check_skill_updates,
             skill_sources::update_skill_source,
             skill_sources::detect_skill_source,
             skill_sources::adopt_skill_source,

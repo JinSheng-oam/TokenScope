@@ -9,7 +9,7 @@ mod storage;
 mod updates;
 use source::inspect;
 use storage::install;
-use updates::{adopt, check, detect_source, update};
+use updates::{adopt, check, check_batch, detect_source, update};
 
 const META: &str = ".tokenscope-source.json";
 const MAX_FILES: usize = 500;
@@ -47,6 +47,32 @@ pub(crate) struct UpdateInfo {
     source: Option<String>,
     status: String,
     detail: String,
+}
+
+#[derive(Serialize)]
+pub(crate) struct UpdateOutcome {
+    detail: String,
+    updated_at_ms: Option<u64>,
+}
+
+impl UpdateOutcome {
+    fn changed(detail: &str) -> Self {
+        let updated_at_ms = std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .ok()
+            .and_then(|duration| duration.as_millis().try_into().ok());
+        Self {
+            detail: detail.into(),
+            updated_at_ms,
+        }
+    }
+
+    fn current() -> Self {
+        Self {
+            detail: "当前已是最新版本".into(),
+            updated_at_ms: None,
+        }
+    }
 }
 
 pub(crate) struct LocalSourceRecord {
@@ -96,7 +122,16 @@ pub(crate) async fn check_skill_update(id: CustomizationId) -> Result<UpdateInfo
         .map_err(|_| "检查任务失败")?
 }
 #[tauri::command]
-pub(crate) async fn update_skill_source(id: CustomizationId) -> Result<String, String> {
+pub(crate) async fn check_skill_updates(
+    ids: Vec<CustomizationId>,
+) -> Result<Vec<Result<UpdateInfo, String>>, String> {
+    tauri::async_runtime::spawn_blocking(move || check_batch(&ids))
+        .await
+        .map_err(|_| "检查任务失败".into())
+}
+
+#[tauri::command]
+pub(crate) async fn update_skill_source(id: CustomizationId) -> Result<UpdateOutcome, String> {
     tauri::async_runtime::spawn_blocking(move || update(&id))
         .await
         .map_err(|_| "更新任务失败")?

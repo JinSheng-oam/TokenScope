@@ -23,10 +23,16 @@
   import type { BatchItemState } from './skillBatchAnalyzer';
   import type { Entry, Provider } from './agentCustomizationEntries';
   import type { UpdateInfo } from './agentSkillSourceTypes';
+  import type { SkillUpdateItemState } from './skillBatchUpdater';
   import AgentFileEditor from './AgentFileEditor.svelte';
   import AgentSkillUpdates from './AgentSkillUpdates.svelte';
 
   export let item: SkillLibraryItem;
+  export let updateState: SkillUpdateItemState | undefined;
+  export let updateBusy: boolean;
+  export let onCheckUpdate: (item: SkillLibraryItem) => Promise<void>;
+  export let onApplyUpdate: (item: SkillLibraryItem) => Promise<string>;
+  export let onAdopted: (item: SkillLibraryItem, info: UpdateInfo) => void;
   export let batchState: BatchItemState | undefined = undefined;
   export let installedProviders: readonly Provider[];
   export let providerSyncPrefs: ProviderSyncPrefs = DEFAULT_PROVIDER_SYNC_PREFS;
@@ -44,12 +50,10 @@
   let sourceExpanded = true;
   let loadingContent = false;
   let saving = false;
-  let checkingUpdate = false;
   let content = '';
   let original: string | null = null;
   let error = '';
   let notice = '';
-  let updateInfo: UpdateInfo | null = null;
   let copiedPath = false;
   let copiedCodeKey = '';
   let lastLoadedKey = '';
@@ -73,6 +77,8 @@
   $: analyzable = isSkillAnalyzable(item);
   $: isAnalyzing = batchState?.status === 'running' || batchState?.status === 'retrying';
   $: enabledCount = installedProviders.filter((provider) => isProviderEnabled(item, provider)).length;
+  $: checkingUpdate = updateState?.status === 'checking';
+  $: updateInfo = updateState?.info ?? null;
 
   $: overviewBlocks = parseSummaryMarkdown(item.summary?.overview ?? '');
   $: scenarioBlocks = parseSummaryMarkdown(item.summary?.scenarios ?? '');
@@ -93,7 +99,6 @@
 
   $: if (item.key !== lastLoadedKey) {
     lastLoadedKey = item.key;
-    updateInfo = null;
     error = '';
     notice = '';
     contentTab = 'preview';
@@ -171,20 +176,6 @@
       error = String(e);
     } finally {
       saving = false;
-    }
-  }
-
-  async function checkUpdate() {
-    if (checkingUpdate || dirty) return;
-    checkingUpdate = true;
-    error = '';
-    notice = '';
-    try {
-      updateInfo = await invoke<UpdateInfo>('check_skill_update', { id: item.primary_id });
-    } catch (e) {
-      error = String(e);
-    } finally {
-      checkingUpdate = false;
     }
   }
 
@@ -530,8 +521,8 @@
           <button
             type="button"
             class="btn-secondary btn-xs"
-            disabled={checkingUpdate || dirty}
-            onclick={() => void checkUpdate()}
+            disabled={updateBusy || saving || dirty}
+            onclick={() => void onCheckUpdate(item)}
           >
             {checkingUpdate ? '检查中…' : '检查更新'}
           </button>
@@ -582,22 +573,27 @@
         {/if}
       </div>
 
-      {#if updateInfo}
+      {#if updateState}
         <div class="update-wrap">
           <AgentSkillUpdates
             selected={selectedAsEntry}
-            bind:updateInfo
+            {updateInfo}
+            {updateBusy}
             bind:busy={saving}
             bind:error
             bind:notice
             {dirty}
-            onEntries={() => { void onRefreshLibrary(); }}
+            onAdopted={(info) => { onAdopted(item, info); void onRefreshLibrary(); }}
+            onApplyUpdate={() => onApplyUpdate(item)}
             onContent={(val) => {
               original = val;
               content = val ? normalizeLines(val) : '';
             }}
           />
         </div>
+      {/if}
+      {#if !updateInfo && updateState && updateState.status !== 'checking'}
+        <p class="source-grid" role="status">{updateState.detail}</p>
       {/if}
     {/if}
   </section>

@@ -125,8 +125,8 @@ describe('settings controller', () => {
     expect(api.setThemePreference).toHaveBeenCalledWith('system');
   });
 
-  it('restores valid typography and applies changes immediately', () => {
-    let preference = '{"font":"unknown","scale":200}';
+  it('preserves the saved scale after removing the serif font and applies changes immediately', () => {
+    let preference = '{"font":"serif","scale":120}';
     const root = { dataset: { uiFont: '' }, style: { fontSize: '' }, setAttribute: vi.fn() };
     const localStorage = {
       getItem: () => preference,
@@ -144,7 +144,7 @@ describe('settings controller', () => {
     };
     const settings = createSettingsController(() => false, runtime);
     settings.mount();
-    expect(root.style.fontSize).toBe('100%');
+    expect(root.style.fontSize).toBe('120%');
     expect(root.dataset.uiFont).toBe('default');
 
     settings.setTypography({ font: 'yahei', scale: 130 });

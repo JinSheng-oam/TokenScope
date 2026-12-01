@@ -13,7 +13,7 @@
   import { onDestroy, tick } from 'svelte';
   import { selectMenuPosition } from './selectMenuPosition';
 
-  export let options: SelectOption[] = [];
+  export let options: readonly SelectOption[] = [];
   export let value: string = '';
   export let placeholder: string = '请选择';
   export let ariaLabel: string = '选择框';

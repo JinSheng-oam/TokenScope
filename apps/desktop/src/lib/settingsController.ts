@@ -113,7 +113,8 @@ export function createSettingsController(
   }
 
   function setTypography(typography: Typography) {
-    if (saveTypography(typography)) update({ typography });
+    saveTypography(typography);
+    update({ typography });
   }
 
   function setRefreshInterval(intervalMs: number) {

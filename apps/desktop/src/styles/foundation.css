@@ -75,8 +75,43 @@
   --font-ui: 'Noto Sans CJK SC', 'Noto Sans SC', 'Source Han Sans SC', var(--font-sans);
 }
 
-:root[data-ui-font="serif"] {
-  --font-ui: 'SimSun', 'Songti SC', 'Noto Serif CJK SC', 'Noto Serif SC', serif;
+:root[data-ui-font="dengxian"] {
+  --font-ui: 'DengXian', '等线', var(--font-sans);
+}
+
+/* Fontsource variable Latin subsets: Inter 5.3.0, Source Sans 3 5.3.1, IBM Plex Sans 5.3.0.
+   CJK text uses the regular UI fallback stack. */
+@font-face {
+  font-family: 'TokenScope Inter';
+  src: url('/fonts/inter-latin-wght-normal.woff2') format('woff2');
+  font-weight: 100 900;
+  font-display: swap;
+}
+
+@font-face {
+  font-family: 'TokenScope Source Sans';
+  src: url('/fonts/source-sans-3-latin-wght-normal.woff2') format('woff2');
+  font-weight: 200 900;
+  font-display: swap;
+}
+
+@font-face {
+  font-family: 'TokenScope Plex Sans';
+  src: url('/fonts/ibm-plex-sans-latin-wght-normal.woff2') format('woff2');
+  font-weight: 100 700;
+  font-display: swap;
+}
+
+:root[data-ui-font="inter"] {
+  --font-ui: 'TokenScope Inter', var(--font-sans);
+}
+
+:root[data-ui-font="source-sans"] {
+  --font-ui: 'TokenScope Source Sans', var(--font-sans);
+}
+
+:root[data-ui-font="plex-sans"] {
+  --font-ui: 'TokenScope Plex Sans', var(--font-sans);
 }
 
 /* ==========================================================================

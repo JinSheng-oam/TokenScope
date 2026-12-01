@@ -1,13 +1,14 @@
 <script lang="ts">
   import { onDestroy, onMount } from 'svelte';
   import ProjectAbout from './ProjectAbout.svelte';
+  import CustomSelect from './CustomSelect.svelte';
   import { BOOTSTRAP_STAGE } from '../lib/status';
   import { formatNumber } from '../lib/format';
   import type { ThemeMode } from '../lib/theme';
   import { icons } from '../lib/icons';
   import type { AgentStatus, DiagnosticReport, DiagnosticSeverity } from '../lib/types';
   import { REFRESH_INTERVAL_OPTIONS } from './settingsController';
-  import { UI_FONT_OPTIONS, UI_FONT_SCALES, type Typography } from './typography';
+  import { UI_FONT_OPTIONS, UI_FONT_SCALES, UI_FONT_SCALE_OPTIONS, type Typography } from './typography';
 
   export let currentTheme: ThemeMode;
   export let typography: Typography;
@@ -150,29 +151,20 @@
         </button>
       </div>
       <div class="typography-options">
-        <label>
+        <div class="typography-field">
           <span>界面字体</span>
-          <select value={typography.font} onchange={(event) => {
-            const option = UI_FONT_OPTIONS.find(({ key }) => key === event.currentTarget.value);
+          <CustomSelect value={typography.font} options={UI_FONT_OPTIONS} ariaLabel="界面字体" onChange={(value) => {
+            const option = UI_FONT_OPTIONS.find(({ key }) => key === value);
             if (option) onSetTypography({ ...typography, font: option.key });
-          }}>
-            {#each UI_FONT_OPTIONS as option (option.key)}
-              <option value={option.key}>{option.label}</option>
-            {/each}
-          </select>
-        </label>
-        <label>
+          }} />
+        </div>
+        <div class="typography-field">
           <span>字号</span>
-          <select value={typography.scale} onchange={(event) => {
-            const scale = Number(event.currentTarget.value);
-            const option = UI_FONT_SCALES.find((value) => value === scale);
-            if (option !== undefined) onSetTypography({ ...typography, scale: option });
-          }}>
-            {#each UI_FONT_SCALES as scale (scale)}
-              <option value={scale}>{scale === 100 ? '100%（默认）' : `${scale}%`}</option>
-            {/each}
-          </select>
-        </label>
+          <CustomSelect value={String(typography.scale)} options={UI_FONT_SCALE_OPTIONS} ariaLabel="字号" onChange={(value) => {
+            const scale = UI_FONT_SCALES.find((option) => String(option) === value);
+            if (scale !== undefined) onSetTypography({ ...typography, scale });
+          }} />
+        </div>
       </div>
       <div class="setting-row rolling-setting">
         <div>
@@ -374,22 +366,11 @@
     margin-top: 14px;
   }
 
-  .typography-options label {
+  .typography-field {
     display: grid;
     gap: 5px;
     min-width: 0;
     color: var(--text-secondary);
-  }
-
-  .typography-options select {
-    width: 100%;
-    min-height: 2rem;
-    padding: 3px 8px;
-    border: 1px solid var(--border-input);
-    border-radius: var(--radius-sm);
-    background: var(--bg-input);
-    color: var(--text-primary);
-    font: inherit;
   }
 
   .settings-card {

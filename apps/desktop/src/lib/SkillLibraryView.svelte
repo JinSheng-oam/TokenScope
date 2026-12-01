@@ -75,7 +75,6 @@
   let loading = false;
   let busy = false;
   let error = '';
-  let notice = '';
 
   let viewMode: SkillViewMode = 'grid';
   let grouped = false;
@@ -205,20 +204,14 @@
   async function handleChangeProviderSyncMode(targetProviderId: Provider, mode: SkillSyncMode) {
     if (busy || !installedProviders.includes(targetProviderId)) return;
     providerSyncPrefs = setProviderConfiguredSyncMode(providerSyncPrefs, targetProviderId, mode);
-    const label = ALL_PROVIDERS.find((p) => p.id === targetProviderId)?.label ?? targetProviderId;
     busy = true;
     error = '';
-    notice = '';
     try {
-      const converted = await invoke<number>('apply_provider_sync_mode', {
+      await invoke('apply_provider_sync_mode', {
         targetProvider: targetProviderId,
         syncMode: mode,
       });
       await refresh();
-      notice =
-        converted > 0
-          ? `已将 ${label} 设为「${syncModeLabel(mode)}」，并转换了 ${converted} 个已启用技能。`
-          : `已将 ${label} 的同步方式设为「${syncModeLabel(mode)}」。`;
     } catch (e) {
       error = String(e);
     } finally {
@@ -231,7 +224,6 @@
     const syncMode = getProviderConfiguredSyncMode(providerSyncPrefs, targetProviderId);
     busy = true;
     error = '';
-    notice = '';
     try {
       await invoke('set_skill_provider_enabled', {
         sourceId: item.primary_id,
@@ -240,10 +232,6 @@
         syncMode,
       });
       await refresh();
-      const label = ALL_PROVIDERS.find((p) => p.id === targetProviderId)?.label ?? targetProviderId;
-      notice = enabled
-        ? `已在 ${label} 启用 ${item.name}（${syncModeLabel(syncMode)}）`
-        : `已在 ${label} 禁用 ${item.name}`;
     } catch (e) {
       error = String(e);
     } finally {
@@ -262,7 +250,6 @@
     const nextEnabled = !item.enabled;
     busy = true;
     error = '';
-    notice = '';
     try {
       await invoke('set_skill_all_enabled', {
         sourceId: item.primary_id,
@@ -272,7 +259,6 @@
         providerSyncModes: providerSyncPrefs,
       });
       await refresh();
-      notice = nextEnabled ? `已启用 ${item.name}` : `已禁用 ${item.name}`;
     } catch (e) {
       error = String(e);
     } finally {
@@ -302,8 +288,6 @@
 
     busy = true;
     error = '';
-    notice = '';
-    let okCount = 0;
     const errors: string[] = [];
     try {
       for (const item of targets) {
@@ -316,16 +300,12 @@
               enabled: enable,
               syncMode,
             });
-            okCount += 1;
           } catch (e) {
             errors.push(`${item.name}/${tp}: ${String(e)}`);
           }
         }
       }
       await refresh();
-      notice = enable
-        ? `已批量启用 ${targets.length} 个技能到 ${targetProviders.length} 个应用（${okCount} 项成功）。`
-        : `已批量在 ${targetProviders.length} 个应用中禁用 ${targets.length} 个技能。`;
       if (errors.length > 0) {
         error = `部分操作失败：${errors.slice(0, 2).join('；')}`;
       }
@@ -336,45 +316,30 @@
 
   async function handleCheckAllUpdates() {
     error = '';
-    notice = '';
     const scope = multiSelect && selectedKeys.size > 0
       ? userItems.filter((i) => selectedKeys.has(i.key))
       : userItems;
     await skillBatchUpdater.checkBatch(scope);
-    const statuses = scope.map(({ key }) => $skillUpdateProgress.items[key]?.status);
-    const available = statuses.filter((status) => status === 'available').length;
-    const failed = statuses.filter((status) => status === 'error').length;
-    notice = available ? `检查完成：${available} 个技能可更新。` : '检查完成：未发现可更新项。';
+    const failed = scope.filter(({ key }) => $skillUpdateProgress.items[key]?.status === 'error').length;
     if (failed) error = `${failed} 个技能检查失败，请查看详情或重试。`;
   }
 
   async function handleUpdateAllAvailable() {
     error = '';
-    notice = '';
     const onlyKeys = multiSelect && selectedKeys.size > 0 ? selectedKeys : undefined;
     const targets = userItems.filter(({ key }) =>
       (!onlyKeys || onlyKeys.has(key)) && $skillUpdateProgress.items[key]?.status === 'available');
     await skillBatchUpdater.updateAvailable(userItems, 2, onlyKeys);
-    const statuses = targets.map(({ key }) => $skillUpdateProgress.items[key]?.status);
-    const updated = statuses.filter((status) => status === 'updated').length;
-    const failed = statuses.filter((status) => status === 'error').length;
-    if (updated) notice = `更新完成：已成功更新 ${updated} 个技能。`;
+    const failed = targets.filter(({ key }) => $skillUpdateProgress.items[key]?.status === 'error').length;
     if (failed) error = `${failed} 个技能更新失败，请查看详情或重试。`;
   }
 
   async function handleUpdateSingle(item: SkillLibraryItem) {
     error = '';
-    notice = '';
     try {
       await skillBatchUpdater.updateSingle(item);
     } catch (e) {
-      error = String(e);
-    }
-    const st = $skillUpdateProgress.items[item.key];
-    if (st?.status === 'updated' || st?.status === 'current') {
-      notice = `${item.name}：${st.detail}`;
-    } else if (st?.status === 'error') {
-      error = `${item.name} 更新失败：${st.detail}`;
+      error = `${item.name} 更新失败：${e instanceof Error ? e.message : String(e)}`;
     }
   }
 
@@ -417,7 +382,6 @@
       return;
     }
     error = '';
-    notice = '';
     await batchController.start(filter.showBuiltin ? items : userItems, {
       mode: batchMode,
       selectedKeys,
@@ -489,7 +453,6 @@
     skillName = '';
     skillRoot = providerRoots[targetProvider][0].id;
     error = '';
-    notice = '';
   }
 
   function openImportSkill() {
@@ -497,7 +460,6 @@
     panelMode = 'import';
     skillRoot = providerRoots[targetProvider][0].id;
     error = '';
-    notice = '';
   }
 
   function handleTargetProviderChange(next: Provider) {
@@ -513,7 +475,6 @@
     const id: Id = { provider: targetProvider, root: skillRoot, name: skillName };
     busy = true;
     error = '';
-    notice = '';
     try {
       const existing = await invoke<string | null>('read_customization', { id });
       if (existing !== null) {
@@ -526,7 +487,6 @@
       await refresh();
       const created = items.find((i) => i.name === skillName);
       if (created) activeItemKey = created.key;
-      notice = `已创建 Skill：${skillName}`;
     } catch (e) {
       error = String(e);
     } finally {
@@ -615,7 +575,6 @@
         bind:error
         onInstall={() => {
           panelMode = 'none';
-          notice = '导入成功，已在技能库中刷新。';
           void refresh();
         }}
         onCancel={() => { panelMode = 'none'; error = ''; }}
@@ -1060,13 +1019,8 @@
     {/if}
 
     {#if error}<p class="msg error" role="alert">{error}</p>{/if}
-    {#if notice}<p class="msg success" role="status">{notice}</p>{/if}
 
-    {#if loading && items.length > 0}
-      <div class="skill-loading-bar" role="status" aria-label="正在刷新技能库"></div>
-    {/if}
-
-    <div class="library-scroll-body">
+    <div class="library-scroll-body" aria-busy={loading}>
     {#if loading && items.length === 0}
       <div class="skill-loading-shell" role="status" aria-live="polite" aria-label="正在加载技能库">
         <div class="skill-loading-bar"></div>
@@ -1810,12 +1764,6 @@
     color: var(--color-danger);
     background: var(--color-danger-bg);
     border-color: var(--color-danger-border);
-  }
-
-  .msg.success {
-    color: var(--color-exact);
-    background: var(--color-exact-bg);
-    border-color: var(--color-exact-border);
   }
 
   .skills-grid {

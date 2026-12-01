@@ -2,7 +2,7 @@
   import { onDestroy, onMount } from 'svelte';
   import { invoke } from '@tauri-apps/api/core';
   import { icons } from './icons';
-  import { ALL_PROVIDERS } from './providerBadges';
+  import { ALL_PROVIDERS, PROVIDER_BADGE_MAP } from './providerBadges';
   import type { Id, Provider } from './agentCustomizationEntries';
   import type { SkillSummary } from './agentSkillSourceTypes';
   import {
@@ -75,6 +75,16 @@
   let loading = false;
   let busy = false;
   let error = '';
+  let notice = '';
+  let noticeTimer: ReturnType<typeof setTimeout> | undefined;
+  let destroyed = false;
+
+  function showNotice(message: string) {
+    if (destroyed) return;
+    clearTimeout(noticeTimer);
+    notice = message;
+    noticeTimer = setTimeout(() => { notice = ''; }, 4000);
+  }
 
   let viewMode: SkillViewMode = 'grid';
   let grouped = false;
@@ -207,11 +217,14 @@
     busy = true;
     error = '';
     try {
-      await invoke('apply_provider_sync_mode', {
+      const converted = await invoke<number>('apply_provider_sync_mode', {
         targetProvider: targetProviderId,
         syncMode: mode,
       });
       await refresh();
+      const label = PROVIDER_BADGE_MAP[targetProviderId].label;
+      const modeLabel = syncModeLabel(mode);
+      showNotice(converted ? `${label} 已切换为${modeLabel}，转换了 ${converted} 个技能。` : `${label} 已切换为${modeLabel}。`);
     } catch (e) {
       error = String(e);
     } finally {
@@ -232,6 +245,8 @@
         syncMode,
       });
       await refresh();
+      const label = PROVIDER_BADGE_MAP[targetProviderId].label;
+      showNotice(`已在 ${label} ${enabled ? '启用' : '停用'} ${item.name}。`);
     } catch (e) {
       error = String(e);
     } finally {
@@ -259,6 +274,7 @@
         providerSyncModes: providerSyncPrefs,
       });
       await refresh();
+      showNotice(`已${nextEnabled ? '启用' : '停用'} ${item.name}。`);
     } catch (e) {
       error = String(e);
     } finally {
@@ -308,6 +324,8 @@
       await refresh();
       if (errors.length > 0) {
         error = `部分操作失败：${errors.slice(0, 2).join('；')}`;
+      } else {
+        showNotice(`已在 ${targetProviders.length} 个工具中批量${enable ? '启用' : '停用'} ${targets.length} 个技能。`);
       }
     } finally {
       busy = false;
@@ -322,6 +340,10 @@
     await skillBatchUpdater.checkBatch(scope);
     const failed = scope.filter(({ key }) => $skillUpdateProgress.items[key]?.status === 'error').length;
     if (failed) error = `${failed} 个技能检查失败，请查看详情或重试。`;
+    else {
+      const count = scope.filter(({ key }) => $skillUpdateProgress.items[key]?.status === 'available').length;
+      showNotice(count ? `检查完成，${count} 个技能可更新。` : '检查完成，暂无可用更新。');
+    }
   }
 
   async function handleUpdateAllAvailable() {
@@ -332,12 +354,17 @@
     await skillBatchUpdater.updateAvailable(userItems, 2, onlyKeys);
     const failed = targets.filter(({ key }) => $skillUpdateProgress.items[key]?.status === 'error').length;
     if (failed) error = `${failed} 个技能更新失败，请查看详情或重试。`;
+    else if (targets.length) {
+      const count = targets.filter(({ key }) => $skillUpdateProgress.items[key]?.status === 'updated').length;
+      showNotice(count ? `已更新 ${count} 个技能。` : '选中的技能已是最新版本。');
+    }
   }
 
   async function handleUpdateSingle(item: SkillLibraryItem) {
     error = '';
     try {
-      await skillBatchUpdater.updateSingle(item);
+      const result = await skillBatchUpdater.updateSingle(item);
+      showNotice(`${item.name} · ${result}`);
     } catch (e) {
       error = `${item.name} 更新失败：${e instanceof Error ? e.message : String(e)}`;
     }
@@ -487,6 +514,7 @@
       await refresh();
       const created = items.find((i) => i.name === skillName);
       if (created) activeItemKey = created.key;
+      showNotice(`已创建 ${skillName}。`);
     } catch (e) {
       error = String(e);
     } finally {
@@ -505,6 +533,8 @@
   });
 
   onDestroy(() => {
+    destroyed = true;
+    clearTimeout(noticeTimer);
     refreshGeneration += 1;
     batchController.stop();
   });
@@ -575,6 +605,7 @@
         bind:error
         onInstall={() => {
           panelMode = 'none';
+          showNotice('技能已导入。');
           void refresh();
         }}
         onCancel={() => { panelMode = 'none'; error = ''; }}
@@ -1018,8 +1049,6 @@
       />
     {/if}
 
-    {#if error}<p class="msg error" role="alert">{error}</p>{/if}
-
     <div class="library-scroll-body" aria-busy={loading}>
     {#if loading && items.length === 0}
       <div class="skill-loading-shell" role="status" aria-live="polite" aria-label="正在加载技能库">
@@ -1247,7 +1276,74 @@
   </div>
 {/if}
 
+<div class="skill-feedback" class:failed={Boolean(error) && panelMode === 'none'}>
+  {#if error && panelMode === 'none'}
+    <div class="feedback-message">
+      <p role="alert">{error}</p>
+      <button type="button" aria-label="关闭错误提示" onclick={() => { error = ''; notice = ''; }}>
+        {@html icons.close}
+      </button>
+    </div>
+  {:else}
+    <div role="status" aria-atomic="true">
+      {#if notice}
+        <div class="feedback-message">
+          <span class="feedback-icon" aria-hidden="true">{@html icons.check}</span>
+          <p>{notice}</p>
+        </div>
+      {/if}
+    </div>
+  {/if}
+</div>
+
 <style>
+  .skill-feedback {
+    position: fixed;
+    right: 20px;
+    bottom: 20px;
+    z-index: 100;
+    max-width: min(390px, calc(100vw - 40px));
+    pointer-events: none;
+  }
+
+  .feedback-message {
+    display: flex;
+    align-items: flex-start;
+    gap: 8px;
+    padding: 10px 12px;
+    border: 1px solid var(--color-exact-border);
+    border-radius: var(--radius-md);
+    background: var(--bg-card);
+    box-shadow: var(--shadow-elevated);
+    color: var(--text-primary);
+    font-size: 0.75rem;
+  }
+
+  .failed .feedback-message {
+    border-color: var(--color-danger-border);
+    color: var(--color-danger);
+  }
+
+  .feedback-message p {
+    margin: 0;
+    overflow-wrap: anywhere;
+  }
+
+  .feedback-icon,
+  .feedback-message button {
+    display: inline-flex;
+    flex-shrink: 0;
+    width: 18px;
+    height: 18px;
+  }
+
+  .feedback-icon {
+    color: var(--color-exact);
+  }
+
+  .feedback-message button {
+    pointer-events: auto;
+  }
   .library-shell {
     flex: 1 1 0;
     display: flex;

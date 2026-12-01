@@ -257,7 +257,7 @@
     display: flex;
     align-items: center;
     gap: 8px;
-    font-size: 13px;
+    font-size: 0.8125rem;
     color: var(--text-primary);
   }
 
@@ -275,7 +275,7 @@
 
   .ai-saved-pill, .ai-unsaved-pill {
     padding: 1px 7px;
-    font-size: 10.5px;
+    font-size: 0.65625rem;
     font-weight: 600;
     border-radius: 999px;
   }
@@ -297,7 +297,7 @@
     border: none;
     color: var(--text-muted);
     cursor: pointer;
-    font-size: 11px;
+    font-size: 0.6875rem;
     padding: 2px 6px;
   }
 
@@ -310,7 +310,7 @@
     align-items: center;
     gap: 8px;
     flex-wrap: wrap;
-    font-size: 11.5px;
+    font-size: 0.71875rem;
   }
 
   .presets-label {
@@ -332,7 +332,7 @@
     height: 24px;
     padding: 0 10px;
     font: inherit;
-    font-size: 11px;
+    font-size: 0.6875rem;
     font-weight: 500;
     color: var(--text-secondary);
     background: var(--bg-secondary);
@@ -355,12 +355,12 @@
   }
 
   .preset-check {
-    font-size: 10px;
+    font-size: 0.625rem;
   }
 
   .ai-config-grid {
     display: grid;
-    grid-template-columns: minmax(260px, 1.3fr) minmax(180px, 1fr) minmax(240px, 1.2fr);
+    grid-template-columns: repeat(auto-fit, minmax(min(100%, 14rem), 1fr));
     gap: 12px;
   }
 
@@ -368,10 +368,11 @@
     display: flex;
     flex-direction: column;
     gap: 5px;
+    min-width: 0;
   }
 
   .field-title {
-    font-size: 11.5px;
+    font-size: 0.71875rem;
     font-weight: 500;
     color: var(--text-secondary);
   }
@@ -380,7 +381,7 @@
     height: 32px;
     padding: 0 10px;
     font: inherit;
-    font-size: 12px;
+    font-size: 0.75rem;
     color: var(--text-primary);
     background: var(--bg-input);
     border: 1px solid var(--border-input);
@@ -409,7 +410,7 @@
     height: 32px;
     padding: 0 10px;
     font: inherit;
-    font-size: 11.5px;
+    font-size: 0.71875rem;
     font-weight: 500;
     color: var(--text-primary);
     background: var(--bg-secondary);
@@ -453,12 +454,12 @@
     gap: 12px;
     padding-top: 8px;
     border-top: 1px solid var(--border-subtle);
-    font-size: 11.5px;
+    font-size: 0.71875rem;
   }
 
   .ai-security-tip {
     color: var(--text-muted);
-    font-size: 11px;
+    font-size: 0.6875rem;
   }
 
   .ai-footer-buttons {
@@ -468,8 +469,5 @@
   }
 
   @media (max-width: 900px) {
-    .ai-config-grid {
-      grid-template-columns: 1fr;
-    }
   }
 </style>

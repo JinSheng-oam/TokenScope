@@ -6,6 +6,7 @@
 :root {
   /* Font Stacks */
   --font-sans: 'Inter', 'Segoe UI Variable Text', 'Segoe UI', 'PingFang SC', 'HarmonyOS Sans SC', 'Microsoft YaHei UI', -apple-system, BlinkMacSystemFont, system-ui, sans-serif;
+  --font-ui: var(--font-sans);
   --font-mono: 'JetBrains Mono', 'Cascadia Code', 'Segoe UI Variable Text', 'SF Mono', Consolas, monospace;
 
   /* Universal Constants */
@@ -60,6 +61,22 @@
   --accent-output: #8B5CF6;
   --accent-peak-start: #F59E0B;
   --accent-peak-end: #D97706;
+}
+
+:root[data-ui-font="system"] {
+  --font-ui: system-ui, var(--font-sans);
+}
+
+:root[data-ui-font="yahei"] {
+  --font-ui: 'Microsoft YaHei UI', 'Microsoft YaHei', var(--font-sans);
+}
+
+:root[data-ui-font="noto"] {
+  --font-ui: 'Noto Sans CJK SC', 'Noto Sans SC', 'Source Han Sans SC', var(--font-sans);
+}
+
+:root[data-ui-font="serif"] {
+  --font-ui: 'SimSun', 'Songti SC', 'Noto Serif CJK SC', 'Noto Serif SC', serif;
 }
 
 /* ==========================================================================
@@ -183,10 +200,9 @@
 
 body {
   margin: 0;
-  min-width: 760px;
   min-height: 100vh;
-  font-family: var(--font-sans);
-  font-size: 13px;
+  font-family: var(--font-ui);
+  font-size: 0.8125rem;
   line-height: 1.5;
   color: var(--text-primary);
   background-color: var(--bg-canvas);
@@ -247,7 +263,7 @@ button:disabled {
 
 /* Tabular Numerals for Jitter-Free Figures */
 .tabular {
-  font-family: var(--font-sans);
+  font-family: var(--font-ui);
   font-variant-numeric: tabular-nums;
   font-feature-settings: "tnum" 1, "cv05" 1;
   letter-spacing: -0.01em;

@@ -102,7 +102,7 @@
   }
 
   .aux-ref-title {
-    font-size: 11.5px;
+    font-size: 0.71875rem;
     font-weight: 600;
     color: var(--text-primary);
     white-space: nowrap;
@@ -114,7 +114,7 @@
     border-radius: 4px;
     background: var(--bg-card);
     border: 1px solid var(--brand-border);
-    font-size: 10.5px;
+    font-size: 0.65625rem;
     font-family: var(--font-mono, monospace);
     font-weight: 600;
     color: var(--brand-primary);
@@ -128,7 +128,7 @@
     border-radius: 4px;
     background: var(--bg-card);
     border: 1px solid var(--border-subtle);
-    font-size: 11px;
+    font-size: 0.6875rem;
     font-family: var(--font-mono, monospace);
     color: var(--text-primary);
     cursor: pointer;
@@ -136,7 +136,7 @@
 
   .aux-ref-sep {
     color: var(--text-muted);
-    font-size: 11px;
+    font-size: 0.6875rem;
     flex-shrink: 0;
   }
 
@@ -145,7 +145,7 @@
     align-items: center;
     gap: 5px;
     margin: 0;
-    font-size: 11px;
+    font-size: 0.6875rem;
     color: var(--text-secondary);
     white-space: nowrap;
     overflow: hidden;
@@ -159,7 +159,7 @@
     background: var(--bg-card);
     border: 1px solid var(--border-subtle);
     font-family: var(--font-mono, monospace);
-    font-size: 10.5px;
+    font-size: 0.65625rem;
     color: var(--text-secondary);
     overflow: hidden;
     text-overflow: ellipsis;
@@ -175,7 +175,7 @@
   }
 
   .aux-ref-status-text {
-    font-size: 11px;
+    font-size: 0.6875rem;
     font-weight: 500;
     color: var(--text-muted);
   }

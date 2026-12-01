@@ -530,12 +530,10 @@
 <style>
   .pricing-panel {
     flex: 1 1 0;
-    min-height: 0;
     min-width: 0;
     padding: 12px 16px;
     display: flex;
     flex-direction: column;
-    overflow: hidden;
   }
 
   .pricing-panel-head {
@@ -548,9 +546,8 @@
 
   .pricing-panel :global(.table-wrap) {
     flex: 1 1 0;
-    min-height: 0;
+    min-height: 8rem;
     overflow: auto;
-    overscroll-behavior: contain;
   }
 
   .pricing-panel :global(.pricing-table thead th) {
@@ -581,7 +578,7 @@
     align-items: center;
     gap: 5px;
     padding: 4px 10px;
-    font-size: 12px;
+    font-size: 0.75rem;
   }
 
   .btn-refresh-catalog :global(svg) {
@@ -591,7 +588,7 @@
 
   .pricing-empty-error {
     color: var(--color-danger);
-    font-size: 12px;
+    font-size: 0.75rem;
     max-width: 520px;
     word-break: break-word;
   }
@@ -616,7 +613,7 @@
     background: transparent;
     color: var(--text-secondary);
     font: inherit;
-    font-size: 11.5px;
+    font-size: 0.71875rem;
     font-weight: 500;
     cursor: pointer;
     white-space: nowrap;
@@ -649,7 +646,7 @@
     background: var(--bg-secondary);
     border: 1px solid var(--border-subtle);
     border-radius: var(--radius-sm);
-    font-size: 11.5px;
+    font-size: 0.71875rem;
     color: var(--text-secondary);
     box-sizing: border-box;
   }
@@ -675,7 +672,7 @@
     background: var(--bg-secondary);
     border: 1px solid var(--border-subtle);
     border-radius: var(--radius-sm);
-    font-size: 12px;
+    font-size: 0.75rem;
     color: var(--text-secondary);
     cursor: pointer;
     user-select: none;
@@ -695,7 +692,7 @@
   }
 
   .page-size-label {
-    font-size: 11.5px;
+    font-size: 0.71875rem;
     color: var(--text-muted);
     white-space: nowrap;
   }
@@ -735,7 +732,7 @@
     height: 34px;
     padding: 0 28px 0 30px;
     font: inherit;
-    font-size: 12px;
+    font-size: 0.75rem;
     color: var(--text-primary);
     background: var(--bg-input);
     border: 1px solid var(--border-input);
@@ -760,7 +757,7 @@
     border-radius: 4px;
     background: transparent;
     color: var(--text-muted);
-    font-size: 11px;
+    font-size: 0.6875rem;
     cursor: pointer;
   }
 
@@ -781,7 +778,7 @@
     height: 34px;
     padding: 0 11px;
     font: inherit;
-    font-size: 12px;
+    font-size: 0.75rem;
     font-weight: 500;
     color: var(--text-secondary);
     background: var(--bg-card);
@@ -807,14 +804,14 @@
     padding: 1px 6px;
     border-radius: 999px;
     background: var(--bg-secondary);
-    font-size: 10.5px;
+    font-size: 0.65625rem;
     font-variant-numeric: tabular-nums;
   }
 
   .btn-clear-filter {
     height: 34px;
     padding: 0 10px;
-    font-size: 11.5px;
+    font-size: 0.71875rem;
   }
 
   .pricing-toolbar-actions {
@@ -874,7 +871,7 @@
   .model-name {
     color: var(--text-primary);
     font-weight: 600;
-    font-size: 12.5px;
+    font-size: 0.78125rem;
     overflow: hidden;
     text-overflow: ellipsis;
     white-space: nowrap;
@@ -887,7 +884,7 @@
     background: var(--brand-subtle);
     border: 1px solid var(--brand-border);
     color: var(--brand-primary);
-    font-size: 10.5px;
+    font-size: 0.65625rem;
     font-weight: 600;
   }
 
@@ -906,7 +903,7 @@
     background: var(--bg-card);
     color: var(--text-secondary);
     font: inherit;
-    font-size: 11px;
+    font-size: 0.6875rem;
     cursor: pointer;
     transition: all var(--transition-fast);
   }
@@ -933,7 +930,7 @@
     background: var(--bg-secondary);
     color: var(--text-secondary);
     font: inherit;
-    font-size: 11.5px;
+    font-size: 0.71875rem;
     font-weight: 500;
     cursor: pointer;
     box-sizing: border-box;
@@ -962,7 +959,7 @@
 
   .rate-sym {
     color: var(--text-muted);
-    font-size: 11px;
+    font-size: 0.6875rem;
     margin-right: 1px;
   }
 

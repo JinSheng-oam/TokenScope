@@ -1261,8 +1261,6 @@
 <style>
   .library-shell {
     flex: 1 1 0;
-    min-height: 0;
-    overflow: hidden;
     display: flex;
     flex-direction: column;
     gap: 10px;
@@ -1271,18 +1269,16 @@
 
   .library-scroll-body {
     flex: 1 1 0;
-    min-height: 0;
+    min-height: 8rem;
     overflow-y: auto;
-    overscroll-behavior: contain;
     padding-right: 4px;
     padding-bottom: 8px;
   }
 
   .detail-scroll-wrap {
     flex: 1 1 0;
-    min-height: 0;
+    min-height: 12rem;
     overflow-y: auto;
-    overscroll-behavior: contain;
     padding-right: 4px;
   }
 
@@ -1316,7 +1312,7 @@
     background: var(--bg-card);
     color: var(--text-primary);
     font: inherit;
-    font-size: 12px;
+    font-size: 0.75rem;
     transition: border-color var(--transition-fast), box-shadow var(--transition-fast);
   }
 
@@ -1384,7 +1380,7 @@
     background: transparent;
     color: var(--text-secondary);
     font: inherit;
-    font-size: 11.5px;
+    font-size: 0.71875rem;
     font-weight: 500;
     cursor: pointer;
     white-space: nowrap;
@@ -1412,7 +1408,7 @@
     background: var(--bg-card);
     color: var(--text-secondary);
     font: inherit;
-    font-size: 11.5px;
+    font-size: 0.71875rem;
     font-weight: 500;
     cursor: pointer;
     white-space: nowrap;
@@ -1464,7 +1460,7 @@
     justify-content: center;
     background: var(--brand-primary);
     color: #fff;
-    font-size: 10px;
+    font-size: 0.625rem;
     font-weight: 600;
     font-variant-numeric: tabular-nums;
   }
@@ -1543,7 +1539,7 @@
     background: var(--bg-card);
     color: var(--text-secondary);
     font: inherit;
-    font-size: 11px;
+    font-size: 0.6875rem;
     font-weight: 500;
     cursor: pointer;
     transition: all var(--transition-fast);
@@ -1578,7 +1574,7 @@
   }
 
   .sync-label {
-    font-size: 10.5px;
+    font-size: 0.65625rem;
     color: var(--text-muted);
     margin-right: 3px;
   }
@@ -1591,7 +1587,7 @@
     background: transparent;
     color: var(--text-secondary);
     font: inherit;
-    font-size: 10.5px;
+    font-size: 0.65625rem;
     cursor: pointer;
   }
 
@@ -1613,7 +1609,7 @@
     background: var(--bg-card);
     color: var(--text-secondary);
     font: inherit;
-    font-size: 11px;
+    font-size: 0.6875rem;
     cursor: pointer;
     transition: all var(--transition-fast);
   }
@@ -1649,7 +1645,7 @@
     border: 1px solid var(--brand-border);
     border-radius: var(--radius-sm);
     background: color-mix(in srgb, var(--brand-subtle) 50%, var(--bg-card));
-    font-size: 11.5px;
+    font-size: 0.71875rem;
     color: var(--text-secondary);
   }
 
@@ -1674,13 +1670,13 @@
     display: flex;
     align-items: center;
     justify-content: space-between;
-    font-size: 12px;
+    font-size: 0.75rem;
     color: var(--text-primary);
   }
 
   .psp-grid {
     display: grid;
-    grid-template-columns: repeat(auto-fill, minmax(225px, 1fr));
+    grid-template-columns: repeat(auto-fill, minmax(min(100%, 225px), 1fr));
     gap: 8px;
   }
 
@@ -1699,7 +1695,7 @@
     display: inline-flex;
     align-items: center;
     gap: 6px;
-    font-size: 12px;
+    font-size: 0.75rem;
     font-weight: 500;
     color: var(--text-primary);
   }
@@ -1713,7 +1709,7 @@
     background: transparent;
     color: var(--brand-text);
     font: inherit;
-    font-size: 11.5px;
+    font-size: 0.71875rem;
     font-weight: 600;
     cursor: pointer;
     white-space: nowrap;
@@ -1729,7 +1725,7 @@
     border: 1px solid var(--brand-border);
     border-radius: var(--radius-sm);
     background: var(--brand-subtle);
-    font-size: 12px;
+    font-size: 0.75rem;
   }
 
   .bulk-left,
@@ -1746,7 +1742,7 @@
     background: transparent;
     color: var(--brand-strong);
     font: inherit;
-    font-size: 11.5px;
+    font-size: 0.71875rem;
     font-weight: 500;
     cursor: pointer;
     padding: 0;
@@ -1759,14 +1755,14 @@
   .btn-xs {
     height: 25px;
     padding: 0 10px;
-    font-size: 11.5px;
+    font-size: 0.71875rem;
   }
 
   .msg {
     margin: 0;
     padding: 7px 12px;
     border-radius: var(--radius-sm);
-    font-size: 12px;
+    font-size: 0.75rem;
     border: 1px solid var(--border-subtle);
   }
 
@@ -1784,7 +1780,7 @@
 
   .skills-grid {
     display: grid;
-    grid-template-columns: repeat(auto-fill, minmax(290px, 1fr));
+    grid-template-columns: repeat(auto-fill, minmax(min(100%, 290px), 1fr));
     gap: 10px;
   }
 
@@ -1817,7 +1813,7 @@
     background: transparent;
     color: var(--text-primary);
     font: inherit;
-    font-size: 12.5px;
+    font-size: 0.78125rem;
     font-weight: 600;
     cursor: pointer;
   }
@@ -1839,7 +1835,7 @@
   }
 
   .group-count {
-    font-size: 11px;
+    font-size: 0.6875rem;
     font-weight: 500;
     color: var(--text-muted);
     font-variant-numeric: tabular-nums;
@@ -2040,7 +2036,7 @@
     align-items: center;
     gap: 10px;
     color: var(--text-muted);
-    font-size: 12.5px;
+    font-size: 0.78125rem;
   }
 
   .empty-library p {
@@ -2055,12 +2051,11 @@
 
   .overlay-card {
     flex: 1 1 0;
-    min-height: 0;
-    overflow-y: auto;
+    min-height: 12rem;
     border: 1px solid var(--border-subtle);
     border-radius: var(--radius-md);
     background: var(--bg-card);
-    overflow: hidden;
+    overflow: auto;
   }
 
   .overlay-provider-bar {
@@ -2074,7 +2069,7 @@
   }
 
   .overlay-label {
-    font-size: 12px;
+    font-size: 0.75rem;
     font-weight: 600;
     color: var(--text-secondary);
   }
@@ -2093,7 +2088,7 @@
     background: transparent;
     color: var(--text-secondary);
     font: inherit;
-    font-size: 11.5px;
+    font-size: 0.71875rem;
     cursor: pointer;
   }
 

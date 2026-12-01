@@ -106,7 +106,7 @@
     border-radius: var(--radius-sm);
     background: var(--bg-secondary);
     border: 1px solid var(--border-subtle);
-    font-size: 11px;
+    font-size: 0.6875rem;
   }
 
   .sync-pill {
@@ -153,7 +153,7 @@
 
   .sync-inline-meta {
     color: var(--text-muted);
-    font-size: 11px;
+    font-size: 0.6875rem;
   }
 
   .device-local-chip {
@@ -162,7 +162,7 @@
     padding: 0 5px;
     margin-left: 5px;
     border-radius: 4px;
-    font-size: 9.5px;
+    font-size: 0.59375rem;
     font-weight: 600;
     background: var(--brand-subtle);
     color: var(--brand-strong);

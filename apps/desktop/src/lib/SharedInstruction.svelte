@@ -444,14 +444,14 @@
   }
 
   h2 {
-    font-size: 15px;
+    font-size: 0.9375rem;
     font-weight: 700;
     letter-spacing: -0.015em;
     color: var(--text-primary);
   }
 
   .shared-subtitle {
-    font-size: 11.5px;
+    font-size: 0.71875rem;
     color: var(--text-muted);
   }
 
@@ -460,7 +460,7 @@
     align-items: center;
     padding: 1px 7px;
     border-radius: 999px;
-    font-size: 10.5px;
+    font-size: 0.65625rem;
     font-weight: 600;
     white-space: nowrap;
   }
@@ -492,7 +492,7 @@
   .btn-compact-action {
     min-height: 28px;
     padding: 0 10px;
-    font-size: 11.5px;
+    font-size: 0.71875rem;
   }
 
   /* Two-Column Workbench Layout */
@@ -519,14 +519,14 @@
   }
 
   .editor-label-bar label {
-    font-size: 12px;
+    font-size: 0.75rem;
     font-weight: 600;
     color: var(--text-secondary);
   }
 
   .draft-metrics {
     font-family: var(--font-mono);
-    font-size: 10.5px;
+    font-size: 0.65625rem;
     color: var(--text-muted);
     font-variant-numeric: tabular-nums;
   }
@@ -542,7 +542,7 @@
     background: var(--bg-input);
     border: 1px solid var(--border-input);
     border-radius: var(--radius-sm);
-    font: 12px/1.6 var(--font-mono);
+    font: 0.75rem/1.6 var(--font-mono);
     transition: border-color var(--transition-fast), box-shadow var(--transition-fast);
   }
 
@@ -600,13 +600,13 @@
 
   legend {
     padding: 0;
-    font-size: 12px;
+    font-size: 0.75rem;
     font-weight: 600;
     color: var(--text-primary);
   }
 
   .sync-badge {
-    font-size: 10px;
+    font-size: 0.625rem;
     font-weight: 600;
     padding: 1px 6px;
     border-radius: 999px;
@@ -631,7 +631,7 @@
     display: flex;
     align-items: flex-start;
     gap: 8px;
-    font-size: 12px;
+    font-size: 0.75rem;
     color: var(--text-primary);
     cursor: pointer;
     user-select: none;
@@ -661,17 +661,17 @@
 
   .check-text strong {
     font-weight: 500;
-    font-size: 12px;
+    font-size: 0.75rem;
   }
 
   .check-text small {
-    font-size: 11px;
+    font-size: 0.6875rem;
     color: var(--text-muted);
   }
 
   .target-count-pill {
     font-family: var(--font-mono);
-    font-size: 10px;
+    font-size: 0.625rem;
     font-weight: 600;
     padding: 1px 6px;
     border-radius: 999px;
@@ -683,7 +683,7 @@
   .btn-select-all {
     height: 22px;
     padding: 0 8px;
-    font-size: 10.5px;
+    font-size: 0.65625rem;
     font-weight: 500;
     color: var(--brand-strong);
     background: var(--brand-subtle);
@@ -766,13 +766,13 @@
   }
 
   .target-title {
-    font-size: 12px;
+    font-size: 0.75rem;
     font-weight: 600;
     color: var(--text-primary);
   }
 
   .target-status-tag {
-    font-size: 10px;
+    font-size: 0.625rem;
     font-weight: 500;
     padding: 0 5px;
     border-radius: 4px;
@@ -790,7 +790,7 @@
   .target-path {
     display: block;
     font-family: var(--font-mono);
-    font-size: 10.5px;
+    font-size: 0.65625rem;
     color: var(--text-muted);
     overflow: hidden;
     text-overflow: ellipsis;
@@ -800,7 +800,7 @@
   .btn-restore {
     height: 24px;
     padding: 0 8px;
-    font-size: 10.5px;
+    font-size: 0.65625rem;
     font-weight: 500;
     color: var(--text-secondary);
     background: var(--bg-secondary);
@@ -849,13 +849,13 @@
   }
 
   .review-head h3 {
-    font-size: 13px;
+    font-size: 0.8125rem;
     font-weight: 600;
     color: var(--text-primary);
   }
 
   .review-head p {
-    font-size: 11.5px;
+    font-size: 0.71875rem;
     color: var(--text-secondary);
     margin-top: 2px;
   }
@@ -875,7 +875,7 @@
 
   .diff-details summary {
     font-family: var(--font-mono);
-    font-size: 11.5px;
+    font-size: 0.71875rem;
     font-weight: 600;
     color: var(--text-primary);
     cursor: pointer;
@@ -896,7 +896,7 @@
   }
 
   .version-label {
-    font-size: 10.5px;
+    font-size: 0.65625rem;
     font-weight: 600;
     color: var(--text-muted);
   }
@@ -908,7 +908,7 @@
   pre {
     margin: 0;
     padding: 8px 10px;
-    font: 11px/1.5 var(--font-mono);
+    font: 0.6875rem/1.5 var(--font-mono);
     color: var(--text-primary);
     background: var(--bg-secondary);
     border: 1px solid var(--border-subtle);
@@ -929,7 +929,7 @@
     border-radius: var(--radius-sm);
     background: var(--bg-secondary);
     border: 1px solid var(--border-subtle);
-    font-size: 11.5px;
+    font-size: 0.71875rem;
     color: var(--text-secondary);
   }
 
@@ -941,7 +941,7 @@
 
   .result-chip {
     font-family: var(--font-mono);
-    font-size: 10.5px;
+    font-size: 0.65625rem;
     padding: 1px 6px;
     border-radius: 4px;
     background: var(--bg-card);
@@ -951,7 +951,7 @@
 
   .error,
   .error-banner {
-    font-size: 11.5px;
+    font-size: 0.71875rem;
     color: var(--color-danger);
   }
 

@@ -639,7 +639,7 @@
     background: transparent;
     border-radius: var(--radius-sm);
     font: inherit;
-    font-size: 12px;
+    font-size: 0.75rem;
     font-weight: 500;
     color: var(--text-secondary);
     cursor: pointer;
@@ -700,7 +700,7 @@
     display: flex;
     align-items: center;
     gap: 6px;
-    font-size: 12.5px;
+    font-size: 0.78125rem;
     color: var(--text-primary);
   }
 
@@ -712,7 +712,7 @@
 
   .catalog-total-pill {
     padding: 1px 6px;
-    font-size: 10px;
+    font-size: 0.625rem;
     font-weight: 600;
     color: var(--text-muted);
     background: var(--bg-secondary);
@@ -727,7 +727,7 @@
     height: 26px;
     padding: 0 8px;
     font: inherit;
-    font-size: 10.5px;
+    font-size: 0.65625rem;
     font-weight: 500;
     color: var(--text-secondary);
     background: var(--bg-card);
@@ -792,7 +792,7 @@
     height: 31px;
     padding: 0 28px 0 30px;
     font: inherit;
-    font-size: 11.5px;
+    font-size: 0.71875rem;
     color: var(--text-primary);
     background: var(--bg-card);
     border: 1px solid var(--border-subtle);
@@ -902,7 +902,7 @@
   }
 
   .file-name {
-    font-size: 12px;
+    font-size: 0.75rem;
     font-weight: 600;
     color: var(--text-primary);
     overflow: hidden;
@@ -913,7 +913,7 @@
   }
 
   .file-sub-root {
-    font-size: 10.5px;
+    font-size: 0.65625rem;
     color: var(--text-muted);
     padding-left: 21px;
     overflow: hidden;
@@ -923,7 +923,7 @@
   }
 
   .empty-list {
-    font-size: 11.5px;
+    font-size: 0.71875rem;
     color: var(--text-muted);
     padding: 16px 8px;
     text-align: center;
@@ -973,7 +973,7 @@
   }
 
   .editor-file-title {
-    font-size: 14.5px;
+    font-size: 0.90625rem;
     font-weight: 700;
     color: var(--text-primary);
     margin: 0;
@@ -996,7 +996,7 @@
 
   .editor-path {
     font-family: var(--font-mono, monospace);
-    font-size: 11px;
+    font-size: 0.6875rem;
     color: var(--text-muted);
     overflow: hidden;
     text-overflow: ellipsis;
@@ -1008,7 +1008,7 @@
     height: 21px;
     padding: 0 7px;
     font: inherit;
-    font-size: 10px;
+    font-size: 0.625rem;
     color: var(--text-muted);
     background: var(--bg-secondary);
     border: 1px solid var(--border-subtle);
@@ -1029,7 +1029,7 @@
 
   .instruction-status-note {
     margin: 0;
-    font-size: 11px;
+    font-size: 0.6875rem;
     color: var(--text-secondary);
     line-height: 1.45;
   }
@@ -1051,13 +1051,13 @@
   .btn-action {
     height: 26px;
     padding: 0 9px;
-    font-size: 11.5px;
+    font-size: 0.71875rem;
   }
 
   .btn-save {
     height: 29px;
     padding: 0 14px;
-    font-size: 11.5px;
+    font-size: 0.71875rem;
     font-weight: 600;
     flex-shrink: 0;
   }
@@ -1090,14 +1090,14 @@
   }
 
   .editor-empty h2 {
-    font-size: 13.5px;
+    font-size: 0.84375rem;
     color: var(--text-secondary);
     margin: 0;
     font-weight: 500;
   }
 
   .message {
-    font-size: 11.5px;
+    font-size: 0.71875rem;
     padding: 7px 12px;
     border-radius: var(--radius-sm);
     margin: 0;

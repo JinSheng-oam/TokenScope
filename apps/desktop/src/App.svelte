@@ -212,7 +212,8 @@
     activeTab === 'pricing' ||
     activeTab === 'customizations' ||
     activeTab === 'shared-instruction' ||
-    activeTab === 'mcp';
+    activeTab === 'mcp' ||
+    activeTab === 'settings';
 
   // All dashboard-specific projection rules live behind this pure view module.
   $: dashboardView = buildDashboardProjection({
@@ -681,7 +682,7 @@
       class="page-content"
       class:fit-viewport={loading && !isLocalConfigTab && activeTab !== 'overview'}
       class:overview-page={activeTab === 'overview'}
-      class:lock-viewport={activeTab === 'sessions' || activeTab === 'pricing' || activeTab === 'projects' || activeTab === 'customizations'}
+      class:workspace-page={activeTab === 'sessions' || activeTab === 'pricing' || activeTab === 'projects' || activeTab === 'customizations'}
       class:compact-page={activeTab === 'models' || activeTab === 'projects' || isLocalConfigTab}
       class:compact-session={activeTab === 'sessions' && ($sessionState.pageSize <= 7 || ($sessionState.loading && !$sessionState.analysis))}
       class:is-refreshing={isContentRefreshing}
@@ -707,6 +708,27 @@
       {:else if activeTab === 'mcp' && loadedPages.mcp}
         {@const McpConfigPageView = loadedPages.mcp}
         <McpConfigPageView {runtimeAvailable} bind:dirty={mcpConfigDirty} />
+      {:else if activeTab === 'settings' && loadedPages.settings}
+        {@const SettingsView = loadedPages.settings}
+        <SettingsView
+          currentTheme={$settingsState.theme}
+          typography={$settingsState.typography}
+          rollingNumbersEnabled={$settingsState.rollingNumbersEnabled}
+          refreshIntervalMs={$settingsState.refreshIntervalMs}
+          autostartEnabled={$settingsState.autostartEnabled}
+          autostartLoaded={$settingsState.autostartLoaded}
+          autostartBusy={$settingsState.autostartBusy}
+          autostartError={$settingsState.autostartError}
+          {runtimeAvailable}
+          {agent}
+          onSwitchTheme={settingsController.setTheme}
+          onSetTypography={settingsController.setTypography}
+          onToggleRollingNumbers={settingsController.toggleRollingNumbers}
+          onSetRefreshInterval={settingsController.setRefreshInterval}
+          onToggleAutostart={settingsController.toggleAutostart}
+          onRefreshAutostart={settingsController.refreshAutostart}
+          onRunDiagnostics={runDiagnostics}
+        />
       {:else if loading}
         <DashboardLoading {activeTab} />
       {:else if snapshot}
@@ -862,26 +884,6 @@
             {codexQuotaError}
             {antigravityQuotaError}
             onRefreshQuota={handleRefreshQuota}
-          />
-        <!-- TAB 7: SETTINGS (系统设置) -->
-        {:else if activeTab === 'settings' && loadedPages.settings}
-          {@const SettingsView = loadedPages.settings}
-          <SettingsView
-            currentTheme={$settingsState.theme}
-            rollingNumbersEnabled={$settingsState.rollingNumbersEnabled}
-            refreshIntervalMs={$settingsState.refreshIntervalMs}
-            autostartEnabled={$settingsState.autostartEnabled}
-            autostartLoaded={$settingsState.autostartLoaded}
-            autostartBusy={$settingsState.autostartBusy}
-            autostartError={$settingsState.autostartError}
-            {runtimeAvailable}
-            {agent}
-            onSwitchTheme={settingsController.setTheme}
-            onToggleRollingNumbers={settingsController.toggleRollingNumbers}
-            onSetRefreshInterval={settingsController.setRefreshInterval}
-            onToggleAutostart={settingsController.toggleAutostart}
-            onRefreshAutostart={settingsController.refreshAutostart}
-            onRunDiagnostics={runDiagnostics}
           />
         {/if}
       {/if}

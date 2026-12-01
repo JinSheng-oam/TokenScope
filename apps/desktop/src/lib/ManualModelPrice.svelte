@@ -74,13 +74,13 @@
     justify-content: space-between;
   }
   .form-heading strong {
-    font-size: 13px;
+    font-size: 0.8125rem;
     font-weight: 600;
     color: var(--text-primary);
   }
   .form-heading span {
     color: var(--text-muted);
-    font-size: 11.5px;
+    font-size: 0.71875rem;
   }
   .fields {
     display: grid;
@@ -90,7 +90,7 @@
   label {
     display: grid;
     gap: 5px;
-    font-size: 12px;
+    font-size: 0.75rem;
     font-weight: 500;
     color: var(--text-secondary);
   }
@@ -100,7 +100,7 @@
     height: 34px;
     padding: 0 10px;
     font: inherit;
-    font-size: 12.5px;
+    font-size: 0.78125rem;
     color: var(--text-primary);
     background: var(--bg-input);
     border: 1px solid var(--border-input);

@@ -329,7 +329,7 @@
   }
 
   .card-name {
-    font-size: 13px;
+    font-size: 0.8125rem;
     font-weight: 650;
     color: var(--text-primary);
     overflow: hidden;
@@ -346,7 +346,7 @@
     background: var(--color-exact-bg);
     color: var(--color-exact);
     font: inherit;
-    font-size: 10px;
+    font-size: 0.625rem;
     font-weight: 600;
     cursor: pointer;
     flex-shrink: 0;
@@ -359,7 +359,7 @@
   }
 
   .update-state-tag {
-    font-size: 10px;
+    font-size: 0.625rem;
     color: var(--brand-strong);
     white-space: nowrap;
     flex-shrink: 0;
@@ -469,7 +469,7 @@
   .builtin-tag {
     padding: 1px 6px;
     border-radius: 999px;
-    font-size: 10px;
+    font-size: 0.625rem;
     font-weight: 500;
     color: var(--text-muted);
     background: var(--bg-secondary);
@@ -491,7 +491,7 @@
     gap: 6px;
     padding: 3px 7px;
     border-radius: var(--radius-xs);
-    font-size: 10.5px;
+    font-size: 0.65625rem;
     font-weight: 500;
   }
 
@@ -541,7 +541,7 @@
     background: var(--bg-card);
     color: var(--color-danger);
     font: inherit;
-    font-size: 10px;
+    font-size: 0.625rem;
     font-weight: 600;
     cursor: pointer;
     flex-shrink: 0;
@@ -549,7 +549,7 @@
 
   .card-brief {
     margin: 0;
-    font-size: 12px;
+    font-size: 0.75rem;
     line-height: 1.5;
     color: var(--text-secondary);
     display: -webkit-box;
@@ -565,7 +565,7 @@
 
   .card-brief.is-empty {
     color: var(--text-muted);
-    font-size: 11.5px;
+    font-size: 0.71875rem;
   }
 
   .brief-ai-mark {
@@ -592,7 +592,7 @@
     align-items: center;
     gap: 5px;
     min-width: 0;
-    font-size: 11px;
+    font-size: 0.6875rem;
     color: var(--text-muted);
   }
 
@@ -619,7 +619,7 @@
     border-radius: 999px;
     background: var(--bg-secondary);
     color: var(--text-muted);
-    font-size: 9.5px;
+    font-size: 0.59375rem;
     white-space: nowrap;
     flex-shrink: 0;
   }

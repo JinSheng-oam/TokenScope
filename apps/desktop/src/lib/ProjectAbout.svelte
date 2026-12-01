@@ -97,12 +97,12 @@
     border-radius: var(--radius-sm);
   }
   dt, .release-row {
-    font-size: 12px;
+    font-size: 0.75rem;
     color: var(--text-muted);
   }
   dd {
     margin: 4px 0 0;
-    font-size: 13px;
+    font-size: 0.8125rem;
     font-weight: 500;
     color: var(--text-primary);
   }

@@ -90,7 +90,7 @@
     display: flex;
     justify-content: space-between;
     align-items: center;
-    font-size: 10.5px;
+    font-size: 0.65625rem;
     color: var(--text-muted);
   }
 

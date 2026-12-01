@@ -1,14 +1,17 @@
 <script lang="ts">
   import { onDestroy, onMount } from 'svelte';
   import ProjectAbout from './ProjectAbout.svelte';
-import { BOOTSTRAP_STAGE } from '../lib/status';
+  import { BOOTSTRAP_STAGE } from '../lib/status';
   import { formatNumber } from '../lib/format';
   import type { ThemeMode } from '../lib/theme';
   import { icons } from '../lib/icons';
   import type { AgentStatus, DiagnosticReport, DiagnosticSeverity } from '../lib/types';
   import { REFRESH_INTERVAL_OPTIONS } from './settingsController';
+  import { UI_FONT_OPTIONS, UI_FONT_SCALES, type Typography } from './typography';
 
   export let currentTheme: ThemeMode;
+  export let typography: Typography;
+  export let onSetTypography: (value: Typography) => void;
   export let autostartEnabled: boolean;
   export let autostartLoaded: boolean;
   export let autostartBusy: boolean;
@@ -115,7 +118,6 @@ import { BOOTSTRAP_STAGE } from '../lib/status';
       <div class="panel-head">
         <div>
           <h2>外观与显示</h2>
-          <p>选择应用主题，并控制仪表盘数字动效。</p>
         </div>
       </div>
       <div class="theme-options" role="group" aria-label="应用主题">
@@ -146,6 +148,31 @@ import { BOOTSTRAP_STAGE } from '../lib/status';
           {@html icons.laptop}
           <span><strong>跟随系统</strong><small>自动切换</small></span>
         </button>
+      </div>
+      <div class="typography-options">
+        <label>
+          <span>界面字体</span>
+          <select value={typography.font} onchange={(event) => {
+            const option = UI_FONT_OPTIONS.find(({ key }) => key === event.currentTarget.value);
+            if (option) onSetTypography({ ...typography, font: option.key });
+          }}>
+            {#each UI_FONT_OPTIONS as option (option.key)}
+              <option value={option.key}>{option.label}</option>
+            {/each}
+          </select>
+        </label>
+        <label>
+          <span>字号</span>
+          <select value={typography.scale} onchange={(event) => {
+            const scale = Number(event.currentTarget.value);
+            const option = UI_FONT_SCALES.find((value) => value === scale);
+            if (option !== undefined) onSetTypography({ ...typography, scale: option });
+          }}>
+            {#each UI_FONT_SCALES as scale (scale)}
+              <option value={scale}>{scale === 100 ? '100%（默认）' : `${scale}%`}</option>
+            {/each}
+          </select>
+        </label>
       </div>
       <div class="setting-row rolling-setting">
         <div>
@@ -336,8 +363,33 @@ import { BOOTSTRAP_STAGE } from '../lib/status';
 
   .settings-preferences {
     display: grid;
-    grid-template-columns: minmax(0, 1.2fr) minmax(280px, 0.8fr);
+    grid-template-columns: repeat(auto-fit, minmax(min(100%, 24rem), 1fr));
     gap: 14px;
+  }
+
+  .typography-options {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(min(100%, 10rem), 1fr));
+    gap: 8px 12px;
+    margin-top: 14px;
+  }
+
+  .typography-options label {
+    display: grid;
+    gap: 5px;
+    min-width: 0;
+    color: var(--text-secondary);
+  }
+
+  .typography-options select {
+    width: 100%;
+    min-height: 2rem;
+    padding: 3px 8px;
+    border: 1px solid var(--border-input);
+    border-radius: var(--radius-sm);
+    background: var(--bg-input);
+    color: var(--text-primary);
+    font: inherit;
   }
 
   .settings-card {
@@ -396,15 +448,14 @@ import { BOOTSTRAP_STAGE } from '../lib/status';
 
   .theme-option strong {
     color: var(--text-primary);
-    font-size: 12px;
+    font-size: 0.75rem;
     font-weight: 600;
-    white-space: nowrap;
   }
 
   .theme-option small {
     color: var(--text-muted);
-    font-size: 10px;
-    white-space: nowrap;
+    font-size: 0.625rem;
+    overflow-wrap: anywhere;
   }
 
   .setting-row {
@@ -422,14 +473,14 @@ import { BOOTSTRAP_STAGE } from '../lib/status';
 
   .setting-row strong {
     color: var(--text-primary);
-    font-size: 12.5px;
+    font-size: 0.78125rem;
   }
 
   .setting-row p,
   .setting-note {
     margin: 4px 0 0;
     color: var(--text-muted);
-    font-size: 11px;
+    font-size: 0.6875rem;
     line-height: 1.45;
   }
 
@@ -454,13 +505,13 @@ import { BOOTSTRAP_STAGE } from '../lib/status';
 
   .settings-status-grid .summary-pill-card strong {
     margin-top: 6px;
-    font-size: 14px;
+    font-size: 0.875rem;
   }
 
   .settings-status-grid .summary-pill-card .summary-foot {
     margin-top: 4px;
     color: var(--text-muted);
-    font-size: 10px;
+    font-size: 0.625rem;
   }
 
   .settings-status-grid .status-value {
@@ -489,7 +540,7 @@ import { BOOTSTRAP_STAGE } from '../lib/status';
   .autostart-copy p {
     margin: 5px 0 0;
     color: var(--text-muted);
-    font-size: 12px;
+    font-size: 0.75rem;
   }
 
   .autostart-control {
@@ -500,7 +551,7 @@ import { BOOTSTRAP_STAGE } from '../lib/status';
 
   .autostart-status {
     color: var(--text-secondary);
-    font-size: 12px;
+    font-size: 0.75rem;
   }
 
   .autostart-switch {
@@ -551,7 +602,7 @@ import { BOOTSTRAP_STAGE } from '../lib/status';
     gap: 8px 12px;
     margin-top: 12px;
     color: var(--color-danger);
-    font-size: 12px;
+    font-size: 0.75rem;
   }
 
   @media (prefers-reduced-motion: reduce) {
@@ -569,12 +620,6 @@ import { BOOTSTRAP_STAGE } from '../lib/status';
 
   .diagnostic-panel {
     margin-top: 0;
-  }
-
-  @media (max-width: 820px) {
-    .settings-preferences {
-      grid-template-columns: 1fr;
-    }
   }
 
   @media (max-width: 520px) {
@@ -598,7 +643,7 @@ import { BOOTSTRAP_STAGE } from '../lib/status';
     border-radius: var(--radius-sm);
     background: var(--color-danger-bg);
     color: var(--color-danger);
-    font-size: 12px;
+    font-size: 0.75rem;
   }
 
   .diagnostic-summary {
@@ -609,7 +654,7 @@ import { BOOTSTRAP_STAGE } from '../lib/status';
     padding: 10px 0 12px;
     border-bottom: 1px solid var(--border-subtle);
     color: var(--text-secondary);
-    font-size: 12px;
+    font-size: 0.75rem;
   }
 
   .diagnostic-badge,
@@ -617,7 +662,7 @@ import { BOOTSTRAP_STAGE } from '../lib/status';
     display: inline-flex;
     align-items: center;
     border-radius: var(--radius-pill);
-    font-size: 11px;
+    font-size: 0.6875rem;
     font-weight: 600;
     line-height: 1;
     padding: 4px 8px;
@@ -679,12 +724,12 @@ import { BOOTSTRAP_STAGE } from '../lib/status';
 
   .diagnostic-facts span {
     color: var(--text-muted);
-    font-size: 11px;
+    font-size: 0.6875rem;
   }
 
   .diagnostic-facts strong {
     color: var(--text-primary);
-    font-size: 12.5px;
+    font-size: 0.78125rem;
     font-weight: 600;
     overflow: hidden;
     text-overflow: ellipsis;
@@ -744,19 +789,19 @@ import { BOOTSTRAP_STAGE } from '../lib/status';
 
   .diagnostic-check-title strong {
     color: var(--text-primary);
-    font-size: 12.5px;
+    font-size: 0.78125rem;
   }
 
   .diagnostic-check-main p {
     margin: 4px 0 0;
     color: var(--text-secondary);
-    font-size: 12px;
+    font-size: 0.75rem;
     line-height: 1.55;
     overflow-wrap: anywhere;
   }
 
   .diagnostic-check-main .diagnostic-action {
     color: var(--text-muted);
-    font-size: 11.5px;
+    font-size: 0.71875rem;
   }
 </style>

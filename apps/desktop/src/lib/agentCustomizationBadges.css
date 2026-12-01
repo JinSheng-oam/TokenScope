@@ -7,7 +7,7 @@
   border-radius: 999px;
   background: var(--bg-secondary);
   color: var(--text-secondary);
-  font-size: 10px;
+  font-size: 0.625rem;
   font-weight: 500;
   line-height: 1.25;
   white-space: nowrap;
@@ -44,7 +44,7 @@
   height: 18px;
   padding: 0 6px;
   border-radius: 999px;
-  font-size: 10px;
+  font-size: 0.625rem;
   font-weight: 500;
   line-height: 1;
   letter-spacing: 0;

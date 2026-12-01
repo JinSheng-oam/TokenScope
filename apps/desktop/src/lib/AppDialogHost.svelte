@@ -153,17 +153,19 @@
   .app-dialog {
     width: 100%;
     max-width: 440px;
+    max-height: 100%;
     background: var(--bg-card);
     border: 1px solid var(--border-strong);
     border-radius: var(--radius-lg);
     box-shadow: var(--shadow-lg);
-    overflow: hidden;
+    overflow-y: auto;
     display: flex;
     flex-direction: column;
   }
 
   .app-dialog-head {
     display: flex;
+    flex-shrink: 0;
     align-items: center;
     justify-content: space-between;
     gap: 12px;
@@ -202,13 +204,14 @@
 
   h2 {
     margin: 0;
-    font-size: 14.5px;
+    font-size: 0.90625rem;
     font-weight: 700;
     color: var(--text-primary);
   }
 
   .app-dialog-body {
     display: flex;
+    flex-shrink: 0;
     flex-direction: column;
     gap: 14px;
     padding: 16px 18px 18px;
@@ -216,7 +219,7 @@
 
   .app-dialog-message {
     margin: 0;
-    font-size: 12.5px;
+    font-size: 0.78125rem;
     line-height: 1.55;
     color: var(--text-secondary);
     white-space: pre-line;
@@ -233,7 +236,7 @@
     background: var(--bg-input);
     color: var(--text-primary);
     font: inherit;
-    font-size: 12.5px;
+    font-size: 0.78125rem;
   }
 
   .app-dialog-input:focus {
@@ -244,6 +247,7 @@
 
   .app-dialog-foot {
     display: flex;
+    flex-wrap: wrap;
     justify-content: flex-end;
     gap: 8px;
     margin-top: 2px;
@@ -257,7 +261,7 @@
     background: var(--color-danger);
     color: #fff;
     font: inherit;
-    font-size: 12px;
+    font-size: 0.75rem;
     font-weight: 600;
     cursor: pointer;
     transition: opacity var(--transition-fast);

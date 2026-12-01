@@ -67,9 +67,6 @@
     max-width: 1440px;
     margin: 0 auto;
     flex: 1 1 0;
-    min-height: 0;
-    height: 100%;
-    overflow: hidden;
     display: flex;
     flex-direction: column;
     gap: var(--page-heading-gap, 14px);
@@ -99,7 +96,7 @@
     border: 1px solid var(--border-subtle);
     background: var(--bg-card);
     color: var(--text-secondary);
-    font-size: 11.5px;
+    font-size: 0.71875rem;
     font-weight: 600;
     font-variant-numeric: tabular-nums;
   }
@@ -111,7 +108,7 @@
     min-height: 28px;
     padding: 0 10px;
     white-space: nowrap;
-    font-size: 12px;
+    font-size: 0.75rem;
     font-weight: 500;
     color: var(--text-secondary);
     background: var(--bg-card);
@@ -160,7 +157,7 @@
     display: inline-flex;
     align-items: center;
     gap: 5px;
-    font-size: 11px;
+    font-size: 0.6875rem;
     font-weight: 500;
     color: var(--text-secondary);
     white-space: nowrap;
@@ -173,7 +170,7 @@
   }
 
   .message {
-    font-size: 11.5px;
+    font-size: 0.71875rem;
     padding: 8px 14px;
     border-radius: var(--radius-sm);
     margin: 0;

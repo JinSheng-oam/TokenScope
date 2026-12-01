@@ -220,7 +220,7 @@
     border: 1px solid var(--border-subtle);
     border-radius: var(--radius-sm);
     background: var(--bg-secondary);
-    font-size: 11.5px;
+    font-size: 0.71875rem;
   }
 
   .hm-settings-row {
@@ -249,7 +249,7 @@
     border-radius: var(--radius-xs);
     background: var(--bg-card);
     color: var(--text-primary);
-    font-size: 11px;
+    font-size: 0.6875rem;
     font-family: var(--font-mono);
   }
 
@@ -265,7 +265,7 @@
     border-radius: var(--radius-xs);
     background: var(--bg-card);
     color: var(--text-secondary);
-    font-size: 11px;
+    font-size: 0.6875rem;
     cursor: pointer;
     transition: border-color var(--transition-fast), color var(--transition-fast);
   }
@@ -291,7 +291,7 @@
     border-radius: var(--radius-xs);
     background: var(--bg-card);
     color: var(--text-muted);
-    font-size: 11px;
+    font-size: 0.6875rem;
   }
 
   .hm-threshold-field input {
@@ -300,7 +300,7 @@
     outline: 0;
     background: transparent;
     color: var(--text-primary);
-    font-size: 11.5px;
+    font-size: 0.71875rem;
     font-family: var(--font-mono);
     text-align: right;
   }

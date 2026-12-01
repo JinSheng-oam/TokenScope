@@ -19,16 +19,16 @@
 
 .summary-pill-card span {
   display: block;
-  font-size: 11.5px;
+  font-size: 0.71875rem;
   color: var(--text-muted);
 }
 
 .summary-pill-card strong {
   display: block;
   margin-top: 6px;
-  font-family: var(--font-sans);
+  font-family: var(--font-ui);
   font-variant-numeric: tabular-nums;
-  font-size: 20px;
+  font-size: 1.25rem;
   font-weight: 700;
   letter-spacing: -0.025em;
   line-height: 1.2;
@@ -107,7 +107,7 @@
 
 .device-name-block strong {
   display: block;
-  font-size: 13px;
+  font-size: 0.8125rem;
   font-weight: 600;
   color: var(--text-primary);
   overflow: hidden;
@@ -154,7 +154,7 @@
   min-width: 0;
   height: 26px;
   padding: 0 8px;
-  font-size: 12.5px;
+  font-size: 0.78125rem;
   font-weight: 600;
   color: var(--text-primary);
   background: var(--bg-secondary);
@@ -167,7 +167,7 @@
 .device-rename-cancel {
   height: 26px;
   padding: 0 8px;
-  font-size: 11.5px;
+  font-size: 0.71875rem;
   font-weight: 600;
   border-radius: var(--radius-xs);
   cursor: pointer;
@@ -189,13 +189,13 @@
 .device-rename-error {
   display: block;
   margin-top: 3px;
-  font-size: 11px;
+  font-size: 0.6875rem;
   color: var(--text-danger);
 }
 
 .device-name-block small {
   display: block;
-  font-size: 11px;
+  font-size: 0.6875rem;
   font-family: var(--font-mono);
   color: var(--text-muted);
   overflow: hidden;
@@ -212,7 +212,7 @@
 }
 
 .device-rank-heading {
-  font-size: 12px;
+  font-size: 0.75rem;
   margin-top: 0;
   margin-bottom: 10px;
   color: var(--text-secondary);
@@ -246,11 +246,11 @@
   display: flex;
   align-items: center;
   justify-content: space-between;
-  font-size: 12px;
+  font-size: 0.75rem;
 }
 
 .device-token-total strong {
-  font-size: 14.5px;
+  font-size: 0.90625rem;
   font-weight: 700;
   color: var(--text-primary);
 }
@@ -266,7 +266,7 @@
 .summary-foot {
   display: block;
   margin-top: 4px;
-  font-size: 11px;
+  font-size: 0.6875rem;
   color: var(--text-muted);
 }
 
@@ -282,7 +282,7 @@
   background-color: var(--bg-secondary);
   border: 1px solid var(--border-subtle);
   color: var(--text-muted);
-  font-size: 12px;
+  font-size: 0.75rem;
   line-height: 1.5;
 }
 
@@ -310,7 +310,7 @@
   gap: 6px;
   min-height: 28px;
   padding: 3px 11px;
-  font-size: 12px;
+  font-size: 0.75rem;
   font-weight: 500;
   border: 1px solid transparent;
   outline: none;
@@ -349,7 +349,7 @@
 }
 
 .provider-badge {
-  font-size: 10px;
+  font-size: 0.625rem;
   padding: 1px 5px;
   border-radius: 4px;
   background-color: var(--border-subtle);
@@ -388,14 +388,14 @@
 
 .sync-intro-text strong {
   display: block;
-  font-size: 12.5px;
+  font-size: 0.78125rem;
   color: var(--text-primary);
   margin-bottom: 4px;
 }
 
 .field-hint {
   display: block;
-  font-size: 11px;
+  font-size: 0.6875rem;
   color: var(--text-muted);
   margin-top: 4px;
 }
@@ -476,7 +476,7 @@
 
 .disconnect-confirm-group .confirm-tip {
 
-  font-size: 11.5px;
+  font-size: 0.71875rem;
 
   color: var(--color-danger);
 
@@ -584,7 +584,7 @@
 
 .preset-label {
 
-  font-size: 11px;
+  font-size: 0.6875rem;
 
   color: var(--text-muted);
 
@@ -602,7 +602,7 @@
 
   padding: 2px 8px;
 
-  font-size: 11px;
+  font-size: 0.6875rem;
 
   color: var(--text-secondary);
 
@@ -638,7 +638,7 @@
 
   border: 1px solid var(--brand-border);
 
-  font-size: 11px;
+  font-size: 0.6875rem;
 
   color: var(--brand-text);
 
@@ -708,7 +708,7 @@
 
   margin: 0 0 6px 0;
 
-  font-size: 13px;
+  font-size: 0.8125rem;
 
   font-weight: 600;
 
@@ -722,7 +722,7 @@
 
   margin: 0;
 
-  font-size: 11.5px;
+  font-size: 0.71875rem;
 
   color: var(--text-secondary);
 
@@ -772,7 +772,7 @@
   gap: 4px;
   padding: 1px 7px;
   border-radius: 999px;
-  font-size: 10.5px;
+  font-size: 0.65625rem;
   font-weight: 600;
   color: var(--color-exact);
   background-color: var(--color-exact-bg);
@@ -807,7 +807,7 @@
   gap: 3px;
   padding: 2px 6px;
   border-radius: 4px;
-  font-size: 10.5px;
+  font-size: 0.65625rem;
   font-weight: 600;
   color: var(--color-exact);
   background-color: var(--color-exact-bg);
@@ -831,7 +831,7 @@
   display: inline-flex;
   align-items: center;
   gap: 6px;
-  font-size: 11.5px;
+  font-size: 0.71875rem;
   color: var(--text-secondary);
   padding: 4px 10px;
   border-radius: 999px;

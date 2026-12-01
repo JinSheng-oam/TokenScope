@@ -139,7 +139,7 @@
     border-bottom: 1px solid var(--border-subtle);
     background: var(--brand-subtle);
     color: var(--brand-strong);
-    font-size: 11.5px;
+    font-size: 0.71875rem;
   }
 
   .update-actions {
@@ -155,7 +155,7 @@
     display: flex;
     flex-direction: column;
     gap: 6px;
-    font-size: 12px;
+    font-size: 0.75rem;
   }
 
   .adopt-title {
@@ -177,7 +177,7 @@
     height: 30px;
     padding: 0 8px;
     font: inherit;
-    font-size: 12px;
+    font-size: 0.75rem;
     background: var(--bg-card);
     border: 1px solid var(--border-input);
     border-radius: var(--radius-sm);

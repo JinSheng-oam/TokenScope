@@ -287,7 +287,7 @@
   }
 
   .chart-grid-label {
-    font-size: 11px;
+    font-size: 0.6875rem;
     font-family: var(--font-mono);
     fill: var(--text-muted);
   }
@@ -296,8 +296,8 @@
     display: inline-flex;
     align-items: center;
     gap: 12px;
-    font-family: var(--font-sans);
-    font-size: 11px;
+    font-family: var(--font-ui);
+    font-size: 0.6875rem;
     color: var(--text-secondary);
   }
 

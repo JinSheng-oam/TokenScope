@@ -77,7 +77,7 @@
   }
 
   .reset-widget-group-label {
-    font-size: 10.5px;
+    font-size: 0.65625rem;
     font-weight: 650;
     color: var(--text-muted);
     text-transform: uppercase;
@@ -111,7 +111,7 @@
   }
 
   .reset-widget-name {
-    font-size: 12px;
+    font-size: 0.75rem;
     font-weight: 600;
     color: var(--text-primary);
     overflow: hidden;
@@ -125,7 +125,7 @@
     gap: 8px;
     white-space: nowrap;
     flex-shrink: 0;
-    font-size: 11.5px;
+    font-size: 0.71875rem;
   }
 
   .reset-widget-pct {

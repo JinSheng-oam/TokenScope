@@ -103,12 +103,12 @@
   }
 
   .cost-hero-label {
-    font-size: 11px;
+    font-size: 0.6875rem;
     color: var(--text-muted);
   }
 
   .cost-hero-value {
-    font-size: 22px;
+    font-size: 1.375rem;
     font-weight: 750;
     letter-spacing: -0.02em;
     color: var(--text-primary);

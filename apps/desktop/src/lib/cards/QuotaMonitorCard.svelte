@@ -127,7 +127,7 @@
     align-items: center;
     padding: 1px 7px;
     border-radius: var(--radius-pill);
-    font-size: 10.5px;
+    font-size: 0.65625rem;
     font-weight: 600;
     white-space: nowrap;
   }
@@ -243,7 +243,7 @@
 
   .quota-widget-name {
     color: var(--text-primary);
-    font-size: 12px;
+    font-size: 0.75rem;
     font-weight: 600;
     overflow: hidden;
     text-overflow: ellipsis;
@@ -252,7 +252,7 @@
   }
 
   .quota-widget-val {
-    font-size: 13px;
+    font-size: 0.8125rem;
     font-weight: 700;
     white-space: nowrap;
     flex-shrink: 0;
@@ -272,7 +272,7 @@
 
   .quota-widget-val.status-unknown {
     color: var(--text-muted);
-    font-size: 11.5px;
+    font-size: 0.71875rem;
   }
 
   .quota-track {
@@ -318,7 +318,7 @@
     align-items: center;
     gap: 8px;
     color: var(--text-muted);
-    font-size: 10.5px;
+    font-size: 0.65625rem;
   }
 
   .quota-widget-status {

@@ -124,4 +124,34 @@ describe('settings controller', () => {
     settings.setTheme('system');
     expect(api.setThemePreference).toHaveBeenCalledWith('system');
   });
+
+  it('restores valid typography and applies changes immediately', () => {
+    let preference = '{"font":"unknown","scale":200}';
+    const root = { dataset: { uiFont: '' }, style: { fontSize: '' }, setAttribute: vi.fn() };
+    const localStorage = {
+      getItem: () => preference,
+      setItem: (key: string, value: string) => {
+        if (key === 'tokenscope.typography') preference = value;
+      },
+    };
+    vi.stubGlobal('localStorage', localStorage);
+    vi.stubGlobal('window', { localStorage });
+    vi.stubGlobal('document', { documentElement: root });
+    const runtime = {
+      api: { getAutostartEnabled: vi.fn(), setAutostartEnabled: vi.fn() },
+      initialTheme: () => 'dark' as const,
+      initThemeListener: () => () => {},
+    };
+    const settings = createSettingsController(() => false, runtime);
+    settings.mount();
+    expect(root.style.fontSize).toBe('100%');
+    expect(root.dataset.uiFont).toBe('default');
+
+    settings.setTypography({ font: 'yahei', scale: 130 });
+    expect(root.style.fontSize).toBe('130%');
+    expect(root.dataset.uiFont).toBe('yahei');
+
+    const reopened = createSettingsController(() => false, runtime);
+    expect(state(reopened).typography).toEqual({ font: 'yahei', scale: 130 });
+  });
 });

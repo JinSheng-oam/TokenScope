@@ -361,7 +361,9 @@
     box-shadow: var(--shadow-lg, 0 14px 34px -4px rgba(0, 0, 0, 0.2), 0 8px 14px -6px rgba(0, 0, 0, 0.12));
     animation: pickerSlide 0.16s cubic-bezier(0.16, 1, 0.3, 1);
     user-select: none;
-    overflow: hidden;
+    width: min(448px, calc(100vw - 106px));
+    max-height: 75vh;
+    overflow: auto;
   }
 
   @keyframes pickerSlide {
@@ -377,7 +379,7 @@
 
   .picker-inner {
     display: flex;
-    width: 448px;
+    width: 100%;
   }
 
   /* Presets Sidebar */
@@ -393,7 +395,7 @@
   }
 
   .presets-title {
-    font-size: 11px;
+    font-size: 0.6875rem;
     font-weight: 600;
     color: var(--text-muted);
     padding: 0 6px;
@@ -413,7 +415,7 @@
     border: 1px solid transparent;
     border-radius: var(--radius-xs);
     font: inherit;
-    font-size: 11.5px;
+    font-size: 0.71875rem;
     color: var(--text-secondary);
     text-align: left;
     white-space: nowrap;
@@ -451,7 +453,7 @@
   }
 
   .month-title {
-    font-size: 13px;
+    font-size: 0.8125rem;
     font-weight: 600;
     color: var(--text-primary);
   }
@@ -485,7 +487,7 @@
     display: grid;
     grid-template-columns: repeat(7, 1fr);
     text-align: center;
-    font-size: 11px;
+    font-size: 0.6875rem;
     font-weight: 600;
     color: var(--text-muted);
     padding: 4px 0;
@@ -506,7 +508,7 @@
     border: none;
     cursor: pointer;
     font: inherit;
-    font-size: 12px;
+    font-size: 0.75rem;
     font-variant-numeric: tabular-nums;
     color: var(--text-primary);
     position: relative;
@@ -597,6 +599,7 @@
   .picker-footer {
     display: flex;
     align-items: center;
+    flex-wrap: wrap;
     justify-content: space-between;
     gap: 8px;
     padding-top: 10px;
@@ -617,7 +620,7 @@
     padding: 0 4px;
     font: inherit;
     font-family: var(--font-mono);
-    font-size: 11px;
+    font-size: 0.6875rem;
     text-align: center;
     background-color: var(--bg-input);
     border: 1px solid var(--border-input);
@@ -631,7 +634,7 @@
   }
 
   .range-arrow {
-    font-size: 11px;
+    font-size: 0.6875rem;
     color: var(--text-muted);
     flex-shrink: 0;
   }
@@ -651,7 +654,7 @@
     border-radius: var(--radius-xs);
     color: var(--text-secondary);
     font: inherit;
-    font-size: 11.5px;
+    font-size: 0.71875rem;
     white-space: nowrap;
     flex-shrink: 0;
     cursor: pointer;
@@ -672,7 +675,7 @@
     border-radius: var(--radius-xs);
     color: #fff;
     font: inherit;
-    font-size: 11.5px;
+    font-size: 0.71875rem;
     font-weight: 600;
     white-space: nowrap;
     flex-shrink: 0;

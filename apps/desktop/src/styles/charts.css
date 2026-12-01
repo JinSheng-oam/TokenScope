@@ -34,7 +34,7 @@
 
 .panel-head h2 {
   margin: 0;
-  font-size: 14px;
+  font-size: 0.875rem;
   font-weight: 600;
   line-height: 1.3;
   letter-spacing: -0.01em;
@@ -43,13 +43,13 @@
 
 .panel-head p {
   margin: 2px 0 0;
-  font-size: 11.5px;
+  font-size: 0.71875rem;
   line-height: 1.4;
   color: var(--text-muted);
 }
 
 .panel-tag {
-  font-size: 11px;
+  font-size: 0.6875rem;
   font-weight: 600;
   padding: 2px 8px;
   border-radius: var(--radius-sm);
@@ -87,7 +87,7 @@ button.panel-tag:hover {
   align-items: center;
   justify-content: space-between;
   gap: 8px;
-  font-size: 12.5px;
+  font-size: 0.78125rem;
 }
 
 .rank-title {
@@ -100,7 +100,7 @@ button.panel-tag:hover {
 }
 
 .rank-num {
-  font-size: 11px;
+  font-size: 0.6875rem;
   font-family: var(--font-mono);
   color: var(--text-muted);
   flex-shrink: 0;
@@ -123,7 +123,7 @@ button.panel-tag:hover {
 .rank-share {
   font-family: var(--font-mono);
   font-variant-numeric: tabular-nums;
-  font-size: 11px;
+  font-size: 0.6875rem;
   color: var(--text-muted);
   min-width: 42px;
   text-align: right;

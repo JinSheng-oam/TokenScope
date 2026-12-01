@@ -107,7 +107,7 @@
               <span class="rank-meta">
                 <span class="rank-value tabular">{formatNumber(item.total_tokens)}</span>
                 {#if item.estimated_cost_microusd != null}
-                  <span class="panel-tag" style="font-size: 10.5px; font-weight: 500;">
+                  <span class="panel-tag" style="font-size: 0.65625rem; font-weight: 500;">
                     {formatCost(item.estimated_cost_microusd, $displayCurrency)}
                   </span>
                 {/if}
@@ -286,7 +286,7 @@
 
   .models-rank-foot {
     margin-top: 4px;
-    font-size: 11px;
+    font-size: 0.6875rem;
   }
 
   .models-activity-table th {

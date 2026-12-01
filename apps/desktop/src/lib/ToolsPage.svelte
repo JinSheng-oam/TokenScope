@@ -44,7 +44,7 @@
                 <div style="display: flex; align-items: baseline; gap: 6px;">
                   <strong>{tool.label}</strong>
                   {#if tool.key && tool.key.toLowerCase() !== tool.label.toLowerCase()}
-                    <code style="font-size: 11px; color: var(--text-muted);">{tool.key}</code>
+                    <code style="font-size: 0.6875rem; color: var(--text-muted);">{tool.key}</code>
                   {/if}
                 </div>
               </td>
@@ -90,7 +90,7 @@
                 class:partial={source.status === 'partial'}
                 class:degraded={source.status === 'degraded'}
               ></span>
-              <strong style="font-size: 13px; color: var(--text-primary);">{formatToolLabel(source.tool_id)}</strong>
+              <strong style="font-size: 0.8125rem; color: var(--text-primary);">{formatToolLabel(source.tool_id)}</strong>
             </div>
             <span
               class="precision-chip"
@@ -102,7 +102,7 @@
             </span>
           </div>
 
-          <div style="display: flex; flex-direction: column; gap: 4px; font-size: 11.5px; color: var(--text-secondary); margin-top: 4px;">
+          <div style="display: flex; flex-direction: column; gap: 4px; font-size: 0.71875rem; color: var(--text-secondary); margin-top: 4px;">
             <div style="display: flex; justify-content: space-between;">
               <span style="color: var(--text-muted);">最近扫描</span>
               <span>{relativeTime(source.last_scan_ms)}</span>

@@ -26,8 +26,14 @@
     busy = true; error = ''; inspection = null;
     try {
       inspection = await invoke<Inspection>('inspect_skill_source', { input: sourceInput });
-      candidatePath = inspection.candidates[0].path;
-      skillName = inspection.candidates[0].name;
+      const first = inspection.candidates[0];
+      if (!first) {
+        inspection = null;
+        error = '此来源中没有可安装的 Skill。';
+        return;
+      }
+      candidatePath = first.path;
+      skillName = first.name;
     } catch (e) { error = String(e); }
     finally { busy = false; }
   }
@@ -97,7 +103,7 @@
     gap: 10px;
     max-width: 520px;
     padding: 20px;
-    font-size: 12px;
+    font-size: 0.75rem;
     color: var(--text-secondary);
   }
 
@@ -106,10 +112,11 @@
   }
 
   .create-form input {
-    height: 32px;
+    min-height: 2rem;
+    min-width: 0;
     padding: 0 10px;
     font: inherit;
-    font-size: 12px;
+    font-size: 0.75rem;
     color: var(--text-primary);
     background: var(--bg-input);
     border: 1px solid var(--border-input);
@@ -124,20 +131,22 @@
   .form-btn-row {
     display: flex;
     align-items: center;
+    flex-wrap: wrap;
     gap: 8px;
     margin-top: 6px;
   }
 
   .source-hint {
-    font-size: 11px;
+    font-size: 0.6875rem;
     color: var(--text-muted);
     line-height: 1.5;
     margin: 4px 0;
+    overflow-wrap: anywhere;
   }
 
   details {
     color: var(--text-secondary);
-    font-size: 11.5px;
+    font-size: 0.71875rem;
   }
 
   summary {
@@ -149,7 +158,8 @@
     max-height: 220px;
     overflow: auto;
     white-space: pre-wrap;
-    font: 11px/1.5 var(--font-mono, monospace);
+    overflow-wrap: anywhere;
+    font: 0.6875rem/1.5 var(--font-mono, monospace);
     background: var(--bg-secondary);
     padding: 8px;
     border-radius: var(--radius-xs);

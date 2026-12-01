@@ -275,7 +275,7 @@
       <h2>远端设备用量</h2>
     </div>
     <div style="display: flex; align-items: center; gap: 8px; min-width: 220px;">
-      <span style="font-size: 11px; color: var(--text-secondary); white-space: nowrap;">选择设备：</span>
+      <span style="font-size: 0.6875rem; color: var(--text-secondary); white-space: nowrap;">选择设备：</span>
       <div style="flex: 1; min-width: 0;">
         <CustomSelect
           value={remoteSelectedDevice}

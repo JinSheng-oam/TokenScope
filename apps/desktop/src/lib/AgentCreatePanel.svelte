@@ -108,7 +108,7 @@
     gap: 10px;
     max-width: 520px;
     padding: 20px;
-    font-size: 12px;
+    font-size: 0.75rem;
     color: var(--text-secondary);
   }
 
@@ -138,7 +138,7 @@
     height: 32px;
     padding: 0 10px;
     font: inherit;
-    font-size: 12px;
+    font-size: 0.75rem;
     color: var(--text-primary);
     background: var(--bg-input);
     border: 1px solid var(--border-input);
@@ -158,7 +158,7 @@
   }
 
   .source-hint {
-    font-size: 11px;
+    font-size: 0.6875rem;
     color: var(--text-muted);
     line-height: 1.5;
     margin: 4px 0;

@@ -836,7 +836,7 @@
     min-width: 0;
   }
   .mcp-title-block strong {
-    font-size: 13.5px;
+    font-size: 0.84375rem;
     color: var(--text-primary);
   }
   .mcp-count-pill {
@@ -844,13 +844,13 @@
     border-radius: var(--radius-pill);
     background: var(--bg-secondary);
     border: 1px solid var(--border-subtle);
-    font-size: 11px;
+    font-size: 0.6875rem;
     font-weight: 500;
     color: var(--text-secondary);
   }
   .mcp-path {
     margin: 2px 0 0;
-    font-size: 11px;
+    font-size: 0.6875rem;
     color: var(--text-muted);
     overflow-wrap: anywhere;
   }
@@ -865,7 +865,7 @@
     height: 24px;
     padding: 0 9px;
     border-radius: calc(var(--radius-sm) - 2px);
-    font-size: 11.5px;
+    font-size: 0.71875rem;
     font-weight: 500;
     color: var(--text-secondary);
     transition: all var(--transition-fast);
@@ -881,7 +881,7 @@
     gap: 5px;
     height: 28px;
     padding: 0 10px;
-    font-size: 12px;
+    font-size: 0.75rem;
   }
   .btn-icon {
     width: 13px;
@@ -920,7 +920,7 @@
     border-color: var(--color-danger-border);
   }
   .btn-link {
-    font-size: 11.5px;
+    font-size: 0.71875rem;
     font-weight: 500;
     color: var(--brand-text, var(--brand-primary));
     padding: 2px 4px;
@@ -933,13 +933,13 @@
     margin: 0;
     overflow-wrap: anywhere;
     color: var(--text-secondary);
-    font-size: 12px;
+    font-size: 0.75rem;
   }
   .mcp-error,
   .mcp-notice {
     padding: 8px 12px;
     border-radius: var(--radius-sm);
-    font-size: 12px;
+    font-size: 0.75rem;
   }
   .mcp-error {
     color: var(--color-danger);
@@ -959,7 +959,7 @@
     background: var(--bg-input);
     color: var(--text-primary);
     font: inherit;
-    font-size: 12px;
+    font-size: 0.75rem;
   }
   .mcp-form {
     display: grid;
@@ -970,7 +970,7 @@
     background: var(--bg-canvas);
   }
   .mcp-form-header strong {
-    font-size: 13px;
+    font-size: 0.8125rem;
     color: var(--text-primary);
   }
   .mcp-form-grid {
@@ -985,7 +985,7 @@
   }
   label,
   .mcp-field-label {
-    font-size: 12px;
+    font-size: 0.75rem;
     font-weight: 500;
     color: var(--text-secondary);
   }
@@ -998,7 +998,7 @@
     border-radius: var(--radius-sm);
     background: var(--bg-input);
     color: var(--text-primary);
-    font-size: 12px;
+    font-size: 0.75rem;
     transition: border-color var(--transition-fast), box-shadow var(--transition-fast);
   }
   .mcp-field input:focus,
@@ -1019,7 +1019,7 @@
     border-radius: var(--radius-sm);
     background: var(--bg-input);
     color: var(--text-secondary);
-    font-size: 12px;
+    font-size: 0.75rem;
     font-weight: 500;
     transition: all var(--transition-fast);
   }
@@ -1039,7 +1039,7 @@
     border: 1px solid var(--border-subtle);
     background: var(--bg-secondary);
     color: var(--text-secondary);
-    font: 11px var(--font-mono);
+    font: 0.6875rem var(--font-mono);
   }
   .mcp-preset-chip:hover {
     border-color: var(--brand-border);
@@ -1176,13 +1176,13 @@
     background: var(--color-exact);
   }
   .mcp-server-name {
-    font-size: 13px;
+    font-size: 0.8125rem;
     color: var(--text-primary);
   }
   .mcp-badge {
     padding: 1px 6px;
     border-radius: var(--radius-xs);
-    font-size: 10.5px;
+    font-size: 0.65625rem;
     font-weight: 600;
     color: var(--brand-text, var(--brand-primary));
     background: var(--brand-subtle);
@@ -1201,7 +1201,7 @@
     border-color: var(--border-subtle);
   }
   .mcp-server-summary {
-    font-size: 11.5px;
+    font-size: 0.71875rem;
     color: var(--text-muted);
     white-space: nowrap;
     overflow: hidden;
@@ -1252,7 +1252,7 @@
     border-radius: var(--radius-sm);
     background: var(--bg-input);
     color: var(--text-primary);
-    font: 12px/1.55 var(--font-mono);
+    font: 0.75rem/1.55 var(--font-mono);
     transition: border-color var(--transition-fast), box-shadow var(--transition-fast), background-color var(--transition-fast);
   }
   @media (max-width: 780px) {

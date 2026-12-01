@@ -40,7 +40,7 @@
 
 .brand-title {
   font-weight: 700;
-  font-size: 14.5px;
+  font-size: 0.90625rem;
   letter-spacing: -0.03em;
   line-height: 1.15;
   color: var(--text-primary);
@@ -93,7 +93,7 @@
   padding: 0 10px;
   border-radius: var(--radius-sm);
   color: var(--text-secondary);
-  font-size: 12.5px;
+  font-size: 0.78125rem;
   font-weight: 500;
   border: 1px solid transparent;
   outline: none;
@@ -146,7 +146,7 @@
   margin-left: auto;
   padding: 1px 6px;
   border-radius: var(--radius-pill);
-  font-size: 11px;
+  font-size: 0.6875rem;
   font-weight: 600;
   font-variant-numeric: tabular-nums;
   background-color: var(--brand-strong);
@@ -182,7 +182,7 @@
   align-items: center;
   gap: 7px;
   padding: 0 6px;
-  font-size: 11px;
+  font-size: 0.6875rem;
   color: var(--text-secondary);
   white-space: nowrap;
 }

@@ -268,7 +268,7 @@
   }
 
   .row-name {
-    font-size: 12.5px;
+    font-size: 0.78125rem;
     font-weight: 650;
     color: var(--text-primary);
     overflow: hidden;
@@ -284,7 +284,7 @@
     background: var(--color-exact-bg);
     color: var(--color-exact);
     font: inherit;
-    font-size: 9.5px;
+    font-size: 0.59375rem;
     font-weight: 600;
     cursor: pointer;
     flex-shrink: 0;
@@ -301,7 +301,7 @@
   .row-state {
     padding: 1px 6px;
     border-radius: 999px;
-    font-size: 10px;
+    font-size: 0.625rem;
     font-weight: 600;
     white-space: nowrap;
     flex-shrink: 0;
@@ -338,7 +338,7 @@
   }
 
   .row-brief-text {
-    font-size: 12px;
+    font-size: 0.75rem;
     color: var(--text-secondary);
     overflow: hidden;
     text-overflow: ellipsis;
@@ -395,14 +395,14 @@
   }
 
   .row-source {
-    font-size: 11px;
+    font-size: 0.6875rem;
     color: var(--text-muted);
     min-width: 48px;
     text-align: right;
   }
 
   .row-group {
-    font-size: 11px;
+    font-size: 0.6875rem;
     color: var(--color-estimated);
     font-weight: 500;
     max-width: 110px;
@@ -480,7 +480,7 @@
   .builtin-tag {
     padding: 1px 6px;
     border-radius: 999px;
-    font-size: 10px;
+    font-size: 0.625rem;
     color: var(--text-muted);
     background: var(--bg-secondary);
     border: 1px solid var(--border-subtle);

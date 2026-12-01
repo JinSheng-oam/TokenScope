@@ -19,7 +19,7 @@
   background: var(--bg-secondary);
   border: 1px solid var(--border-subtle);
   color: var(--text-primary);
-  font-size: 12.5px;
+  font-size: 0.78125rem;
   font-weight: 550;
   cursor: pointer;
   transition: all var(--transition-fast);
@@ -68,7 +68,7 @@
   display: inline-flex;
   align-items: center;
   gap: 5px;
-  font-size: 12px;
+  font-size: 0.75rem;
   font-weight: 600;
   color: var(--brand-primary);
   background: rgba(94, 106, 210, 0.16);
@@ -82,7 +82,7 @@
 }
 
 .edit-banner-desc {
-  font-size: 12px;
+  font-size: 0.75rem;
   color: var(--text-secondary);
 }
 
@@ -97,7 +97,7 @@
   display: inline-flex;
   align-items: center;
   gap: 6px;
-  font-size: 12px;
+  font-size: 0.75rem;
   color: var(--text-secondary);
 }
 
@@ -110,7 +110,7 @@
   background: var(--bg-card);
   border: 1px solid var(--border-strong);
   color: var(--text-primary);
-  font-size: 12px;
+  font-size: 0.75rem;
   font-weight: 500;
   cursor: pointer;
   transition: all var(--transition-fast);
@@ -136,7 +136,7 @@
   background: var(--brand-primary);
   border: 1px solid var(--brand-primary);
   color: #fff;
-  font-size: 12px;
+  font-size: 0.75rem;
   font-weight: 600;
   cursor: pointer;
   transition: all var(--transition-fast);
@@ -161,6 +161,7 @@
   flex-direction: column;
   gap: 0;
   width: 100%;
+  container: overview-layout / inline-size;
 }
 
 .page-content.overview-page .overview-grid:not(.is-editing) .metric-card {
@@ -171,7 +172,7 @@
 
 .page-content.overview-page .overview-grid:not(.is-editing) .metric-val {
   margin: 2px 0 3px;
-  font-size: clamp(19px, 1.8vw, 22px);
+  font-size: clamp(1.1875rem, 1.8vw, 1.375rem);
 }
 
 .page-content.overview-page .overview-grid:not(.is-editing) .metric-split-bar {
@@ -307,7 +308,7 @@
   background: var(--bg-card);
   border: 1px solid var(--border-subtle);
   color: var(--text-primary);
-  font-size: 11.5px;
+  font-size: 0.71875rem;
   font-weight: 600;
   cursor: grab;
   user-select: none;
@@ -345,7 +346,7 @@
   border: none;
   background: transparent;
   color: var(--text-secondary);
-  font-size: 10.5px;
+  font-size: 0.65625rem;
   font-weight: 550;
   cursor: pointer;
   transition: all var(--transition-fast);
@@ -479,7 +480,7 @@
 }
 
 .small-cost-tag {
-  font-size: 10.5px;
+  font-size: 0.65625rem;
   font-weight: 500;
   padding: 1px 6px;
 }
@@ -490,7 +491,7 @@
   align-items: center;
   padding: 1px 5px;
   border-radius: 4px;
-  font-size: 9.5px;
+  font-size: 0.59375rem;
   font-weight: 650;
   letter-spacing: 0.01em;
   white-space: nowrap;
@@ -508,7 +509,7 @@
 }
 
 .quota-period-tag {
-  font-size: 10px;
+  font-size: 0.625rem;
   color: var(--text-muted);
   background: var(--bg-card);
   border: 1px solid var(--border-subtle);
@@ -536,7 +537,7 @@
 }
 
 .mini-kpi-label {
-  font-size: 10.5px;
+  font-size: 0.65625rem;
   color: var(--text-muted);
   white-space: nowrap;
   overflow: hidden;
@@ -544,7 +545,7 @@
 }
 
 .mini-kpi-val {
-  font-size: 14px;
+  font-size: 0.875rem;
   font-weight: 700;
   color: var(--text-primary);
   white-space: nowrap;
@@ -610,14 +611,14 @@
 
 .card-dialog-title-group h2 {
   margin: 0;
-  font-size: 16px;
+  font-size: 1rem;
   font-weight: 700;
   color: var(--text-primary);
 }
 
 .card-dialog-title-group p {
   margin: 2px 0 0;
-  font-size: 12px;
+  font-size: 0.75rem;
   color: var(--text-secondary);
 }
 
@@ -691,14 +692,14 @@
 
 .card-catalog-info h3 {
   margin: 0;
-  font-size: 13px;
+  font-size: 0.8125rem;
   font-weight: 600;
   color: var(--text-primary);
 }
 
 .card-catalog-info p {
   margin: 2px 0 0;
-  font-size: 11.5px;
+  font-size: 0.71875rem;
   color: var(--text-secondary);
   line-height: 1.35;
 }
@@ -711,7 +712,7 @@
   border-radius: var(--radius-pill);
   background: var(--color-exact-bg);
   color: var(--color-exact);
-  font-size: 11.5px;
+  font-size: 0.71875rem;
   font-weight: 550;
   white-space: nowrap;
 }
@@ -730,7 +731,7 @@
   background: var(--brand-primary);
   border: 1px solid var(--brand-primary);
   color: #fff;
-  font-size: 12px;
+  font-size: 0.75rem;
   font-weight: 600;
   cursor: pointer;
   white-space: nowrap;
@@ -760,7 +761,7 @@
   background: var(--bg-secondary);
   border: 1px solid var(--border-strong);
   color: var(--text-primary);
-  font-size: 12.5px;
+  font-size: 0.78125rem;
   font-weight: 550;
   cursor: pointer;
   transition: all var(--transition-fast);
@@ -772,13 +773,18 @@
 }
 
 /* Responsive grid adjustments */
-@media (max-width: 1080px) {
-  .overview-card-wrapper.col-span-4 {
+@container overview-layout (max-width: 54rem) {
+  .overview-card-wrapper.col-span-4,
+  .overview-card-wrapper.col-span-8 {
     grid-column: span 6;
+  }
+
+  .overview-grid .metric-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
   }
 }
 
-@media (max-width: 960px) {
+@container overview-layout (max-width: 44rem) {
   .overview-grid {
     grid-template-columns: 1fr;
   }

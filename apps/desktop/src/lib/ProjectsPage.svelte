@@ -354,11 +354,9 @@
 
   .project-matrix-panel {
     flex: 1 1 0;
-    min-height: 0;
     padding: 12px 16px;
     display: flex;
     flex-direction: column;
-    overflow: hidden;
   }
 
   .project-matrix-panel .panel-head {
@@ -368,9 +366,8 @@
 
   .project-matrix-panel :global(.table-wrap) {
     flex: 1 1 0;
-    min-height: 0;
+    min-height: 8rem;
     overflow: auto;
-    overscroll-behavior: contain;
   }
 
   .project-matrix-panel :global(.project-table thead th) {

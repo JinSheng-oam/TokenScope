@@ -545,14 +545,14 @@
 
   h2 {
     margin: 0;
-    font-size: 15px;
+    font-size: 0.9375rem;
     font-weight: 600;
     letter-spacing: -0.01em;
   }
 
   .header-subtitle {
     margin: 0;
-    font-size: 12px;
+    font-size: 0.75rem;
     color: var(--text-secondary);
     display: flex;
     align-items: center;
@@ -564,7 +564,7 @@
 
   .session-id-code {
     font-family: var(--font-mono);
-    font-size: 11px;
+    font-size: 0.6875rem;
     padding: 1px 5px;
     border-radius: var(--radius-xs, 4px);
     background: var(--bg-secondary);
@@ -576,7 +576,7 @@
     display: inline-flex;
     align-items: center;
     gap: 4px;
-    font-size: 11px;
+    font-size: 0.6875rem;
     font-weight: 500;
     padding: 1px 7px;
     border-radius: var(--radius-pill);
@@ -604,7 +604,7 @@
     gap: 8px;
     padding: 7px 10px;
     border-radius: var(--radius-sm);
-    font-size: 12px;
+    font-size: 0.75rem;
     line-height: 1.45;
     border: 1px solid var(--border-subtle);
     background: var(--bg-secondary);
@@ -613,7 +613,7 @@
 
   .banner code {
     font-family: var(--font-mono);
-    font-size: 11px;
+    font-size: 0.6875rem;
   }
 
   .banner-icon {
@@ -659,7 +659,7 @@
     display: inline-flex;
     align-items: center;
     gap: 8px;
-    font-size: 12px;
+    font-size: 0.75rem;
     font-weight: 500;
     color: var(--text-secondary);
   }
@@ -667,11 +667,11 @@
   .part-select {
     min-height: 28px;
     padding: 0 8px;
-    font-size: 12px;
+    font-size: 0.75rem;
   }
 
   .part-hint {
-    font-size: 11.5px;
+    font-size: 0.71875rem;
     color: var(--text-muted);
   }
 
@@ -692,7 +692,7 @@
   }
 
   .confirm-text {
-    font-size: 12px;
+    font-size: 0.75rem;
     font-weight: 500;
     color: var(--color-danger);
   }
@@ -725,7 +725,7 @@
     display: inline-flex;
     align-items: center;
     gap: 8px;
-    font-size: 12px;
+    font-size: 0.75rem;
     font-weight: 500;
     color: var(--text-secondary);
     padding: 4px 2px;
@@ -776,7 +776,7 @@
     gap: 8px;
     padding: 42px 16px;
     color: var(--text-muted);
-    font-size: 12.5px;
+    font-size: 0.78125rem;
   }
 
   .backup-result-card {
@@ -791,13 +791,13 @@
 
   .backup-title {
     margin: 0;
-    font-size: 12px;
+    font-size: 0.75rem;
     color: var(--text-secondary);
   }
 
   .backup-code {
     font-family: var(--font-mono);
-    font-size: 11.5px;
+    font-size: 0.71875rem;
     padding: 8px 10px;
     border-radius: var(--radius-sm);
     background: var(--bg-input);
@@ -843,7 +843,7 @@
   }
 
   .role-badge {
-    font-size: 11px;
+    font-size: 0.6875rem;
     font-weight: 600;
     padding: 1px 7px;
     border-radius: var(--radius-xs, 4px);
@@ -863,7 +863,7 @@
   }
 
   .line-meta {
-    font-size: 11px;
+    font-size: 0.6875rem;
     color: var(--text-muted);
     font-family: var(--font-mono);
   }
@@ -876,7 +876,7 @@
 
   .message-text {
     margin: 7px 0 0;
-    font-size: 12.5px;
+    font-size: 0.78125rem;
     line-height: 1.55;
     white-space: pre-wrap;
     overflow-wrap: anywhere;
@@ -896,8 +896,8 @@
     display: block;
     width: 100%;
     box-sizing: border-box;
-    font-family: var(--font-sans);
-    font-size: 12.5px;
+    font-family: var(--font-ui);
+    font-size: 0.78125rem;
     line-height: 1.55;
     color: var(--text-primary);
     background: var(--bg-input);
@@ -922,7 +922,7 @@
   }
 
   .editor-shortcut-hint {
-    font-size: 11px;
+    font-size: 0.6875rem;
     color: var(--text-muted);
   }
 
@@ -946,7 +946,7 @@
   }
 
   .page-counter {
-    font-size: 12px;
+    font-size: 0.75rem;
     color: var(--text-secondary);
     margin-right: 2px;
   }
@@ -962,7 +962,7 @@
     min-height: 26px;
     height: 26px;
     padding: 0 6px;
-    font-size: 11.5px;
+    font-size: 0.71875rem;
     text-align: center;
     appearance: textfield;
     -moz-appearance: textfield;
@@ -975,7 +975,7 @@
   }
 
   .page-total-label {
-    font-size: 11.5px;
+    font-size: 0.71875rem;
     color: var(--text-secondary);
     white-space: nowrap;
   }
@@ -983,7 +983,7 @@
   .btn-compact {
     min-height: 26px;
     padding: 0 9px;
-    font-size: 11.5px;
+    font-size: 0.71875rem;
     gap: 4px;
   }
 

@@ -69,7 +69,7 @@
     outline: none;
     color: var(--text-primary);
     background: transparent;
-    font: 12.5px/1.68 var(--font-mono, 'JetBrains Mono', 'Cascadia Code', Consolas, monospace);
+    font: 0.78125rem/1.68 var(--font-mono, 'JetBrains Mono', 'Cascadia Code', Consolas, monospace);
     tab-size: 2;
     scrollbar-width: thin;
     scrollbar-color: var(--border-strong) transparent;
@@ -89,7 +89,7 @@
     justify-content: space-between;
     padding: 6px 16px;
     border-top: 1px solid var(--border-subtle);
-    font-size: 11px;
+    font-size: 0.6875rem;
     color: var(--text-muted);
     background: var(--bg-card);
   }

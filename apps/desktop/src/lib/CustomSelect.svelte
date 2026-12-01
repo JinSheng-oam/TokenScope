@@ -284,7 +284,7 @@
     width: 100%;
     min-width: 0;
     user-select: none;
-    font-size: 12px;
+    font-size: 0.75rem;
   }
 
   .select-trigger {
@@ -300,7 +300,7 @@
     border-radius: var(--radius-sm);
     color: var(--text-primary);
     font: inherit;
-    font-size: 12px;
+    font-size: 0.75rem;
     cursor: pointer;
     outline: none;
     transition: border-color var(--transition-fast), background-color var(--transition-fast), box-shadow var(--transition-fast);
@@ -342,7 +342,7 @@
 
   .trigger-count {
     color: var(--text-muted);
-    font-size: 11px;
+    font-size: 0.6875rem;
     font-variant-numeric: tabular-nums;
     flex-shrink: 0;
   }
@@ -412,7 +412,7 @@
     border-radius: 4px;
     color: var(--text-secondary);
     font: inherit;
-    font-size: 11.5px;
+    font-size: 0.71875rem;
     line-height: 1.4;
     text-align: left;
     cursor: pointer;
@@ -443,7 +443,7 @@
 
   .option-count,
   .option-subtext {
-    font-size: 10.5px;
+    font-size: 0.65625rem;
     color: var(--text-muted);
     font-variant-numeric: tabular-nums;
     flex-shrink: 0;
@@ -472,7 +472,7 @@
   .empty-option {
     padding: 12px 8px;
     text-align: center;
-    font-size: 11px;
+    font-size: 0.6875rem;
     color: var(--text-muted);
   }
 </style>

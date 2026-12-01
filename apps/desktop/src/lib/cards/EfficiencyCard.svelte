@@ -108,7 +108,7 @@
     display: flex;
     flex-wrap: wrap;
     gap: 6px 14px;
-    font-size: 11px;
+    font-size: 0.6875rem;
     color: var(--text-secondary);
   }
 

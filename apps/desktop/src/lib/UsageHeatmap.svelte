@@ -108,7 +108,7 @@
             </div>
           </div>
         {:else}
-          <div style="font-size: 11px; color: var(--text-muted);">当日无 Token 消耗记录</div>
+          <div style="font-size: 0.6875rem; color: var(--text-muted);">当日无 Token 消耗记录</div>
         {/if}
       </div>
     {/if}
@@ -163,7 +163,7 @@
   .heatmap-months {
     display: grid;
     padding-left: 28px;
-    font-size: 11px;
+    font-size: 0.6875rem;
     font-family: var(--font-mono);
     color: var(--text-muted);
     line-height: 1.2;
@@ -192,7 +192,7 @@
   .heatmap-weekday {
     padding-right: 2px;
     color: var(--text-muted);
-    font-size: 11px;
+    font-size: 0.6875rem;
     line-height: 1;
     text-align: right;
   }
@@ -235,8 +235,8 @@
     display: inline-flex;
     align-items: center;
     gap: 4px;
-    font-family: var(--font-sans);
-    font-size: 11px;
+    font-family: var(--font-ui);
+    font-size: 0.6875rem;
     color: var(--text-muted);
   }
 

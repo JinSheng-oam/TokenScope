@@ -259,7 +259,7 @@
     display: inline-flex;
     align-items: center;
     gap: 5px;
-    font-size: 12.5px;
+    font-size: 0.78125rem;
     font-weight: 600;
     color: var(--brand-strong);
     white-space: nowrap;
@@ -294,7 +294,7 @@
     background: transparent;
     color: var(--text-secondary);
     font: inherit;
-    font-size: 11.5px;
+    font-size: 0.71875rem;
     cursor: pointer;
     white-space: nowrap;
     transition: all var(--transition-fast);
@@ -315,7 +315,7 @@
     display: inline-flex;
     align-items: center;
     gap: 5px;
-    font-size: 11.5px;
+    font-size: 0.71875rem;
     color: var(--text-secondary);
     cursor: pointer;
   }
@@ -331,7 +331,7 @@
     display: inline-flex;
     align-items: center;
     gap: 5px;
-    font-size: 11.5px;
+    font-size: 0.71875rem;
     color: var(--text-secondary);
     white-space: nowrap;
   }
@@ -344,14 +344,14 @@
     background: var(--bg-card);
     color: var(--text-primary);
     font: inherit;
-    font-size: 11.5px;
+    font-size: 0.71875rem;
     cursor: pointer;
   }
 
   .btn-xs {
     height: 26px;
     padding: 0 11px;
-    font-size: 11.5px;
+    font-size: 0.71875rem;
     font-weight: 600;
     white-space: nowrap;
   }
@@ -423,7 +423,7 @@
     justify-content: space-between;
     gap: 10px;
     flex-wrap: wrap;
-    font-size: 11.5px;
+    font-size: 0.71875rem;
     color: var(--text-secondary);
   }
 
@@ -477,7 +477,7 @@
   }
 
   .active-names {
-    font-size: 11px;
+    font-size: 0.6875rem;
     color: var(--text-muted);
     max-width: 380px;
     overflow: hidden;
@@ -502,7 +502,7 @@
     align-items: center;
     justify-content: space-between;
     gap: 10px;
-    font-size: 11.5px;
+    font-size: 0.71875rem;
   }
 
   .failure-info {
@@ -533,7 +533,7 @@
     background: var(--bg-secondary);
     color: var(--text-primary);
     font: inherit;
-    font-size: 10.5px;
+    font-size: 0.65625rem;
     cursor: pointer;
     flex-shrink: 0;
   }

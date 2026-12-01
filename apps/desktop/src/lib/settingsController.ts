@@ -1,6 +1,7 @@
 import { get, writable } from 'svelte/store';
 import { getAutostartEnabled, setAutostartEnabled, setThemePreference } from './api';
 import { applyTheme, getInitialTheme, initThemeListener, type ThemeMode } from './theme';
+import { applyTypography, readTypography, saveTypography, type Typography } from './typography';
 
 const ROLLING_STORAGE_KEY = 'tokenscope.rollingNumbers';
 const REFRESH_INTERVAL_STORAGE_KEY = 'tokenscope.refreshIntervalMs';
@@ -65,6 +66,7 @@ export type SettingsRuntime = {
 
 export type SettingsControllerState = {
   theme: ThemeMode;
+  typography: Typography;
   autostartEnabled: boolean;
   autostartLoaded: boolean;
   autostartBusy: boolean;
@@ -83,6 +85,7 @@ export function createSettingsController(
 ) {
   const state = writable<SettingsControllerState>({
     theme: 'dark',
+    typography: readTypography(),
     autostartEnabled: false,
     autostartLoaded: false,
     autostartBusy: false,
@@ -107,6 +110,10 @@ export function createSettingsController(
     const next = !get(state).rollingNumbersEnabled;
     writeRollingNumbersEnabled(next);
     update({ rollingNumbersEnabled: next });
+  }
+
+  function setTypography(typography: Typography) {
+    if (saveTypography(typography)) update({ typography });
   }
 
   function setRefreshInterval(intervalMs: number) {
@@ -142,6 +149,7 @@ export function createSettingsController(
 
   function mount() {
     setTheme(runtime.initialTheme());
+    applyTypography(get(state).typography);
     update({
       rollingNumbersEnabled: readRollingNumbersEnabled(),
       refreshIntervalMs: readRefreshIntervalMs(),
@@ -153,5 +161,5 @@ export function createSettingsController(
     return unlisten;
   }
 
-  return { state, setTheme, toggleRollingNumbers, setRefreshInterval, toggleAutostart, refreshAutostart, mount };
+  return { state, setTheme, setTypography, toggleRollingNumbers, setRefreshInterval, toggleAutostart, refreshAutostart, mount };
 }

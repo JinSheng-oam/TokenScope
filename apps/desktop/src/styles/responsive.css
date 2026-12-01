@@ -18,7 +18,20 @@
   }
 }
 
-@media (max-width: 860px) {
+@media (max-width: 1000px) {
+  .topbar-actions {
+    position: relative;
+  }
+
+  .custom-range-wrap {
+    position: static;
+  }
+
+  .device-scope-dropdown {
+    left: 0;
+    right: auto;
+  }
+
   .sidebar {
     width: 68px;
     flex-basis: 68px;

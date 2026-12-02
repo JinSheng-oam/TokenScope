@@ -157,9 +157,6 @@
 .session-entry-arrow svg, .session-icon-button svg { width: 17px; height: 17px; }
 .session-history-action svg { width: 14px; height: 14px; }
 .session-activity { font-size: 0.6875rem; white-space: nowrap; }
-.session-action-notice { margin-block: 10px; padding: 8px 12px; font-size: 0.75rem; background: var(--brand-subtle); border: 1px solid var(--brand-border); border-radius: var(--radius-sm); }
-.session-action-notice.success { color: var(--color-exact); background: var(--color-exact-bg); border-color: var(--color-exact-border); }
-.session-action-notice.error { color: var(--color-danger); background: var(--color-danger-bg); border-color: var(--color-danger-border); }
 
 .session-drawer {
   position: fixed;

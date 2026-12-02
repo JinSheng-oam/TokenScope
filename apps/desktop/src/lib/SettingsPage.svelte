@@ -1,4 +1,5 @@
 <script lang="ts">
+  import OperationToast from './OperationToast.svelte';
   import { onDestroy, onMount } from 'svelte';
   import ProjectAbout from './ProjectAbout.svelte';
   import CustomSelect from './CustomSelect.svelte';
@@ -216,24 +217,23 @@
         <span id="autostart-status" class="autostart-status" aria-live="polite">
           {!runtimeAvailable ? '仅桌面端可用' : autostartBusy ? '处理中…' : !autostartLoaded ? '状态未知' : autostartEnabled ? '已开启' : '已关闭'}
         </span>
-        <button
-          type="button"
-          class="autostart-switch"
-          role="switch"
-          aria-label="开机自启动"
-          aria-describedby="autostart-status"
-          aria-checked={autostartEnabled}
-          disabled={autostartBusy || !autostartLoaded || !runtimeAvailable}
-          onclick={() => void onToggleAutostart()}
-        ><span></span></button>
+        {#if autostartError}
+          <button type="button" class="btn-secondary" onclick={() => void onRefreshAutostart()}>重新读取</button>
+        {:else}
+          <button
+            type="button"
+            class="autostart-switch"
+            role="switch"
+            aria-label="开机自启动"
+            aria-describedby="autostart-status"
+            aria-checked={autostartEnabled}
+            disabled={autostartBusy || !autostartLoaded || !runtimeAvailable}
+            onclick={() => void onToggleAutostart()}
+          ><span></span></button>
+        {/if}
       </div>
     </div>
-    {#if autostartError}
-      <div class="autostart-error" role="alert">
-        <span>{autostartError}</span>
-        <button type="button" class="btn-secondary" disabled={autostartBusy} onclick={() => void onRefreshAutostart()}>重新读取</button>
-      </div>
-    {/if}
+    <OperationToast error={autostartError} />
   </section>
 
   <section class="panel-card settings-card settings-section">
@@ -288,9 +288,7 @@
       </button>
     </div>
 
-            {#if diagnosticsError}
-              <p class="diagnostic-error">{diagnosticsError}</p>
-            {/if}
+    <OperationToast error={diagnosticsError} />
 
             {#if diagnostics}
               <div class="diagnostic-summary">
@@ -576,16 +574,6 @@
     opacity: 0.6;
   }
 
-  .autostart-error {
-    display: flex;
-    align-items: center;
-    flex-wrap: wrap;
-    gap: 8px 12px;
-    margin-top: 12px;
-    color: var(--color-danger);
-    font-size: 0.75rem;
-  }
-
   @media (prefers-reduced-motion: reduce) {
     .autostart-switch span { transition: none; }
   }
@@ -615,16 +603,6 @@
     .settings-card {
       padding: 14px;
     }
-  }
-
-  .diagnostic-error {
-    margin: 0 0 10px;
-    padding: 9px 11px;
-    border: 1px solid var(--color-danger-border);
-    border-radius: var(--radius-sm);
-    background: var(--color-danger-bg);
-    color: var(--color-danger);
-    font-size: 0.75rem;
   }
 
   .diagnostic-summary {

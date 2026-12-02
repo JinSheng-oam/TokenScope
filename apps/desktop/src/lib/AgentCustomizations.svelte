@@ -1,4 +1,5 @@
 <script lang="ts">
+  import OperationToast from './OperationToast.svelte';
   import './agentCustomizationBadges.css';
   import { icons } from './icons';
   import AgentAiConfig from './AgentAiConfig.svelte';
@@ -49,8 +50,7 @@
   {#if !runtimeAvailable}
     <div class="empty-box">请在 TokenScope 桌面应用中管理本地技能库。</div>
   {:else}
-    {#if error}<p class="message error" role="alert">{error}</p>{/if}
-    {#if notice}<p class="message success" role="status">{notice}</p>{/if}
+    <OperationToast message={notice} {error} />
     <SkillLibraryView
       {runtimeAvailable}
       {hasAiConfig}
@@ -167,26 +167,6 @@
     width: 12px;
     height: 12px;
     color: var(--color-exact);
-  }
-
-  .message {
-    font-size: 0.71875rem;
-    padding: 8px 14px;
-    border-radius: var(--radius-sm);
-    margin: 0;
-    border: 1px solid var(--border-subtle);
-  }
-
-  .message.error {
-    color: var(--color-danger);
-    background: var(--color-danger-bg);
-    border-color: var(--color-danger-border);
-  }
-
-  .message.success {
-    color: var(--color-exact);
-    background: var(--color-exact-bg);
-    border-color: var(--color-exact-border);
   }
 
   @media (max-width: 820px) {

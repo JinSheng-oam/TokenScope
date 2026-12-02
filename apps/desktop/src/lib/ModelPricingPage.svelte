@@ -1,4 +1,5 @@
 <script lang="ts">
+  import OperationToast from './OperationToast.svelte';
   import { onMount } from 'svelte';
   import { invoke } from '@tauri-apps/api/core';
   import CustomSelect from './CustomSelect.svelte';
@@ -352,9 +353,7 @@
       {/key}
     {/if}
 
-    {#if error}
-      <div class="notice-box" role="alert">{error}</div>
-    {/if}
+    <OperationToast {error} />
 
     {#if visible.length}
       <div class="table-wrap pricing-table-wrap" class:is-refreshing={loading}>

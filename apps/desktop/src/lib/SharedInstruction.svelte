@@ -1,4 +1,5 @@
 <script lang="ts">
+  import OperationToast from './OperationToast.svelte';
   import { onMount, onDestroy } from 'svelte';
   import { invoke } from '@tauri-apps/api/core';
   import { confirmDialog } from './dialogStore';
@@ -370,26 +371,14 @@
       </div>
     {/if}
 
-    {#if busy || view.message || view.results.length > 0}
-      <div class="shared-status-bar" role="status">
-        {#if busy || view.message}
-          <span class="status-main">{busy ? '处理中…' : view.message}</span>
-        {/if}
-        {#if view.results.length > 0}
-          <div class="status-results">
-            {#each view.results as result}
-              <span class="result-chip">{result}</span>
-            {/each}
-          </div>
-        {/if}
-      </div>
-    {/if}
-  {/if}
-
-  {#if error}
-    <p role="alert" class="error-banner">{error}</p>
   {/if}
 </section>
+
+<OperationToast
+  message={busy || !view ? '' : [view.message, ...view.results].filter(Boolean).join('\n')}
+  {error}
+  duration={8000}
+/>
 
 <style>
   .shared {
@@ -919,47 +908,9 @@
     overflow: auto;
   }
 
-  .shared-status-bar {
-    display: flex;
-    align-items: center;
-    justify-content: flex-start;
-    flex-wrap: wrap;
-    gap: 6px 10px;
-    padding: 7px 12px;
-    border-radius: var(--radius-sm);
-    background: var(--bg-secondary);
-    border: 1px solid var(--border-subtle);
-    font-size: 0.71875rem;
-    color: var(--text-secondary);
-  }
-
-  .status-results {
-    display: flex;
-    flex-wrap: wrap;
-    gap: 6px;
-  }
-
-  .result-chip {
-    font-family: var(--font-mono);
-    font-size: 0.65625rem;
-    padding: 1px 6px;
-    border-radius: 4px;
-    background: var(--bg-card);
-    border: 1px solid var(--border-subtle);
-    color: var(--text-primary);
-  }
-
-  .error,
-  .error-banner {
+  .error {
     font-size: 0.71875rem;
     color: var(--color-danger);
-  }
-
-  .error-banner {
-    padding: 8px 12px;
-    border-radius: var(--radius-sm);
-    background: var(--color-danger-bg);
-    border: 1px solid var(--color-danger-border);
   }
 
   .shared.fit-standalone {

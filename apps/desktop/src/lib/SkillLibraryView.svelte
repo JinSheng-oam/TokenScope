@@ -1,4 +1,5 @@
 <script lang="ts">
+  import OperationToast from './OperationToast.svelte';
   import { onDestroy, onMount } from 'svelte';
   import { invoke } from '@tauri-apps/api/core';
   import { icons } from './icons';
@@ -76,14 +77,13 @@
   let busy = false;
   let error = '';
   let notice = '';
-  let noticeTimer: ReturnType<typeof setTimeout> | undefined;
+  let noticeRevision = 0;
   let destroyed = false;
 
   function showNotice(message: string) {
     if (destroyed) return;
-    clearTimeout(noticeTimer);
     notice = message;
-    noticeTimer = setTimeout(() => { notice = ''; }, 4000);
+    noticeRevision += 1;
   }
 
   let viewMode: SkillViewMode = 'grid';
@@ -596,7 +596,6 @@
 
   onDestroy(() => {
     destroyed = true;
-    clearTimeout(noticeTimer);
     refreshGeneration += 1;
     batchController.stop();
   });
@@ -1363,74 +1362,9 @@
   </div>
 {/if}
 
-<div class="skill-feedback" class:failed={Boolean(error) && panelMode === 'none'}>
-  {#if error && panelMode === 'none'}
-    <div class="feedback-message">
-      <p role="alert">{error}</p>
-      <button type="button" aria-label="关闭错误提示" onclick={() => { error = ''; notice = ''; }}>
-        {@html icons.close}
-      </button>
-    </div>
-  {:else}
-    <div role="status" aria-atomic="true">
-      {#if notice}
-        <div class="feedback-message">
-          <span class="feedback-icon" aria-hidden="true">{@html icons.check}</span>
-          <p>{notice}</p>
-        </div>
-      {/if}
-    </div>
-  {/if}
-</div>
+<OperationToast message={notice} error={panelMode === 'none' ? error : ''} revision={noticeRevision} />
 
 <style>
-  .skill-feedback {
-    position: fixed;
-    right: 20px;
-    bottom: 20px;
-    z-index: 100;
-    max-width: min(390px, calc(100vw - 40px));
-    pointer-events: none;
-  }
-
-  .feedback-message {
-    display: flex;
-    align-items: flex-start;
-    gap: 8px;
-    padding: 10px 12px;
-    border: 1px solid var(--color-exact-border);
-    border-radius: var(--radius-md);
-    background: var(--bg-card);
-    box-shadow: var(--shadow-elevated);
-    color: var(--text-primary);
-    font-size: 0.75rem;
-  }
-
-  .failed .feedback-message {
-    border-color: var(--color-danger-border);
-    color: var(--color-danger);
-  }
-
-  .feedback-message p {
-    margin: 0;
-    overflow-wrap: anywhere;
-  }
-
-  .feedback-icon,
-  .feedback-message button {
-    display: inline-flex;
-    flex-shrink: 0;
-    width: 18px;
-    height: 18px;
-  }
-
-  .feedback-icon {
-    color: var(--color-exact);
-  }
-
-  .feedback-message button {
-    pointer-events: auto;
-  }
   .library-shell {
     flex: 1 1 0;
     display: flex;

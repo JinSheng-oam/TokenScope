@@ -1,4 +1,5 @@
 <script lang="ts">
+  import OperationToast from './OperationToast.svelte';
   import { onMount } from 'svelte';
   import { getVersion } from '@tauri-apps/api/app';
   import { invoke } from '@tauri-apps/api/core';
@@ -79,7 +80,7 @@
     </span>
     <a href={repository + '/releases'} target="_blank" rel="noopener noreferrer" onclick={(event) => openPage(event, true)}>查看发布页 ↗</a>
   </div>
-  {#if linkError}<p role="alert" class="failed">{linkError}</p>{/if}
+  <OperationToast error={linkError} />
 </section>
 
 <style>

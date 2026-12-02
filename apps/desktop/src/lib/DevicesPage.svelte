@@ -1,4 +1,5 @@
 <script lang="ts">
+  import OperationToast from './OperationToast.svelte';
   import { adaptiveFitRow, adaptiveFitText } from './adaptiveFit';
   import { buildTokenCandidates } from './adaptiveFormat';
   import CustomSelect from './CustomSelect.svelte';
@@ -563,18 +564,7 @@
         </div>
       </div>
 
-      {#if webdavError}
-        <div class="session-action-notice error sync-feedback-banner" role="alert">
-          <span class="feedback-icon">{@html icons.alert}</span>
-          <span>{webdavError}</span>
-        </div>
-      {/if}
-      {#if webdavSuccess}
-        <div class="session-action-notice success sync-feedback-banner" role="status" aria-live="polite">
-          <span class="feedback-icon">{@html icons.check}</span>
-          <span>{webdavSuccess}</span>
-        </div>
-      {/if}
+      <OperationToast message={webdavSuccess} error={webdavError} />
     </div>
   {:else}
     <!-- Hub Pairing Management -->
@@ -651,16 +641,7 @@
         {/if}
       </div>
 
-      {#if hubError}
-        <div class="session-action-notice error" role="alert" style="margin-top: 14px; margin-bottom: 0;">
-          {hubError}
-        </div>
-      {/if}
-      {#if hubSuccess}
-        <div class="session-action-notice success" role="status" aria-live="polite" style="margin-top: 14px; margin-bottom: 0;">
-          {hubSuccess}
-        </div>
-      {/if}
+      <OperationToast message={hubSuccess} error={hubError} />
     </div>
   {/if}
 </section>

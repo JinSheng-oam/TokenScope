@@ -1,4 +1,5 @@
 <script lang="ts">
+  import OperationToast from './OperationToast.svelte';
   import {
     antigravityWindowLabel,
     filterActiveAntigravityQuotas,
@@ -122,9 +123,7 @@
           <h2>Codex 可用额度</h2>
           <span class="precision-chip quota">CODEX APP-SERVER</span>
         </div>
-        {#if codexQuotaError}
-          <div class="notice-box quota-refresh-error" role="alert"><p>{codexQuotaError}</p></div>
-        {/if}
+        <OperationToast error={codexQuotaError} />
         {#if codexRows.length}
           {@render quotaRows(codexRows)}
         {:else}
@@ -147,9 +146,7 @@
             <span class="precision-chip quota">LOOPBACK RPC</span>
           </div>
         </div>
-        {#if antigravityQuotaError}
-          <div class="notice-box quota-refresh-error" role="alert"><p>{antigravityQuotaError}</p></div>
-        {/if}
+        <OperationToast error={antigravityQuotaError} />
         {#if antigravityRows.length}
           {@render quotaRows(antigravityRows)}
         {:else}

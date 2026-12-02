@@ -1,4 +1,5 @@
 <script lang="ts">
+  import OperationToast from './OperationToast.svelte';
   import { onMount } from 'svelte';
   import { invoke } from '@tauri-apps/api/core';
   import { confirmDialog } from './dialogStore';
@@ -384,8 +385,7 @@
     </div>
   </div>
 
-  {#if error}<p class="mcp-error" role="alert">{error}</p>{/if}
-  {#if notice}<p class="mcp-notice" role="status">{notice}</p>{/if}
+  <OperationToast message={notice} {error} />
 
   {#if view && mode === 'visual'}
     {#if editing}
@@ -934,22 +934,6 @@
     overflow-wrap: anywhere;
     color: var(--text-secondary);
     font-size: 0.75rem;
-  }
-  .mcp-error,
-  .mcp-notice {
-    padding: 8px 12px;
-    border-radius: var(--radius-sm);
-    font-size: 0.75rem;
-  }
-  .mcp-error {
-    color: var(--color-danger);
-    background: var(--color-danger-bg);
-    border: 1px solid var(--color-danger-border);
-  }
-  .mcp-notice {
-    color: var(--color-exact);
-    background: var(--color-exact-bg);
-    border: 1px solid var(--color-exact-border);
   }
   .mcp-select {
     height: 28px;

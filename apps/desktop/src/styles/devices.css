@@ -847,28 +847,6 @@
   background-color: var(--color-exact);
 }
 
-.sync-feedback-banner {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  margin-top: 12px;
-  margin-bottom: 0;
-  padding: 8px 12px;
-  font-weight: 500;
-}
-
-.sync-feedback-banner .feedback-icon {
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  flex-shrink: 0;
-}
-
-.sync-feedback-banner .feedback-icon svg {
-  width: 15px;
-  height: 15px;
-}
-
 .provider-guide-tip {
   display: flex;
   align-items: center;

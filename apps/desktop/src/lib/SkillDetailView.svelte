@@ -1,4 +1,5 @@
 <script lang="ts">
+  import OperationToast from './OperationToast.svelte';
   import { onDestroy } from 'svelte';
   import { invoke } from '@tauri-apps/api/core';
   import { confirmDialog, promptDialog } from './dialogStore';
@@ -307,8 +308,7 @@
     </div>
   </div>
 
-  {#if error}<p class="msg error" role="alert">{error}</p>{/if}
-  {#if notice}<p class="msg success" role="status">{notice}</p>{/if}
+  <OperationToast message={notice} {error} />
 
   <!-- 1. Detailed AI Analysis Section -->
   <section class="detail-card ai-detail-card" class:is-analyzing={isAnalyzing}>
@@ -978,26 +978,6 @@
     color: var(--text-primary);
     border-color: var(--border-default);
     background: var(--bg-card-hover);
-  }
-
-  .msg {
-    margin: 0;
-    padding: 8px 12px;
-    border-radius: var(--radius-sm);
-    font-size: 0.75rem;
-    border: 1px solid var(--border-subtle);
-  }
-
-  .msg.error {
-    color: var(--color-danger);
-    background: var(--color-danger-bg);
-    border-color: var(--color-danger-border);
-  }
-
-  .msg.success {
-    color: var(--color-exact);
-    background: var(--color-exact-bg);
-    border-color: var(--color-exact-border);
   }
 
   .detail-card {

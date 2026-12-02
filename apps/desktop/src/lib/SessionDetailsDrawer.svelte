@@ -1,4 +1,5 @@
 <script lang="ts">
+  import OperationToast from './OperationToast.svelte';
   import { onMount } from 'svelte';
   import { formatNumber, formatToolLabel, percentOf, relativeTime } from './format';
   import { icons } from './icons';
@@ -64,7 +65,7 @@
     </header>
 
     <div class="session-drawer-body">
-      {#if actionError}<p class="session-action-notice error" role="alert">{actionError}</p>{/if}
+      <OperationToast error={actionError} />
       <div class="session-drawer-total">
         <div class="session-drawer-total-head">
           <span>Token 用量 · {rangeLabel}</span>

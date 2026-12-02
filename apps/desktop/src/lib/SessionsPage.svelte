@@ -1,4 +1,5 @@
 <script lang="ts">
+  import OperationToast from './OperationToast.svelte';
   import './sessionTimeline.css';
   import { tick } from 'svelte';
   import SessionLoading from './SessionLoading.svelte';
@@ -223,14 +224,8 @@
     </div>
   </div>
 
-  {#if sessionActionError && !detailSession}
-    <div class="session-action-notice error" role="alert">{sessionActionError}</div>
-  {:else if sessionActionMessage}
-    <div class="session-action-notice success" role="status">{sessionActionMessage}</div>
-  {/if}
-  {#if sessionError}
-    <div class="session-action-notice error" role="alert">{sessionError}</div>
-  {/if}
+  <OperationToast message={sessionActionError ? '' : sessionActionMessage} error={detailSession ? '' : sessionActionError} />
+  <OperationToast error={sessionError} />
 
   {#if sessionLoading && (!sessionPage || sessionPage.sessions.length === 0)}
     <SessionLoading rows={sessionPageSize} />

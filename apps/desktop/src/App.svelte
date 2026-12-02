@@ -586,6 +586,7 @@
   <title>TokenScope · 跨设备 AI Token 监控</title>
 </svelte:head>
 
+<div id="operation-toast-stack"></div>
 <div class="app-shell">
   <!-- Sidebar -->
   <aside class="sidebar" class:collapsed={sidebarCollapsed}>

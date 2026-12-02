@@ -1,4 +1,5 @@
 <script lang="ts">
+  import OperationToast from './OperationToast.svelte';
   import { invoke } from '@tauri-apps/api/core';
   import { onMount, tick } from 'svelte';
   import { formatToolLabel } from './format';
@@ -225,20 +226,6 @@
       <div class="banner banner-warning">
         <span class="banner-icon" aria-hidden="true">{@html icons.lock}</span>
         <span>此会话当前为只读状态。请在原 Agent 中关闭会话，等待约 30 秒后点击“重新读取”。</span>
-      </div>
-    {/if}
-
-    {#if notice}
-      <div class="banner banner-success" role="status">
-        <span class="banner-icon" aria-hidden="true">{@html icons.check}</span>
-        <span>{notice}</span>
-      </div>
-    {/if}
-
-    {#if error}
-      <div class="banner banner-error" role="alert">
-        <span class="banner-icon" aria-hidden="true">{@html icons.alert}</span>
-        <span>{error}</span>
       </div>
     {/if}
 
@@ -492,6 +479,7 @@
       </button>
     {/if}
   </footer>
+  <OperationToast message={notice} {error} duration={8000} />
 </dialog>
 
 <style>
@@ -631,19 +619,6 @@
     background: var(--color-estimated-bg);
     border-color: var(--color-estimated-border);
     color: var(--color-estimated);
-  }
-
-  .banner-success {
-    background: var(--color-exact-bg);
-    border-color: var(--color-exact-border);
-    color: var(--color-exact);
-  }
-
-  .banner-error {
-    background: var(--color-danger-bg);
-    border-color: var(--color-danger-border);
-    color: var(--color-danger);
-    overflow-wrap: anywhere;
   }
 
   .part-toolbar {

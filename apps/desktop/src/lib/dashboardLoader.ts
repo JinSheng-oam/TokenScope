@@ -24,6 +24,7 @@ export function createDashboardLoader(options: DashboardLoaderOptions) {
   let restored = false;
   let refreshTimer: number | undefined;
   let appliedRefreshIntervalMs = -1;
+  let pending: { key: string; promise: Promise<void> } | undefined;
 
   function acceptSnapshot(next: DashboardSnapshot, key: string) {
     const { range, start, end } = options.selection();
@@ -55,13 +56,26 @@ export function createDashboardLoader(options: DashboardLoaderOptions) {
     );
   }
 
-  async function loadDashboard(showSpinner = true) {
+  function loadDashboard(showSpinner = true): Promise<void> {
+    const { range, start, end } = options.selection();
+    const key = dashboardRequestKey(range, start, end);
+    if (pending?.key === key) {
+      if (showSpinner) options.refreshingChanged(true);
+      return pending.promise;
+    }
+    const promise = loadSelection(showSpinner, range, start, end, key).finally(() => {
+      if (pending?.promise === promise) pending = undefined;
+    });
+    pending = { key, promise };
+    return promise;
+  }
+
+  async function loadSelection(showSpinner: boolean, selectedRange: DashboardRange, start: string, end: string, key: string) {
     const request = dashboardRequests.begin();
-    const { range: selectedRange, start, end } = options.selection();
-    const key = dashboardRequestKey(selectedRange, start, end);
     if (!options.runtimeAvailable()) {
       options.errorChanged('请在 TokenScope 桌面端运行环境查看实时统计。');
       options.loadingChanged(false);
+      options.refreshingChanged(false);
       return;
     }
     if (showSpinner) options.refreshingChanged(true);
@@ -123,6 +137,7 @@ export function createDashboardLoader(options: DashboardLoaderOptions) {
 
   function dispose() {
     dashboardRequests.invalidate();
+    pending = undefined;
     if (refreshTimer !== undefined) window.clearInterval(refreshTimer);
     refreshTimer = undefined;
   }

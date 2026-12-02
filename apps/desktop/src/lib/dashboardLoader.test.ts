@@ -37,6 +37,8 @@ it('keeps the latest selection and rejects older snapshots from requests and eve
 
   const first = loader.load();
   await vi.waitFor(() => expect(getDashboardSnapshot).toHaveBeenCalledTimes(1));
+  expect(loader.load(false)).toBe(first);
+  expect(loader.load()).toBe(first);
   range = '7d';
   await loader.load();
   finishOld({ range: 'all', generated_at_ms: 300 } as DashboardSnapshot);

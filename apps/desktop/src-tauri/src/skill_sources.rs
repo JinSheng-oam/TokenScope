@@ -3,9 +3,11 @@ use crate::agent_customizations::CustomizationId;
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;
 
+mod legacy;
 mod source;
 mod storage;
 mod updates;
+pub(crate) use legacy::{legacy_sources, LegacySource};
 use source::inspect;
 use std::collections::HashMap;
 use storage::{install, install_multi};

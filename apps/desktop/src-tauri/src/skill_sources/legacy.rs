@@ -1,0 +1,183 @@
+use super::source::{source_from, valid_relative, validate_source};
+use super::{Source, UpdateOutcome};
+use rusqlite::{Connection, OpenFlags};
+use std::{
+    collections::HashMap,
+    fs,
+    path::{Path, PathBuf},
+    process::Command,
+};
+
+#[derive(Clone)]
+pub(crate) struct LegacySource {
+    id: String,
+    pub(crate) kind: String,
+    pub(crate) reference: String,
+    pub(crate) source: Source,
+    pub(crate) subpath: Option<String>,
+    pub(crate) revision: Option<String>,
+}
+
+fn manager_dir() -> Option<PathBuf> {
+    std::env::var_os(if cfg!(windows) { "USERPROFILE" } else { "HOME" })
+        .map(PathBuf::from)
+        .map(|home| home.join(".skills-manager"))
+}
+
+pub(crate) fn legacy_sources() -> HashMap<PathBuf, LegacySource> {
+    manager_dir()
+        .and_then(|root| read_sources(&root).ok())
+        .unwrap_or_default()
+}
+
+pub(super) fn read_sources(root: &Path) -> rusqlite::Result<HashMap<PathBuf, LegacySource>> {
+    let db = Connection::open_with_flags(
+        root.join("skills-manager.db"),
+        OpenFlags::SQLITE_OPEN_READ_ONLY,
+    )?;
+    let mut stmt = db.prepare(
+        "SELECT id, source_type, source_ref, source_ref_resolved, source_subpath,
+                source_branch, source_revision, central_path FROM skills
+         WHERE source_type IN ('git', 'github', 'skillssh', 'skills.sh')",
+    )?;
+    let rows = stmt.query_map([], |row| {
+        Ok((
+            row.get::<_, String>(0)?,
+            row.get::<_, String>(1)?,
+            row.get::<_, Option<String>>(2)?,
+            row.get::<_, Option<String>>(3)?,
+            row.get::<_, Option<String>>(4)?,
+            row.get::<_, Option<String>>(5)?,
+            row.get::<_, Option<String>>(6)?,
+            row.get::<_, String>(7)?,
+        ))
+    })?;
+    let mut index = HashMap::new();
+    for row in rows {
+        let (id, kind, reference, resolved, subpath, branch, revision, central) = row?;
+        let Some(reference) = reference.or_else(|| resolved.clone()) else {
+            continue;
+        };
+        let Ok(mut source) = source_from(&reference)
+            .or_else(|_| source_from(resolved.as_deref().unwrap_or_default()))
+        else {
+            continue;
+        };
+        if let Some(branch) = branch.filter(|branch| !branch.is_empty()) {
+            source.branch = Some(branch);
+        }
+        if validate_source(&source).is_err() {
+            continue;
+        }
+        let Ok(path) = fs::canonicalize(central) else {
+            continue;
+        };
+        let subpath = subpath
+            .map(|s| s.replace('\\', "/"))
+            .filter(|s| valid_relative(s));
+        let revision =
+            revision.filter(|s| s.len() == 40 && s.bytes().all(|b| b.is_ascii_hexdigit()));
+        index.insert(
+            path,
+            LegacySource {
+                id,
+                kind,
+                reference,
+                source,
+                subpath,
+                revision,
+            },
+        );
+    }
+    // Copied deployments do not resolve to the central directory. Use the
+    // recorded target path, never a match on the skill's display name.
+    if let Ok(mut stmt) = db.prepare(
+        "SELECT s.central_path, t.target_path,
+                COALESCE(t.source_hash = s.content_hash, 0)
+         FROM skill_targets t
+         JOIN skills s ON s.id=t.skill_id",
+    ) {
+        let rows = stmt.query_map([], |row| {
+            Ok((
+                row.get::<_, String>(0)?,
+                row.get::<_, String>(1)?,
+                row.get::<_, bool>(2)?,
+            ))
+        })?;
+        let mut copies = HashMap::<PathBuf, Option<LegacySource>>::new();
+        for row in rows {
+            let (central, target, current_copy) = row?;
+            let (Ok(central), Ok(target)) = (fs::canonicalize(central), fs::canonicalize(target))
+            else {
+                continue;
+            };
+            if let Some(source) = index.get(&central) {
+                let mut deployed = source.clone();
+                if !current_copy {
+                    deployed.revision = None;
+                }
+                copies
+                    .entry(target)
+                    .and_modify(|current| {
+                        if current.as_ref().is_some_and(|item| item.id != source.id) {
+                            *current = None;
+                        }
+                    })
+                    .or_insert(Some(deployed));
+            }
+        }
+        for (path, source) in copies {
+            if let Some(source) = source {
+                index.entry(path).or_insert(source);
+            }
+        }
+    }
+    Ok(index)
+}
+
+impl LegacySource {
+    pub(crate) fn url(&self) -> &str {
+        &self.source.url
+    }
+
+    pub(super) fn update(&self) -> Result<UpdateOutcome, String> {
+        if self.id.is_empty() || self.id.starts_with('-') {
+            return Err("旧技能的来源标识无效".into());
+        }
+        let bin = manager_dir().ok_or("找不到旧技能的管理目录")?.join("bin");
+        let exe = bin.join(if cfg!(windows) {
+            "skills-manager-cli.exe"
+        } else {
+            "skills-manager-cli"
+        });
+        if !exe.is_file() {
+            return Err("此技能仍由 Skills Manager 管理。请在原工具中更新".into());
+        }
+        let mut command = Command::new(exe);
+        command.args(["--json", "skills", "update", &self.id]);
+        #[cfg(windows)]
+        {
+            use std::os::windows::process::CommandExt;
+            command.creation_flags(0x08000000);
+        }
+        let output = command
+            .output()
+            .map_err(|e| format!("启动 Skills Manager 失败：{e}"))?;
+        if !output.status.success() {
+            return Err("Skills Manager 更新失败，请检查原工具中的来源和本地修改".into());
+        }
+        let report: serde_json::Value =
+            serde_json::from_slice(&output.stdout).map_err(|_| "Skills Manager 返回格式无效")?;
+        let rows = report
+            .as_array()
+            .map_or_else(|| std::slice::from_ref(&report), Vec::as_slice);
+        if rows.iter().any(|r| r.get("held_back_removals").is_some()) {
+            return Err("Skills Manager 为保护本地文件暂缓了更新".into());
+        }
+        if rows.iter().any(|r| r["refreshed"].as_bool() == Some(true)) {
+            Ok(UpdateOutcome::changed("Skills Manager 已更新 skill"))
+        } else {
+            Err("Skills Manager 未应用更新，请检查原工具中的状态".into())
+        }
+    }
+}

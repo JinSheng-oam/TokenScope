@@ -4,7 +4,7 @@ use super::{
 };
 use crate::{
     ai_assistant::{read_cached_summary_in_dir, SkillSummary},
-    skill_sources::read_local_source_record,
+    skill_sources::{legacy_sources, read_local_source_record, LegacySource},
 };
 use serde::Serialize;
 use std::{
@@ -192,7 +192,11 @@ fn read_git_origin_url(dir: &Path) -> Option<String> {
     None
 }
 
-fn resolve_source_info(dir: Option<&Path>, builtin: bool) -> SkillSourceInfo {
+fn resolve_source_info(
+    dir: Option<&Path>,
+    builtin: bool,
+    legacy: &HashMap<PathBuf, LegacySource>,
+) -> SkillSourceInfo {
     if builtin {
         return SkillSourceInfo {
             source_type: "builtin".into(),
@@ -232,6 +236,25 @@ fn resolve_source_info(dir: Option<&Path>, builtin: bool) -> SkillSourceInfo {
                 revision: None,
             };
         }
+
+        if let Some(source) = legacy.get(dir) {
+            let (source_group, resolved_url) = extract_github_owner_repo(source.url())
+                .map(|(group, url)| (group, Some(url)))
+                .unwrap_or_else(|| ("未分类".into(), Some(source.url().to_owned())));
+            return SkillSourceInfo {
+                source_type: if matches!(source.kind.as_str(), "skillssh" | "skills.sh") {
+                    "skills.sh"
+                } else {
+                    "git"
+                }
+                .into(),
+                source_group,
+                source_ref: Some(source.reference.clone()),
+                resolved_url,
+                subpath: source.subpath.clone(),
+                revision: source.revision.clone(),
+            };
+        }
     }
 
     SkillSourceInfo {
@@ -267,6 +290,7 @@ pub(crate) struct SkillLibrary {
 }
 
 fn build_skill_library() -> Result<SkillLibrary, String> {
+    let legacy = legacy_sources();
     let installed_providers: Vec<_> = PROVIDERS
         .iter()
         .copied()
@@ -293,7 +317,7 @@ fn build_skill_library() -> Result<SkillLibrary, String> {
                 String::new()
             };
             let summary = dir.as_deref().and_then(read_cached_summary_in_dir);
-            let source = resolve_source_info(dir.as_deref(), false);
+            let source = resolve_source_info(dir.as_deref(), false, &legacy);
 
             items.insert(
                 key.clone(),
@@ -364,7 +388,8 @@ fn build_skill_library() -> Result<SkillLibrary, String> {
                 if existing.source.source_type == "local"
                     && existing.source.source_group == "未分类"
                 {
-                    let candidate_source = resolve_source_info(dir.as_deref(), entry.builtin);
+                    let candidate_source =
+                        resolve_source_info(dir.as_deref(), entry.builtin, &legacy);
                     if candidate_source.source_type != "local"
                         || candidate_source.source_group != "未分类"
                     {
@@ -391,7 +416,7 @@ fn build_skill_library() -> Result<SkillLibrary, String> {
             };
 
             let summary = dir.as_deref().and_then(read_cached_summary_in_dir);
-            let source = resolve_source_info(dir.as_deref(), entry.builtin);
+            let source = resolve_source_info(dir.as_deref(), entry.builtin, &legacy);
 
             items.insert(
                 key.clone(),

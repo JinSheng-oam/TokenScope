@@ -1,10 +1,11 @@
 use super::source::{clone_source, discover, git, remote_revision, source_from, validate_source};
 use super::storage::{copy_skill, read_meta, skill_root, snapshot, stage, write_meta};
-use super::{Metadata, Source, UpdateInfo, UpdateOutcome};
+use super::{legacy_sources, LegacySource, Metadata, Source, UpdateInfo, UpdateOutcome};
 use crate::agent_customizations::{display_path, resolve, CustomizationId};
 use std::{
     collections::HashMap,
     fs,
+    path::PathBuf,
     sync::{Arc, Mutex, OnceLock},
 };
 
@@ -17,6 +18,7 @@ type RemoteQuery = Arc<OnceLock<Result<String, String>>>;
 #[derive(Default)]
 struct CheckContext {
     remote_queries: Mutex<HashMap<(String, Option<String>), RemoteQuery>>,
+    legacy: OnceLock<HashMap<PathBuf, LegacySource>>,
 }
 
 impl CheckContext {
@@ -131,6 +133,27 @@ fn check_source(dir: &std::path::Path, context: &CheckContext) -> Result<UpdateI
             detail: detail.into(),
         });
     }
+    if let Some(legacy) = context.legacy.get_or_init(legacy_sources).get(dir) {
+        let (status, detail) = if let Some(installed) = legacy.revision.as_deref() {
+            if context
+                .revision(&legacy.source)?
+                .eq_ignore_ascii_case(installed)
+            {
+                ("current", "当前已是最新版本")
+            } else {
+                ("available", "检测到仓库更新")
+            }
+        } else {
+            context.revision(&legacy.source)?;
+            ("unknown", "已找到远端来源，旧技能缺少已安装的版本记录")
+        };
+        return Ok(UpdateInfo {
+            kind: "manager".into(),
+            source: Some(legacy.reference.clone()),
+            status: status.into(),
+            detail: detail.into(),
+        });
+    }
     Ok(UpdateInfo {
         kind: "unknown".into(),
         source: None,
@@ -160,7 +183,12 @@ pub(super) fn update(id: &CustomizationId) -> Result<UpdateOutcome, String> {
             UpdateOutcome::current()
         });
     }
-    let meta = read_meta(&target)?.ok_or("没有可验证的来源记录，无法自动更新")?;
+    let Some(meta) = read_meta(&target)? else {
+        return legacy_sources()
+            .get(&target)
+            .ok_or("没有可验证的来源记录，无法自动更新")?
+            .update();
+    };
     if snapshot(&target)? != meta.files {
         return Err("本地文件已修改，请先备份或还原后再更新".into());
     }
@@ -228,7 +256,9 @@ pub(super) fn detect_source(id: &CustomizationId) -> Result<Option<String>, Stri
             }
         }
     }
-    Ok(None)
+    Ok(legacy_sources()
+        .get(dir)
+        .map(|source| source.reference.clone()))
 }
 
 pub(super) fn adopt(
@@ -314,5 +344,49 @@ mod tests {
         );
         assert_eq!(context.revision(&b).unwrap(), rev);
         assert_eq!(context.remote_queries.lock().unwrap().len(), 1);
+    }
+
+    #[test]
+    fn a_legacy_install_uses_its_recorded_source_and_revision() {
+        let temp = Temp::new().unwrap();
+        let dir = fs::canonicalize(&temp.0).unwrap();
+        let copy = dir.join("copied");
+        fs::create_dir(&copy).unwrap();
+        let copy = fs::canonicalize(copy).unwrap();
+        let db = rusqlite::Connection::open(dir.join("skills-manager.db")).unwrap();
+        db.execute_batch(
+            "CREATE TABLE skills (
+                id TEXT, source_type TEXT, source_ref TEXT, source_ref_resolved TEXT,
+                source_subpath TEXT, source_branch TEXT, source_revision TEXT, central_path TEXT,
+                content_hash TEXT
+            );
+            CREATE TABLE skill_targets (skill_id TEXT, target_path TEXT, source_hash TEXT);",
+        )
+        .unwrap();
+        let installed = "a".repeat(40);
+        db.execute(
+            "INSERT INTO skills VALUES ('id', 'skillssh', 'example/skills/my-skill',
+             'https://github.com/example/skills.git', 'skills\\my-skill', 'main', ?1, ?2, 'latest')",
+            rusqlite::params![installed, dir.to_str()],
+        )
+        .unwrap();
+        db.execute(
+            "INSERT INTO skill_targets VALUES ('id', ?1, 'stale')",
+            [copy.to_str()],
+        )
+        .unwrap();
+        let context = CheckContext::default();
+        let legacy = super::super::legacy::read_sources(&dir).unwrap();
+        let source = &legacy[&dir];
+        assert_eq!(source.subpath.as_deref(), Some("skills/my-skill"));
+        context.remote_queries.lock().unwrap().insert(
+            (source.source.url.clone(), source.source.branch.clone()),
+            Arc::new(OnceLock::from(Ok("b".repeat(40)))),
+        );
+        assert!(context.legacy.set(legacy).is_ok());
+        let info = check_source(&dir, &context).unwrap();
+        assert_eq!(info.status, "available");
+        assert_eq!(info.source.as_deref(), Some("example/skills/my-skill"));
+        assert_eq!(check_source(&copy, &context).unwrap().status, "unknown");
     }
 }

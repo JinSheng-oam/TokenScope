@@ -2,6 +2,7 @@
   import { onMount } from "svelte";
   import { invoke } from "@tauri-apps/api/core";
   import { icons } from "./icons";
+  import { PROVIDER_BADGE_MAP } from "./providerBadges";
 
   export let runtimeAvailable: boolean;
   export let showAiConfig: boolean;
@@ -9,7 +10,8 @@
   export let error: string;
   export let notice: string;
 
-  type AiConfig = { api_url: string; api_key: string; model: string };
+  type AiMode = 'openai' | 'codex';
+  type AiConfig = { mode?: string; api_url: string; api_key: string; model: string };
   const aiPresets = [
     { label: 'DeepSeek', url: 'https://api.deepseek.com/v1', defaultModel: 'deepseek-chat' },
     { label: 'OpenAI', url: 'https://api.openai.com/v1', defaultModel: 'gpt-4o-mini' },
@@ -19,12 +21,17 @@
     { label: 'Ollama', url: 'http://localhost:11434/v1', defaultModel: 'llama3' },
   ];
 
-  let aiConfig: AiConfig = { api_url: '', api_key: '', model: '' };
+  let aiConfig: AiConfig = { mode: 'openai', api_url: '', api_key: '', model: '' };
   let availableModels: string[] = [];
+  let codexModels: string[] = [];
   let fetchingModels = false;
   let aiSaving = false;
 
-  $: hasAiConfig = Boolean(aiConfig.api_url.trim() && aiConfig.api_key.trim());
+  $: isCodexMode = (aiConfig.mode || 'openai').toLowerCase() === 'codex';
+  $: activeModels = isCodexMode ? codexModels : availableModels;
+  $: hasAiConfig = isCodexMode
+    ? true
+    : Boolean(aiConfig.api_url.trim() && (aiConfig.api_key.trim() || /localhost|127\.0\.0\.1/i.test(aiConfig.api_url)));
 
   function isPresetActive(preset: typeof aiPresets[0]): boolean {
     if (!aiConfig.api_url) return false;
@@ -74,9 +81,25 @@
     if (!runtimeAvailable) return;
     try {
       const cfg = await invoke<AiConfig>('get_ai_config');
-      if (cfg) aiConfig = cfg;
+      if (cfg) {
+        aiConfig = {
+          mode: cfg.mode?.toLowerCase() === 'codex' ? 'codex' : 'openai',
+          api_url: cfg.api_url ?? '',
+          api_key: cfg.api_key ?? '',
+          model: cfg.model ?? '',
+        };
+      }
     } catch {
       // ignore
+    }
+  }
+
+  function switchMode(next: AiMode) {
+    if ((aiConfig.mode || 'openai') === next) return;
+    aiConfig = { ...aiConfig, mode: next };
+    error = '';
+    if (next === 'codex' && codexModels.length === 0 && runtimeAvailable && !fetchingModels) {
+      void fetchModels(true);
     }
   }
 
@@ -85,8 +108,11 @@
     error = '';
     notice = '';
     try {
-      aiConfig.api_url = normalizeApiUrl(aiConfig.api_url);
-      await invoke('save_ai_config', { config: aiConfig });
+      const payload: AiConfig = isCodexMode
+        ? { ...aiConfig, mode: 'codex', model: aiConfig.model.trim() }
+        : { ...aiConfig, mode: 'openai', api_url: normalizeApiUrl(aiConfig.api_url), model: aiConfig.model.trim() };
+      aiConfig = payload;
+      await invoke('save_ai_config', { config: payload });
       notice = 'AI 助手配置已保存。';
       showAiConfig = false;
     } catch (e) {
@@ -96,25 +122,39 @@
     }
   }
 
-  async function fetchModels() {
-    aiConfig.api_url = normalizeApiUrl(aiConfig.api_url);
-    if (!aiConfig.api_url) {
-      error = '请先输入 API 地址';
-      return;
+  async function fetchModels(silent = false) {
+    if (!isCodexMode) {
+      aiConfig.api_url = normalizeApiUrl(aiConfig.api_url);
+      if (!aiConfig.api_url) {
+        error = '请先输入 API 地址';
+        return;
+      }
     }
     fetchingModels = true;
     error = '';
-    notice = '';
+    if (!silent) notice = '';
     try {
       const list = await invoke<string[]>('fetch_ai_models', {
         apiUrl: aiConfig.api_url,
         apiKey: aiConfig.api_key,
+        mode: isCodexMode ? 'codex' : 'openai',
       });
-      availableModels = list;
-      if (list.length > 0 && !aiConfig.model) {
-        aiConfig.model = list[0];
+      if (isCodexMode) {
+        codexModels = list;
+        if (list.length > 0 && (!aiConfig.model || !list.includes(aiConfig.model))) {
+          aiConfig = { ...aiConfig, model: list[0] };
+        }
+      } else {
+        availableModels = list;
+        if (list.length > 0 && !aiConfig.model) {
+          aiConfig = { ...aiConfig, model: list[0] };
+        }
       }
-      notice = `已成功拉取 ${list.length} 个模型。`;
+      if (!silent) {
+        notice = isCodexMode
+          ? `已从本地 Codex 拉取 ${list.length} 个可用模型。`
+          : `已成功拉取 ${list.length} 个模型。`;
+      }
     } catch (e) {
       error = String(e);
     } finally {
@@ -147,63 +187,93 @@
         <button type="button" class="btn-compact btn-close" onclick={() => showAiConfig = false} title="收起配置面板">✕ 收起</button>
       </div>
 
-      <div class="ai-presets-bar">
-        <span class="presets-label">快捷服务商：</span>
-        <div class="preset-chips">
-          {#each aiPresets as p}
-            {@const active = isPresetActive(p)}
-            <button
-              type="button"
-              class="ai-preset-chip"
-              class:selected={active}
-              onclick={() => applyAiPreset(p)}
-            >
-              {p.label}
-              {#if active}<span class="preset-check">✓</span>{/if}
-            </button>
-          {/each}
+      <div class="ai-mode-row">
+        <span class="presets-label">调用方式：</span>
+        <div class="mode-segmented" role="group" aria-label="AI 助手调用方式">
+          <button
+            type="button"
+            class="mode-btn"
+            class:active={!isCodexMode}
+            onclick={() => switchMode('openai')}
+          >
+            OpenAI 兼容 API
+          </button>
+          <button
+            type="button"
+            class="mode-btn"
+            class:active={isCodexMode}
+            onclick={() => switchMode('codex')}
+          >
+            <span class="codex-badge-icon" style={`color: ${PROVIDER_BADGE_MAP.codex.color}`}>{@html PROVIDER_BADGE_MAP.codex.icon}</span>
+            <span>本地 Codex</span>
+          </button>
         </div>
       </div>
 
-      <div class="ai-config-grid">
-        <label class="ai-field">
-          <span class="field-title">API 接口地址 <small class="text-muted">(自动补全 /v1)</small></span>
-          <input
-            type="text"
-            bind:value={aiConfig.api_url}
-            onblur={() => aiConfig.api_url = normalizeApiUrl(aiConfig.api_url)}
-            placeholder="例如 https://api.deepseek.com/v1"
-          />
-        </label>
+      {#if !isCodexMode}
+        <div class="ai-presets-bar">
+          <span class="presets-label">快捷服务商：</span>
+          <div class="preset-chips">
+            {#each aiPresets as p}
+              {@const active = isPresetActive(p)}
+              <button
+                type="button"
+                class="ai-preset-chip"
+                class:selected={active}
+                onclick={() => applyAiPreset(p)}
+              >
+                {p.label}
+                {#if active}<span class="preset-check">✓</span>{/if}
+              </button>
+            {/each}
+          </div>
+        </div>
+      {/if}
 
-        <label class="ai-field">
-          <span class="field-title">API Key</span>
-          <input
-            type="password"
-            bind:value={aiConfig.api_key}
-            placeholder="sk-..."
-          />
-        </label>
+      <div class="ai-config-grid" class:codex-grid={isCodexMode}>
+        {#if !isCodexMode}
+          <label class="ai-field">
+            <span class="field-title">API 接口地址 <small class="text-muted">(自动补全 /v1)</small></span>
+            <input
+              type="text"
+              bind:value={aiConfig.api_url}
+              onblur={() => aiConfig.api_url = normalizeApiUrl(aiConfig.api_url)}
+              placeholder="例如 https://api.deepseek.com/v1"
+            />
+          </label>
+
+          <label class="ai-field">
+            <span class="field-title">API Key</span>
+            <input
+              type="password"
+              bind:value={aiConfig.api_key}
+              placeholder="sk-..."
+            />
+          </label>
+        {/if}
 
         <label class="ai-field ai-model-field">
-          <span class="field-title">模型名称</span>
+          <span class="field-title">
+            {isCodexMode ? 'Codex 模型' : '模型名称'}
+            {#if isCodexMode}<small class="text-muted">(留空则使用 Codex 默认模型)</small>{/if}
+          </span>
           <div class="ai-model-group">
             <input
               list="models-datalist"
               bind:value={aiConfig.model}
-              placeholder="例如 deepseek-chat 或 gpt-4o-mini"
+              placeholder={isCodexMode ? '点击右侧拉取本地 Codex 可用模型' : '例如 deepseek-chat 或 gpt-4o-mini'}
             />
             <datalist id="models-datalist">
-              {#each availableModels as m}
+              {#each activeModels as m}
                 <option value={m}></option>
               {/each}
             </datalist>
             <button
               type="button"
               class="btn-fetch-models"
-              disabled={fetchingModels || !aiConfig.api_url.trim()}
-              onclick={() => void fetchModels()}
-              title="连接 API 接口并获取当前可用模型列表"
+              disabled={fetchingModels || (!isCodexMode && !aiConfig.api_url.trim())}
+              onclick={() => void fetchModels(false)}
+              title={isCodexMode ? '从本机 Codex 拉取可用模型列表' : '连接 API 接口并获取当前可用模型列表'}
             >
               {#if fetchingModels}
                 <span class="spinner-small" aria-hidden="true"></span> 拉取中…
@@ -212,11 +282,29 @@
               {/if}
             </button>
           </div>
+          {#if activeModels.length > 0}
+            <div class="model-picker-chips" role="listbox" aria-label="可用模型列表">
+              {#each activeModels as m (m)}
+                <button
+                  type="button"
+                  class="model-chip"
+                  class:selected={aiConfig.model === m}
+                  onclick={() => { aiConfig = { ...aiConfig, model: m }; }}
+                >
+                  {m}
+                </button>
+              {/each}
+            </div>
+          {/if}
         </label>
       </div>
 
       <div class="ai-config-footer">
-        <span class="ai-security-tip">密钥仅保存在本机桌面端受保护的配置库，不经过第三方中间服务</span>
+        <span class="ai-security-tip">
+          {isCodexMode
+            ? '通过本机 Codex CLI 无痕只读执行，不写入会话历史、无需配置 API Key'
+            : '密钥仅保存在本机桌面端受保护的配置库，不经过第三方中间服务'}
+        </span>
         <div class="ai-footer-buttons">
           <button type="button" class="btn-secondary btn-sm" onclick={() => showAiConfig = false}>取消</button>
           <button type="button" class="btn-primary btn-sm" disabled={aiSaving} onclick={() => void saveAiConfig()}>
@@ -468,6 +556,104 @@
     gap: 8px;
   }
 
+  .ai-mode-row {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    flex-wrap: wrap;
+    font-size: 0.71875rem;
+  }
+
+  .mode-segmented {
+    display: inline-flex;
+    gap: 2px;
+    padding: 2px;
+    border: 1px solid var(--border-subtle);
+    border-radius: var(--radius-sm);
+    background: var(--bg-secondary);
+  }
+
+  .mode-btn {
+    display: inline-flex;
+    align-items: center;
+    gap: 5px;
+    height: 26px;
+    padding: 0 10px;
+    border: none;
+    border-radius: var(--radius-xs);
+    background: transparent;
+    color: var(--text-secondary);
+    font: inherit;
+    font-size: 0.71875rem;
+    font-weight: 500;
+    cursor: pointer;
+    transition: all var(--transition-fast);
+  }
+
+  .mode-btn:hover {
+    color: var(--text-primary);
+  }
+
+  .mode-btn.active {
+    background: var(--bg-card);
+    color: var(--text-primary);
+    font-weight: 600;
+    box-shadow: 0 1px 2px rgba(0, 0, 0, 0.06);
+  }
+
+  .codex-badge-icon {
+    display: inline-flex;
+    width: 13px;
+    height: 13px;
+  }
+
+  .codex-badge-icon :global(svg) {
+    width: 100%;
+    height: 100%;
+  }
+
+  .ai-config-grid.codex-grid {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .model-picker-chips {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 5px;
+    max-height: 92px;
+    overflow-y: auto;
+    padding-top: 4px;
+  }
+
+  .model-chip {
+    height: 24px;
+    padding: 0 9px;
+    border: 1px solid var(--border-subtle);
+    border-radius: 999px;
+    background: var(--bg-secondary);
+    color: var(--text-secondary);
+    font: inherit;
+    font-size: 0.6875rem;
+    cursor: pointer;
+    transition: all var(--transition-fast);
+  }
+
+  .model-chip:hover {
+    color: var(--text-primary);
+    border-color: var(--border-default);
+  }
+
+  .model-chip.selected {
+    color: var(--brand-strong);
+    background: var(--brand-subtle);
+    border-color: var(--brand-border);
+    font-weight: 600;
+  }
+
   @media (max-width: 900px) {
+    .ai-config-footer {
+      flex-direction: column;
+      align-items: flex-start;
+    }
   }
 </style>

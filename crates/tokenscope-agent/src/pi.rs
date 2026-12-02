@@ -1,9 +1,10 @@
 use chrono::{DateTime, Utc};
 use serde_json::Value;
+use sha2::{Digest, Sha256};
 use std::{
     collections::HashSet,
     fs::{self, File, Metadata},
-    io::{self, BufRead, BufReader, Read},
+    io::{self, BufRead, BufReader, Read, Seek, SeekFrom},
     path::Path,
     time::UNIX_EPOCH,
 };
@@ -64,6 +65,20 @@ fn fingerprint(metadata: &Metadata) -> io::Result<String> {
     Ok(format!("{}:{}", metadata.len(), modified.as_nanos()))
 }
 
+fn hash_bytes(reader: &mut impl BufRead, mut remaining: u64, hash: &mut Sha256) -> io::Result<()> {
+    while remaining > 0 {
+        let bytes = reader.fill_buf()?;
+        if bytes.is_empty() {
+            return Err(io::ErrorKind::UnexpectedEof.into());
+        }
+        let count = remaining.min(bytes.len() as u64) as usize;
+        hash.update(&bytes[..count]);
+        reader.consume(count);
+        remaining -= count as u64;
+    }
+    Ok(())
+}
+
 fn title(value: &str) -> Option<String> {
     let value: String = value
         .trim()
@@ -101,29 +116,42 @@ fn project(header: &Value) -> Option<(String, String)> {
     Some((project_key(TOOL, identity.as_bytes()).ok()?, name))
 }
 
+#[derive(Default)]
+struct ParsedEntries {
+    title: Option<String>,
+    records: Vec<CanonicalRecord>,
+    ordinal: u64,
+    has_title: bool,
+    saw_session_info: bool,
+}
+
 fn parse_entries(
     reader: &mut impl BufRead,
     header: &Value,
     key: &str,
     device: &str,
     project_id: Option<&str>,
-) -> Result<(Option<String>, Vec<CanonicalRecord>)> {
+    mut parsed: ParsedEntries,
+) -> Result<ParsedEntries> {
     let created = timestamp(header).ok_or("missing Pi session timestamp")?;
     let fork = text(header, "parentSession").is_some();
     let mut first_prompt = None;
     let mut name = None;
-    let mut records = Vec::new();
     let mut seen = HashSet::new();
-    let mut ordinal = 0u64;
     while let Some(row) = next_row(reader)? {
-        ordinal += 1;
+        parsed.ordinal += 1;
         let kind = text(&row, "type");
         if kind == Some("session_info") {
+            parsed.saw_session_info = true;
             name = text(&row, "name").and_then(title);
         }
         let message = row.get("message").unwrap_or(&Value::Null);
         let role = text(message, "role");
-        if kind == Some("message") && role == Some("user") && first_prompt.is_none() {
+        if kind == Some("message")
+            && role == Some("user")
+            && !parsed.has_title
+            && first_prompt.is_none()
+        {
             if let Some(content) = message.get("content") {
                 first_prompt = content.as_str().and_then(title).or_else(|| {
                     content.as_array()?.iter().find_map(|block| {
@@ -167,11 +195,11 @@ fn parse_entries(
         }
         let identity = text(&row, "id")
             .map(|id| format!("entry:{id}"))
-            .unwrap_or_else(|| format!("v1-line:{ordinal}"));
+            .unwrap_or_else(|| format!("v1-line:{}", parsed.ordinal));
         if !seen.insert(identity.clone()) {
             continue;
         }
-        records.push(
+        parsed.records.push(
             CanonicalRecord {
                 record_id: stable_record_id(TOOL, key.as_bytes(), identity.as_bytes())?,
                 owner_device_id: device.to_owned(),
@@ -193,7 +221,9 @@ fn parse_entries(
             .normalized()?,
         );
     }
-    Ok((name.or(first_prompt), records))
+    parsed.title = name.or(first_prompt);
+    parsed.has_title |= parsed.title.is_some();
+    Ok(parsed)
 }
 
 enum Scan {
@@ -207,6 +237,7 @@ struct ChangedScan {
     project: Option<(String, String)>,
     title: Option<String>,
     records: Vec<CanonicalRecord>,
+    incremental: bool,
 }
 
 fn scan(path: &Path, store: &LocalStore, device: &str) -> Result<Scan> {
@@ -232,19 +263,83 @@ fn scan(path: &Path, store: &LocalStore, device: &str) -> Result<Scan> {
     let previous = store.checkpoint(TOOL, &key)?;
     if previous.as_ref().is_some_and(|old| {
         old.parser_version == VERSION
-            && old.source_fingerprint == stamp
+            && old.source_fingerprint.split('|').next() == Some(stamp.as_str())
             && old.last_status == "complete"
     }) {
         return Ok(Scan::Cached);
     }
     let project = project(&header);
-    let (title, records) = parse_entries(
+    let project_id = project.as_ref().map(|(id, _)| id.as_str());
+    let header_end = reader.stream_position()?;
+    let mut hash = Sha256::new();
+    reader.seek(SeekFrom::Start(0))?;
+    let mut resume = None;
+    if let Some(old) = previous.as_ref().filter(|old| {
+        old.parser_version == VERSION
+            && old.last_status == "complete"
+            && old.read_offset >= header_end
+            && old.read_offset < before.len()
+    }) {
+        let parts: Vec<_> = old.source_fingerprint.split('|').collect();
+        if let [_, checksum, ordinal, has_title, previous_project] = parts.as_slice() {
+            if *previous_project == project_id.unwrap_or_default() {
+                if let (Ok(ordinal), Ok(has_title)) = (ordinal.parse(), has_title.parse()) {
+                    hash_bytes(&mut reader, old.read_offset, &mut hash)?;
+                    if format!("{:x}", hash.clone().finalize()) == *checksum {
+                        resume = Some((
+                            old.read_offset,
+                            ParsedEntries {
+                                ordinal,
+                                has_title,
+                                ..Default::default()
+                            },
+                        ));
+                    } else {
+                        reader.seek(SeekFrom::Start(0))?;
+                        hash = Sha256::new();
+                    }
+                }
+            }
+        }
+    }
+    hash_bytes(
         &mut reader,
-        &header,
-        &key,
-        device,
-        project.as_ref().map(|(id, _)| id.as_str()),
+        before.len() - resume.as_ref().map_or(0, |(offset, _)| *offset),
+        &mut hash,
     )?;
+    let mut appended = None;
+    if let Some((offset, state)) = resume {
+        reader.seek(SeekFrom::Start(offset))?;
+        let parsed = parse_entries(&mut reader, &header, &key, device, project_id, state)?;
+        if !parsed.saw_session_info && parsed.records.len() <= 2000 {
+            // Full scans keep the first occurrence of a repeated entry ID.
+            let mut duplicate = false;
+            for record in &parsed.records {
+                if store.get_record(&record.record_id)?.is_some() {
+                    duplicate = true;
+                    break;
+                }
+            }
+            if !duplicate {
+                appended = Some(parsed);
+            }
+        }
+    }
+    let incremental = appended.is_some();
+    let parsed = match appended {
+        Some(parsed) => parsed,
+        None => {
+            reader.seek(SeekFrom::Start(header_end))?;
+            parse_entries(
+                &mut reader,
+                &header,
+                &key,
+                device,
+                project_id,
+                ParsedEntries::default(),
+            )?
+        }
+    };
     if fingerprint(&reader.get_ref().metadata()?)? != stamp
         || fingerprint(&fs::metadata(path)?)? != stamp
     {
@@ -259,7 +354,13 @@ fn scan(path: &Path, store: &LocalStore, device: &str) -> Result<Scan> {
         checkpoint: SourceCheckpoint {
             tool_id: TOOL.to_owned(),
             source_key: key,
-            source_fingerprint: stamp,
+            source_fingerprint: format!(
+                "{stamp}|{:x}|{}|{}|{}",
+                hash.finalize(),
+                parsed.ordinal,
+                parsed.has_title,
+                project_id.unwrap_or_default()
+            ),
             read_offset: before.len(),
             parser_version: VERSION,
             last_scan_ms: now,
@@ -268,8 +369,9 @@ fn scan(path: &Path, store: &LocalStore, device: &str) -> Result<Scan> {
         },
         previous,
         project,
-        title,
-        records,
+        title: parsed.title,
+        records: parsed.records,
+        incremental,
     })))
 }
 
@@ -318,6 +420,7 @@ pub(super) fn collect(root: &Path, store: &mut LocalStore, device: &str) -> Resu
                             project,
                             title,
                             records,
+                            incremental,
                         } = *changed;
                         let now = checkpoint.last_scan_ms;
                         if let Some((id, name)) = project {
@@ -326,14 +429,26 @@ pub(super) fn collect(root: &Path, store: &mut LocalStore, device: &str) -> Resu
                         if let Some(name) = title {
                             store.upsert_session_name(&checkpoint.source_key, TOOL, &name, now)?;
                         }
-                        let result = store.reconcile_complete_source(
-                            previous.as_ref(),
-                            &checkpoint,
-                            records,
-                            now,
-                        )?;
-                        report.inserted += result.applied.inserted;
-                        report.revised += result.applied.revised;
+                        let applied = if incremental {
+                            store.apply_scan(
+                                previous.as_ref(),
+                                &checkpoint,
+                                &records,
+                                now,
+                                false,
+                            )?
+                        } else {
+                            store
+                                .reconcile_complete_source(
+                                    previous.as_ref(),
+                                    &checkpoint,
+                                    records,
+                                    now,
+                                )?
+                                .applied
+                        };
+                        report.inserted += applied.inserted;
+                        report.revised += applied.revised;
                     }
                     Err(error) if error.is::<tokenscope_local_store::StoreError>() => {
                         return Err(error)
@@ -344,4 +459,52 @@ pub(super) fn collect(root: &Path, store: &mut LocalStore, device: &str) -> Resu
         }
     }
     Ok(report)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::io::Write;
+    use tokenscope_local_store::LocalIdentity;
+
+    #[test]
+    fn resumes_appends_and_reconciles_rewritten_prefixes() {
+        let dir = tempfile::tempdir().unwrap();
+        let log = dir.path().join("example.jsonl");
+        let header = r#"{"type":"session","id":"example","timestamp":1}"#;
+        let first = r#"{"type":"usage","usage":{"output":10}}"#;
+        let second = r#"{"type":"usage","usage":{"output":20}}"#;
+        fs::write(&log, format!("{header}\n{first}\n")).unwrap();
+        let mut store = LocalStore::open_in_memory().unwrap();
+        store
+            .init_identity(&LocalIdentity {
+                device_id: "test".into(),
+                display_name: "Test".into(),
+                time_zone: "UTC".into(),
+            })
+            .unwrap();
+        assert_eq!(collect(dir.path(), &mut store, "test").unwrap().inserted, 1);
+        writeln!(
+            fs::OpenOptions::new().append(true).open(&log).unwrap(),
+            "{second}"
+        )
+        .unwrap();
+        let Scan::Changed(appended) = scan(&log, &store, "test").unwrap() else {
+            panic!("appended row was skipped");
+        };
+        assert!(appended.incremental);
+        assert_eq!(appended.records.len(), 1);
+        assert_eq!(collect(dir.path(), &mut store, "test").unwrap().inserted, 1);
+        assert_eq!(collect(dir.path(), &mut store, "test").unwrap().cached, 1);
+
+        let rewritten = first.replace("10", "11");
+        fs::write(&log, format!("{header}\n{rewritten}\n{second}\n{first}\n")).unwrap();
+        let Scan::Changed(changed) = scan(&log, &store, "test").unwrap() else {
+            panic!("rewrite was skipped");
+        };
+        assert!(!changed.incremental);
+        let report = collect(dir.path(), &mut store, "test").unwrap();
+        assert_eq!(report.inserted, 1);
+        assert_eq!(report.revised, 1);
+    }
 }

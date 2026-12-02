@@ -165,39 +165,29 @@ impl LocalStore {
     }
 
     fn source_health(&self) -> Result<Vec<SourceHealth>> {
-        let mut health = std::collections::BTreeMap::<String, SourceHealth>::new();
         let mut stmt = self.conn.prepare(
-            "SELECT tool_id,last_scan_ms,last_complete_scan_ms,last_status FROM source_checkpoints ORDER BY tool_id,last_scan_ms"
+            "WITH health AS (
+                SELECT tool_id, MAX(last_scan_ms) AS latest_scan,
+                       MAX(last_complete_scan_ms) AS latest_complete, COUNT(*) AS source_count
+                FROM source_checkpoints GROUP BY tool_id
+             )
+             SELECT h.tool_id, h.latest_scan, h.latest_complete,
+                    (SELECT s.last_status FROM source_checkpoints s
+                     WHERE s.tool_id=h.tool_id AND s.last_scan_ms=h.latest_scan
+                     ORDER BY s.source_key DESC LIMIT 1),
+                    h.source_count
+             FROM health h ORDER BY h.tool_id",
         )?;
         let rows = stmt.query_map([], |r| {
-            Ok((
-                r.get::<_, String>(0)?,
-                r.get::<_, i64>(1)?,
-                r.get::<_, Option<i64>>(2)?,
-                r.get::<_, String>(3)?,
-            ))
+            Ok(SourceHealth {
+                tool_id: r.get(0)?,
+                last_scan_ms: r.get(1)?,
+                last_complete_scan_ms: r.get(2)?,
+                status: r.get(3)?,
+                source_count: r.get(4)?,
+            })
         })?;
-        for row in rows {
-            let (tool, last_scan, last_complete, status) = row?;
-            let entry = health.entry(tool.clone()).or_insert(SourceHealth {
-                tool_id: tool,
-                last_scan_ms: None,
-                last_complete_scan_ms: None,
-                status: "unknown".into(),
-                source_count: 0,
-            });
-            entry.source_count += 1;
-            if entry.last_scan_ms.is_none_or(|old| last_scan >= old) {
-                entry.last_scan_ms = Some(last_scan);
-                entry.status = status;
-            }
-            if let Some(value) = last_complete {
-                if entry.last_complete_scan_ms.is_none_or(|old| value > old) {
-                    entry.last_complete_scan_ms = Some(value);
-                }
-            }
-        }
-        Ok(health.into_values().collect())
+        Ok(rows.collect::<rusqlite::Result<_>>()?)
     }
 
     /// The Agent supplies actual timezone boundaries (including DST days).

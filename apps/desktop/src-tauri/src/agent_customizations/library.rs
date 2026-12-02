@@ -4,7 +4,7 @@ use super::{
 };
 use crate::{
     ai_assistant::{read_cached_summary_in_dir, SkillSummary},
-    skill_sources::{load_manager_source_index, read_local_source_record},
+    skill_sources::read_local_source_record,
 };
 use serde::Serialize;
 use std::{
@@ -192,24 +192,7 @@ fn read_git_origin_url(dir: &Path) -> Option<String> {
     None
 }
 
-fn normalize_source_type(raw: &str) -> String {
-    let lower = raw.trim().to_ascii_lowercase();
-    match lower.as_str() {
-        "skills.sh" | "skills_sh" | "skillssh" | "registry" => "skills.sh".into(),
-        "git" | "github" | "repo" => "git".into(),
-        "import" | "imported" => "import".into(),
-        "local" | "manual" => "local".into(),
-        "builtin" => "builtin".into(),
-        other if !other.is_empty() => other.to_string(),
-        _ => "local".into(),
-    }
-}
-
-fn resolve_source_info(
-    dir: Option<&Path>,
-    builtin: bool,
-    manager_index: &HashMap<PathBuf, (String, Option<String>)>,
-) -> SkillSourceInfo {
+fn resolve_source_info(dir: Option<&Path>, builtin: bool) -> SkillSourceInfo {
     if builtin {
         return SkillSourceInfo {
             source_type: "builtin".into(),
@@ -222,25 +205,6 @@ fn resolve_source_info(
     }
 
     if let Some(dir) = dir {
-        if let Ok(canon) = fs::canonicalize(dir) {
-            if let Some((raw_type, source_ref)) = manager_index.get(&canon) {
-                let source_type = normalize_source_type(raw_type);
-                let (source_group, resolved_url) = source_ref
-                    .as_deref()
-                    .and_then(extract_github_owner_repo)
-                    .map(|(g, url)| (g, Some(url)))
-                    .unwrap_or_else(|| ("未分类".into(), None));
-                return SkillSourceInfo {
-                    source_type,
-                    source_group,
-                    source_ref: source_ref.clone(),
-                    resolved_url,
-                    subpath: None,
-                    revision: None,
-                };
-            }
-        }
-
         if let Some(meta) = read_local_source_record(dir) {
             let (source_group, resolved_url) = extract_github_owner_repo(&meta.url)
                 .map(|(g, url)| (g, Some(url)))
@@ -308,7 +272,6 @@ fn build_skill_library() -> Result<SkillLibrary, String> {
         .copied()
         .filter(|provider| skill_provider_installed(provider))
         .collect();
-    let manager_index = load_manager_source_index();
     let mut items: BTreeMap<String, SkillLibraryItem> = BTreeMap::new();
 
     // 1. Scan central library hubs first so central copies act as canonical primary_id
@@ -330,7 +293,7 @@ fn build_skill_library() -> Result<SkillLibrary, String> {
                 String::new()
             };
             let summary = dir.as_deref().and_then(read_cached_summary_in_dir);
-            let source = resolve_source_info(dir.as_deref(), false, &manager_index);
+            let source = resolve_source_info(dir.as_deref(), false);
 
             items.insert(
                 key.clone(),
@@ -401,8 +364,7 @@ fn build_skill_library() -> Result<SkillLibrary, String> {
                 if existing.source.source_type == "local"
                     && existing.source.source_group == "未分类"
                 {
-                    let candidate_source =
-                        resolve_source_info(dir.as_deref(), entry.builtin, &manager_index);
+                    let candidate_source = resolve_source_info(dir.as_deref(), entry.builtin);
                     if candidate_source.source_type != "local"
                         || candidate_source.source_group != "未分类"
                     {
@@ -429,7 +391,7 @@ fn build_skill_library() -> Result<SkillLibrary, String> {
             };
 
             let summary = dir.as_deref().and_then(read_cached_summary_in_dir);
-            let source = resolve_source_info(dir.as_deref(), entry.builtin, &manager_index);
+            let source = resolve_source_info(dir.as_deref(), entry.builtin);
 
             items.insert(
                 key.clone(),
@@ -685,7 +647,7 @@ fn replace_copy_with_link(copy_dir: &Path, canonical_src: &Path) -> Result<(), S
     Ok(())
 }
 
-fn set_provider_enabled(
+pub(crate) fn set_provider_enabled(
     source_id: &CustomizationId,
     target_provider: &str,
     enabled: bool,

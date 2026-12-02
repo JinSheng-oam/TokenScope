@@ -1,4 +1,3 @@
-use super::manager::{managed, manager, read_manager_index, ManagerSkill};
 use super::source::{clone_source, discover, git, remote_revision, source_from, validate_source};
 use super::storage::{copy_skill, read_meta, skill_root, snapshot, stage, write_meta};
 use super::{Metadata, Source, UpdateInfo, UpdateOutcome};
@@ -6,7 +5,6 @@ use crate::agent_customizations::{display_path, resolve, CustomizationId};
 use std::{
     collections::HashMap,
     fs,
-    path::PathBuf,
     sync::{Arc, Mutex, OnceLock},
 };
 
@@ -18,7 +16,6 @@ type RemoteQuery = Arc<OnceLock<Result<String, String>>>;
 
 #[derive(Default)]
 struct CheckContext {
-    manager_index: OnceLock<Result<HashMap<PathBuf, ManagerSkill>, String>>,
     remote_queries: Mutex<HashMap<(String, Option<String>), RemoteQuery>>,
 }
 
@@ -38,12 +35,7 @@ impl CheckContext {
     fn check(&self, id: &CustomizationId) -> Result<UpdateInfo, String> {
         let (_, path) = resolve(id)?;
         let dir = path.parent().ok_or("无效路径")?;
-        let index = self
-            .manager_index
-            .get_or_init(read_manager_index)
-            .as_ref()
-            .map_err(String::clone)?;
-        check_source(dir, index.get(dir), self)
+        check_source(dir, self)
     }
 }
 
@@ -70,34 +62,7 @@ pub(super) fn check_batch(ids: &[CustomizationId]) -> Vec<Result<UpdateInfo, Str
         .collect()
 }
 
-fn check_source(
-    dir: &std::path::Path,
-    manager_skill: Option<&ManagerSkill>,
-    context: &CheckContext,
-) -> Result<UpdateInfo, String> {
-    if let Some(skill) = manager_skill {
-        let report = manager(&["skills", "check", &skill.id])?;
-        let row = report
-            .as_array()
-            .and_then(|rows| rows.first())
-            .ok_or("Skills Manager 检查结果为空")?;
-        let status = row
-            .get("update_status")
-            .and_then(|v| v.as_str())
-            .unwrap_or("unknown");
-        let detail = match status {
-            "available" | "update_available" => "Skills Manager 检测到更新",
-            "up_to_date" | "current" => "Skills Manager 未发现更新",
-            "source_missing" => "Skills Manager 找不到原始来源",
-            _ => "Skills Manager 无法确认是否有更新，可尝试手动更新",
-        };
-        return Ok(UpdateInfo {
-            kind: "manager".into(),
-            source: skill.source_ref.clone(),
-            status: status.into(),
-            detail: format!("{detail}（来源类型：{}）", skill.source_type),
-        });
-    }
+fn check_source(dir: &std::path::Path, context: &CheckContext) -> Result<UpdateInfo, String> {
     if let Some(meta) = read_meta(dir)? {
         let changed = snapshot(dir)? != meta.files;
         let latest = if changed {
@@ -174,49 +139,26 @@ fn check_source(
     })
 }
 pub(super) fn update(id: &CustomizationId) -> Result<UpdateOutcome, String> {
-    let root = skill_root(id)?;
-    if let Some(skill) = managed(id)? {
-        let report = manager(&["skills", "update", &skill.id])?;
-        if report.to_string().contains("held_back_removals") {
-            return Err(format!("Skills Manager 保留了更新以保护文件：{report}"));
-        }
-        let refreshed = report.get("refreshed").and_then(|v| v.as_bool()) == Some(true)
-            || report.as_array().is_some_and(|rows| {
-                rows.iter()
-                    .any(|r| r.get("refreshed").and_then(|v| v.as_bool()) == Some(true))
-            });
-        return Ok(if refreshed {
-            UpdateOutcome::changed("Skills Manager 已更新 skill")
-        } else {
-            return Err("Skills Manager 未应用更新，请检查来源或稍后重试".into());
-        });
-    }
+    skill_root(id)?;
     let (_, resolved_path) = resolve(id)?;
-    let resolved_dir = resolved_path.parent().ok_or("无效路径")?.to_path_buf();
-    if read_meta(&resolved_dir)?.is_none() && resolved_dir.join(".git").exists() {
-        let dirty = !git(&["status", "--porcelain"], Some(&resolved_dir))
+    let target = resolved_path.parent().ok_or("无效路径")?.to_path_buf();
+    let target_parent = target.parent().ok_or("无效路径")?.to_path_buf();
+    if read_meta(&target)?.is_none() && target.join(".git").exists() {
+        let dirty = !git(&["status", "--porcelain"], Some(&target))
             .unwrap_or_default()
             .trim()
             .is_empty();
         if dirty {
             return Err("本地 Git 工作区有修改，请先提交或还原后再更新".into());
         }
-        let before = git(&["rev-parse", "HEAD"], Some(&resolved_dir))?;
-        git(&["pull", "--ff-only"], Some(&resolved_dir))?;
-        let after = git(&["rev-parse", "HEAD"], Some(&resolved_dir))?;
+        let before = git(&["rev-parse", "HEAD"], Some(&target))?;
+        git(&["pull", "--ff-only"], Some(&target))?;
+        let after = git(&["rev-parse", "HEAD"], Some(&target))?;
         return Ok(if before != after {
             UpdateOutcome::changed("Git 仓库已更新至最新版本")
         } else {
             UpdateOutcome::current()
         });
-    }
-    let target = root.join(&id.name);
-    if fs::symlink_metadata(&target)
-        .map_err(|_| "skill 不存在")?
-        .file_type()
-        .is_symlink()
-    {
-        return Err("独立更新不支持软链接，请通过原管理工具更新".into());
     }
     let meta = read_meta(&target)?.ok_or("没有可验证的来源记录，无法自动更新")?;
     if snapshot(&target)? != meta.files {
@@ -234,8 +176,8 @@ pub(super) fn update(id: &CustomizationId) -> Result<UpdateOutcome, String> {
     }
     let from = repo.join(&meta.skill_path);
     let files = snapshot(&from)?;
-    let staging = stage(&root)?;
-    let backup = stage(&root)?.with_extension("backup");
+    let staging = stage(&target_parent)?;
+    let backup = stage(&target_parent)?.with_extension("backup");
     let result = (|| {
         copy_skill(&from, &staging, &files)?;
         write_meta(
@@ -268,11 +210,6 @@ pub(super) fn update(id: &CustomizationId) -> Result<UpdateOutcome, String> {
 }
 
 pub(super) fn detect_source(id: &CustomizationId) -> Result<Option<String>, String> {
-    if let Some(skill) = managed(id)? {
-        if let Some(s) = skill.source_ref {
-            return Ok(Some(s));
-        }
-    }
     let (_, path) = resolve(id)?;
     let dir = path.parent().ok_or("无效路径")?;
     let git_dir = dir.join(".git");
@@ -360,7 +297,7 @@ mod tests {
         )
         .unwrap();
         let context = CheckContext::default();
-        let result = check_source(&temp.0, None, &context).unwrap();
+        let result = check_source(&temp.0, &context).unwrap();
         assert_eq!(result.status, "local_changes");
         assert!(context.remote_queries.lock().unwrap().is_empty());
     }

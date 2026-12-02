@@ -63,7 +63,7 @@
 
   async function applyUpdate() {
     if (!updateInfo || dirty || updateBusy) return;
-    const msg = updateInfo.kind === 'manager' ? 'Skills Manager 更新可能覆盖该 skill 的本地修改，也会影响引用同一目标的其他工具。继续更新？' : '将从来源更新此 skill；更新前会再次检查本地文件是否被修改。继续？';
+    const msg = '将从来源更新此 skill；更新前会再次检查本地文件是否被修改。继续？';
     if (!(await confirmDialog({ title: '确认更新 Skill', message: msg, confirmText: '继续更新' }))) return;
     busy = true; error = ''; notice = '';
     try {
@@ -88,7 +88,7 @@
           纳入更新管理
         </button>
       {/if}
-      {#if updateInfo.kind === 'manager' || updateInfo.status === 'available'}
+      {#if updateInfo.status === 'available'}
         <button type="button" class="btn-secondary btn-compact" disabled={busy || updateBusy || dirty} onclick={() => void applyUpdate()}>
           更新 skill
         </button>

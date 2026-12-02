@@ -3,14 +3,29 @@
   import CustomSelect from "./CustomSelect.svelte";
   import type { Inspection } from "./agentSkillSourceTypes";
   import type { Entry, Provider } from "./agentCustomizationEntries";
+  import {
+    DEFAULT_PROVIDER_SYNC_PREFS,
+    getProviderConfiguredSyncMode,
+    type ProviderSyncPrefs,
+  } from "./skillSyncPrefs";
 
   export let provider: Provider;
+  export let targetProviders: Provider[] = [];
+  export let allTargetsSelected = false;
+  export let providerSyncPrefs: ProviderSyncPrefs = DEFAULT_PROVIDER_SYNC_PREFS;
   export let providerRootOptions: {key: string; label: string}[];
   export let skillRoot: string;
   export let busy: boolean;
   export let error: string;
   export let onInstall: (entries: Entry[]) => void;
   export let onCancel: () => void;
+
+  $: useMultiTarget = targetProviders.length > 0;
+  $: installButtonLabel = useMultiTarget
+    ? (allTargetsSelected && targetProviders.length > 1
+        ? `全部安装 (${targetProviders.length} 个工具)`
+        : `安装到已选 (${targetProviders.length} 个工具)`)
+    : '安装选中 skill';
 
   let skillName = "";
   let sourceInput = '';
@@ -42,10 +57,27 @@
 
   async function installSource() {
     if (!inspection || !/^[a-z0-9]+(?:-[a-z0-9]+)*$/.test(skillName) || skillName.length > 64) { error = '名称使用小写字母、数字和连字符，最长 64 个字符。'; return; }
+    if (targetProviders.length === 0 && !skillRoot) { error = '请至少选择一个目标工具。'; return; }
     busy = true; error = '';
     try {
-      await invoke('install_skill_source', { id: { provider, root: skillRoot, name: skillName }, source: inspection.source, revision: inspection.revision, skillPath: candidatePath });
-      onInstall(await invoke<Entry[]>('list_customizations', { provider }));
+      if (useMultiTarget) {
+        const syncModes: Record<string, string> = {};
+        for (const p of targetProviders) {
+          syncModes[p] = getProviderConfiguredSyncMode(providerSyncPrefs, p);
+        }
+        await invoke('install_skill_source', {
+          id: { provider: 'library', root: 'tokenscope-skills', name: skillName },
+          source: inspection.source,
+          revision: inspection.revision,
+          skillPath: candidatePath,
+          targetProviders,
+          syncModes,
+        });
+        onInstall([]);
+      } else {
+        await invoke('install_skill_source', { id: { provider, root: skillRoot, name: skillName }, source: inspection.source, revision: inspection.revision, skillPath: candidatePath });
+        onInstall(await invoke<Entry[]>('list_customizations', { provider }));
+      }
     } catch (e) { error = String(e); }
     finally { busy = false; }
   }
@@ -71,13 +103,15 @@
       onChange={() => chooseCandidate()}
     />
     <details><summary>查看 SKILL.md 预览</summary><pre>{inspection.candidates.find((c) => c.path === candidatePath)?.preview}</pre></details>
-    <span>安装位置</span>
-    <CustomSelect bind:value={skillRoot} options={providerRootOptions} ariaLabel="选择 Skill 安装位置" />
+    {#if !useMultiTarget}
+      <span>安装位置</span>
+      <CustomSelect bind:value={skillRoot} options={providerRootOptions} ariaLabel="选择 Skill 安装位置" />
+    {/if}
     <label for="import-name">安装名称</label>
     <input id="import-name" bind:value={skillName} maxlength="64" />
     <p class="source-hint">{inspection.source.url} · {inspection.revision.slice(0, 12)}。请确认来源可信，skill 可能包含脚本。</p>
     <div class="form-btn-row">
-      <button type="button" class="btn-primary" disabled={busy} onclick={() => void installSource()}>安装选中 skill</button>
+      <button type="button" class="btn-primary" disabled={busy} onclick={() => void installSource()}>{installButtonLabel}</button>
       <button type="button" class="btn-secondary" onclick={onCancel}>取消</button>
     </div>
   {:else}

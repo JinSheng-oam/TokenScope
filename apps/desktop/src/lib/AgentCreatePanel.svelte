@@ -14,6 +14,8 @@
   export let instructionName = '';
   export let skillRoot = '';
   export let skillName = '';
+  export let hideSkillRoot = false;
+  export let submitLabel = '开始编辑';
   export let onCreateInstruction: () => void = () => {};
   export let onCreateSkill: () => void = () => {};
   export let onCancel: () => void = () => {};
@@ -80,12 +82,14 @@
     </div>
   </div>
   <div class="create-form">
-    <span>保存位置</span>
-    <CustomSelect bind:value={skillRoot} options={providerRootOptions} ariaLabel="选择 Skill 保存位置" />
+    {#if !hideSkillRoot}
+      <span>保存位置</span>
+      <CustomSelect bind:value={skillRoot} options={providerRootOptions} ariaLabel="选择 Skill 保存位置" />
+    {/if}
     <label for="skill-name">名称</label>
     <input id="skill-name" bind:value={skillName} placeholder="例如 code-review" maxlength="64" />
     <div class="form-btn-row">
-      <button type="button" class="btn-primary" disabled={busy} onclick={onCreateSkill}>开始编辑</button>
+      <button type="button" class="btn-primary" disabled={busy} onclick={onCreateSkill}>{submitLabel}</button>
       <button type="button" class="btn-secondary" onclick={onCancel}>取消</button>
     </div>
   </div>

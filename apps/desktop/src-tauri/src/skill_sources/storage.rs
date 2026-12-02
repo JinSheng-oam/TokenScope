@@ -1,11 +1,12 @@
 use super::source::{clone_source, discover, valid_relative};
 use super::{Metadata, Source, MAX_BYTES, MAX_FILES, META};
 use crate::agent_customizations::{
-    require_skill_provider_installed, roots, valid_skill_name, CustomizationId,
+    library::set_provider_enabled, require_skill_provider_installed, roots, valid_skill_name,
+    CustomizationId,
 };
 use sha2::{Digest, Sha256};
 use std::{
-    collections::BTreeMap,
+    collections::{BTreeMap, HashMap},
     fs,
     path::{Path, PathBuf},
     time::{SystemTime, UNIX_EPOCH},
@@ -152,6 +153,39 @@ pub(super) fn install(
         let _ = fs::remove_dir_all(staging);
     }
     result
+}
+
+pub(super) fn install_multi(
+    name: &str,
+    source: Source,
+    revision: &str,
+    skill_path: &str,
+    target_providers: &[String],
+    sync_modes: &HashMap<String, String>,
+) -> Result<(), String> {
+    if target_providers.is_empty() {
+        return Err("请至少选择一个目标工具".into());
+    }
+    if !valid_skill_name(name) {
+        return Err("无效的 skill 名称".into());
+    }
+    for provider in target_providers {
+        require_skill_provider_installed(provider)?;
+    }
+    let central_id = CustomizationId {
+        provider: "library".into(),
+        root: "tokenscope-skills".into(),
+        name: name.into(),
+    };
+    install(&central_id, source, revision, skill_path)?;
+    for provider in target_providers {
+        let mode = sync_modes
+            .get(provider)
+            .map(String::as_str)
+            .unwrap_or("link");
+        set_provider_enabled(&central_id, provider, true, mode)?;
+    }
+    Ok(())
 }
 
 pub(super) fn read_meta(path: &Path) -> Result<Option<Metadata>, String> {

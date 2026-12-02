@@ -156,11 +156,13 @@
       {/each}
     </div>
 
-    <span class="row-source">{sourceTypeLabel(item.source.source_type)}</span>
-    <span class="row-group" title={groupTag}>{groupTag}</span>
-    {#if lastUpdatedAt}
-      <time class="last-skill-update" datetime={new Date(lastUpdatedAt).toISOString()}>上次更新 {formatSkillUpdateTime(lastUpdatedAt)}</time>
-    {/if}
+    <div
+      class="row-source-col"
+      title={lastUpdatedAt ? `${sourceTypeLabel(item.source.source_type)} · ${groupTag} · 上次更新 ${formatSkillUpdateTime(lastUpdatedAt)}` : `${sourceTypeLabel(item.source.source_type)} · ${groupTag}`}
+    >
+      <span class="row-source">{sourceTypeLabel(item.source.source_type)}</span>
+      <span class="row-group">{groupTag}</span>
+    </div>
 
     {#if analyzable && !multiSelect}
       <button
@@ -200,11 +202,6 @@
 </div>
 
 <style>
-  .last-skill-update {
-    color: var(--text-muted);
-    font-size: 0.6875rem;
-  }
-
   .skill-row {
     position: relative;
     display: flex;
@@ -407,18 +404,27 @@
     border-color: var(--p-color);
   }
 
+  .row-source-col {
+    display: inline-flex;
+    align-items: center;
+    justify-content: flex-end;
+    gap: 6px;
+    width: 152px;
+    flex-shrink: 0;
+    min-width: 0;
+  }
+
   .row-source {
     font-size: 0.6875rem;
     color: var(--text-muted);
-    min-width: 48px;
-    text-align: right;
+    flex-shrink: 0;
   }
 
   .row-group {
     font-size: 0.6875rem;
     color: var(--color-estimated);
     font-weight: 500;
-    max-width: 110px;
+    min-width: 0;
     overflow: hidden;
     text-overflow: ellipsis;
     white-space: nowrap;
@@ -499,13 +505,30 @@
     border: 1px solid var(--border-subtle);
   }
 
-  @media (max-width: 900px) {
-    .row-group,
-    .row-source {
+  @media (max-width: 1080px) {
+    .row-source-col {
       display: none;
     }
     .row-name-col {
-      width: 155px;
+      width: 185px;
+    }
+  }
+
+  @media (max-width: 820px) {
+    .skill-row {
+      padding: 8px 10px;
+      gap: 10px;
+    }
+    .row-name-col {
+      width: 150px;
+    }
+    .row-meta-col {
+      gap: 6px;
+    }
+    .provider-chip {
+      width: 18px;
+      height: 18px;
+      padding: 2px;
     }
   }
 </style>

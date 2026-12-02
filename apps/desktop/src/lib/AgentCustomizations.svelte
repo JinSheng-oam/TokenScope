@@ -188,4 +188,10 @@
     background: var(--color-exact-bg);
     border-color: var(--color-exact-border);
   }
+
+  @media (max-width: 820px) {
+    .local-badge {
+      display: none;
+    }
+  }
 </style>

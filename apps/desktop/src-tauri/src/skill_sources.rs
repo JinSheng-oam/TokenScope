@@ -3,12 +3,12 @@ use crate::agent_customizations::CustomizationId;
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;
 
-mod manager;
 mod source;
 mod storage;
 mod updates;
 use source::inspect;
-use storage::install;
+use std::collections::HashMap;
+use storage::{install, install_multi};
 use updates::{adopt, check, check_batch, detect_source, update};
 
 const META: &str = ".tokenscope-source.json";
@@ -81,14 +81,6 @@ pub(crate) struct LocalSourceRecord {
     pub(crate) subpath: String,
 }
 
-pub(crate) fn load_manager_source_index(
-) -> std::collections::HashMap<std::path::PathBuf, (String, Option<String>)> {
-    manager::list_manager_index()
-        .into_iter()
-        .map(|(path, item)| (path, (item.source_type, item.source_ref)))
-        .collect()
-}
-
 pub(crate) fn read_local_source_record(dir: &std::path::Path) -> Option<LocalSourceRecord> {
     let meta = storage::read_meta(dir).ok().flatten()?;
     Some(LocalSourceRecord {
@@ -110,10 +102,25 @@ pub(crate) async fn install_skill_source(
     source: Source,
     revision: String,
     skill_path: String,
+    target_providers: Option<Vec<String>>,
+    sync_modes: Option<HashMap<String, String>>,
 ) -> Result<(), String> {
-    tauri::async_runtime::spawn_blocking(move || install(&id, source, &revision, &skill_path))
-        .await
-        .map_err(|_| "安装任务失败")?
+    tauri::async_runtime::spawn_blocking(move || {
+        if let Some(providers) = target_providers.filter(|list| !list.is_empty()) {
+            install_multi(
+                &id.name,
+                source,
+                &revision,
+                &skill_path,
+                &providers,
+                &sync_modes.unwrap_or_default(),
+            )
+        } else {
+            install(&id, source, &revision, &skill_path)
+        }
+    })
+    .await
+    .map_err(|_| "安装任务失败")?
 }
 #[tauri::command]
 pub(crate) async fn check_skill_update(id: CustomizationId) -> Result<UpdateInfo, String> {

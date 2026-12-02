@@ -113,6 +113,7 @@
   // Create / Import overlays
   let panelMode: 'none' | 'create' | 'import' = 'none';
   let targetProvider: Provider = 'codex';
+  let installTargetProviders = new Set<Provider>();
   let skillRoot = providerRoots.codex[0].id;
   let skillName = '';
 
@@ -171,6 +172,9 @@
     batchPrefs.skipAnalyzedOnSelected
   ).length;
   $: providerRootOptions = providerRoots[targetProvider].map((r) => ({ key: r.id, label: r.label }));
+  $: selectedInstallProviders = installedProviders.filter((p) => installTargetProviders.has(p));
+  $: allInstallTargetsSelected =
+    installedProviders.length > 0 && selectedInstallProviders.length === installedProviders.length;
   $: activeProviderLabel =
     filter.provider === 'all'
       ? ''
@@ -474,18 +478,61 @@
     collapsedGroups = { ...collapsedGroups, [group]: !collapsedGroups[group] };
   }
 
+  function initInstallTargets() {
+    if (filter.provider !== 'all' && installedProviders.includes(filter.provider)) {
+      installTargetProviders = new Set([filter.provider]);
+      targetProvider = filter.provider;
+    } else {
+      installTargetProviders = new Set(installedProviders);
+      if (installedProviders[0]) targetProvider = installedProviders[0];
+    }
+    skillRoot = providerRoots[targetProvider][0].id;
+  }
+
+  function toggleInstallTargetProvider(p: Provider) {
+    if (!installedProviders.includes(p)) return;
+    const next = new Set(installTargetProviders);
+    if (next.has(p)) {
+      if (next.size <= 1) return;
+      next.delete(p);
+    } else {
+      next.add(p);
+    }
+    installTargetProviders = next;
+    const first = installedProviders.find((id) => next.has(id));
+    if (first) {
+      targetProvider = first;
+      skillRoot = providerRoots[first][0].id;
+    }
+  }
+
+  function toggleInstallAllProviders() {
+    if (allInstallTargetsSelected && installedProviders.length > 0) {
+      const keep = installedProviders[0];
+      installTargetProviders = new Set([keep]);
+      targetProvider = keep;
+      skillRoot = providerRoots[keep][0].id;
+    } else {
+      installTargetProviders = new Set(installedProviders);
+      if (installedProviders[0]) {
+        targetProvider = installedProviders[0];
+        skillRoot = providerRoots[installedProviders[0]][0].id;
+      }
+    }
+  }
+
   function openCreateSkill() {
-    if (!installedProviders.includes(targetProvider)) return;
+    if (!installedProviders.length) return;
+    initInstallTargets();
     panelMode = 'create';
     skillName = '';
-    skillRoot = providerRoots[targetProvider][0].id;
     error = '';
   }
 
   function openImportSkill() {
-    if (!installedProviders.includes(targetProvider)) return;
+    if (!installedProviders.length) return;
+    initInstallTargets();
     panelMode = 'import';
-    skillRoot = providerRoots[targetProvider][0].id;
     error = '';
   }
 
@@ -499,22 +546,37 @@
       error = '名称使用小写字母、数字和连字符，最长 64 个字符。';
       return;
     }
-    const id: Id = { provider: targetProvider, root: skillRoot, name: skillName };
+    const targets = selectedInstallProviders;
+    if (targets.length === 0) {
+      error = '请至少选择一个目标工具。';
+      return;
+    }
+    const centralId = { provider: 'library', root: 'tokenscope-skills', name: skillName };
     busy = true;
     error = '';
     try {
-      const existing = await invoke<string | null>('read_customization', { id });
+      const existing = await invoke<string | null>('read_customization', { id: centralId });
       if (existing !== null) {
         error = '这个 Skill 已存在，请在技能库中直接打开。';
         return;
       }
       const starter = `---\nname: ${skillName}\ndescription: \n---\n\n# ${skillName}\n\n`;
-      await invoke('save_customization', { id, expected: null, content: starter });
+      await invoke('save_customization', { id: centralId, expected: null, content: starter });
+      for (const p of targets) {
+        const syncMode = getProviderConfiguredSyncMode(providerSyncPrefs, p);
+        await invoke('set_skill_provider_enabled', {
+          sourceId: centralId,
+          targetProvider: p,
+          enabled: true,
+          syncMode,
+        });
+      }
       panelMode = 'none';
       await refresh();
       const created = items.find((i) => i.name === skillName);
       if (created) activeItemKey = created.key;
-      showNotice(`已创建 ${skillName}。`);
+      const targetNames = targets.map((p) => PROVIDER_BADGE_MAP[p].shortLabel).join('、');
+      showNotice(`已创建 ${skillName} 并部署到 ${targetNames}。`);
     } catch (e) {
       error = String(e);
     } finally {
@@ -566,18 +628,33 @@
 {:else if panelMode !== 'none'}
   <div class="overlay-card">
     <div class="overlay-provider-bar">
-      <span class="overlay-label">目标工具：</span>
+      <span class="overlay-label">安装到 Agent：</span>
       <div class="overlay-provider-pills">
+        {#if installedProviders.length > 1}
+          <button
+            type="button"
+            class="overlay-provider-btn overlay-all-btn"
+            class:selected={allInstallTargetsSelected}
+            disabled={busy}
+            onclick={toggleInstallAllProviders}
+          >
+            全部安装 ({installedProviders.length})
+          </button>
+        {/if}
         {#each ALL_PROVIDERS as p (p.id)}
           {@const installed = installedProviders.includes(p.id)}
+          {@const selected = installTargetProviders.has(p.id)}
           <button
             type="button"
             class="overlay-provider-btn"
-            class:selected={targetProvider === p.id}
+            class:selected={installed && selected}
+            style={`--p-color: ${p.color}; --p-bg: ${p.bg}`}
             disabled={busy || !installed}
-            onclick={() => handleTargetProviderChange(p.id)}
+            aria-pressed={installed && selected}
+            onclick={() => toggleInstallTargetProvider(p.id)}
           >
-            {p.label}{installed ? '' : ' · 未安装'}
+            <span class="pf-icon">{@html p.icon}</span>
+            <span>{p.label}{installed ? '' : ' · 未安装'}</span>
           </button>
         {/each}
       </div>
@@ -591,6 +668,10 @@
         provider={targetProvider}
         {busy}
         {providerRootOptions}
+        hideSkillRoot={true}
+        submitLabel={allInstallTargetsSelected && selectedInstallProviders.length > 1
+          ? `创建并全部安装 (${selectedInstallProviders.length})`
+          : `创建并安装 (${selectedInstallProviders.length})`}
         bind:skillRoot
         bind:skillName
         onCreateSkill={() => void handleCreateSkill()}
@@ -599,13 +680,17 @@
     {:else}
       <AgentSkillImport
         provider={targetProvider}
+        targetProviders={selectedInstallProviders}
+        allTargetsSelected={allInstallTargetsSelected}
+        {providerSyncPrefs}
         {providerRootOptions}
         bind:skillRoot
         bind:busy
         bind:error
         onInstall={() => {
+          const targetNames = selectedInstallProviders.map((p) => PROVIDER_BADGE_MAP[p].shortLabel).join('、');
           panelMode = 'none';
-          showNotice('技能已导入。');
+          showNotice(targetNames ? `技能已安装到 ${targetNames}。` : '技能已导入。');
           void refresh();
         }}
         onCancel={() => { panelMode = 'none'; error = ''; }}
@@ -685,20 +770,22 @@
           </span>
         </button>
 
-        <button
-          type="button"
-          class="toolbar-btn update-all-btn"
-          class:has-updates={$skillUpdateProgress.availableCount > 0}
-          disabled={$skillUpdateProgress.phase !== 'idle' || $skillUpdateProgress.availableCount === 0}
-          onclick={() => void handleUpdateAllAvailable()}
-          title="批量更新所有检测到新版本的技能"
-        >
-          <span>
-            {$skillUpdateProgress.phase === 'updating'
-              ? `更新中 ${$skillUpdateProgress.completed}/${$skillUpdateProgress.total}`
-              : `全部更新 (${$skillUpdateProgress.availableCount})`}
-          </span>
-        </button>
+        {#if $skillUpdateProgress.availableCount > 0 || $skillUpdateProgress.phase === 'updating'}
+          <button
+            type="button"
+            class="toolbar-btn update-all-btn"
+            class:has-updates={$skillUpdateProgress.availableCount > 0}
+            disabled={$skillUpdateProgress.phase !== 'idle' || $skillUpdateProgress.availableCount === 0}
+            onclick={() => void handleUpdateAllAvailable()}
+            title="批量更新所有检测到新版本的技能"
+          >
+            <span>
+              {$skillUpdateProgress.phase === 'updating'
+                ? `更新中 ${$skillUpdateProgress.completed}/${$skillUpdateProgress.total}`
+                : `全部更新 (${$skillUpdateProgress.availableCount})`}
+            </span>
+          </button>
+        {/if}
 
         <button
           type="button"
@@ -2165,21 +2252,86 @@
   }
 
   .overlay-provider-btn {
-    height: 26px;
+    display: inline-flex;
+    align-items: center;
+    gap: 5px;
+    height: 28px;
     padding: 0 10px;
-    border: 1px solid transparent;
-    border-radius: var(--radius-xs);
-    background: transparent;
+    border: 1px solid var(--border-subtle);
+    border-radius: 999px;
+    background: var(--bg-card);
     color: var(--text-secondary);
     font: inherit;
     font-size: 0.71875rem;
     cursor: pointer;
+    transition: all var(--transition-fast);
+  }
+
+  .overlay-provider-btn:hover:not(:disabled) {
+    border-color: var(--border-default);
+    color: var(--text-primary);
+  }
+
+  .overlay-provider-btn:disabled {
+    opacity: 0.45;
+    cursor: not-allowed;
   }
 
   .overlay-provider-btn.selected {
-    background: var(--brand-subtle);
-    border-color: var(--brand-border);
-    color: var(--brand-text);
+    background: var(--p-bg, var(--brand-subtle));
+    border-color: var(--p-color, var(--brand-border));
+    color: var(--text-primary);
     font-weight: 600;
+  }
+
+  .overlay-provider-btn.overlay-all-btn.selected {
+    background: var(--brand-subtle);
+    border-color: var(--brand-primary);
+    color: var(--brand-text);
+  }
+
+  @media (max-width: 1180px) {
+    .last-skill-update {
+      display: none;
+    }
+    .toolbar-row {
+      gap: 6px;
+    }
+    .toolbar-left {
+      flex: 1 1 280px;
+    }
+    .search-box {
+      flex: 1 1 160px;
+      width: auto;
+      min-width: 140px;
+      max-width: 260px;
+    }
+    .toolbar-right {
+      gap: 5px;
+    }
+    .toolbar-btn {
+      height: 30px;
+      padding: 0 8px;
+    }
+  }
+
+  @media (max-width: 960px) {
+    .filter-chips-row {
+      gap: 6px 8px;
+    }
+    .chips-group,
+    .app-scope-group {
+      gap: 4px;
+    }
+    .filter-chip,
+    .provider-filter-chip {
+      height: 23px;
+      padding: 0 7px;
+      font-size: 0.65625rem;
+    }
+    .skills-grid {
+      grid-template-columns: repeat(auto-fill, minmax(240px, 1fr));
+      gap: 8px;
+    }
   }
 </style>

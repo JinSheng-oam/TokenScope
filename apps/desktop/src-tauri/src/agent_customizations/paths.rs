@@ -190,10 +190,7 @@ pub(crate) fn roots(provider: &str) -> Result<Vec<Root>, String> {
             }
             result
         }
-        "library" => vec![
-            skill("tokenscope-skills", h.join(".tokenscope/skills")),
-            skill("skills-manager-central", h.join(".skills-manager/skills")),
-        ],
+        "library" => vec![skill("tokenscope-skills", h.join(".tokenscope/skills"))],
         _ => return Err("不支持的工具".into()),
     })
 }
@@ -249,7 +246,7 @@ pub(crate) fn resolve(id: &CustomizationId) -> Result<(Root, PathBuf), String> {
         root.path.join(&id.name)
     };
     // Follow an explicitly listed skill/instruction link to its actual target.
-    // Replacing the link itself would silently break skill-manager deployments.
+    // Replacing the link itself would silently break central library deployments.
     Ok((root, canonical_target(&path)?))
 }
 pub(super) fn canonical_target(path: &Path) -> Result<PathBuf, String> {

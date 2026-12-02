@@ -12,7 +12,7 @@ use tokenscope_local_store::LocalStore;
 
 const MAX_REQUEST_BYTES: u64 = 8192;
 
-fn control_directory(db_path: &Path) -> Result<PathBuf, &'static str> {
+pub(super) fn control_directory(db_path: &Path) -> Result<PathBuf, &'static str> {
     db_path
         .parent()
         .map(|parent| parent.join(AGENT_CONTROL_DIRECTORY))
@@ -39,6 +39,10 @@ fn request_id_from_path(path: &Path) -> Option<&str> {
 
 fn price_refresh_request_id(path: &Path) -> Option<&str> {
     prefixed_request_id(path, "price-refresh-request-")
+}
+
+pub(super) fn is_request_path(path: &Path) -> bool {
+    request_id_from_path(path).is_some() || price_refresh_request_id(path).is_some()
 }
 
 fn write_json_response<T: serde::Serialize>(

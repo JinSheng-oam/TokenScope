@@ -3,14 +3,16 @@ use crate::{
     collection::{collect_once, CollectionOptions},
     pricing, session_control, shutdown, sync,
 };
+use notify::{Event, EventKind, RecommendedWatcher, RecursiveMode, Watcher};
 use std::{
+    fs,
     path::Path,
     sync::{
         atomic::{AtomicBool, Ordering},
         Arc,
     },
     thread,
-    time::Duration,
+    time::{Duration, Instant},
 };
 use tokenscope_local_store::LocalStore;
 
@@ -38,20 +40,62 @@ fn sleep_interruptible(
     store: &mut LocalStore,
     db_path: &Path,
     quotas: &QuotaWorkers,
+    poll_interval: Duration,
 ) -> bool {
-    for step in 0..seconds.saturating_mul(4) {
+    let deadline = Instant::now() + Duration::from_secs(seconds);
+    loop {
         if options.shutdown_requested() {
             return true;
         }
-        if step % 2 == 0 {
-            if let Err(error) = session_control::process_pending_requests(store, db_path) {
-                eprintln!("TokenScope session control warning: {error}");
-            }
+        let remaining = deadline.saturating_duration_since(Instant::now());
+        if remaining.is_zero() {
+            return false;
+        }
+        if let Err(error) = session_control::process_pending_requests(store, db_path) {
+            eprintln!("TokenScope session control warning: {error}");
         }
         quotas.persist_pending(store);
-        thread::sleep(Duration::from_millis(250));
+        thread::park_timeout(poll_interval.min(deadline.saturating_duration_since(Instant::now())));
     }
-    options.shutdown_requested()
+}
+
+fn watch_controls(
+    db: &Path,
+    shutdown_file: Option<&Path>,
+) -> Result<RecommendedWatcher, Box<dyn std::error::Error>> {
+    let directory = session_control::control_directory(db)?;
+    fs::create_dir_all(&directory)?;
+    let shutdown_name = shutdown_file
+        .and_then(Path::file_name)
+        .map(|name| name.to_owned());
+    let daemon = thread::current();
+    let mut watcher = notify::recommended_watcher(move |result: notify::Result<Event>| {
+        if result.is_err()
+            || result.is_ok_and(|event| {
+                !matches!(event.kind, EventKind::Access(_) | EventKind::Remove(_))
+                    && event.paths.iter().any(|path| {
+                        session_control::is_request_path(path)
+                            || shutdown_name
+                                .as_deref()
+                                .is_some_and(|name| path.file_name() == Some(name))
+                    })
+            })
+        {
+            daemon.unpark();
+        }
+    })?;
+    watcher.watch(&directory, RecursiveMode::NonRecursive)?;
+    if let Some(parent) = shutdown_file.and_then(Path::parent) {
+        let parent = if parent.as_os_str().is_empty() {
+            Path::new(".")
+        } else {
+            parent
+        };
+        if parent != directory {
+            watcher.watch(parent, RecursiveMode::NonRecursive)?;
+        }
+    }
+    Ok(watcher)
 }
 
 pub(super) fn run(
@@ -62,10 +106,21 @@ pub(super) fn run(
     options: DaemonOptions<'_>,
 ) -> Result<(), Box<dyn std::error::Error>> {
     let stop_for_signal = options.stop.clone();
-    ctrlc::set_handler(move || stop_for_signal.store(true, Ordering::Relaxed))?;
+    let daemon = thread::current();
+    ctrlc::set_handler(move || {
+        stop_for_signal.store(true, Ordering::Relaxed);
+        daemon.unpark();
+    })?;
     if options.shutdown_requested() {
         return Ok(());
     }
+    let watcher = watch_controls(db, options.shutdown_file).ok();
+    // Keep polling as a fallback for missed filesystem events.
+    let poll_interval = if watcher.is_some() {
+        Duration::from_secs(2)
+    } else {
+        Duration::from_millis(500)
+    };
     let quotas = QuotaWorkers::start(
         store,
         options.refresh_codex_quota,
@@ -190,10 +245,35 @@ pub(super) fn run(
                 .saturating_mul(1_u64 << consecutive_failures.min(4))
                 .min(300)
         };
-        if sleep_interruptible(&options, backoff, store, db, &quotas) {
+        if sleep_interruptible(&options, backoff, store, db, &quotas, poll_interval) {
             break;
         }
     }
     println!("TokenScope stopped cleanly");
     Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn renamed_control_request_wakes_a_parked_daemon() {
+        let root = tempfile::tempdir().unwrap();
+        let db = root.path().join("usage.db");
+        let directory = session_control::control_directory(&db).unwrap();
+        let (ready, registered) = std::sync::mpsc::channel();
+        let daemon = thread::spawn(move || {
+            let _watcher = watch_controls(&db, None).unwrap();
+            let started = Instant::now();
+            ready.send(()).unwrap();
+            thread::park_timeout(Duration::from_secs(5));
+            assert!(started.elapsed() < Duration::from_secs(5));
+        });
+        registered.recv_timeout(Duration::from_secs(5)).unwrap();
+        let temporary = directory.join("request-demo.tmp");
+        fs::write(&temporary, b"{}").unwrap();
+        fs::rename(temporary, directory.join("request-demo.json")).unwrap();
+        daemon.join().unwrap();
+    }
 }

@@ -26,6 +26,7 @@ fn spawn<T: Send + 'static>(
     delay: Duration,
     fetch: impl Fn() -> Result<Vec<T>, String> + Send + 'static,
 ) -> JoinHandle<()> {
+    let daemon = thread::current();
     thread::spawn(move || {
         let mut next = Instant::now() + delay;
         while !stop.load(Ordering::Acquire) {
@@ -39,6 +40,7 @@ fn spawn<T: Send + 'static>(
             if let Ok(mut slot) = pending.lock() {
                 *slot = Some(result);
             }
+            daemon.unpark();
             next = Instant::now() + REFRESH_INTERVAL;
         }
     })

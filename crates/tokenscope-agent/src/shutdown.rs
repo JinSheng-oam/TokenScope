@@ -13,6 +13,7 @@ pub(super) fn stop_flag(watch_stdin: bool) -> io::Result<Arc<AtomicBool>> {
     let stop = Arc::new(AtomicBool::new(false));
     if watch_stdin {
         let stop = Arc::clone(&stop);
+        let daemon = thread::current();
         thread::Builder::new()
             .name("desktop-lifetime".into())
             .spawn(move || {
@@ -25,6 +26,7 @@ pub(super) fn stop_flag(watch_stdin: bool) -> io::Result<Arc<AtomicBool>> {
                     }
                 }
                 stop.store(true, Ordering::Relaxed);
+                daemon.unpark();
             })?;
     }
     Ok(stop)

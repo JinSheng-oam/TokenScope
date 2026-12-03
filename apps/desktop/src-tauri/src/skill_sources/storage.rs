@@ -1,8 +1,9 @@
 use super::source::{clone_source, discover, valid_relative};
 use super::{Metadata, Source, MAX_BYTES, MAX_FILES, META};
 use crate::agent_customizations::{
-    library::set_provider_enabled, require_skill_provider_installed, roots, valid_skill_name,
-    CustomizationId,
+    is_link,
+    library::{has_user_skill_name, set_provider_enabled},
+    require_skill_provider_installed, roots, valid_skill_name, CustomizationId,
 };
 use sha2::{Digest, Sha256};
 use std::{
@@ -48,7 +49,7 @@ pub(super) fn snapshot(root: &Path) -> Result<BTreeMap<String, String>, String> 
             if rel == META || rel == crate::ai_assistant::SUMMARY_FILE {
                 continue;
             }
-            if ty.is_symlink() {
+            if is_link(&path) {
                 return Err("skill 包含符号链接，无法安全导入".into());
             }
             if ty.is_dir() {
@@ -186,6 +187,87 @@ pub(super) fn install_multi(
         set_provider_enabled(&central_id, provider, true, mode)?;
     }
     Ok(())
+}
+
+pub(super) fn import_local(path: &str, name: &str) -> Result<(), String> {
+    let id = CustomizationId {
+        provider: "library".into(),
+        root: "tokenscope-skills".into(),
+        name: name.into(),
+    };
+    let root = skill_root(&id)?;
+    if has_user_skill_name(name)? {
+        return Err("已有同名技能，请从本机列表选择，或为导入副本使用其他名称".into());
+    }
+    let path = path.trim();
+    let path = path
+        .strip_prefix('"')
+        .and_then(|rest| rest.strip_suffix('"'))
+        .unwrap_or(path);
+    copy_local_skill(Path::new(path), &root, name)
+}
+
+fn copy_local_skill(input: &Path, root: &Path, name: &str) -> Result<(), String> {
+    if !input.is_absolute() {
+        return Err("请输入技能目录的完整路径".into());
+    }
+    let source = fs::canonicalize(input).map_err(|e| format!("无法读取本机技能：{e}"))?;
+    if !source.is_dir() || !source.join("SKILL.md").is_file() {
+        return Err("请选择包含 SKILL.md 的技能目录".into());
+    }
+    let files = snapshot(&source)?;
+    if !files.contains_key("SKILL.md") {
+        return Err("目录缺少普通 SKILL.md 文件".into());
+    }
+    fs::create_dir_all(root).map_err(|e| format!("创建技能库失败：{e}"))?;
+    let staging = stage(root)?;
+    let target = root.join(name);
+    let result = (|| {
+        copy_skill(&source, &staging, &files)?;
+        if snapshot(&staging)? != files {
+            return Err("原技能文件刚刚发生变化，请重新导入".into());
+        }
+        if fs::symlink_metadata(&target).is_ok() {
+            return Err("目标技能已存在".into());
+        }
+        fs::rename(&staging, &target).map_err(|e| format!("导入技能失败：{e}"))
+    })();
+    if staging.exists() {
+        let _ = fs::remove_dir_all(staging);
+    }
+    result
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::skill_sources::source::Temp;
+
+    #[test]
+    fn imports_a_folder_as_a_copy_and_preserves_existing_files() {
+        let temp = Temp::new().unwrap();
+        let source = temp.0.join("external");
+        let library = temp.0.join("library");
+        fs::create_dir(&source).unwrap();
+        fs::write(source.join("SKILL.md"), "original").unwrap();
+        fs::write(source.join("example.txt"), "asset").unwrap();
+        copy_local_skill(&source, &library, "example").unwrap();
+        let target = library.join("example");
+        assert_eq!(
+            fs::read_to_string(target.join("example.txt")).unwrap(),
+            "asset"
+        );
+        fs::write(source.join("SKILL.md"), "changed").unwrap();
+        assert!(copy_local_skill(&source, &library, "example").is_err());
+        assert_eq!(
+            fs::read_to_string(target.join("SKILL.md")).unwrap(),
+            "original"
+        );
+        assert_eq!(
+            fs::read_to_string(source.join("SKILL.md")).unwrap(),
+            "changed"
+        );
+    }
 }
 
 pub(super) fn read_meta(path: &Path) -> Result<Option<Metadata>, String> {

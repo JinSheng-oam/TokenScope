@@ -17,6 +17,13 @@ const META: &str = ".tokenscope-source.json";
 const MAX_FILES: usize = 500;
 const MAX_BYTES: u64 = 20 * 1024 * 1024;
 
+#[tauri::command]
+pub(crate) async fn import_local_skill(path: String, name: String) -> Result<(), String> {
+    tauri::async_runtime::spawn_blocking(move || storage::import_local(&path, &name))
+        .await
+        .map_err(|_| "本机技能导入任务失败")?
+}
+
 #[derive(Clone, Serialize, Deserialize)]
 pub(crate) struct Source {
     url: String,

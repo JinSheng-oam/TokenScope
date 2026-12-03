@@ -113,6 +113,7 @@ pub fn run() {
             agent_customizations::rename_customization,
             agent_customizations::toggle_skill_enabled,
             skill_sources::inspect_skill_source,
+            skill_sources::import_local_skill,
             skill_sources::install_skill_source,
             skill_sources::check_skill_update,
             skill_sources::check_skill_updates,

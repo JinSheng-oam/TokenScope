@@ -1,6 +1,6 @@
 <script lang="ts">
   import OperationToast from './OperationToast.svelte';
-  import { onDestroy, onMount } from 'svelte';
+  import { onDestroy, onMount, tick } from 'svelte';
   import { invoke } from '@tauri-apps/api/core';
   import { confirmDialog } from './dialogStore';
   import { icons } from './icons';
@@ -46,6 +46,9 @@
   import SkillDetailView from './SkillDetailView.svelte';
   import AgentCreatePanel from './AgentCreatePanel.svelte';
   import AgentSkillImport from './AgentSkillImport.svelte';
+  import LocalSkillImport from './LocalSkillImport.svelte';
+  import SkillContextMenu from './SkillContextMenu.svelte';
+  import { isSkillManaged, readSkillManagement, saveSkillManagement } from './skillManagement';
 
   export let runtimeAvailable: boolean;
   export let hasAiConfig = false;
@@ -113,6 +116,10 @@
 
   // Create / Import overlays
   let panelMode: 'none' | 'create' | 'import' = 'none';
+  let importMode: 'local' | 'remote' = 'local';
+  let management = readSkillManagement();
+  let managementView: 'managed' | 'unmanaged' = 'managed';
+  let context: { key: string; x: number; y: number; origin: HTMLElement } | null = null;
   let targetProvider: Provider = 'codex';
   let installTargetProviders = new Set<Provider>();
   let skillRoot = providerRoots.codex[0].id;
@@ -154,20 +161,25 @@
     }
   }
 
-  $: userItems = items.filter((i) => !i.builtin);
+  $: userItems = items.filter((i) => isSkillManaged(i, management));
+  $: unmanagedItems = items.filter((i) => !i.builtin && !isSkillManaged(i, management));
+  $: managedScope = filter.showBuiltin || filter.source === 'builtin'
+    ? [...userItems, ...items.filter((i) => i.builtin)] : userItems;
+  $: contextItem = context ? items.find((item) => item.key === context?.key) : undefined;
   $: latestSkillUpdate = userItems.reduce((latest, item) =>
     Math.max(latest, $skillUpdateProgress.lastUpdated[skillUpdateIdentity(item)] ?? 0), 0);
-  $: builtinCount = items.length - userItems.length;
-  $: totalCount = filter.showBuiltin ? items.length : userItems.length;
+  $: builtinCount = items.filter((item) => item.builtin).length;
+  $: totalCount = managementView === 'managed' ? managedScope.length : unmanagedItems.length;
   $: dirty = detailDirty;
   $: failedKeySet = new Set(batchProgress.failedList.map((f) => f.key));
-  $: filteredItems = filterSkillItems(items, filter, failedKeySet);
+  $: filteredItems = filterSkillItems(
+    managementView === 'managed' ? managedScope : unmanagedItems, filter, failedKeySet);
   $: groupedItems = grouped ? groupSkillItemsBySource(filteredItems) : [];
   $: activeItem = activeItemKey ? items.find((i) => i.key === activeItemKey) ?? null : null;
-  $: analyzableItems = (filter.showBuiltin ? items : userItems).filter(isSkillAnalyzable);
+  $: analyzableItems = managedScope.filter(isSkillAnalyzable);
   $: unanalyzedCount = analyzableItems.filter((i) => i.summary === null).length;
   $: batchTargetCount = selectBatchTargets(
-    filter.showBuiltin ? items : userItems,
+    managedScope,
     batchMode,
     selectedKeys,
     batchPrefs.skipAnalyzedOnSelected
@@ -190,7 +202,7 @@
       const library = await invoke<SkillLibrary>('list_skill_library');
       if (generation !== refreshGeneration) return;
       items = library.items;
-      skillBatchUpdater.reconcile(items);
+      skillBatchUpdater.reconcile(items.filter((item) => isSkillManaged(item, management)));
       installedProviders = library.installed_providers;
       installationStatusLoaded = true;
       if (filter.provider !== 'all' && !installedProviders.includes(filter.provider)) {
@@ -198,7 +210,6 @@
       }
       if (!installedProviders.includes(targetProvider)) {
         if (installedProviders[0]) handleTargetProviderChange(installedProviders[0]);
-        else panelMode = 'none';
       }
       if (activeItemKey && !items.some((i) => i.key === activeItemKey)) {
         activeItemKey = null;
@@ -213,6 +224,71 @@
       if (generation === refreshGeneration) error = String(e);
     } finally {
       if (generation === refreshGeneration) loading = false;
+    }
+  }
+
+  function updateManagement(keys: string[], include: boolean) {
+    const next = new Map(management);
+    for (const key of keys) next.set(key, include);
+    saveSkillManagement(next);
+    management = next;
+    selectedKeys = new Set([...selectedKeys].filter((key) => !keys.includes(key)));
+    skillBatchUpdater.reconcile(items.filter((item) => isSkillManaged(item, next)));
+  }
+
+  function finishLocalImport(keys: string[]) {
+    updateManagement(keys, true);
+    changeManagementView('managed');
+    filter = { ...filter, query: '' };
+    panelMode = 'none';
+    showNotice(`已纳入管理 ${keys.length} 个技能。`);
+  }
+
+  async function importLocalFolder(path: string, name: string) {
+    await invoke('import_local_skill', { path: path.trim(), name });
+    finishLocalImport([`skill:${name.toLowerCase()}`]);
+    await refresh();
+  }
+
+  function toggleManagement(item: SkillLibraryItem) {
+    if (item.builtin || busy || batchProgress.running || $skillUpdateProgress.phase !== 'idle') return;
+    const include = !isSkillManaged(item, management);
+    try {
+      updateManagement([item.key], include);
+      showNotice(include ? `已纳入管理：${item.name}` : `已移出管理：${item.name}`);
+    } catch (e) {
+      error = `无法保存管理状态：${String(e)}`;
+    }
+  }
+
+  function changeManagementView(view: 'managed' | 'unmanaged') {
+    managementView = view;
+    exitMultiSelect();
+    filter = { ...filter, status: 'all', source: 'all', ai: 'all' };
+  }
+
+  function openContextMenu(item: SkillLibraryItem, event: MouseEvent | KeyboardEvent) {
+    event.preventDefault();
+    const origin = event.currentTarget as HTMLElement;
+    const rect = origin.getBoundingClientRect();
+    const usePointer = event instanceof MouseEvent && event.type === 'contextmenu'
+      && (event.clientX !== 0 || event.clientY !== 0);
+    context = { key: item.key, origin,
+      x: usePointer ? event.clientX : rect.left, y: usePointer ? event.clientY : rect.bottom };
+  }
+
+  function closeContextMenu(restoreFocus = false) {
+    const origin = context?.origin;
+    context = null;
+    if (restoreFocus) void tick().then(() => origin?.focus());
+  }
+
+  async function copySkillPath(item: SkillLibraryItem) {
+    try {
+      await navigator.clipboard.writeText(item.path);
+      showNotice('已复制技能路径。');
+    } catch (e) {
+      error = `复制失败：${String(e)}`;
     }
   }
 
@@ -232,6 +308,10 @@
       if (!confirmed || destroyed) return;
       await invoke('delete_library_skill', { key: item.key, expectedPaths: paths });
       items = items.filter((existing) => existing.key !== item.key);
+      const next = new Map(management);
+      next.delete(item.key);
+      management = next;
+      try { saveSkillManagement(next); } catch { /* The skill has already been removed. */ }
       activeItemKey = null;
       detailDirty = false;
       await refresh();
@@ -243,6 +323,28 @@
     }
   }
 
+  function skillMenuActions(item: SkillLibraryItem) {
+    const managed = isSkillManaged(item, management);
+    const managing = busy || batchProgress.running || $skillUpdateProgress.phase !== 'idle';
+    return [
+      { label: '查看详情', icon: 'eye', run: () => { activeItemKey = item.key; } },
+      ...(item.path ? [{ label: '复制路径', icon: 'copy', run: () => void copySkillPath(item) }] : []),
+      ...(!item.builtin ? [{
+        label: managed ? '移出管理' : '纳入管理',
+        icon: managed ? 'unlink' : 'plus', disabled: managing, run: () => toggleManagement(item),
+      }] : []),
+      ...(managed ? [
+        { label: isItemEnabledInScope(item, filter.provider) ? '停用技能' : '启用技能', icon: 'zap',
+          disabled: managing || !installedProviders.length, run: () => void toggleCardEnabled(item) },
+        { label: '检查更新', icon: 'refresh', disabled: managing,
+          run: () => void skillBatchUpdater.checkBatch([item]) },
+      ] : []),
+      ...(!item.builtin && item.exists ? [{
+        label: '删除技能', icon: 'trash', danger: true, disabled: managing, run: () => void deleteSkill(item),
+      }] : []),
+    ];
+  }
+
   async function handleChangeProviderSyncMode(targetProviderId: Provider, mode: SkillSyncMode) {
     if (busy || !installedProviders.includes(targetProviderId)) return;
     providerSyncPrefs = setProviderConfiguredSyncMode(providerSyncPrefs, targetProviderId, mode);
@@ -252,6 +354,7 @@
       const converted = await invoke<number>('apply_provider_sync_mode', {
         targetProvider: targetProviderId,
         syncMode: mode,
+        managedKeys: userItems.map((item) => item.key),
       });
       await refresh();
       const label = PROVIDER_BADGE_MAP[targetProviderId].label;
@@ -265,7 +368,7 @@
   }
 
   async function toggleProviderEnabled(item: SkillLibraryItem, targetProviderId: Provider, enabled: boolean) {
-    if (busy || item.builtin || !installedProviders.includes(targetProviderId)) return;
+    if (busy || !isSkillManaged(item, management) || !installedProviders.includes(targetProviderId)) return;
     const syncMode = getProviderConfiguredSyncMode(providerSyncPrefs, targetProviderId);
     busy = true;
     error = '';
@@ -287,7 +390,7 @@
   }
 
   async function toggleCardEnabled(item: SkillLibraryItem) {
-    if (busy || item.builtin || !installedProviders.length) return;
+    if (busy || !isSkillManaged(item, management) || !installedProviders.length) return;
     if (filter.provider !== 'all') {
       const currentlyOn = isItemEnabledInScope(item, filter.provider);
       await toggleProviderEnabled(item, filter.provider, !currentlyOn);
@@ -331,7 +434,7 @@
       error = '请至少选择一个目标应用工具。';
       return;
     }
-    const targets = items.filter((i) => selectedKeys.has(i.key) && !i.builtin);
+    const targets = userItems.filter((i) => selectedKeys.has(i.key));
     if (targets.length === 0) return;
 
     busy = true;
@@ -393,6 +496,7 @@
   }
 
   async function handleUpdateSingle(item: SkillLibraryItem) {
+    if (!isSkillManaged(item, management)) return;
     error = '';
     try {
       const result = await skillBatchUpdater.updateSingle(item);
@@ -441,7 +545,7 @@
       return;
     }
     error = '';
-    await batchController.start(filter.showBuiltin ? items : userItems, {
+    await batchController.start(managedScope, {
       mode: batchMode,
       selectedKeys,
       skipAnalyzedOnSelected: batchPrefs.skipAnalyzedOnSelected,
@@ -456,13 +560,14 @@
       return;
     }
     error = '';
-    await batchController.retryFailed(items, {
+    await batchController.retryFailed(managedScope, {
       concurrency: batchPrefs.concurrency,
       maxRetries: batchPrefs.maxRetries,
     });
   }
 
   async function analyzeSingleItem(item: SkillLibraryItem) {
+    if (!item.builtin && !isSkillManaged(item, management)) return;
     if (!hasAiConfig) {
       onOpenAiConfig();
       error = '请先完成 AI 助手接口和模型配置。';
@@ -558,8 +663,8 @@
   }
 
   function openImportSkill() {
-    if (!installedProviders.length) return;
     initInstallTargets();
+    importMode = 'local';
     panelMode = 'import';
     error = '';
   }
@@ -599,6 +704,7 @@
           syncMode,
         });
       }
+      managementView = 'managed';
       panelMode = 'none';
       await refresh();
       const created = items.find((i) => i.name === skillName);
@@ -633,6 +739,17 @@
   <div class="detail-scroll-wrap">
     <SkillDetailView
       item={activeItem}
+      managed={isSkillManaged(activeItem, management)}
+      managementBusy={busy || batchProgress.running || $skillUpdateProgress.phase !== 'idle'}
+      onToggleManagement={toggleManagement}
+      onRenamed={(item, name) => {
+        const keys = new Map(management);
+        keys.delete(item.key);
+        keys.set(`skill:${name.toLowerCase()}`, true);
+        management = keys;
+        try { saveSkillManagement(keys); }
+        catch (e) { error = `技能已改名，无法保存管理状态：${String(e)}`; }
+      }}
       updateState={$skillUpdateProgress.items[activeItem.key]}
       updateBusy={$skillUpdateProgress.phase !== 'idle'}
       onCheckUpdate={(item) => skillBatchUpdater.checkBatch([item])}
@@ -655,6 +772,20 @@
   </div>
 {:else if panelMode !== 'none'}
   <div class="overlay-card">
+    {#if panelMode === 'import'}
+      <div class="import-header">
+        <h2>导入技能</h2>
+        <div class="segmented" role="group" aria-label="导入方式">
+          <button type="button" class="seg-btn" class:active={importMode === 'local'}
+            aria-pressed={importMode === 'local'} disabled={busy}
+            onclick={() => { importMode = 'local'; error = ''; }}>本机已有</button>
+          <button type="button" class="seg-btn" class:active={importMode === 'remote'}
+            aria-pressed={importMode === 'remote'} disabled={busy}
+            onclick={() => { importMode = 'remote'; error = ''; }}>从仓库安装</button>
+        </div>
+      </div>
+    {/if}
+    {#if panelMode === 'create' || importMode === 'remote'}
     <div class="overlay-provider-bar">
       <span class="overlay-label">安装到 Agent：</span>
       <div class="overlay-provider-pills">
@@ -687,6 +818,7 @@
         {/each}
       </div>
     </div>
+    {/if}
 
     {#if error}<p class="msg error" role="alert">{error}</p>{/if}
 
@@ -705,18 +837,28 @@
         onCreateSkill={() => void handleCreateSkill()}
         onCancel={() => { panelMode = 'none'; error = ''; }}
       />
+    {:else if importMode === 'local'}
+      <LocalSkillImport items={unmanagedItems}
+        disabled={loading || busy || batchProgress.running || $skillUpdateProgress.phase !== 'idle'}
+        onImport={finishLocalImport}
+        onImportFolder={async (path, name) => {
+          busy = true;
+          try { await importLocalFolder(path, name); }
+          finally { busy = false; }
+        }}
+        onCancel={() => { panelMode = 'none'; error = ''; }}
+      />
     {:else}
       <AgentSkillImport
-        provider={targetProvider}
         targetProviders={selectedInstallProviders}
         allTargetsSelected={allInstallTargetsSelected}
         {providerSyncPrefs}
-        {providerRootOptions}
-        bind:skillRoot
         bind:busy
         bind:error
-        onInstall={() => {
+        onInstall={(name) => {
           const targetNames = selectedInstallProviders.map((p) => PROVIDER_BADGE_MAP[p].shortLabel).join('、');
+          updateManagement([`skill:${name.toLowerCase()}`], true);
+          managementView = 'managed';
           panelMode = 'none';
           showNotice(targetNames ? `技能已安装到 ${targetNames}。` : '技能已导入。');
           void refresh();
@@ -730,6 +872,12 @@
     <!-- Toolbar Row 1 -->
     <div class="toolbar-row">
       <div class="toolbar-left">
+        <div class="segmented" role="group" aria-label="技能管理范围">
+          <button type="button" class="seg-btn" class:active={managementView === 'managed'}
+            aria-pressed={managementView === 'managed'} onclick={() => changeManagementView('managed')}>管理中</button>
+          <button type="button" class="seg-btn" class:active={managementView === 'unmanaged'}
+            aria-pressed={managementView === 'unmanaged'} onclick={() => changeManagementView('unmanaged')}>未纳入</button>
+        </div>
         <div class="search-box">
           <span class="search-icon" aria-hidden="true">{@html icons.search}</span>
           <input
@@ -780,6 +928,7 @@
       </div>
 
       <div class="toolbar-right">
+        {#if managementView === 'managed'}
         {#if latestSkillUpdate}
           <span class="last-skill-update">上次更新 <time datetime={new Date(latestSkillUpdate).toISOString()}>{formatSkillUpdateTime(latestSkillUpdate)}</time></span>
         {/if}
@@ -837,13 +986,14 @@
             {/if}
           {/if}
         </button>
+        {/if}
 
         <button type="button" class="toolbar-btn" disabled={busy || !installedProviders.length} onclick={openCreateSkill}>
           <span class="btn-svg" aria-hidden="true">{@html icons.plus}</span>
           <span>新建</span>
         </button>
 
-        <button type="button" class="toolbar-btn" disabled={busy || !installedProviders.length} onclick={openImportSkill}>
+        <button type="button" class="toolbar-btn" aria-label="导入技能" disabled={busy} onclick={openImportSkill}>
           <span class="btn-svg" aria-hidden="true">{@html icons.arrowDown}</span>
           <span>导入</span>
         </button>
@@ -886,6 +1036,7 @@
           type="button"
           class="toolbar-btn"
           class:active={multiSelect}
+          disabled={managementView !== 'managed'}
           onclick={() => {
             if (multiSelect) exitMultiSelect();
             else multiSelect = true;
@@ -1270,7 +1421,11 @@
     {:else if filteredItems.length === 0}
       <div class="empty-library">
         <div class="empty-icon">{@html icons.layers}</div>
-        <p>{items.length === 0 ? '尚未发现本机 Skill，可点击「新建」或「导入」添加。' : '没有符合当前筛选条件的 Skill。'}</p>
+        <p>{managementView === 'unmanaged' && unmanagedItems.length === 0
+          ? '没有待纳入的本机技能。'
+          : managementView === 'managed' && managedScope.length === 0
+            ? '还没有纳入管理的技能，可通过「导入」选择本机已有技能。'
+            : '没有符合当前筛选条件的技能。'}</p>
       </div>
     {:else if grouped}
       <div class="groups-container">
@@ -1296,11 +1451,13 @@
                       {installedProviders}
                       {item}
                       providerScope={filter.provider}
+                      managed={isSkillManaged(item, management)}
+                      onMenu={openContextMenu}
                       {providerSyncPrefs}
                       batchState={batchProgress.items[item.key]}
                       updateState={$skillUpdateProgress.items[item.key]}
                       lastUpdatedAt={$skillUpdateProgress.lastUpdated[skillUpdateIdentity(item)]}
-                      {multiSelect}
+                      multiSelect={multiSelect && managementView === 'managed'}
                       selected={selectedKeys.has(item.key)}
                       {busy}
                       onOpen={(target) => { activeItemKey = target.key; }}
@@ -1319,11 +1476,13 @@
                       {installedProviders}
                       {item}
                       providerScope={filter.provider}
+                      managed={isSkillManaged(item, management)}
+                      onMenu={openContextMenu}
                       {providerSyncPrefs}
                       batchState={batchProgress.items[item.key]}
                       updateState={$skillUpdateProgress.items[item.key]}
                       lastUpdatedAt={$skillUpdateProgress.lastUpdated[skillUpdateIdentity(item)]}
-                      {multiSelect}
+                      multiSelect={multiSelect && managementView === 'managed'}
                       selected={selectedKeys.has(item.key)}
                       {busy}
                       onOpen={(target) => { activeItemKey = target.key; }}
@@ -1347,11 +1506,13 @@
             {installedProviders}
             {item}
             providerScope={filter.provider}
+            managed={isSkillManaged(item, management)}
+            onMenu={openContextMenu}
             {providerSyncPrefs}
             batchState={batchProgress.items[item.key]}
             updateState={$skillUpdateProgress.items[item.key]}
             lastUpdatedAt={$skillUpdateProgress.lastUpdated[skillUpdateIdentity(item)]}
-            {multiSelect}
+            multiSelect={multiSelect && managementView === 'managed'}
             selected={selectedKeys.has(item.key)}
             {busy}
             onOpen={(target) => { activeItemKey = target.key; }}
@@ -1370,11 +1531,13 @@
             {installedProviders}
             {item}
             providerScope={filter.provider}
+            managed={isSkillManaged(item, management)}
+            onMenu={openContextMenu}
             {providerSyncPrefs}
             batchState={batchProgress.items[item.key]}
             updateState={$skillUpdateProgress.items[item.key]}
             lastUpdatedAt={$skillUpdateProgress.lastUpdated[skillUpdateIdentity(item)]}
-            {multiSelect}
+            multiSelect={multiSelect && managementView === 'managed'}
             selected={selectedKeys.has(item.key)}
             {busy}
             onOpen={(target) => { activeItemKey = target.key; }}
@@ -1393,7 +1556,24 @@
 
 <OperationToast message={notice} error={panelMode === 'none' ? error : ''} revision={noticeRevision} />
 
+{#if context && contextItem}
+  {#key context}
+    <SkillContextMenu x={context.x} y={context.y} name={contextItem.name}
+      actions={skillMenuActions(contextItem)} close={closeContextMenu} />
+  {/key}
+{/if}
+
 <style>
+  .import-header {
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    flex-wrap: wrap;
+    gap: 8px;
+    padding: 12px 16px;
+    border-bottom: 1px solid var(--border-subtle);
+  }
+  .import-header h2 { margin: 0; font-size: 1rem; }
   .library-shell {
     flex: 1 1 0;
     display: flex;

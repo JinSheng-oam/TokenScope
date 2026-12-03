@@ -31,6 +31,8 @@
   export let multiSelect = false;
   export let selected = false;
   export let busy = false;
+  export let managed = true;
+  export let onMenu: (item: SkillLibraryItem, event: MouseEvent | KeyboardEvent) => void = () => {};
   export let onOpen: (item: SkillLibraryItem) => void = () => {};
   export let onToggleEnabled: (item: SkillLibraryItem) => void = () => {};
   export let onToggleProvider: (item: SkillLibraryItem, provider: Provider, enabled: boolean) => void = () => {};
@@ -68,8 +70,15 @@
   class:is-failed={isFailed}
   role="button"
   tabindex="0"
+  aria-haspopup="menu"
+  oncontextmenu={(event) => onMenu(item, event)}
   onclick={handleRowClick}
   onkeydown={(e) => {
+    if (e.target !== e.currentTarget) return;
+    if (e.key === 'ContextMenu' || (e.shiftKey && e.key === 'F10')) {
+      onMenu(item, e);
+      return;
+    }
     if (e.key === 'Enter' || e.key === ' ') {
       e.preventDefault();
       handleRowClick();
@@ -138,7 +147,7 @@
           class:inactive={!isOn}
           class:focused={providerScope === p.id}
           style={`--p-color: ${p.color}; --p-bg: ${p.bg}`}
-          disabled={item.builtin || busy || !installed}
+          disabled={!managed || item.builtin || busy || !installed}
           aria-pressed={isOn}
           title={!installed ? `${p.label} 未安装`
             : item.builtin
@@ -148,7 +157,7 @@
               : `${p.label}：已禁用 · 点击启用（${syncModeLabel(cfgMode)}）`}
           onclick={(e) => {
             e.stopPropagation();
-            if (!item.builtin) onToggleProvider(item, p.id, !isOn);
+            if (managed && !item.builtin) onToggleProvider(item, p.id, !isOn);
           }}
         >
           {@html p.icon}
@@ -164,7 +173,7 @@
       <span class="row-group">{groupTag}</span>
     </div>
 
-    {#if analyzable && !multiSelect}
+    {#if (managed || item.builtin) && analyzable && !multiSelect}
       <button
         type="button"
         class="row-ai-btn"
@@ -180,7 +189,7 @@
       </button>
     {/if}
 
-    {#if !multiSelect && !item.builtin}
+    {#if !multiSelect && managed && !item.builtin}
       <button
         type="button"
         class="skill-switch"
@@ -195,8 +204,15 @@
       >
         <span></span>
       </button>
-    {:else if !multiSelect}
+    {:else if !multiSelect && item.builtin}
       <span class="builtin-tag">内置</span>
+    {/if}
+    {#if !multiSelect}
+      <button type="button" class="row-ai-btn menu-trigger" title="更多操作"
+        aria-label={`${item.name} 更多操作`} aria-haspopup="menu"
+        onclick={(event) => { event.stopPropagation(); onMenu(item, event); }}>
+        <span class="ai-icon">{@html icons.more}</span>
+      </button>
     {/if}
   </div>
 </div>
@@ -453,6 +469,7 @@
     color: var(--color-danger);
     background: var(--color-danger-bg);
   }
+  .menu-trigger { color: var(--text-secondary); }
 
   .ai-icon {
     display: inline-flex;

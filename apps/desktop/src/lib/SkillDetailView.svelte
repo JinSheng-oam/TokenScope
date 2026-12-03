@@ -29,6 +29,10 @@
   import AgentSkillUpdates from './AgentSkillUpdates.svelte';
 
   export let item: SkillLibraryItem;
+  export let managed: boolean;
+  export let managementBusy: boolean;
+  export let onToggleManagement: (item: SkillLibraryItem) => void;
+  export let onRenamed: (item: SkillLibraryItem, name: string) => void;
   export let updateState: SkillUpdateItemState | undefined;
   export let updateBusy: boolean;
   export let onCheckUpdate: (item: SkillLibraryItem) => Promise<void>;
@@ -76,7 +80,8 @@
 
   $: dirty = normalizeLines(content) !== normalizeLines(original);
   $: brief = deriveCardBrief(item);
-  $: analyzable = isSkillAnalyzable(item);
+  $: analyzable = (managed || item.builtin) && isSkillAnalyzable(item);
+  $: editable = managed && item.editable;
   $: isAnalyzing = batchState?.status === 'running' || batchState?.status === 'retrying';
   $: enabledCount = installedProviders.filter((provider) => isProviderEnabled(item, provider)).length;
   $: checkingUpdate = updateState?.status === 'checking';
@@ -139,7 +144,7 @@
   }
 
   async function saveContent() {
-    if (!item.editable || saving) return;
+    if (!editable || saving) return;
     saving = true;
     error = '';
     notice = '';
@@ -158,7 +163,7 @@
   }
 
   async function renameSkill() {
-    if (!item.editable || saving) return;
+    if (!editable || saving) return;
     const nextName = await promptDialog({
       title: '重命名 Skill',
       message: '请输入新的 Skill 名称（仅允许小写字母、数字和连字符）：',
@@ -171,6 +176,7 @@
     notice = '';
     try {
       await invoke('rename_customization', { id: item.primary_id, newName: nextName.trim() });
+      onRenamed(item, nextName.trim());
       notice = `已重命名为 ${nextName.trim()}`;
       await onRefreshLibrary();
       onClose();
@@ -287,7 +293,7 @@
     </div>
 
     <div class="detail-top-actions">
-      {#if !item.builtin}
+      {#if managed}
         <button
           type="button"
           class="btn-secondary btn-sm"
@@ -297,7 +303,11 @@
           {item.enabled ? '禁用 Skill' : '启用 Skill'}
         </button>
       {/if}
-      {#if item.editable && item.exists}
+      {#if !item.builtin}
+        <button type="button" class="btn-secondary btn-sm" disabled={saving || dirty || managementBusy}
+          onclick={() => onToggleManagement(item)}>{managed ? '移出管理' : '纳入管理'}</button>
+      {/if}
+      {#if editable && item.exists}
         <button
           type="button"
           class="btn-secondary btn-sm"
@@ -539,7 +549,7 @@
         <strong>来源信息</strong>
       </div>
       <div class="card-head-right">
-        {#if !item.builtin && item.exists}
+        {#if managed && item.exists}
           <button
             type="button"
             class="btn-secondary btn-xs"
@@ -639,7 +649,7 @@
           <button
             type="button"
             class="agent-toggle-main"
-            disabled={item.builtin || saving || !installed}
+            disabled={!managed || saving || !installed}
             title={!installed ? `${p.label} 未安装`
               : item.builtin
               ? `${p.label}（系统内置）`
@@ -647,7 +657,7 @@
                 ? `${p.label}：已启用（${pMode === 'copy' ? '文件复制' : '静态链接'}）· 点击禁用`
                 : `${p.label}：已禁用 · 点击启用（将按${syncModeLabel(cfgMode)}同步）`}
             onclick={() => {
-              if (!item.builtin) void onToggleProvider(item, p.id, !isOn);
+              if (managed) void onToggleProvider(item, p.id, !isOn);
             }}
           >
             <span class="agent-check" class:on={isOn} class:off={!isOn}>
@@ -660,7 +670,7 @@
             </span>
           </button>
 
-          {#if !item.builtin && installed}
+          {#if managed && installed}
             <div class="sync-seg" role="group" aria-label={`${p.label} 同步方式`}>
               <button
                 type="button"
@@ -701,17 +711,17 @@
         >
           本地预览
         </button>
-        <button
+        {#if editable}<button
           type="button"
           class="content-tab"
           class:active={contentTab === 'edit'}
           onclick={() => (contentTab = 'edit')}
         >
           编辑 SKILL.md{dirty ? ' •' : ''}
-        </button>
+        </button>{/if}
       </div>
 
-      {#if contentTab === 'edit' && item.editable}
+      {#if contentTab === 'edit' && editable}
         <button
           type="button"
           class="btn-primary btn-xs"
@@ -795,7 +805,7 @@
       </div>
     {:else}
       <div class="detail-editor-box">
-        <AgentFileEditor bind:content busy={saving} {dirty} exists={item.exists} readOnly={!item.editable} />
+        <AgentFileEditor bind:content busy={saving} {dirty} exists={item.exists} readOnly={!editable} />
       </div>
     {/if}
   </section>

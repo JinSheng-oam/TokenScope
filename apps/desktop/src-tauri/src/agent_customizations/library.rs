@@ -8,7 +8,7 @@ use crate::{
 };
 use serde::Serialize;
 use std::{
-    collections::{BTreeMap, HashMap},
+    collections::{BTreeMap, HashMap, HashSet},
     fs,
     io::Read,
     path::{Path, PathBuf},
@@ -458,6 +458,17 @@ fn build_skill_library() -> Result<SkillLibrary, String> {
     })
 }
 
+pub(crate) fn has_user_skill_name(name: &str) -> Result<bool, String> {
+    for provider in PROVIDERS.iter().copied().chain(std::iter::once("library")) {
+        if list(provider)?.iter().any(|entry| {
+            entry.kind == "skill" && !entry.builtin && entry.id.name.eq_ignore_ascii_case(name)
+        }) {
+            return Ok(true);
+        }
+    }
+    Ok(false)
+}
+
 fn dedicated_skill_root_id(provider: &str) -> Result<&'static str, String> {
     match provider {
         "codex" => Ok("codex-skills"),
@@ -901,8 +912,16 @@ fn set_all_providers_enabled(
     }
 }
 
-fn convert_provider_sync_mode(target_provider: &str, sync_mode: &str) -> Result<usize, String> {
+fn convert_provider_sync_mode(
+    target_provider: &str,
+    sync_mode: &str,
+    managed_keys: &[String],
+) -> Result<usize, String> {
     require_skill_provider_installed(target_provider)?;
+    let managed_keys: HashSet<_> = managed_keys.iter().map(String::as_str).collect();
+    if managed_keys.is_empty() {
+        return Ok(0);
+    }
     let target_roots = roots(target_provider)?;
     let mut converted = 0;
 
@@ -917,7 +936,9 @@ fn convert_provider_sync_mode(target_provider: &str, sync_mode: &str) -> Result<
             let Some(name) = item.file_name().to_str().map(str::to_owned) else {
                 continue;
             };
-            if !valid_skill_name(&name) {
+            if !valid_skill_name(&name)
+                || !managed_keys.contains(format!("skill:{}", name.to_ascii_lowercase()).as_str())
+            {
                 continue;
             }
             let dir = item.path();
@@ -983,9 +1004,10 @@ pub(crate) async fn set_skill_all_enabled(
 pub(crate) async fn apply_provider_sync_mode(
     target_provider: String,
     sync_mode: String,
+    managed_keys: Vec<String>,
 ) -> Result<usize, String> {
     tauri::async_runtime::spawn_blocking(move || {
-        convert_provider_sync_mode(&target_provider, &sync_mode)
+        convert_provider_sync_mode(&target_provider, &sync_mode, &managed_keys)
     })
     .await
     .map_err(|_| "切换应用同步方式任务失败")?

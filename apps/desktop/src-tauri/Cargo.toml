@@ -15,6 +15,7 @@ tauri-build = { version = "2.0.0", features = [] }
 [dependencies]
 tauri = { version = "2.0.0", features = ["tray-icon"] }
 tauri-plugin-autostart = "2.0.0"
+tauri-plugin-updater = "2.14.1"
 tokenscope-local-ipc = { path = "../../../crates/local-ipc" }
 tokenscope-local-store = { path = "../../../crates/local-store" }
 tokenscope-core-domain = { path = "../../../crates/core-domain" }

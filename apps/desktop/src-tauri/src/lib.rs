@@ -34,11 +34,16 @@ pub fn run() {
         .manage(AgentProcess::default())
         .manage(AppLifecycle::default())
         .manage(DashboardWatch::default())
+        .manage(project_updates::ProjectInstall::default())
         .plugin(tauri_plugin_autostart::init(
             MacosLauncher::LaunchAgent,
             Some(vec!["--background"]),
         ))
         .setup(|app| {
+            if app.config().plugins.0.contains_key("updater") {
+                app.handle()
+                    .plugin(tauri_plugin_updater::Builder::new().build())?;
+            }
             build_tray(app)?;
             spawn_dashboard_watch(app.handle().clone());
             instruction_sync::start_polling(app.handle().clone());
@@ -136,6 +141,7 @@ pub fn run() {
             dashboard::delete_session,
             diagnostics::run_diagnostics,
             project_updates::check_project_update,
+            project_updates::install_project_update,
             project_updates::open_project_page,
             settings::get_autostart_enabled,
             settings::set_autostart_enabled,

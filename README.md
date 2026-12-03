@@ -87,6 +87,8 @@
 | **macOS (Apple Silicon)** | `.dmg` (`aarch64`) | **实验性（未经真机验证）** | CI 自动构建，暂未配置 Apple 签名与公证，见下方解除隔离说明 |
 | **Linux (x64)** | `.deb` / `.AppImage` | **实验性（未经真机验证）** | CI 自动构建，桌面依赖因发行版而异，见下方运行说明 |
 
+在「系统设置 → 关于项目」可开关自动检测更新。默认在窗口打开时每天检查一次，发现新版本后提示。支持应用内更新的正式版可在这里确认下载安装。首次迁移到带更新签名公钥的版本，需要从发布页手动安装一次。未提供签名安装包的版本仍可从发布页下载。
+
 > [!WARNING]
 > **macOS / Linux 实验性说明**：macOS 与 Linux 安装包由 GitHub Actions 自动编译并通过单元测试，但**尚未经过真机安装、托盘与升级验证**，可能存在环境兼容性问题，欢迎通过 Issue 反馈。
 >
@@ -171,6 +173,8 @@ git push origin v0.1.6
 ```
 
 发布 CI 会自动核对版本号，构建 Windows（MSI / NSIS）、macOS Apple Silicon（DMG）与 Linux（DEB / AppImage）安装包并生成包含 `SHA256SUMS.txt` 的 Release 草稿。
+
+启用应用内更新时，用 `npx tauri signer generate` 生成长期使用的更新签名密钥，私钥保存在仓库之外。在 GitHub Actions 中设置变量 `TOKENSCOPE_UPDATER_PUBLIC_KEY` 为 `.pub` 文件内容，并设置 Secret `TAURI_SIGNING_PRIVATE_KEY` 为私钥文件内容。为私钥设置密码时，同步配置 Secret `TAURI_SIGNING_PRIVATE_KEY_PASSWORD`。保留同一密钥对和安全备份，已安装客户端会用内置公钥验证后续更新。签名发布会额外生成 `latest.json` 和签名文件。[Tauri 签名文档](https://v2.tauri.app/plugin/updater/#signing-updates)
 
 ---
 

@@ -18,12 +18,12 @@
     "pretauri:build": "cargo build --release -p tokenscope-agent && node ../../scripts/stage-agent.mjs --release"
   },
   "dependencies": {
-    "@tauri-apps/api": "2.0.0",
+    "@tauri-apps/api": "2.13.0",
     "svelte": "5.28.0"
   },
   "devDependencies": {
     "@sveltejs/vite-plugin-svelte": "5.0.3",
-    "@tauri-apps/cli": "2.0.0",
+    "@tauri-apps/cli": "2.13.0",
     "@testing-library/svelte": "^5.4.2",
     "happy-dom": "^21.0.4",
     "svelte-check": "4.1.5",

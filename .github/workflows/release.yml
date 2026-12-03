@@ -61,6 +61,9 @@ jobs:
   build:
     needs: validate
     uses: ./.github/workflows/desktop-ci.yml
+    secrets:
+      TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
+      TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY_PASSWORD }}
 
   draft:
     needs: [validate, build]
@@ -72,30 +75,62 @@ jobs:
         with:
           pattern: tokenscope-*
           path: artifacts
-      - name: Verify installers and generate SHA-256 manifest
+      - name: Verify installers and generate release manifests
+        env:
+          RELEASE_TAG: ${{ github.ref_name }}
+          UPDATER_PUBLIC_KEY: ${{ vars.TOKENSCOPE_UPDATER_PUBLIC_KEY }}
         shell: bash
         run: |
           python3 - <<'PY'
+          import base64
           import hashlib
+          import json
+          import os
           import shutil
           from pathlib import Path
+          from urllib.parse import quote
 
           expected = {
-              "tokenscope-windows-2022": (".msi", ".exe"),
-              "tokenscope-macos-15": (".dmg",),
-              "tokenscope-ubuntu-24.04": (".deb", ".AppImage"),
+              "tokenscope-windows-2022": {".msi": "windows-x86_64-msi", ".exe": "windows-x86_64-nsis"},
+              "tokenscope-macos-15": {".dmg": None},
+              "tokenscope-ubuntu-24.04": {".deb": "linux-x86_64-deb", ".AppImage": "linux-x86_64-appimage"},
           }
+          tag = os.environ["RELEASE_TAG"]
+          version = tag[1:]
+          public_key = os.environ["UPDATER_PUBLIC_KEY"].strip()
+          signed = bool(public_key)
+          if signed:
+              expected["tokenscope-macos-15"][".app.tar.gz"] = "darwin-aarch64-app"
+              key_lines = base64.b64decode(public_key, validate=True).splitlines()
+              key_id = base64.b64decode(key_lines[1], validate=True)[2:10]
           output = Path("release-assets")
           output.mkdir()
+          platforms = {}
           for artifact, extensions in expected.items():
-              for extension in extensions:
+              for extension, platform in extensions.items():
                   matches = list((Path("artifacts") / artifact).rglob(f"*{extension}"))
                   if len(matches) != 1 or not matches[0].is_file() or not matches[0].stat().st_size:
                       raise SystemExit(f"{artifact}: expected one nonempty {extension} installer")
-                  target = output / matches[0].name
-                  if target.exists():
-                      raise SystemExit(f"Duplicate asset name: {target.name}")
-                  shutil.copyfile(matches[0], target)
+                  source = matches[0]
+                  if (output / source.name).exists():
+                      raise SystemExit(f"Duplicate asset name: {source.name}")
+                  shutil.copyfile(source, output / source.name)
+                  if signed and platform:
+                      sig_path = source.with_name(source.name + ".sig")
+                      signature = sig_path.read_text(encoding="utf-8").strip()
+                      decoded = base64.b64decode(signature, validate=True).decode("utf-8")
+                      if base64.b64decode(decoded.splitlines()[1], validate=True)[2:10] != key_id:
+                          raise SystemExit(f"{source.name}: signature does not match the configured public key")
+                      if not any(line.startswith("trusted comment: ") and line.endswith(f"\tversion:{version}")
+                                 for line in decoded.splitlines()):
+                          raise SystemExit(f"{source.name}: signature is missing the release version")
+                      shutil.copyfile(sig_path, output / sig_path.name)
+                      platforms[platform] = {
+                          "signature": signature,
+                          "url": f'https://github.com/{os.environ["GITHUB_REPOSITORY"]}/releases/download/{tag}/{quote(source.name)}',
+                      }
+          if signed:
+              (output / "latest.json").write_text(json.dumps({"version": version, "platforms": platforms}, indent=2) + "\n", encoding="utf-8")
           checksums = []
           for asset in sorted(output.iterdir()):
               with asset.open("rb") as source:

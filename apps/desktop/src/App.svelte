@@ -36,6 +36,8 @@
   import OverviewPage from './lib/OverviewPage.svelte';
   import DashboardLoading from './lib/DashboardLoading.svelte';
   import AppDialogHost from './lib/AppDialogHost.svelte';
+  import OperationToast from './lib/OperationToast.svelte';
+  import { projectUpdateNotice, startProjectUpdateChecks } from './lib/projectUpdateState';
   import { confirmDialog } from './lib/dialogStore';
 
   type Tab = 'overview' | 'devices' | 'tools' | 'models' | 'pricing' | 'sessions' | 'projects' | 'quota' | 'settings' | 'customizations' | 'shared-instruction' | 'mcp';
@@ -494,6 +496,7 @@
   onMount(() => {
     const cleanSettingsListener = settingsController.mount();
     const finishExchangeRateRefresh = runtimeAvailable ? startOnlineExchangeRateRefresh() : undefined;
+    const stopProjectUpdateChecks = runtimeAvailable ? startProjectUpdateChecks() : undefined;
     const syncVisibilityTimers = () => {
       const visible = document.visibilityState === 'visible';
       document.documentElement.toggleAttribute('data-page-hidden', !visible);
@@ -581,6 +584,7 @@
       unlistenObservations?.();
       cleanSettingsListener();
       finishExchangeRateRefresh?.();
+      stopProjectUpdateChecks?.();
     };
   });
 </script>
@@ -590,6 +594,7 @@
 </svelte:head>
 
 <div id="operation-toast-stack"></div>
+<OperationToast message={$projectUpdateNotice} duration={8_000} />
 <div class="app-shell">
   <!-- Sidebar -->
   <aside class="sidebar" class:collapsed={sidebarCollapsed}>

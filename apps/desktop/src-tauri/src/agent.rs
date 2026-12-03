@@ -27,12 +27,12 @@ pub(crate) fn start_agent_inner(
     let data_dir = db.parent().ok_or("无效数据库路径")?;
     let agent = resolve_agent(app);
     let mut child_slot = process.child.lock().map_err(|_| "Agent 进程状态锁损坏")?;
-    if app
-        .state::<AppLifecycle>()
-        .quit_requested
-        .load(Ordering::SeqCst)
-    {
+    let lifecycle = app.state::<AppLifecycle>();
+    if lifecycle.quit_requested.load(Ordering::SeqCst) {
         return Err("TokenScope 正在退出".into());
+    }
+    if lifecycle.installing_update.load(Ordering::SeqCst) {
+        return Err("TokenScope 正在安装更新".into());
     }
 
     if let Some(child) = child_slot.as_mut() {
@@ -296,6 +296,18 @@ pub(crate) async fn refresh_antigravity_quota_now(
 }
 
 pub(crate) fn stop_agent_inner(app: &AppHandle, process: &AgentProcess) -> Result<String, String> {
+    stop_owned_agent(app, process, true)
+}
+
+pub(crate) fn stop_agent_for_update(app: &AppHandle, process: &AgentProcess) -> Result<(), String> {
+    stop_owned_agent(app, process, false).map(|_| ())
+}
+
+fn stop_owned_agent(
+    app: &AppHandle,
+    process: &AgentProcess,
+    force_after_timeout: bool,
+) -> Result<String, String> {
     let db = database_path(app)?;
     let mut child_slot = process.child.lock().map_err(|_| "Agent 进程状态锁损坏")?;
     if child_slot.is_none() {
@@ -340,6 +352,10 @@ pub(crate) fn stop_agent_inner(app: &AppHandle, process: &AgentProcess) -> Resul
         thread::sleep(Duration::from_millis(50));
     }
 
+    if !force_after_timeout {
+        let _ = fs::remove_file(&stop_file);
+        return Err("采集进程正在完成本轮任务，请稍后重试更新".into());
+    }
     if let Some(mut child) = child_slot.take() {
         let _ = child.kill();
         let _ = child.wait();

@@ -1,5 +1,6 @@
 <script lang="ts">
   import OperationToast from './OperationToast.svelte';
+  import CustomSelect from './CustomSelect.svelte';
   import { onDestroy, onMount, tick } from 'svelte';
   import { invoke } from '@tauri-apps/api/core';
   import { confirmDialog } from './dialogStore';
@@ -57,6 +58,16 @@
   export let onOpenAiConfig: () => void = () => {};
 
   const VIEW_STORAGE_KEY = 'tokenscope:skill-library-view';
+  const sortOptions = [
+    { key: 'default', label: '默认排序' },
+    { key: 'name-asc', label: '名称升序' },
+    { key: 'name-desc', label: '名称降序' },
+    { key: 'updated', label: '最近更新' },
+    { key: 'enabled-first', label: '已启用优先' },
+    { key: 'disabled-first', label: '未启用优先' },
+  ] as const;
+  type SkillSort = typeof sortOptions[number]['key'];
+  const skillNames = new Intl.Collator('zh-CN', { numeric: true, sensitivity: 'base' });
 
   const providerRoots: Record<Provider, { id: string; label: string }[]> = {
     codex: [
@@ -91,6 +102,7 @@
   }
 
   let viewMode: SkillViewMode = 'grid';
+  let skillSort: SkillSort = 'default';
   let grouped = false;
   let collapsedGroups: Record<string, boolean> = {};
 
@@ -102,6 +114,26 @@
     provider: 'all',
     showBuiltin: false,
   };
+
+  let filterDisclosure: HTMLDetailsElement | undefined;
+  let filterSummary: HTMLElement | undefined;
+  $: activeFilterCount = Number(filter.status !== 'all') + Number(filter.source !== 'all')
+    + Number(filter.ai !== 'all') + Number(filter.showBuiltin);
+
+  function closeFiltersOnOutsidePress(event: PointerEvent) {
+    if (filterDisclosure?.open && event.target instanceof Node && !filterDisclosure.contains(event.target)) {
+      filterDisclosure.open = false;
+    }
+  }
+
+  function closeFiltersOnEscape(event: KeyboardEvent) {
+    if (event.key !== 'Escape' || !filterDisclosure?.open || event.defaultPrevented) return;
+    if (event.target instanceof Node && filterDisclosure.contains(event.target)) {
+      event.preventDefault();
+      filterSummary?.focus();
+    }
+    filterDisclosure.open = false;
+  }
 
   let providerSyncPrefs: ProviderSyncPrefs = loadProviderSyncPrefs();
   let installedProviders: Provider[] = [];
@@ -148,9 +180,10 @@
     try {
       const raw = localStorage.getItem(VIEW_STORAGE_KEY);
       if (!raw) return;
-      const parsed = JSON.parse(raw) as { viewMode?: SkillViewMode; grouped?: boolean };
+      const parsed = JSON.parse(raw) as { viewMode?: SkillViewMode; grouped?: boolean; skillSort?: string };
       if (parsed.viewMode === 'grid' || parsed.viewMode === 'list') viewMode = parsed.viewMode;
       if (typeof parsed.grouped === 'boolean') grouped = parsed.grouped;
+      skillSort = sortOptions.find(({ key }) => key === parsed.skillSort)?.key ?? 'default';
     } catch {
       // ignore
     }
@@ -158,10 +191,30 @@
 
   function persistViewPrefs() {
     try {
-      localStorage.setItem(VIEW_STORAGE_KEY, JSON.stringify({ viewMode, grouped }));
+      localStorage.setItem(VIEW_STORAGE_KEY, JSON.stringify({ viewMode, grouped, skillSort }));
     } catch {
       // ignore
     }
+  }
+
+  function sortSkills(
+    matches: SkillLibraryItem[],
+    sort: SkillSort,
+    provider: SkillFilterState['provider'],
+    lastUpdated: Readonly<Record<string, number>>,
+  ) {
+    if (sort === 'default') return matches;
+    return [...matches].sort((a, b) => {
+      if (sort === 'updated') {
+        const delta = (lastUpdated[skillUpdateIdentity(b)] ?? 0) - (lastUpdated[skillUpdateIdentity(a)] ?? 0);
+        if (delta !== 0) return delta;
+      }
+      if (sort === 'enabled-first' || sort === 'disabled-first') {
+        const delta = Number(isItemEnabledInScope(b, provider)) - Number(isItemEnabledInScope(a, provider));
+        if (delta !== 0) return sort === 'enabled-first' ? delta : -delta;
+      }
+      return sort === 'name-desc' ? skillNames.compare(b.name, a.name) : skillNames.compare(a.name, b.name);
+    });
   }
 
   $: userItems = items.filter((i) => isSkillManaged(i, management));
@@ -175,8 +228,9 @@
   $: totalCount = managementView === 'managed' ? managedScope.length : unmanagedItems.length;
   $: dirty = detailDirty;
   $: failedKeySet = new Set(batchProgress.failedList.map((f) => f.key));
-  $: filteredItems = filterSkillItems(
-    managementView === 'managed' ? managedScope : unmanagedItems, filter, failedKeySet);
+  $: filteredItems = sortSkills(
+    filterSkillItems(managementView === 'managed' ? managedScope : unmanagedItems, filter, failedKeySet),
+    skillSort, filter.provider, $skillUpdateProgress.lastUpdated);
   $: groupedItems = grouped ? groupSkillItemsBySource(filteredItems) : [];
   $: activeItem = activeItemKey ? items.find((i) => i.key === activeItemKey) ?? null : null;
   $: analyzableItems = managedScope.filter(isSkillAnalyzable);
@@ -898,9 +952,8 @@
   </div>
 {:else}
   <div class="library-shell">
-    <!-- Toolbar Row 1 -->
-    <div class="toolbar-row">
-      <div class="toolbar-left">
+    <div class="library-toolbar">
+      <div class="toolbar-row">
         <div class="segmented" role="group" aria-label="技能管理范围">
           <button type="button" class="seg-btn" class:active={managementView === 'managed'}
             aria-pressed={managementView === 'managed'} onclick={() => changeManagementView('managed')}>管理中</button>
@@ -913,7 +966,7 @@
             type="search"
             class="search-input"
             bind:value={filter.query}
-            placeholder="搜索技能名称、AI 简介或来源..."
+            placeholder="搜索名称、AI 简介或来源"
             aria-label="搜索技能"
           />
           {#if filter.query}
@@ -927,236 +980,89 @@
             </button>
           {/if}
         </div>
+        <div class="toolbar-action-groups">
+          {#if managementView === 'managed'}
+            <div class="toolbar-actions" role="group" aria-label="更新与分析">
+              <button
+                type="button"
+                class="toolbar-btn"
+                disabled={$skillUpdateProgress.phase !== 'idle' || userItems.length === 0}
+                onclick={() => void handleCheckAllUpdates()}
+                title={$skillUpdateProgress.lastCheckedAt ? "上次检查 " + formatSkillUpdateTime($skillUpdateProgress.lastCheckedAt) : "检查技能是否有远程更新"}
+              >
+                <span class="btn-svg" class:spin={$skillUpdateProgress.phase === 'checking'} aria-hidden="true">{@html icons.refresh}</span>
+                <span class="update-check-label">
+                  {$skillUpdateProgress.phase === 'checking'
+                    ? `正在检查 ${$skillUpdateProgress.total} 个技能…`
+                    : '检查全部'}
+                  {#if latestSkillUpdate}
+                    <small class="last-skill-update">上次更新 <time datetime={new Date(latestSkillUpdate).toISOString()}>{formatSkillUpdateTime(latestSkillUpdate)}</time></small>
+                  {/if}
+                </span>
+              </button>
 
-        <div class="segmented" role="group" aria-label="按启用状态筛选">
-          <button
-            type="button"
-            class="seg-btn"
-            class:active={filter.status === 'all'}
-            onclick={() => setStatusFilter('all')}
-          >
-            全部
-          </button>
-          <button
-            type="button"
-            class="seg-btn"
-            class:active={filter.status === 'enabled'}
-            onclick={() => setStatusFilter('enabled')}
-          >
-            {activeProviderLabel ? `${activeProviderLabel} 已启用` : '已启用'}
-          </button>
-          <button
-            type="button"
-            class="seg-btn"
-            class:active={filter.status === 'disabled'}
-            onclick={() => setStatusFilter('disabled')}
-          >
-            {activeProviderLabel ? `${activeProviderLabel} 未启用` : '未启用'}
-          </button>
-        </div>
-      </div>
+              {#if $skillUpdateProgress.availableCount > 0 || $skillUpdateProgress.phase === 'updating'}
+                <button
+                  type="button"
+                  class="toolbar-btn update-all-btn"
+                  class:has-updates={$skillUpdateProgress.availableCount > 0}
+                  disabled={$skillUpdateProgress.phase !== 'idle' || $skillUpdateProgress.availableCount === 0}
+                  onclick={() => void handleUpdateAllAvailable()}
+                  title="批量更新所有检测到新版本的技能"
+                >
+                  <span>
+                    {$skillUpdateProgress.phase === 'updating'
+                      ? `更新中 ${$skillUpdateProgress.completed}/${$skillUpdateProgress.total}`
+                      : `全部更新 (${$skillUpdateProgress.availableCount})`}
+                  </span>
+                </button>
+              {/if}
 
-      <div class="toolbar-right">
-        {#if managementView === 'managed'}
-        {#if latestSkillUpdate}
-          <span class="last-skill-update">上次更新 <time datetime={new Date(latestSkillUpdate).toISOString()}>{formatSkillUpdateTime(latestSkillUpdate)}</time></span>
-        {/if}
-        <button
-          type="button"
-          class="toolbar-btn"
-          disabled={$skillUpdateProgress.phase !== 'idle' || userItems.length === 0}
-          onclick={() => void handleCheckAllUpdates()}
-          title={$skillUpdateProgress.lastCheckedAt ? "上次检查 " + formatSkillUpdateTime($skillUpdateProgress.lastCheckedAt) : "检查技能是否有远程更新"}
-        >
-          <span class="btn-svg" class:spin={$skillUpdateProgress.phase === 'checking'} aria-hidden="true">{@html icons.refresh}</span>
-          <span>
-            {$skillUpdateProgress.phase === 'checking'
-              ? `正在检查 ${$skillUpdateProgress.total} 个技能…`
-              : '检查全部'}
-          </span>
-        </button>
-
-        {#if $skillUpdateProgress.availableCount > 0 || $skillUpdateProgress.phase === 'updating'}
-          <button
-            type="button"
-            class="toolbar-btn update-all-btn"
-            class:has-updates={$skillUpdateProgress.availableCount > 0}
-            disabled={$skillUpdateProgress.phase !== 'idle' || $skillUpdateProgress.availableCount === 0}
-            onclick={() => void handleUpdateAllAvailable()}
-            title="批量更新所有检测到新版本的技能"
-          >
-            <span>
-              {$skillUpdateProgress.phase === 'updating'
-                ? `更新中 ${$skillUpdateProgress.completed}/${$skillUpdateProgress.total}`
-                : `全部更新 (${$skillUpdateProgress.availableCount})`}
-            </span>
-          </button>
-        {/if}
-
-        <button
-          type="button"
-          class="toolbar-btn ai-batch-btn"
-          class:active={showBatchPanel || batchProgress.running}
-          onclick={() => {
-            if (batchProgress.running) {
-              showBatchPanel = true;
-            } else {
-              showBatchPanel = !showBatchPanel;
-            }
-          }}
-        >
-          <span class="btn-svg" class:spin={batchProgress.running} aria-hidden="true">{@html icons.sparkle}</span>
-          {#if batchProgress.running}
-            <span>分析中 {batchProgress.completed}/{batchProgress.total}</span>
-          {:else}
-            <span>批量 AI 分析</span>
-            {#if unanalyzedCount > 0}
-              <span class="count-pill">{unanalyzedCount}</span>
-            {/if}
+              <button
+                type="button"
+                class="toolbar-btn ai-batch-btn"
+                class:active={showBatchPanel || batchProgress.running}
+                onclick={() => {
+                  if (batchProgress.running) {
+                    showBatchPanel = true;
+                  } else {
+                    showBatchPanel = !showBatchPanel;
+                  }
+                }}
+              >
+                <span class="btn-svg" class:spin={batchProgress.running} aria-hidden="true">{@html icons.sparkle}</span>
+                {#if batchProgress.running}
+                  <span>分析中 {batchProgress.completed}/{batchProgress.total}</span>
+                {:else}
+                  <span>批量 AI 分析</span>
+                  {#if unanalyzedCount > 0}
+                    <span class="count-pill">{unanalyzedCount}</span>
+                  {/if}
+                {/if}
+              </button>
+            </div>
           {/if}
-        </button>
-        {/if}
+          <div class="toolbar-actions" role="group" aria-label="添加技能">
+            <button type="button" class="toolbar-btn create-skill-btn" disabled={busy || loading} onclick={openCreateSkill}>
+              <span class="btn-svg" aria-hidden="true">{@html icons.plus}</span>
+              <span>新建</span>
+            </button>
 
-        <button type="button" class="toolbar-btn" disabled={busy || loading} onclick={openCreateSkill}>
-          <span class="btn-svg" aria-hidden="true">{@html icons.plus}</span>
-          <span>新建</span>
-        </button>
-
-        <button type="button" class="toolbar-btn" aria-label="导入技能" disabled={busy} onclick={openImportSkill}>
-          <span class="btn-svg" aria-hidden="true">{@html icons.arrowDown}</span>
-          <span>导入</span>
-        </button>
-
-        <div class="view-switcher" role="group" aria-label="视图布局">
-          <button
-            type="button"
-            class="view-btn"
-            class:active={viewMode === 'grid'}
-            title="卡片网格视图"
-            aria-label="卡片网格视图"
-            onclick={() => { viewMode = 'grid'; persistViewPrefs(); }}
-          >
-            {@html icons.grid}
-          </button>
-          <button
-            type="button"
-            class="view-btn"
-            class:active={viewMode === 'list'}
-            title="紧凑列表视图"
-            aria-label="紧凑列表视图"
-            onclick={() => { viewMode = 'list'; persistViewPrefs(); }}
-          >
-            {@html icons.list}
-          </button>
-          <button
-            type="button"
-            class="view-btn"
-            class:active={grouped}
-            title={grouped ? '取消按来源分组' : '按来源分组'}
-            aria-label="按来源分组"
-            aria-pressed={grouped}
-            onclick={() => { grouped = !grouped; persistViewPrefs(); }}
-          >
-            {@html icons.groupTree}
-          </button>
+            <button type="button" class="toolbar-btn" aria-label="导入技能" disabled={busy} onclick={openImportSkill}>
+              <span class="btn-svg" aria-hidden="true">{@html icons.arrowDown}</span>
+              <span>导入</span>
+            </button>
+          </div>
         </div>
-
-        <button
-          type="button"
-          class="toolbar-btn"
-          class:active={multiSelect}
-          disabled={managementView !== 'managed'}
-          onclick={() => {
-            if (multiSelect) exitMultiSelect();
-            else multiSelect = true;
-          }}
-        >
-          <span class="btn-svg" aria-hidden="true">{@html icons.checkSquare}</span>
-          <span>多选</span>
-        </button>
-      </div>
-    </div>
-
-    <!-- Toolbar Row 2: Source, AI status, Global Sync Mode & App Scope Selector -->
-    <div class="filter-chips-row">
-      <div class="chips-group">
-        {#each [
-          { id: 'local', label: '本地' },
-          { id: 'import', label: '导入' },
-          { id: 'git', label: 'Git' },
-          { id: 'skills.sh', label: 'skills.sh' },
-        ] as chip (chip.id)}
-          <button
-            type="button"
-            class="filter-chip"
-            class:active={filter.source === chip.id}
-            onclick={() => toggleSourceFilter(chip.id as Exclude<SkillSourceFilter, 'all'>)}
-          >
-            {chip.label}
-          </button>
-        {/each}
-
-        <span class="chips-divider"></span>
-
-        <button
-          type="button"
-          class="filter-chip"
-          class:active={filter.ai === 'analyzed'}
-          onclick={() => toggleAiFilter('analyzed')}
-        >
-          已分析
-        </button>
-        <button
-          type="button"
-          class="filter-chip"
-          class:active={filter.ai === 'unanalyzed'}
-          onclick={() => toggleAiFilter('unanalyzed')}
-        >
-          未分析 ({unanalyzedCount})
-        </button>
-        {#if batchProgress.failed > 0}
-          <button
-            type="button"
-            class="filter-chip danger-chip"
-            class:active={filter.ai === 'failed'}
-            onclick={() => toggleAiFilter('failed')}
-          >
-            分析失败 ({batchProgress.failed})
-          </button>
-        {/if}
-
-        {#if builtinCount > 0}
-          <span class="chips-divider"></span>
-          <button
-            type="button"
-            class="filter-chip"
-            class:active={filter.showBuiltin}
-            title="默认隐藏各工具自带的内置技能，点击可展开查看"
-            onclick={toggleShowBuiltin}
-          >
-            显示内置 ({builtinCount})
-          </button>
-        {/if}
       </div>
 
-      <div class="chips-group right-controls">
-        <button
-          type="button"
-          class="filter-chip"
-          class:active={showSyncSettings}
-          onclick={() => (showSyncSettings = !showSyncSettings)}
-          title="为每个应用单独设置静态链接或文件复制"
-        >
-          同步方式
-        </button>
-
-        <span class="chips-divider"></span>
-
+      <div class="toolbar-row toolbar-options">
         <div class="app-scope-group" role="group" aria-label="按应用单独管理启停">
           <button
             type="button"
             class="provider-filter-chip"
             class:active={filter.provider === 'all'}
+            aria-pressed={filter.provider === 'all'}
             onclick={() => (filter = { ...filter, provider: 'all' })}
           >
             全部应用
@@ -1167,6 +1073,7 @@
               type="button"
               class="provider-filter-chip"
               class:active={filter.provider === p.id}
+              aria-pressed={filter.provider === p.id}
               disabled={!installed}
               style={`--p-color: ${p.color}; --p-bg: ${p.bg}`}
               title={installed ? `切换到 ${p.label} 视图（当前：${syncModeLabel(getProviderConfiguredSyncMode(providerSyncPrefs, p.id))}）` : undefined}
@@ -1176,6 +1083,195 @@
               <span>{p.shortLabel}{!installed && installationStatusLoaded ? ' · 未安装' : ''}</span>
             </button>
           {/each}
+        </div>
+        <div class="toolbar-actions">
+          <details class="filter-disclosure" bind:this={filterDisclosure}>
+            <summary class="toolbar-btn" class:active={activeFilterCount > 0} bind:this={filterSummary}>
+              筛选{#if activeFilterCount > 0}<span class="filter-count">{activeFilterCount}</span>{/if}
+              <span class="filter-chevron" aria-hidden="true"></span>
+            </summary>
+            <div class="filter-panel">
+              <div class="filter-section">
+                <span class="filter-label">启用状态</span>
+                <div class="filter-options" role="group" aria-label="按启用状态筛选">
+                  <button
+                    type="button"
+                    class="filter-chip"
+                    class:active={filter.status === 'all'}
+                    aria-pressed={filter.status === 'all'}
+                    onclick={() => setStatusFilter('all')}
+                  >
+                    全部
+                  </button>
+                  <button
+                    type="button"
+                    class="filter-chip"
+                    class:active={filter.status === 'enabled'}
+                    aria-pressed={filter.status === 'enabled'}
+                    onclick={() => setStatusFilter('enabled')}
+                  >
+                    {activeProviderLabel ? `${activeProviderLabel} 已启用` : '已启用'}
+                  </button>
+                  <button
+                    type="button"
+                    class="filter-chip"
+                    class:active={filter.status === 'disabled'}
+                    aria-pressed={filter.status === 'disabled'}
+                    onclick={() => setStatusFilter('disabled')}
+                  >
+                    {activeProviderLabel ? `${activeProviderLabel} 未启用` : '未启用'}
+                  </button>
+                </div>
+              </div>
+              <div class="filter-section">
+                <span class="filter-label">来源</span>
+                <div class="filter-options" role="group" aria-label="按来源筛选">
+                  {#each [
+                    { id: 'local', label: '本地' },
+                    { id: 'import', label: '导入' },
+                    { id: 'git', label: 'Git' },
+                    { id: 'skills.sh', label: 'skills.sh' },
+                  ] as chip (chip.id)}
+                    <button
+                      type="button"
+                      class="filter-chip"
+                      class:active={filter.source === chip.id}
+                      aria-pressed={filter.source === chip.id}
+                      onclick={() => toggleSourceFilter(chip.id as Exclude<SkillSourceFilter, 'all'>)}
+                    >
+                      {chip.label}
+                    </button>
+                  {/each}
+                </div>
+              </div>
+              <div class="filter-section">
+                <span class="filter-label">AI 分析</span>
+                <div class="filter-options" role="group" aria-label="按 AI 分析状态筛选">
+                  <button
+                    type="button"
+                    class="filter-chip"
+                    class:active={filter.ai === 'analyzed'}
+                    aria-pressed={filter.ai === 'analyzed'}
+                    onclick={() => toggleAiFilter('analyzed')}
+                  >
+                    已分析
+                  </button>
+                  <button
+                    type="button"
+                    class="filter-chip"
+                    class:active={filter.ai === 'unanalyzed'}
+                    aria-pressed={filter.ai === 'unanalyzed'}
+                    onclick={() => toggleAiFilter('unanalyzed')}
+                  >
+                    未分析 ({unanalyzedCount})
+                  </button>
+                  {#if batchProgress.failed > 0 || filter.ai === 'failed'}
+                    <button
+                      type="button"
+                      class="filter-chip danger-chip"
+                      class:active={filter.ai === 'failed'}
+                      aria-pressed={filter.ai === 'failed'}
+                      onclick={() => toggleAiFilter('failed')}
+                    >
+                      分析失败 ({batchProgress.failed})
+                    </button>
+                  {/if}
+                </div>
+              </div>
+              <div class="filter-footer">
+                {#if builtinCount > 0 || filter.showBuiltin}
+                  <button
+                    type="button"
+                    class="filter-chip"
+                    class:active={filter.showBuiltin}
+                    aria-pressed={filter.showBuiltin}
+                    title="默认隐藏各工具自带的内置技能，点击可展开查看"
+                    onclick={toggleShowBuiltin}
+                  >
+                    显示内置 ({builtinCount})
+                  </button>
+                {/if}
+                <button type="button" class="scope-clear-btn" disabled={activeFilterCount === 0}
+                  onclick={() => (filter = { ...filter, status: 'all', source: 'all', ai: 'all', showBuiltin: false })}>
+                  清除筛选
+                </button>
+              </div>
+            </div>
+          </details>
+          <button
+            type="button"
+            class="toolbar-btn"
+            class:active={showSyncSettings}
+            aria-expanded={showSyncSettings}
+            onclick={() => (showSyncSettings = !showSyncSettings)}
+            title="为每个应用单独设置静态链接或文件复制"
+          >
+            同步方式
+          </button>
+          <div class="skill-sort-select">
+            <CustomSelect
+              value={skillSort}
+              options={sortOptions}
+              align="right"
+              ariaLabel="技能排序"
+              onChange={(value) => {
+                const option = sortOptions.find(({ key }) => key === value);
+                if (!option) return;
+                skillSort = option.key;
+                persistViewPrefs();
+              }}
+            />
+          </div>
+          <div class="view-switcher" role="group" aria-label="视图布局">
+            <button
+              type="button"
+              class="view-btn"
+              class:active={viewMode === 'grid'}
+              aria-pressed={viewMode === 'grid'}
+              title="卡片网格视图"
+              aria-label="卡片网格视图"
+              onclick={() => { viewMode = 'grid'; persistViewPrefs(); }}
+            >
+              {@html icons.grid}
+            </button>
+            <button
+              type="button"
+              class="view-btn"
+              class:active={viewMode === 'list'}
+              aria-pressed={viewMode === 'list'}
+              title="紧凑列表视图"
+              aria-label="紧凑列表视图"
+              onclick={() => { viewMode = 'list'; persistViewPrefs(); }}
+            >
+              {@html icons.list}
+            </button>
+            <button
+              type="button"
+              class="view-btn"
+              class:active={grouped}
+              title={grouped ? '取消按来源分组' : '按来源分组'}
+              aria-label="按来源分组"
+              aria-pressed={grouped}
+              onclick={() => { grouped = !grouped; persistViewPrefs(); }}
+            >
+              {@html icons.groupTree}
+            </button>
+          </div>
+
+          <button
+            type="button"
+            class="toolbar-btn"
+            class:active={multiSelect}
+            aria-pressed={multiSelect}
+            disabled={managementView !== 'managed'}
+            onclick={() => {
+              if (multiSelect) exitMultiSelect();
+              else multiSelect = true;
+            }}
+          >
+            <span class="btn-svg" aria-hidden="true">{@html icons.checkSquare}</span>
+            <span>多选</span>
+          </button>
         </div>
       </div>
     </div>
@@ -1583,6 +1679,8 @@
   </div>
 {/if}
 
+<svelte:window onpointerdown={closeFiltersOnOutsidePress} onkeydown={closeFiltersOnEscape} />
+
 <OperationToast message={notice} error={panelMode === 'none' ? error : ''} revision={noticeRevision} />
 
 {#if context && contextItem}
@@ -1626,9 +1724,20 @@
     padding-right: 4px;
   }
 
+  .library-toolbar {
+    display: grid;
+    gap: 8px;
+  }
+
+  .update-check-label {
+    display: grid;
+    text-align: start;
+    line-height: 1.2;
+  }
+
   .last-skill-update {
     color: var(--text-muted);
-    font-size: 0.6875rem;
+    font-size: 0.625rem;
   }
 
   .toolbar-row {
@@ -1639,17 +1748,25 @@
     flex-wrap: wrap;
   }
 
-  .toolbar-left,
-  .toolbar-right {
+  .toolbar-action-groups,
+  .toolbar-actions {
     display: flex;
     align-items: center;
-    gap: 7px;
+    gap: 6px;
     flex-wrap: wrap;
+  }
+
+  .toolbar-action-groups {
+    margin-inline-start: auto;
+    justify-content: flex-end;
+    gap: 6px 12px;
+    min-inline-size: 0;
   }
 
   .search-box {
     position: relative;
-    width: clamp(180px, 22vw, 250px);
+    flex: 1 1 12rem;
+    min-inline-size: min(100%, 12rem);
   }
 
   .search-input {
@@ -1750,8 +1867,8 @@
     display: inline-flex;
     align-items: center;
     gap: 5px;
-    height: 32px;
-    padding: 0 9px;
+    min-height: 32px;
+    padding: 2px 9px;
     border: 1px solid var(--border-subtle);
     border-radius: var(--radius-sm);
     background: var(--bg-card);
@@ -1857,27 +1974,129 @@
     color: var(--brand-text);
   }
 
-  .filter-chips-row {
-    display: flex;
-    align-items: center;
-    justify-content: space-between;
-    gap: 8px 12px;
-    flex-wrap: wrap;
+  .toolbar-options {
+    position: relative;
+    padding-block-start: 8px;
+    border-block-start: 1px solid var(--border-subtle);
   }
 
-  .chips-group,
-  .app-scope-group {
+  .toolbar-options > .toolbar-actions {
+    margin-inline-start: auto;
+  }
+
+  .skill-sort-select {
+    inline-size: 6.5rem;
+  }
+
+  .skill-sort-select :global(.select-trigger) {
+    height: 32px;
+    font-size: 0.71875rem;
+  }
+
+  .app-scope-group,
+  .filter-options {
     display: flex;
     align-items: center;
     gap: 5px;
     flex-wrap: wrap;
   }
 
-  .chips-divider {
-    width: 1px;
-    height: 14px;
-    background: var(--border-subtle);
-    margin: 0 2px;
+  .app-scope-group {
+    flex: 1 1 auto;
+  }
+
+  .filter-disclosure > summary {
+    list-style: none;
+    min-inline-size: 4.5rem;
+    justify-content: center;
+  }
+
+  .filter-disclosure > summary::-webkit-details-marker {
+    display: none;
+  }
+
+  .filter-disclosure[open] > summary {
+    color: var(--brand-text);
+    border-color: var(--brand-border);
+    background: var(--brand-subtle);
+  }
+
+  .filter-disclosure > summary:focus-visible {
+    outline: 2px solid var(--brand-primary);
+    outline-offset: 2px;
+  }
+
+  .filter-chevron {
+    inline-size: 6px;
+    block-size: 6px;
+    margin: -3px 2px 0;
+    border-inline-end: 1px solid currentColor;
+    border-block-end: 1px solid currentColor;
+    transform: rotate(45deg);
+  }
+
+  .filter-disclosure[open] .filter-chevron {
+    margin-block-start: 3px;
+    transform: rotate(225deg);
+  }
+
+  .filter-count {
+    font-variant-numeric: tabular-nums;
+    font-weight: 650;
+  }
+
+  .filter-panel {
+    position: absolute;
+    z-index: 5;
+    inset-block-start: calc(100% + 6px);
+    inset-inline-end: 0;
+    inline-size: min(100%, 23rem);
+    max-block-size: min(24rem, 38vh);
+    overflow-y: auto;
+    display: grid;
+    gap: 10px;
+    padding: 12px;
+    border: 1px solid var(--border-subtle);
+    border-radius: var(--radius-md);
+    background: var(--bg-card);
+    box-shadow: var(--shadow-elevated);
+  }
+
+  .filter-section {
+    display: grid;
+    gap: 5px;
+  }
+
+  .filter-label {
+    color: var(--text-secondary);
+    font-size: 0.71875rem;
+    font-weight: 600;
+  }
+
+  .filter-footer {
+    display: flex;
+    align-items: center;
+    flex-wrap: wrap;
+    gap: 6px;
+    padding-block-start: 8px;
+    border-block-start: 1px solid var(--border-subtle);
+  }
+
+  .filter-footer .scope-clear-btn {
+    margin-inline-start: auto;
+    min-height: 24px;
+  }
+
+  .filter-footer .scope-clear-btn:disabled {
+    opacity: 0.5;
+    cursor: default;
+  }
+
+  .create-skill-btn {
+    background: var(--brand-subtle);
+    border-color: var(--brand-border);
+    color: var(--brand-text);
+    font-weight: 600;
   }
 
   .filter-chip {
@@ -2462,45 +2681,7 @@
     color: var(--brand-text);
   }
 
-  @media (max-width: 1180px) {
-    .last-skill-update {
-      display: none;
-    }
-    .toolbar-row {
-      gap: 6px;
-    }
-    .toolbar-left {
-      flex: 1 1 280px;
-    }
-    .search-box {
-      flex: 1 1 160px;
-      width: auto;
-      min-width: 140px;
-      max-width: 260px;
-    }
-    .toolbar-right {
-      gap: 5px;
-    }
-    .toolbar-btn {
-      height: 30px;
-      padding: 0 8px;
-    }
-  }
-
   @media (max-width: 960px) {
-    .filter-chips-row {
-      gap: 6px 8px;
-    }
-    .chips-group,
-    .app-scope-group {
-      gap: 4px;
-    }
-    .filter-chip,
-    .provider-filter-chip {
-      height: 23px;
-      padding: 0 7px;
-      font-size: 0.65625rem;
-    }
     .skills-grid {
       grid-template-columns: repeat(auto-fill, minmax(240px, 1fr));
       gap: 8px;

@@ -749,18 +749,15 @@
   .quote-readout {
     display: grid;
     gap: 1px;
-    inline-size: 7.5rem;
-    min-width: 0;
+    min-inline-size: max-content;
     line-height: 1;
-  }
-
-  .quote-readout > :is(span, small) {
-    overflow: hidden;
     white-space: nowrap;
-    text-overflow: ellipsis;
   }
 
   .quote-readout small {
+    contain: inline-size;
+    overflow: hidden;
+    text-overflow: ellipsis;
     color: var(--text-secondary);
     font-size: 0.625rem;
     font-variant-numeric: tabular-nums;

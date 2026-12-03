@@ -26,6 +26,9 @@
 
   const rateFormat = new Intl.NumberFormat('en-US', { maximumFractionDigits: 9 });
   const dateFormat = new Intl.DateTimeFormat('zh-CN', { dateStyle: 'medium', timeStyle: 'short' });
+  const shortDateFormat = new Intl.DateTimeFormat('zh-CN', {
+    month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit',
+  });
 
   let catalog: Catalog | null = null;
   let search = '';
@@ -40,7 +43,6 @@
   let formOpen = false;
   let editing: PriceEntry | null = null;
   let manualOnly = false;
-  const rateModeOptions = [{ key: 'manual', label: '手动' }, { key: 'online', label: '在线' }];
 
   let sortBy: PriceSortField = 'model';
   let sortDir: 'asc' | 'desc' = 'asc';
@@ -62,15 +64,20 @@
   $: shownCurrency = $displayCurrency.code;
   $: currencySymbol = shownCurrency === 'CNY' ? '¥' : '$';
   $: quote = $currencyPreference.onlineQuote;
-  $: quoteLabel = $exchangeRateStatus.refreshing ? '正在刷新…'
+  $: quoteLabel = $exchangeRateStatus.refreshing ? '刷新中…'
     : $exchangeRateStatus.error ? (quote ? '刷新失败 · 上次报价' : '刷新失败 · 手动汇率')
-    : quote?.market_closed ? '休市 · 上次报价'
+    : quote?.market_closed ? '休市'
     : quote?.stale ? '上次报价'
-    : quote ? '市场参考报价' : '等待首个报价';
-  $: quoteTime = quote ? dateFormat.format(quote.quote_at_ms) : '';
+    : quote ? 'biquote' : '等待报价';
+  $: quoteStatus = quote && !$exchangeRateStatus.refreshing && !$exchangeRateStatus.error
+    ? `${quoteLabel} · ${shortDateFormat.format(quote.quote_at_ms)}` : quoteLabel;
+  $: quoteDetails = [
+    $exchangeRateStatus.error,
+    quote ? `biquote 市场参考报价 · ${dateFormat.format(quote.quote_at_ms)}` : '在线取价前使用手动汇率',
+  ].filter(Boolean).join('\n');
 
-  function changeRateMode(mode: string) {
-    setExchangeRateMode(mode === 'online' ? 'online' : 'manual');
+  function changeRateMode(mode: 'manual' | 'online') {
+    setExchangeRateMode(mode);
     if (runtimeAvailable && mode === 'online') void refreshOnlineExchangeRate();
   }
 
@@ -84,7 +91,7 @@
   }, new Map<string, number>());
 
   $: providerOptions = [
-    { key: '', label: '全部厂商', count: entries.length },
+    { key: '', label: '全部厂商' },
     ...Array.from(providerCounts.entries())
       .sort((a, b) => a[0].localeCompare(b[0]))
       .map(([id, count]) => ({ key: id, label: id, count })),
@@ -208,27 +215,36 @@
 {:else}
   <section class="panel-card pricing-panel" aria-label="模型价格目录" aria-busy={loading}>
     <div class="panel-head pricing-panel-head">
-      <div>
+      <div class="catalog-summary">
         <h2>模型费率目录</h2>
         <p>
           {#if catalog}
-            共收录 <strong>{formatNumber(entries.length)}</strong> 个模型 · 覆盖 <strong>{formatNumber(providerCounts.size)}</strong> 家厂商{#if manual.length > 0} · 含 <strong>{formatNumber(manual.length)}</strong> 条手动报价{/if}
-            · {shownCurrency} ({currencySymbol}) / 百万 Token{#if catalog.updated_at_ms} · 目录刷新于 {dateFormat.format(catalog.updated_at_ms)}{/if}
+            <strong>{formatNumber(entries.length)}</strong> 个模型 · <strong>{formatNumber(providerCounts.size)}</strong> 家厂商{#if manual.length > 0} · <strong>{formatNumber(manual.length)}</strong> 条手动报价{/if}
           {:else if loading}
-            正在同步模型价格目录…
+            正在读取目录…
           {:else}
             按每百万 Token 计费
           {/if}
         </p>
-        <p>公开费率来自 Models.dev，仅用于基础 API 费用估算，未计入时段、长上下文等阶梯费率。</p>
+        <p class="catalog-source" title="基础 API 费用估算，未计入时段、长上下文等阶梯费率">
+          Models.dev 基础费率 · 不含阶梯价{#if catalog?.updated_at_ms} · {dateFormat.format(catalog.updated_at_ms)}更新{/if}
+        </p>
       </div>
+      <button type="button" class="btn-secondary btn-refresh-catalog" disabled={refreshing || loading}
+        onclick={refreshCatalog} title="从 Models.dev 更新公开模型费率">
+        {@html icons.refresh}
+        <span>{refreshing ? '更新中…' : '更新目录'}</span>
+      </button>
+    </div>
 
-      <div class="pricing-head-controls">
-        <div class="currency-segment" role="group" aria-label="显示币种">
+    <div class="pricing-head-controls">
+      <div class="currency-controls">
+        <div class="pricing-segment" role="group" aria-label="显示币种">
           <button
             type="button"
             class="seg-btn"
             class:active={$currencyPreference.currency === 'USD'}
+            aria-pressed={$currencyPreference.currency === 'USD'}
             onclick={() => setDisplayCurrency('USD')}
           >
             $ USD
@@ -237,6 +253,7 @@
             type="button"
             class="seg-btn"
             class:active={$currencyPreference.currency === 'CNY'}
+            aria-pressed={$currencyPreference.currency === 'CNY'}
             onclick={() => setDisplayCurrency('CNY')}
           >
             ¥ CNY
@@ -245,20 +262,29 @@
 
         {#if $currencyPreference.currency === 'CNY'}
           <div class="exchange-controls">
-            <CustomSelect value={$currencyPreference.rateMode ?? 'manual'} options={rateModeOptions}
-              ariaLabel="人民币汇率来源" onChange={changeRateMode} />
+            <div class="pricing-segment" role="group" aria-label="人民币汇率来源">
+              <button type="button" class="seg-btn"
+                class:active={$currencyPreference.rateMode !== 'online'}
+                aria-pressed={$currencyPreference.rateMode !== 'online'}
+                onclick={() => changeRateMode('manual')}>手动</button>
+              <button type="button" class="seg-btn"
+                class:active={$currencyPreference.rateMode === 'online'}
+                aria-pressed={$currencyPreference.rateMode === 'online'}
+                onclick={() => changeRateMode('online')}>在线</button>
+            </div>
             {#if $currencyPreference.rateMode === 'online'}
-              <div class="rate-inline-box" title="1 美元折合人民币汇率">
-                <span>1 USD =</span>
-                <strong>{rateFormat.format(multiplier)}</strong>
-                <span>CNY</span>
+              <div class="rate-inline-box online-rate">
+                <div class="quote-readout" title={quoteDetails}>
+                  <span>1 USD = <strong>{rateFormat.format(multiplier)}</strong> CNY</span>
+                  <small role="status">{quoteStatus}</small>
+                </div>
+                <button type="button" class="rate-refresh"
+                  aria-label="立即刷新汇率" title="立即刷新汇率"
+                  disabled={!runtimeAvailable || $exchangeRateStatus.refreshing}
+                  onclick={() => void refreshOnlineExchangeRate(true)}>
+                  {@html icons.refresh}
+                </button>
               </div>
-              <button type="button" class="btn-secondary rate-refresh"
-                aria-label="立即刷新汇率" title="立即刷新汇率"
-                disabled={!runtimeAvailable || $exchangeRateStatus.refreshing}
-                onclick={() => void refreshOnlineExchangeRate(true)}>
-                {@html icons.refresh}
-              </button>
             {:else}
               <label class="rate-inline-box" title="1 美元折合人民币汇率">
                 <span>1 USD =</span>
@@ -271,16 +297,20 @@
             {/if}
           </div>
         {/if}
+      </div>
 
+      <div class="pricing-options">
         <div class="pricing-cost-precision">
-          <span class="page-size-label">费用小数位</span>
-          <CustomSelect
-            value={String($currencyPreference.costDecimalPlaces)}
-            options={costDecimalOptions}
-            align="right"
-            ariaLabel="费用小数位"
-            onChange={(value) => setCostDecimalPlaces(Number(value))}
-          />
+          <span class="page-size-label" title="控制估算费用的小数位，目录费率保留原有精度">费用小数位</span>
+          <div class="precision-select">
+            <CustomSelect
+              value={String($currencyPreference.costDecimalPlaces)}
+              options={costDecimalOptions}
+              align="right"
+              ariaLabel="费用小数位"
+              onChange={(value) => setCostDecimalPlaces(Number(value))}
+            />
+          </div>
         </div>
 
         <label class="matching-pill" title="自动匹配模型费率；已计价的历史记录保留原估算">
@@ -293,22 +323,7 @@
           <span>关键词匹配</span>
         </label>
 
-        <button
-          type="button"
-          class="btn-secondary btn-refresh-catalog"
-          disabled={refreshing || loading}
-          onclick={refreshCatalog}
-          title="立即从 models.dev 拉取最新公开模型价格目录"
-        >
-          {@html icons.refresh}
-          <span>{refreshing ? '刷新中…' : '刷新目录'}</span>
-        </button>
       </div>
-      {#if $currencyPreference.currency === 'CNY' && $currencyPreference.rateMode === 'online'}
-        <p class="exchange-status" role="status" title={$exchangeRateStatus.error || quoteLabel}>
-          {quoteLabel}{quoteTime ? ` · ${quoteTime}` : ''} · biquote
-        </p>
-      {/if}
     </div>
 
     <div class="pricing-filter-bar">
@@ -318,9 +333,11 @@
         </svg>
         <input
           type="search"
+          class:has-query={Boolean(search)}
           bind:value={search}
           oninput={() => (page = 1)}
-          placeholder="搜索模型名称或厂商标识（支持多关键词空格分隔）…"
+          placeholder="搜索模型或厂商"
+          title="可用空格分隔多个关键词"
           aria-label="搜索模型或厂商"
         />
         {#if search}
@@ -361,20 +378,21 @@
       {/if}
 
       <div class="pricing-toolbar-actions">
-        <button type="button" class="btn-secondary" disabled={loading || saving} onclick={load}>
+        <button type="button" class="btn-secondary btn-reload-catalog"
+          aria-label="重载本机目录" title="重载本机目录" disabled={loading || saving} onclick={load}>
           <span class:spin={loading}>{@html icons.refresh}</span>
-          <span>重载目录</span>
         </button>
         <button
           type="button"
           class="btn-primary"
           disabled={!catalog || saving || loading}
           onclick={() => {
-            editing = null;
             formOpen = !formOpen || editing !== null;
+            editing = null;
           }}
         >
-          + 添加模型
+          <span class="action-icon" aria-hidden="true">{@html icons.plus}</span>
+          添加报价
         </button>
       </div>
     </div>
@@ -565,14 +583,31 @@
     padding: 12px 16px;
     display: flex;
     flex-direction: column;
+    container-type: inline-size;
   }
 
   .pricing-panel-head {
     flex-shrink: 0;
     align-items: center;
     flex-wrap: wrap;
-    gap: 10px 12px;
-    margin-bottom: 8px;
+    gap: 8px 12px;
+    margin-bottom: 10px;
+  }
+
+  .catalog-summary {
+    flex: 1 1 230px;
+    display: flex;
+    align-items: baseline;
+    flex-wrap: wrap;
+    gap: 3px 10px;
+    min-width: 0;
+  }
+
+  .catalog-summary :is(h2, p) { margin: 0; }
+
+  .catalog-summary .catalog-source {
+    flex: 1 1 100%;
+    color: var(--text-secondary);
   }
 
   .pricing-panel :global(.table-wrap) {
@@ -598,10 +633,22 @@
   }
 
   .pricing-head-controls {
+    flex-shrink: 0;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    flex-wrap: wrap;
+    gap: 8px 12px;
+    margin-bottom: 10px;
+  }
+
+  .currency-controls,
+  .pricing-options {
     display: flex;
     align-items: center;
     flex-wrap: wrap;
-    gap: 8px;
+    gap: 6px;
+    min-width: 0;
   }
 
   .btn-refresh-catalog {
@@ -610,6 +657,7 @@
     gap: 5px;
     padding: 4px 10px;
     font-size: 0.75rem;
+    flex-shrink: 0;
   }
 
   .btn-refresh-catalog :global(svg) {
@@ -624,7 +672,7 @@
     word-break: break-word;
   }
 
-  .currency-segment {
+  .pricing-segment {
     display: inline-flex;
     align-items: center;
     gap: 2px;
@@ -638,7 +686,7 @@
 
   .seg-btn {
     height: 28px;
-    padding: 0 10px;
+    padding: 0 8px;
     border: 1px solid transparent;
     border-radius: var(--radius-xs);
     background: transparent;
@@ -687,25 +735,55 @@
     align-items: center;
     flex-wrap: wrap;
     gap: 6px;
+    min-width: 0;
   }
 
   .rate-inline-box strong { color: var(--text-primary); font-variant-numeric: tabular-nums; }
 
-  .rate-refresh {
-    width: 34px;
-    min-height: 34px;
-    padding: 0;
-    display: grid;
-    place-items: center;
+  .online-rate {
+    gap: 6px;
+    padding-inline-end: 3px;
+    max-width: 100%;
   }
 
-  .rate-refresh :global(svg) { width: 15px; height: 15px; }
-  .pricing-panel-head .exchange-status {
-    flex: 1 1 100%;
-    margin: 0;
+  .quote-readout {
+    display: grid;
+    gap: 1px;
+    inline-size: 7.5rem;
     min-width: 0;
-    overflow-wrap: anywhere;
+    line-height: 1;
   }
+
+  .quote-readout > :is(span, small) {
+    overflow: hidden;
+    white-space: nowrap;
+    text-overflow: ellipsis;
+  }
+
+  .quote-readout small {
+    color: var(--text-secondary);
+    font-size: 0.625rem;
+    font-variant-numeric: tabular-nums;
+  }
+
+  .rate-refresh {
+    display: grid;
+    place-items: center;
+    width: 26px;
+    height: 26px;
+    flex: none;
+    padding: 0;
+    border: 0;
+    border-radius: var(--radius-xs);
+    background: transparent;
+    color: var(--text-secondary);
+    cursor: pointer;
+  }
+
+  .rate-refresh:hover:not(:disabled) { background: var(--bg-card); color: var(--text-primary); }
+  .rate-refresh:focus-visible { outline: 2px solid var(--brand-primary); outline-offset: -1px; }
+  .rate-refresh:disabled { opacity: 0.55; cursor: default; }
+  .rate-refresh :global(svg) { width: 15px; height: 15px; }
 
   .rate-inline-box .exchange-rate {
     width: 68px;
@@ -744,8 +822,9 @@
     display: inline-flex;
     align-items: center;
     gap: 6px;
-    width: 132px;
   }
+
+  .precision-select { width: 76px; }
 
   .page-size-label {
     font-size: 0.71875rem;
@@ -758,7 +837,7 @@
     align-items: center;
     flex-wrap: wrap;
     gap: 8px;
-    padding: 8px 10px;
+    padding: 7px 8px;
     margin-bottom: 10px;
     background: color-mix(in srgb, var(--bg-secondary) 72%, var(--bg-card));
     border: 1px solid var(--border-subtle);
@@ -767,9 +846,8 @@
 
   .pricing-search-wrap {
     position: relative;
-    flex: 1 1 240px;
-    max-width: 380px;
-    min-width: 180px;
+    flex: 1 1 220px;
+    min-width: min(100%, 170px);
   }
 
   .pricing-search-wrap .search-icon {
@@ -786,7 +864,7 @@
   .pricing-search-wrap input {
     width: 100%;
     height: 34px;
-    padding: 0 28px 0 30px;
+    padding: 0 10px 0 30px;
     font: inherit;
     font-size: 0.75rem;
     color: var(--text-primary);
@@ -795,6 +873,8 @@
     border-radius: var(--radius-sm);
     transition: border-color var(--transition-fast);
   }
+
+  .pricing-search-wrap input.has-query { padding-right: 28px; }
 
   .pricing-search-wrap input:focus {
     outline: none;
@@ -823,8 +903,8 @@
   }
 
   .pricing-provider-select {
-    width: 180px;
-    flex: 0 0 180px;
+    flex: 0 1 160px;
+    min-width: min(100%, 128px);
   }
 
   .filter-toggle-chip {
@@ -875,6 +955,28 @@
     align-items: center;
     gap: 8px;
     margin-left: auto;
+  }
+
+  .btn-reload-catalog {
+    display: grid;
+    place-items: center;
+    width: 34px;
+    height: 34px;
+    padding: 0;
+  }
+
+  .btn-reload-catalog span,
+  .action-icon {
+    display: inline-flex;
+    width: 14px;
+    height: 14px;
+  }
+
+  .pricing-toolbar-actions .btn-primary { gap: 5px; white-space: nowrap; }
+
+  @container (max-width: 600px) {
+    .pricing-search-wrap { flex-basis: 110px; min-width: min(100%, 108px); }
+    .pricing-provider-select { flex-basis: 116px; min-width: min(100%, 112px); }
   }
 
   .pricing-table {

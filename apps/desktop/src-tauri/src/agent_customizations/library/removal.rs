@@ -2,7 +2,7 @@ use super::{build_skill_library, display_path, is_link, roots, PROVIDERS};
 use std::{
     collections::BTreeSet,
     fs,
-    path::{Path, PathBuf},
+    path::PathBuf,
     sync::Mutex,
     time::{SystemTime, UNIX_EPOCH},
 };

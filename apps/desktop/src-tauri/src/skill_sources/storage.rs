@@ -238,6 +238,17 @@ fn copy_local_skill(input: &Path, root: &Path, name: &str) -> Result<(), String>
     result
 }
 
+pub(super) fn read_meta(path: &Path) -> Result<Option<Metadata>, String> {
+    match fs::read(path.join(META)) {
+        Ok(data) if data.len() <= 1024 * 1024 => serde_json::from_slice(&data)
+            .map(Some)
+            .map_err(|_| "来源记录损坏".into()),
+        Ok(_) => Err("来源记录过大".into()),
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(None),
+        Err(e) => Err(format!("读取来源失败：{e}")),
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -267,16 +278,5 @@ mod tests {
             fs::read_to_string(source.join("SKILL.md")).unwrap(),
             "changed"
         );
-    }
-}
-
-pub(super) fn read_meta(path: &Path) -> Result<Option<Metadata>, String> {
-    match fs::read(path.join(META)) {
-        Ok(data) if data.len() <= 1024 * 1024 => serde_json::from_slice(&data)
-            .map(Some)
-            .map_err(|_| "来源记录损坏".into()),
-        Ok(_) => Err("来源记录过大".into()),
-        Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(None),
-        Err(e) => Err(format!("读取来源失败：{e}")),
     }
 }

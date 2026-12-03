@@ -18,7 +18,7 @@
     "pretauri:build": "cargo build --release -p tokenscope-agent && node ../../scripts/stage-agent.mjs --release"
   },
   "dependencies": {
-    "@tauri-apps/api": "2.13.0",
+    "@tauri-apps/api": "2.12.0",
     "svelte": "5.28.0"
   },
   "devDependencies": {

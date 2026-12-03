@@ -53,7 +53,7 @@ check('Release staging script wired', 'stage-agent.mjs --release' in package['sc
 check('Desktop CI builds installers', 'npx tauri build --bundles' in workflow)
 check('Desktop CI uploads installers', 'actions/upload-artifact@v4' in workflow)
 artifact_labels = set(re.findall(r'^\s*- os: ([-\w.]+)$', workflow, re.M))
-release_artifacts = set(re.findall(r'^\s*"tokenscope-([-\w.]+)": \(', release, re.M))
+release_artifacts = set(re.findall(r'^\s*"tokenscope-([-\w.]+)":\s*[({]', release, re.M))
 check('Release collects the uploaded installer groups',
       'name: tokenscope-${{ matrix.os }}' in workflow and len(artifact_labels) == 3 and artifact_labels == release_artifacts)
 check('Desktop CI lints the Tauri Rust shell', 'cargo clippy --manifest-path apps/desktop/src-tauri/Cargo.toml' in workflow)

@@ -3,7 +3,10 @@
   import { onMount } from 'svelte';
   import { invoke } from '@tauri-apps/api/core';
   import CustomSelect from './CustomSelect.svelte';
-  import { COST_DECIMAL_PLACES, DEFAULT_EXCHANGE_RATE, currencyPreference, displayCurrency, setCostDecimalPlaces, setDisplayCurrency, setDisplayExchangeRate } from './displayCurrency';
+  import {
+    COST_DECIMAL_PLACES, DEFAULT_EXCHANGE_RATE, currencyPreference, displayCurrency, exchangeRateStatus,
+    refreshOnlineExchangeRate, setCostDecimalPlaces, setDisplayCurrency, setDisplayExchangeRate, setExchangeRateMode,
+  } from './displayCurrency';
   import { formatNumber } from './format';
   import { icons } from './icons';
   import ManualModelPrice from './ManualModelPrice.svelte';
@@ -37,6 +40,7 @@
   let formOpen = false;
   let editing: PriceEntry | null = null;
   let manualOnly = false;
+  const rateModeOptions = [{ key: 'manual', label: '手动' }, { key: 'online', label: '在线' }];
 
   let sortBy: PriceSortField = 'model';
   let sortDir: 'asc' | 'desc' = 'asc';
@@ -57,6 +61,18 @@
   $: multiplier = $displayCurrency.multiplier;
   $: shownCurrency = $displayCurrency.code;
   $: currencySymbol = shownCurrency === 'CNY' ? '¥' : '$';
+  $: quote = $currencyPreference.onlineQuote;
+  $: quoteLabel = $exchangeRateStatus.refreshing ? '正在刷新…'
+    : $exchangeRateStatus.error ? (quote ? '刷新失败 · 上次报价' : '刷新失败 · 手动汇率')
+    : quote?.market_closed ? '休市 · 上次报价'
+    : quote?.stale ? '上次报价'
+    : quote ? '市场参考报价' : '等待首个报价';
+  $: quoteTime = quote ? dateFormat.format(quote.quote_at_ms) : '';
+
+  function changeRateMode(mode: string) {
+    setExchangeRateMode(mode === 'online' ? 'online' : 'manual');
+    if (runtimeAvailable && mode === 'online') void refreshOnlineExchangeRate();
+  }
 
   $: if (pageSizeReady) {
     try { localStorage.setItem('tokenscope.pricePageSize.v3', String(pageSize)); } catch { /* Keep the in-memory page size. */ }
@@ -228,21 +244,32 @@
         </div>
 
         {#if $currencyPreference.currency === 'CNY'}
-          <label class="rate-inline-box" title="1 美元折合人民币汇率">
-            <span>1 USD =</span>
-            <input
-              type="number"
-              class="exchange-rate"
-              min="0.000001"
-              max="1000"
-              step="any"
-              value={$currencyPreference.exchangeRate}
-              oninput={(event) => setDisplayExchangeRate(event.currentTarget.value === '' ? undefined : event.currentTarget.valueAsNumber)}
-              placeholder={String(DEFAULT_EXCHANGE_RATE)}
-              aria-label="1 美元折合人民币"
-            />
-            <span>CNY</span>
-          </label>
+          <div class="exchange-controls">
+            <CustomSelect value={$currencyPreference.rateMode ?? 'manual'} options={rateModeOptions}
+              ariaLabel="人民币汇率来源" onChange={changeRateMode} />
+            {#if $currencyPreference.rateMode === 'online'}
+              <div class="rate-inline-box" title="1 美元折合人民币汇率">
+                <span>1 USD =</span>
+                <strong>{rateFormat.format(multiplier)}</strong>
+                <span>CNY</span>
+              </div>
+              <button type="button" class="btn-secondary rate-refresh"
+                aria-label="立即刷新汇率" title="立即刷新汇率"
+                disabled={!runtimeAvailable || $exchangeRateStatus.refreshing}
+                onclick={() => void refreshOnlineExchangeRate(true)}>
+                {@html icons.refresh}
+              </button>
+            {:else}
+              <label class="rate-inline-box" title="1 美元折合人民币汇率">
+                <span>1 USD =</span>
+                <input type="number" class="exchange-rate" min="0.000001" max="1000" step="any"
+                  value={$currencyPreference.exchangeRate}
+                  oninput={(event) => setDisplayExchangeRate(event.currentTarget.value === '' ? undefined : event.currentTarget.valueAsNumber)}
+                  placeholder={String(DEFAULT_EXCHANGE_RATE)} aria-label="1 美元折合人民币" />
+                <span>CNY</span>
+              </label>
+            {/if}
+          </div>
         {/if}
 
         <div class="pricing-cost-precision">
@@ -277,6 +304,11 @@
           <span>{refreshing ? '刷新中…' : '刷新目录'}</span>
         </button>
       </div>
+      {#if $currencyPreference.currency === 'CNY' && $currencyPreference.rateMode === 'online'}
+        <p class="exchange-status" role="status" title={$exchangeRateStatus.error || quoteLabel}>
+          {quoteLabel}{quoteTime ? ` · ${quoteTime}` : ''} · biquote
+        </p>
+      {/if}
     </div>
 
     <div class="pricing-filter-bar">
@@ -648,6 +680,31 @@
     font-size: 0.71875rem;
     color: var(--text-secondary);
     box-sizing: border-box;
+  }
+
+  .exchange-controls {
+    display: flex;
+    align-items: center;
+    flex-wrap: wrap;
+    gap: 6px;
+  }
+
+  .rate-inline-box strong { color: var(--text-primary); font-variant-numeric: tabular-nums; }
+
+  .rate-refresh {
+    width: 34px;
+    min-height: 34px;
+    padding: 0;
+    display: grid;
+    place-items: center;
+  }
+
+  .rate-refresh :global(svg) { width: 15px; height: 15px; }
+  .pricing-panel-head .exchange-status {
+    flex: 1 1 100%;
+    margin: 0;
+    min-width: 0;
+    overflow-wrap: anywhere;
   }
 
   .rate-inline-box .exchange-rate {

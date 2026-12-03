@@ -1,7 +1,7 @@
 use crate::agent_control::{next_request_id, send_control_request};
 use crate::paths::database_path;
 use crate::state::DashboardWatch;
-use serde::Serialize;
+use serde::{Deserialize, Serialize};
 use std::fs;
 use std::path::Path;
 use std::time::Duration;
@@ -19,6 +19,71 @@ pub(crate) struct ModelPriceCatalog {
     last_error: Option<String>,
     entries: Vec<ModelPriceEntry>,
     preferences: PricingPreferences,
+}
+
+const USD_CNY_QUOTE_URL: &str = "https://biquote.io/api/USDCNY";
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct MarketTick {
+    symbol: String,
+    mid: f64,
+    timestamp: String,
+    stale: bool,
+    market_state: String,
+}
+
+#[derive(Serialize)]
+pub(crate) struct ExchangeRateQuote {
+    rate: f64,
+    quote_at_ms: i64,
+    stale: bool,
+    market_closed: bool,
+}
+
+fn parse_exchange_rate(bytes: &[u8]) -> Result<ExchangeRateQuote, String> {
+    let tick: MarketTick = serde_json::from_slice(bytes).map_err(|_| "无法读取在线汇率报价")?;
+    let quote_at_ms = chrono::DateTime::parse_from_rfc3339(&tick.timestamp)
+        .map_err(|_| "在线汇率报价时间无效")?
+        .timestamp_millis();
+    if tick.symbol != "USDCNY" || !(0.000001..=1000.0).contains(&tick.mid) || quote_at_ms <= 0 {
+        return Err("在线汇率报价无效".into());
+    }
+    Ok(ExchangeRateQuote {
+        rate: tick.mid,
+        quote_at_ms,
+        stale: tick.stale,
+        market_closed: tick.market_state == "closed",
+    })
+}
+
+#[tauri::command]
+pub(crate) async fn fetch_usd_cny_exchange_rate() -> Result<ExchangeRateQuote, String> {
+    let client = reqwest::Client::builder()
+        .user_agent("TokenScope")
+        .redirect(reqwest::redirect::Policy::none())
+        .timeout(Duration::from_secs(8))
+        .build()
+        .map_err(|_| "无法初始化在线汇率查询")?;
+    let mut response = client
+        .get(USD_CNY_QUOTE_URL)
+        .send()
+        .await
+        .map_err(|_| "无法连接在线汇率服务")?;
+    if !response.status().is_success() {
+        return Err(format!(
+            "在线汇率服务返回 HTTP {}",
+            response.status().as_u16()
+        ));
+    }
+    let mut bytes = Vec::new();
+    while let Some(chunk) = response.chunk().await.map_err(|_| "在线汇率报价读取失败")? {
+        if bytes.len() + chunk.len() > 8192 {
+            return Err("在线汇率报价响应过大".into());
+        }
+        bytes.extend_from_slice(&chunk);
+    }
+    parse_exchange_rate(&bytes)
 }
 
 fn read_price_status(db_path: &Path) -> PriceCatalogStatus {
@@ -128,4 +193,29 @@ pub(crate) async fn save_model_pricing_preferences(
         cache.clear();
     }
     Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn parses_the_reference_mid_with_closed_market_metadata() {
+        let response = br#"{"symbol":"USDCNY","mid":6.60755,
+            "timestamp":"2026-12-03T04:10:45Z","stale":true,"marketState":"closed"}"#;
+        let quote = parse_exchange_rate(response).unwrap();
+        assert_eq!(quote.rate, 6.60755);
+        assert_eq!(quote.quote_at_ms, 1_796_271_045_000);
+        assert!(quote.market_closed && quote.stale);
+    }
+
+    #[test]
+    fn rejects_a_different_pair_or_invalid_price() {
+        for (symbol, rate) in [("USDCNH", 6.6), ("USDCNY", 0.0)] {
+            let response = format!(
+                r#"{{"symbol":"{symbol}","mid":{rate},"timestamp":"2026-12-03T04:10:45Z","stale":false,"marketState":"open"}}"#
+            );
+            assert!(parse_exchange_rate(response.as_bytes()).is_err());
+        }
+    }
 }

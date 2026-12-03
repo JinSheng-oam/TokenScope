@@ -88,6 +88,7 @@ pub fn run() {
         .invoke_handler(tauri::generate_handler![
             lifecycle::reveal_main_window,
             model_pricing::get_model_price_catalog,
+            model_pricing::fetch_usd_cny_exchange_rate,
             model_pricing::refresh_model_price_catalog,
             model_pricing::save_model_pricing_preferences,
             agent::start_agent,

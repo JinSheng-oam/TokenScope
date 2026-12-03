@@ -4,6 +4,7 @@
   import { dashboardRequestKey } from './lib/dashboardRequests';
   import { createDashboardLoader } from './lib/dashboardLoader';
   import { onMount } from 'svelte';
+  import { startOnlineExchangeRateRefresh } from './lib/displayCurrency';
   import { listen } from '@tauri-apps/api/event';
   import {
     buildDashboardProjection,
@@ -492,6 +493,7 @@
 
   onMount(() => {
     const cleanSettingsListener = settingsController.mount();
+    const finishExchangeRateRefresh = runtimeAvailable ? startOnlineExchangeRateRefresh() : undefined;
     const syncVisibilityTimers = () => {
       const visible = document.visibilityState === 'visible';
       document.documentElement.toggleAttribute('data-page-hidden', !visible);
@@ -578,6 +580,7 @@
       unlistenDashboard?.();
       unlistenObservations?.();
       cleanSettingsListener();
+      finishExchangeRateRefresh?.();
     };
   });
 </script>

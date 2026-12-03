@@ -1,17 +1,21 @@
 // @vitest-environment happy-dom
 import { fireEvent, render, within } from '@testing-library/svelte';
 import { invoke } from '@tauri-apps/api/core';
-import { expect, it, vi } from 'vitest';
+import { beforeEach, expect, it, vi } from 'vitest';
 import SkillLibraryView from './SkillLibraryView.svelte';
 import type { SkillLibraryItem } from './skillLibraryTypes';
 
 vi.mock('@tauri-apps/api/core', () => ({ invoke: vi.fn() }));
 
-it('imports discovered skills in place and persists removal through the context menu', async () => {
+beforeEach(() => {
   localStorage.clear();
+  vi.mocked(invoke).mockReset();
+});
+
+function localSkill(): SkillLibraryItem {
   const id = { provider: 'codex', root: 'codex-skills', name: 'local-demo' } as const;
   const path = 'C:\\skills\\local-demo\\SKILL.md';
-  const item: SkillLibraryItem = {
+  return {
     key: 'skill:local-demo', name: id.name, primary_id: id, path,
     exists: true, editable: true, builtin: false, linked: false, enabled: true,
     description: '', summary: null,
@@ -20,6 +24,10 @@ it('imports discovered skills in place and persists removal through the context 
     deployments: [{ id, provider: 'codex', root: id.root, path,
       enabled: true, linked: false, editable: true, builtin: false }],
   };
+}
+
+it('imports discovered skills in place and persists removal through the context menu', async () => {
+  const item = localSkill();
   vi.mocked(invoke).mockResolvedValue({ items: [item], installed_providers: ['codex'] });
   const view = render(SkillLibraryView, { runtimeAvailable: true });
   await view.findByText(/还没有纳入管理的技能/);
@@ -47,4 +55,52 @@ it('imports discovered skills in place and persists removal through the context 
   await restored.findByRole('menuitem', { name: '纳入管理' });
   expect(new Set(vi.mocked(invoke).mock.calls.map(([command]) => command)))
     .toEqual(new Set(['list_skill_library']));
+});
+
+it.each([
+  { scenario: 'a failed deployment', providers: ['codex', 'claude'] },
+  { scenario: 'no installed Agent', providers: [] },
+])('opens the saved skill for editing with $scenario', async ({ providers }) => {
+  const item: SkillLibraryItem = { ...localSkill(), primary_id: {
+    provider: 'library', root: 'tokenscope-skills', name: 'local-demo',
+  }, deployments: [] };
+  let saved = '';
+  vi.mocked(invoke).mockImplementation(async (command, args) => {
+    if (command === 'list_skill_library') {
+      return { items: saved ? [item] : [], installed_providers: providers };
+    }
+    if (command === 'save_customization' && args && 'content' in args) saved = String(args.content);
+    if (command === 'read_customization') return saved;
+    if (command === 'set_skill_provider_enabled' && args && 'targetProvider' in args && args.targetProvider === 'codex') {
+      throw new Error('目录不可写');
+    }
+  });
+  const view = render(SkillLibraryView, { runtimeAvailable: true });
+  await view.findByText(/还没有纳入管理的技能/);
+  await fireEvent.click(view.getByRole('button', { name: '新建' }));
+  await fireEvent.input(view.getByLabelText('名称'), { target: { value: 'local-demo' } });
+  await fireEvent.input(view.getByLabelText('指令正文（可选）'), { target: { value: '执行检查' } });
+  await fireEvent.submit(view.getByLabelText('名称').closest('form')!);
+
+  await view.findByRole('textbox', { name: '文件内容' });
+  expect(saved).toContain('description: "local-demo"');
+  expect(saved).toContain('执行检查');
+  expect(vi.mocked(invoke).mock.calls.filter(([command]) => command === 'set_skill_provider_enabled')
+    .map(([, args]) => args && 'targetProvider' in args ? args.targetProvider : undefined)).toEqual(providers);
+  if (providers.length) {
+    expect((await view.findByRole('alert')).textContent).toContain('部分 Agent 部署未完成');
+  } else {
+    expect(view.queryByRole('alert')).toBeNull();
+  }
+});
+
+it('rejects a duplicate name that exists outside unified management', async () => {
+  vi.mocked(invoke).mockResolvedValue({ items: [localSkill()], installed_providers: [] });
+  const view = render(SkillLibraryView, { runtimeAvailable: true });
+  await view.findByText(/还没有纳入管理的技能/);
+  await fireEvent.click(view.getByRole('button', { name: '新建' }));
+  await fireEvent.input(view.getByLabelText('名称'), { target: { value: 'local-demo' } });
+  await fireEvent.submit(view.getByLabelText('名称').closest('form')!);
+  expect((await view.findByRole('alert')).textContent).toContain('本机已有同名 Skill');
+  expect(vi.mocked(invoke)).not.toHaveBeenCalledWith('save_customization', expect.anything());
 });

@@ -14,6 +14,8 @@
   export let instructionName = '';
   export let skillRoot = '';
   export let skillName = '';
+  export let skillDescription = '';
+  export let skillBody = '';
   export let hideSkillRoot = false;
   export let submitLabel = '开始编辑';
   export let onCreateInstruction: () => void = () => {};
@@ -78,21 +80,26 @@
 {:else}
   <div class="editor-head">
     <div>
-      <h2>新建 skill</h2>
+      <h2>新建 Skill</h2>
     </div>
   </div>
-  <div class="create-form">
+  <form class="create-form" onsubmit={(event) => { event.preventDefault(); if (!busy) onCreateSkill(); }}>
     {#if !hideSkillRoot}
       <span>保存位置</span>
       <CustomSelect bind:value={skillRoot} options={providerRootOptions} ariaLabel="选择 Skill 保存位置" />
     {/if}
     <label for="skill-name">名称</label>
-    <input id="skill-name" bind:value={skillName} placeholder="例如 code-review" maxlength="64" />
+    <input id="skill-name" bind:value={skillName} placeholder="例如 code-review" maxlength="64" disabled={busy} />
+    <label for="skill-description">使用说明（可选）</label>
+    <input id="skill-description" bind:value={skillDescription} placeholder="说明这个 Skill 应在何时使用"
+      maxlength="1024" disabled={busy} />
+    <label for="skill-body">指令正文（可选）</label>
+    <textarea id="skill-body" bind:value={skillBody} rows="4" disabled={busy}></textarea>
     <div class="form-btn-row">
-      <button type="button" class="btn-primary" disabled={busy} onclick={onCreateSkill}>{submitLabel}</button>
-      <button type="button" class="btn-secondary" onclick={onCancel}>取消</button>
+      <button type="submit" class="btn-primary" disabled={busy || !skillName.trim()}>{submitLabel}</button>
+      <button type="button" class="btn-secondary" disabled={busy} onclick={onCancel}>取消</button>
     </div>
-  </div>
+  </form>
 {/if}
 
 <style>
@@ -138,9 +145,9 @@
     font-weight: 500;
   }
 
-  .create-form input {
-    height: 32px;
-    padding: 0 10px;
+  .create-form input,
+  .create-form textarea {
+    padding: 6px 10px;
     font: inherit;
     font-size: 0.75rem;
     color: var(--text-primary);
@@ -149,7 +156,10 @@
     border-radius: var(--radius-sm);
   }
 
-  .create-form input:focus {
+  .create-form input { height: 32px; padding: 0 10px; }
+  .create-form textarea { resize: vertical; }
+
+  .create-form :is(input, textarea):focus {
     border-color: var(--brand-primary);
     outline: none;
   }

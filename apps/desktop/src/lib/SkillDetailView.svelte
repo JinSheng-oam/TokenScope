@@ -30,6 +30,7 @@
 
   export let item: SkillLibraryItem;
   export let managed: boolean;
+  export let startInEditor = false;
   export let managementBusy: boolean;
   export let onToggleManagement: (item: SkillLibraryItem) => void;
   export let onRenamed: (item: SkillLibraryItem, name: string) => void;
@@ -108,7 +109,7 @@
     lastLoadedKey = item.key;
     error = '';
     notice = '';
-    contentTab = 'preview';
+    contentTab = startInEditor && editable ? 'edit' : 'preview';
     void loadContent(item);
   }
 

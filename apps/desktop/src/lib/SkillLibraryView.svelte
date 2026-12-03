@@ -112,6 +112,7 @@
   let selectedKeys = new Set<string>();
   let bulkTargetProviders = new Set<Provider>(ALL_PROVIDERS.map((p) => p.id));
   let activeItemKey: string | null = null;
+  let editNewSkillKey: string | null = null;
   let detailDirty = false;
 
   // Create / Import overlays
@@ -124,6 +125,8 @@
   let installTargetProviders = new Set<Provider>();
   let skillRoot = providerRoots.codex[0].id;
   let skillName = '';
+  let skillDescription = '';
+  let skillBody = '';
 
   // Batch AI Analysis state
   let showBatchPanel = false;
@@ -626,7 +629,7 @@
     if (!installedProviders.includes(p)) return;
     const next = new Set(installTargetProviders);
     if (next.has(p)) {
-      if (next.size <= 1) return;
+      if (next.size <= 1 && panelMode !== 'create') return;
       next.delete(p);
     } else {
       next.add(p);
@@ -642,7 +645,7 @@
   function toggleInstallAllProviders() {
     if (allInstallTargetsSelected && installedProviders.length > 0) {
       const keep = installedProviders[0];
-      installTargetProviders = new Set([keep]);
+      installTargetProviders = new Set(panelMode === 'create' ? [] : [keep]);
       targetProvider = keep;
       skillRoot = providerRoots[keep][0].id;
     } else {
@@ -655,10 +658,11 @@
   }
 
   function openCreateSkill() {
-    if (!installedProviders.length) return;
     initInstallTargets();
     panelMode = 'create';
     skillName = '';
+    skillDescription = '';
+    skillBody = '';
     error = '';
   }
 
@@ -675,42 +679,63 @@
   }
 
   async function handleCreateSkill() {
-    if (!/^[a-z0-9]+(?:-[a-z0-9]+)*$/.test(skillName) || skillName.length > 64) {
+    if (busy) return;
+    const name = skillName.trim();
+    if (!/^[a-z0-9]+(?:-[a-z0-9]+)*$/.test(name) || name.length > 64) {
       error = '名称使用小写字母、数字和连字符，最长 64 个字符。';
       return;
     }
     const targets = selectedInstallProviders;
-    if (targets.length === 0) {
-      error = '请至少选择一个目标工具。';
-      return;
-    }
-    const centralId = { provider: 'library', root: 'tokenscope-skills', name: skillName };
+    const key = `skill:${name}`;
+    const centralId = { provider: 'library', root: 'tokenscope-skills', name };
+    const description = JSON.stringify(skillDescription.trim() || name);
+    const body = skillBody.trim() || `# ${name}`;
     busy = true;
     error = '';
     try {
-      const existing = await invoke<string | null>('read_customization', { id: centralId });
-      if (existing !== null) {
-        error = '这个 Skill 已存在，请在技能库中直接打开。';
+      const library = await invoke<SkillLibrary>('list_skill_library');
+      if (library.items.some((item) => item.key === key)) {
+        error = '本机已有同名 Skill，请打开现有技能或使用其他名称。';
         return;
       }
-      const starter = `---\nname: ${skillName}\ndescription: \n---\n\n# ${skillName}\n\n`;
+      const starter = `---\nname: ${name}\ndescription: ${description}\n---\n\n${body}\n`;
       await invoke('save_customization', { id: centralId, expected: null, content: starter });
+      let preferenceError = '';
+      try { updateManagement([key], true); }
+      catch (e) {
+        management = new Map(management).set(key, true);
+        preferenceError = `无法保存管理状态：${String(e)}`;
+      }
+      const installed: string[] = [];
+      const failed: string[] = [];
       for (const p of targets) {
         const syncMode = getProviderConfiguredSyncMode(providerSyncPrefs, p);
-        await invoke('set_skill_provider_enabled', {
-          sourceId: centralId,
-          targetProvider: p,
-          enabled: true,
-          syncMode,
-        });
+        const label = PROVIDER_BADGE_MAP[p].shortLabel;
+        try {
+          await invoke('set_skill_provider_enabled', {
+            sourceId: centralId,
+            targetProvider: p,
+            enabled: true,
+            syncMode,
+          });
+          installed.push(label);
+        } catch (e) {
+          failed.push(`${label}：${String(e)}`);
+        }
       }
-      managementView = 'managed';
+      changeManagementView('managed');
+      filter = { ...filter, query: '' };
       panelMode = 'none';
       await refresh();
-      const created = items.find((i) => i.name === skillName);
-      if (created) activeItemKey = created.key;
-      const targetNames = targets.map((p) => PROVIDER_BADGE_MAP[p].shortLabel).join('、');
-      showNotice(`已创建 ${skillName} 并部署到 ${targetNames}。`);
+      if (items.some((item) => item.key === key)) {
+        editNewSkillKey = key;
+        activeItemKey = key;
+      }
+      const result = installed.length ? `，已部署到 ${installed.join('、')}` : '，已保存到技能库';
+      showNotice(`已创建 ${name}${result}。`);
+      error = [error, preferenceError, failed.length
+        ? `部分 Agent 部署未完成，可在技能详情重试。\n${failed.join('\n')}` : '']
+        .filter(Boolean).join('\n');
     } catch (e) {
       error = String(e);
     } finally {
@@ -739,6 +764,7 @@
   <div class="detail-scroll-wrap">
     <SkillDetailView
       item={activeItem}
+      startInEditor={activeItem.key === editNewSkillKey}
       managed={isSkillManaged(activeItem, management)}
       managementBusy={busy || batchProgress.running || $skillUpdateProgress.phase !== 'idle'}
       onToggleManagement={toggleManagement}
@@ -760,7 +786,7 @@
       {providerSyncPrefs}
       {hasAiConfig}
       bind:dirty={detailDirty}
-      onClose={() => { activeItemKey = null; detailDirty = false; }}
+      onClose={() => { activeItemKey = null; editNewSkillKey = null; detailDirty = false; }}
       onRefreshLibrary={refresh}
       onDelete={deleteSkill}
       onAnalyzeSingle={(target) => void analyzeSingleItem(target)}
@@ -787,13 +813,14 @@
     {/if}
     {#if panelMode === 'create' || importMode === 'remote'}
     <div class="overlay-provider-bar">
-      <span class="overlay-label">安装到 Agent：</span>
+      <span class="overlay-label">{panelMode === 'create' ? '安装到 Agent（可选）' : '安装到 Agent'}</span>
       <div class="overlay-provider-pills">
         {#if installedProviders.length > 1}
           <button
             type="button"
             class="overlay-provider-btn overlay-all-btn"
             class:selected={allInstallTargetsSelected}
+            aria-pressed={allInstallTargetsSelected}
             disabled={busy}
             onclick={toggleInstallAllProviders}
           >
@@ -829,11 +856,13 @@
         {busy}
         {providerRootOptions}
         hideSkillRoot={true}
-        submitLabel={allInstallTargetsSelected && selectedInstallProviders.length > 1
+        submitLabel={selectedInstallProviders.length === 0 ? '保存到技能库' : allInstallTargetsSelected && selectedInstallProviders.length > 1
           ? `创建并全部安装 (${selectedInstallProviders.length})`
           : `创建并安装 (${selectedInstallProviders.length})`}
         bind:skillRoot
         bind:skillName
+        bind:skillDescription
+        bind:skillBody
         onCreateSkill={() => void handleCreateSkill()}
         onCancel={() => { panelMode = 'none'; error = ''; }}
       />
@@ -988,7 +1017,7 @@
         </button>
         {/if}
 
-        <button type="button" class="toolbar-btn" disabled={busy || !installedProviders.length} onclick={openCreateSkill}>
+        <button type="button" class="toolbar-btn" disabled={busy || loading} onclick={openCreateSkill}>
           <span class="btn-svg" aria-hidden="true">{@html icons.plus}</span>
           <span>新建</span>
         </button>

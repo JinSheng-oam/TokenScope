@@ -97,6 +97,8 @@ pub fn run() {
             agent::refresh_antigravity_quota_now,
             agent_customizations::list_customizations,
             agent_customizations::library::list_skill_library,
+            agent_customizations::library::removal::preview_skill_removal,
+            agent_customizations::library::removal::delete_library_skill,
             agent_customizations::library::set_skill_provider_enabled,
             agent_customizations::library::set_skill_all_enabled,
             agent_customizations::library::apply_provider_sync_mode,

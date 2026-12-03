@@ -14,6 +14,8 @@ use std::{
     path::{Path, PathBuf},
 };
 
+pub(crate) mod removal;
+
 const PROVIDERS: &[&str] = &["codex", "claude", "antigravity", "pi", "deepseek"];
 
 #[derive(Clone, Debug, Serialize)]

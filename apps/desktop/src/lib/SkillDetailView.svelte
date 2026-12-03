@@ -41,6 +41,7 @@
   export let dirty = false;
   export let onClose: () => void = () => {};
   export let onRefreshLibrary: () => Promise<void> = async () => {};
+  export let onDelete: (item: SkillLibraryItem) => Promise<void>;
   export let onAnalyzeSingle: (item: SkillLibraryItem) => void = () => {};
   export let onToggleEnabled: (item: SkillLibraryItem) => Promise<void> = async () => {};
   export let onToggleProvider: (item: SkillLibraryItem, provider: Provider, enabled: boolean) => Promise<void> = async () => {};
@@ -180,6 +181,16 @@
     }
   }
 
+  async function deleteSkill() {
+    if (saving || dirty || item.builtin || updateBusy) return;
+    saving = true;
+    try {
+      await onDelete(item);
+    } finally {
+      saving = false;
+    }
+  }
+
   async function copyPath() {
     if (!item.path) return;
     try {
@@ -294,6 +305,17 @@
           onclick={() => void renameSkill()}
         >
           改名
+        </button>
+      {/if}
+      {#if !item.builtin && item.exists}
+        <button
+          type="button"
+          class="btn-danger-ghost btn-sm"
+          disabled={saving || dirty || updateBusy || isAnalyzing}
+          title={dirty ? '请先保存编辑内容' : '删除此技能及列表中的本机部署'}
+          onclick={() => void deleteSkill()}
+        >
+          {@html icons.trash} 删除
         </button>
       {/if}
       <button

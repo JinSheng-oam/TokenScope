@@ -2,6 +2,7 @@
   import OperationToast from './OperationToast.svelte';
   import { onDestroy, onMount } from 'svelte';
   import { invoke } from '@tauri-apps/api/core';
+  import { confirmDialog } from './dialogStore';
   import { icons } from './icons';
   import { ALL_PROVIDERS, PROVIDER_BADGE_MAP } from './providerBadges';
   import type { Id, Provider } from './agentCustomizationEntries';
@@ -212,6 +213,33 @@
       if (generation === refreshGeneration) error = String(e);
     } finally {
       if (generation === refreshGeneration) loading = false;
+    }
+  }
+
+  async function deleteSkill(item: SkillLibraryItem) {
+    if (busy || item.builtin || $skillUpdateProgress.phase !== 'idle') return;
+    busy = true;
+    error = '';
+    try {
+      const paths = await invoke<string[]>('preview_skill_removal', { key: item.key });
+      if (destroyed) return;
+      const confirmed = await confirmDialog({
+        title: `删除「${item.name}」？`,
+        message: `以下 ${paths.length} 个本机技能目录或链接将移到技能根目录旁的 .tokenscope-trash，可手动恢复。\n\n${paths.join('\n')}`,
+        confirmText: '删除技能',
+        tone: 'danger',
+      });
+      if (!confirmed || destroyed) return;
+      await invoke('delete_library_skill', { key: item.key, expectedPaths: paths });
+      items = items.filter((existing) => existing.key !== item.key);
+      activeItemKey = null;
+      detailDirty = false;
+      await refresh();
+      showNotice(`已删除 ${item.name}，可在 .tokenscope-trash 中恢复。`);
+    } catch (e) {
+      error = String(e);
+    } finally {
+      busy = false;
     }
   }
 
@@ -617,6 +645,7 @@
       bind:dirty={detailDirty}
       onClose={() => { activeItemKey = null; detailDirty = false; }}
       onRefreshLibrary={refresh}
+      onDelete={deleteSkill}
       onAnalyzeSingle={(target) => void analyzeSingleItem(target)}
       onToggleEnabled={toggleCardEnabled}
       onToggleProvider={toggleProviderEnabled}

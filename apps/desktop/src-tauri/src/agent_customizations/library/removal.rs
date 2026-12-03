@@ -7,6 +7,9 @@ use std::{
     time::{SystemTime, UNIX_EPOCH},
 };
 
+#[cfg(test)]
+use std::path::Path;
+
 const TRASH: &str = ".tokenscope-trash";
 static DELETE_LOCK: Mutex<()> = Mutex::new(());
 

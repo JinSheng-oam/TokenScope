@@ -108,7 +108,7 @@
             <div class="rank-row" use:adaptiveFitRow={{ minTitleWidth: 96 }}>
               <span class="rank-title">
                 <span class="rank-num tabular">{String(idx + 1).padStart(2, '0')}</span>
-                {tool.label}
+                <span class="rank-label" title={tool.label}>{tool.label}</span>
               </span>
               <span class="rank-meta">
                 <span class="rank-value tabular" use:adaptiveFitText={{ candidates: buildTokenCandidates(tool.total_tokens) }}></span>

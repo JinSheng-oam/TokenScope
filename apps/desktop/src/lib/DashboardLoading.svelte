@@ -3,6 +3,7 @@
   import LoadingStatus from './LoadingStatus.svelte';
   import {
     cardWidthToGridClass,
+    CARD_CATALOG,
     dashboardLayoutPrefs,
     refreshDashboardLayoutPrefs,
     type CardId,
@@ -21,10 +22,6 @@
   const ACTIVITY_BAR_HEIGHTS = [42, 64, 50, 80, 58, 74, 46, 90, 62, 70, 54, 84, 66, 76];
   const RANK_WIDTHS = ['86%', '68%', '50%', '34%', '22%'];
   const ROW_TITLE_WIDTHS = ['46%', '58%', '40%', '52%', '36%'];
-
-  function rowCountFor(cardRows: number | undefined, fallbackRows: number): number {
-    return Math.min(Math.max(2, cardRows ?? fallbackRows), 5);
-  }
 
   function isRankCard(id: CardId): boolean {
     return id === 'tools' || id === 'models' || id === 'projects' || id === 'cost' || id === 'devices';
@@ -50,11 +47,13 @@
         aria-hidden="true"
       >
         {#each visibleCards as card, idx (card.id)}
-          {@const rows = rowCountFor(card.rows, defaultRows)}
+          {@const rows = card.rows ?? defaultRows}
           <div
             class={`overview-card-wrapper ${cardWidthToGridClass(card.width)}`}
+            class:has-row-setting={CARD_CATALOG[card.id].canSetRows}
             data-card-id={card.id}
             data-card-width={card.width}
+            style:--overview-card-rows={rows}
           >
             {#if card.id === 'metrics'}
               <div class="metric-grid">
@@ -149,7 +148,7 @@
                   <span class="sk-bone sk-pill"></span>
                 </div>
                 <div class="sk-rank-list">
-                  {#each RANK_WIDTHS.slice(0, rows) as w}
+                  {#each Array.from({ length: rows }, (_, index) => RANK_WIDTHS[index % RANK_WIDTHS.length]) as w}
                     <div class="sk-rank-item">
                       <div class="sk-row-between">
                         <span class="sk-bone sk-title" style="width: 36%"></span>
@@ -170,7 +169,7 @@
                   <span class="sk-bone sk-pill"></span>
                 </div>
                 <div class="sk-session-list">
-                  {#each ROW_TITLE_WIDTHS.slice(0, rows) as titleW}
+                  {#each Array.from({ length: rows }, (_, index) => ROW_TITLE_WIDTHS[index % ROW_TITLE_WIDTHS.length]) as titleW}
                     <div class="sk-session-row">
                       <div class="sk-stack" style="flex: 1; min-width: 0;">
                         <span class="sk-bone sk-title" style={`width: ${titleW}`}></span>

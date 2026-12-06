@@ -79,4 +79,21 @@ describe('DashboardLoading.svelte', () => {
     expect(container.querySelector('.loading-quota-grid')).not.toBeNull();
     expect(container.querySelector('.loading-overview-grid')).toBeNull();
   });
+
+  it('reserves the configured row counts for large overview cards', () => {
+    saveDashboardCardRows(10);
+    saveDashboardLayout([
+      { id: 'models', visible: true, width: '1/3' },
+      { id: 'sessions', visible: true, width: '2/3', rows: 8 },
+    ]);
+
+    const { container } = render(DashboardLoading, { props: { activeTab: 'overview' } });
+    const models = container.querySelector<HTMLElement>('[data-card-id="models"]');
+    const sessions = container.querySelector<HTMLElement>('[data-card-id="sessions"]');
+
+    expect(models?.style.getPropertyValue('--overview-card-rows')).toBe('10');
+    expect(models?.querySelectorAll('.sk-rank-item')).toHaveLength(10);
+    expect(sessions?.style.getPropertyValue('--overview-card-rows')).toBe('8');
+    expect(sessions?.querySelectorAll('.sk-session-row')).toHaveLength(8);
+  });
 });

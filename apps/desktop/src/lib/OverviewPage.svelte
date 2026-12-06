@@ -280,9 +280,12 @@
       {@const meta = CARD_CATALOG[card.id]}
       <div
         class={`overview-card-wrapper ${cardWidthToGridClass(card.width)}`}
+        class:has-row-setting={meta.canSetRows}
         class:is-editing={isEditingLayout}
         class:is-dragging={draggedIndex === idx}
         class:is-drop-target={dragOverIndex === idx}
+        data-card-id={card.id}
+        style:--overview-card-rows={card.rows ?? cardRows}
         ondragover={(e) => handleDragOver(e, idx)}
         ondragenter={(e) => handleDragEnter(e, idx)}
         ondrop={(e) => handleDrop(e, idx)}

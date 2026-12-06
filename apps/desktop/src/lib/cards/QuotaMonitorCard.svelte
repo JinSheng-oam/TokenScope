@@ -27,9 +27,11 @@
   );
   let exhaustedQuotaCount = $derived(unifiedQuotas.filter((q) => q.status === 'exhausted').length);
   let warningQuotaCount = $derived(unifiedQuotas.filter((q) => q.status === 'warning').length);
+  let gridRect: DOMRectReadOnly | undefined = $state();
+  let gridColumns = $derived((gridRect?.width ?? 0) >= 860 ? 3 : (gridRect?.width ?? 0) >= 520 ? 2 : 1);
 </script>
 
-<section class="panel-card quota-monitor-card">
+<section class="panel-card quota-monitor-card" style:--overview-card-rows={cardRows}>
   <div class="panel-head">
     <div class="quota-monitor-title-row">
       <h2>额度与限额监控</h2>
@@ -58,9 +60,9 @@
     </div>
   </div>
 
-  {#if unifiedQuotas.length > 0}
-    <div class="quota-widget-grid">
-      {#each unifiedQuotas.slice(0, cardRows) as item (item.key)}
+  <div class="quota-widget-grid" bind:contentRect={gridRect}>
+    {#if unifiedQuotas.length > 0}
+      {#each unifiedQuotas.slice(0, cardRows * gridColumns) as item (item.key)}
         {@const fillWidth = item.remainingBasisPoints !== null ? Math.max(0, Math.min(100, item.remainingBasisPoints / 100)) : 0}
         <div
           class={`quota-widget-card status-${item.status}`}
@@ -103,10 +105,10 @@
           </div>
         </div>
       {/each}
-    </div>
-  {:else}
-    <div class="empty-box">暂无 Codex 或 Antigravity 在线额度数据</div>
-  {/if}
+    {:else}
+      <div class="empty-box">暂无 Codex 或 Antigravity 在线额度数据</div>
+    {/if}
+  </div>
 </section>
 
 <style>
@@ -119,7 +121,13 @@
     align-items: center;
     gap: 8px;
     min-width: 0;
-    flex-wrap: wrap;
+  }
+
+  .quota-monitor-title-row h2 {
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
   }
 
   .quota-summary-pill {
@@ -129,6 +137,7 @@
     border-radius: var(--radius-pill);
     font-size: 0.65625rem;
     font-weight: 600;
+    flex-shrink: 0;
     white-space: nowrap;
   }
 
@@ -182,15 +191,34 @@
   }
 
   .quota-widget-grid {
+    --quota-row-height: var(--overview-row-height, calc(2.25rem + 40px));
+    --quota-grid-gap: 8px;
     display: grid;
     grid-template-columns: minmax(0, 1fr);
-    gap: 8px;
+    align-content: start;
+    gap: var(--quota-grid-gap);
+    min-height: calc(
+      var(--overview-card-rows) * var(--quota-row-height) +
+      (var(--overview-card-rows) - 1) * var(--quota-grid-gap)
+    );
+  }
+
+  .quota-widget-grid > .empty-box {
+    grid-column: 1 / -1;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    min-height: calc(
+      var(--overview-card-rows) * var(--quota-row-height) +
+      (var(--overview-card-rows) - 1) * var(--quota-grid-gap)
+    );
+    padding: 0 18px;
   }
 
   @container (min-width: 520px) {
     .quota-widget-grid {
+      --quota-grid-gap: 10px;
       grid-template-columns: repeat(2, minmax(0, 1fr));
-      gap: 10px;
     }
   }
 
@@ -210,6 +238,7 @@
     background: var(--bg-secondary);
     transition: border-color var(--transition-fast), background-color var(--transition-fast);
     min-width: 0;
+    min-height: var(--quota-row-height);
   }
 
   .quota-widget-card.status-warning {

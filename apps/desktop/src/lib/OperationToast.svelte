@@ -1,11 +1,12 @@
 <script lang="ts">
   import { icons } from './icons';
 
-  let { message = '', error = '', duration = 4000, revision = 0 }: {
+  let { message = '', error = '', duration = 4000, revision = 0, dismissible = false }: {
     message?: string;
     error?: string;
     duration?: number;
     revision?: number;
+    dismissible?: boolean;
   } = $props();
 
   let visibleMessage = $state('');
@@ -38,6 +39,11 @@
       <div class="toast-card">
         <span class="toast-icon" aria-hidden="true">{@html icons.check}</span>
         <p>{visibleMessage}</p>
+        {#if dismissible}
+          <button class="dismiss" type="button" aria-label="关闭通知" onclick={() => { visibleMessage = ''; }}>
+            {@html icons.close}
+          </button>
+        {/if}
       </div>
     {/if}
   </div>
@@ -92,6 +98,8 @@
   }
 
   p {
+    flex: 1;
+    min-width: 0;
     margin: 0;
     overflow-wrap: anywhere;
     white-space: pre-line;
@@ -112,6 +120,7 @@
   }
 
   .toast-icon { color: var(--color-exact); }
+  .dismiss { pointer-events: auto; }
 
   button {
     padding: 0;

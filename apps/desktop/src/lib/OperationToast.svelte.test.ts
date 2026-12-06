@@ -49,3 +49,9 @@ it('keeps history feedback inside its native dialog', async () => {
     stack.remove();
   }
 });
+
+it('allows a dismissible success message to be closed immediately', async () => {
+  const toast = render(OperationToast, { message: '应用完成', dismissible: true });
+  await fireEvent.click(toast.getByRole('button', { name: '关闭通知' }));
+  expect(toast.queryByText('应用完成')).toBeNull();
+});

@@ -105,7 +105,9 @@
     <div class="shared-title-group">
       <div class="shared-title-row">
         <h2>{standalone ? '主稿与分发' : '统一指令'}</h2>
-        {#if dirty}
+        {#if !view}
+          <span class="state-pill muted" role="status">{error ? '加载失败' : '正在加载…'}</span>
+        {:else if dirty}
           <span class="state-pill warn">有未保存修改</span>
         {:else if view?.draft}
           <span class="state-pill ok">主稿已就绪</span>
@@ -113,11 +115,15 @@
           <span class="state-pill muted">主稿为空</span>
         {/if}
       </div>
-      <p class="shared-subtitle">集中维护跨工具通用指令主稿，一键预览并分发至本机各 Agent 全局入口文件</p>
     </div>
 
-    {#if source !== null || onClose}
+    {#if source !== null || onClose || (!view && error)}
       <div class="shared-head-actions">
+        {#if !view && error}
+          <button type="button" class="btn-secondary btn-compact-action" disabled={busy} onclick={() => run('load', {}, true)}>
+            重新加载
+          </button>
+        {/if}
         {#if source !== null}
           <button
             type="button"
@@ -142,8 +148,8 @@
     <!-- Left Column: Master Draft Editor -->
     <div class="shared-editor-pane">
       <div class="editor-label-bar">
-        <label for="shared-instruction-draft">统一指令主稿</label>
-        <span class="draft-metrics">{draftLines} 行 · {draft.length} 字符</span>
+        <label for="shared-instruction-draft">主稿内容</label>
+        {#if view}<span class="draft-metrics">{draftLines} 行 · {draft.length} 字符</span>{/if}
       </div>
 
       <textarea
@@ -154,54 +160,14 @@
         spellcheck="false"
         placeholder="在此输入跨 Agent 工具共享的 Markdown 指令主稿（例如：终端环境约束、编码风格、Git 提交规范等）…"
       ></textarea>
-
-      <div class="actions">
-        <button
-          type="button"
-          class="btn-primary"
-          disabled={busy || !view || (!dirty && view.draft !== null)}
-          onclick={() => {
-            const toSave = view?.draft && view.draft.includes('\r\n') ? draft.replace(/\r?\n/g, '\r\n') : draft;
-            void run('save', { markdown: toSave, expected: view?.draft ?? null }, true);
-          }}
-        >
-          保存主稿
-        </button>
-        <button
-          type="button"
-          class="btn-secondary"
-          disabled={busy || dirty || view?.draft == null || !view.selected.length}
-          onclick={() => run('preview')}
-        >
-          预览并应用到本机
-        </button>
-        {#if view?.targets.some((t) => t.initialized && view?.selected.includes(t.key))}
-          <button
-            type="button"
-            class="btn-secondary selected"
-            disabled={busy || dirty}
-            onclick={() => run('quick_apply')}
-          >
-            一键应用到本机
-          </button>
-        {/if}
-        <button
-          type="button"
-          class="btn-secondary"
-          disabled={busy || dirty || !view?.enabled}
-          onclick={() => run('sync', {}, true)}
-        >
-          同步到设备
-        </button>
-      </div>
     </div>
 
     <!-- Right Column: Sync & Local Application Targets -->
     {#if view}
       <div class="shared-side-pane">
-        <fieldset class="shared-card-fieldset" disabled={busy}>
+        <fieldset class="shared-card-fieldset sync-fieldset" aria-labelledby="shared-sync-title" disabled={busy}>
           <div class="fieldset-header">
-            <legend>设备同步</legend>
+            <h3 id="shared-sync-title">设备同步</h3>
             <span class="sync-badge" class:enabled={view.enabled}>
               {view.enabled ? 'WebDAV 已启用' : '仅本机'}
             </span>
@@ -234,10 +200,10 @@
           </div>
         </fieldset>
 
-        <fieldset class="shared-card-fieldset targets-fieldset" disabled={busy}>
+        <fieldset class="shared-card-fieldset targets-fieldset" aria-labelledby="shared-targets-title" disabled={busy}>
           <div class="fieldset-header">
             <div class="fieldset-title-left">
-              <legend>本机应用目标</legend>
+              <h3 id="shared-targets-title">本机应用目标</h3>
               <span class="target-count-pill">{view.selected.length} / {view.targets.length} 已选</span>
             </div>
             <button
@@ -259,7 +225,7 @@
           <div class="target-list">
             {#each view.targets as target (target.key)}
               {@const isChecked = view.selected.includes(target.key)}
-              <div class="target" class:selected={isChecked}>
+              <div class="target">
                 <label class="target-label">
                   <input
                     type="checkbox"
@@ -270,7 +236,7 @@
                     <span class="target-name-row">
                       <strong class="target-title">{target.label}</strong>
                       <span class="target-status-tag" class:initialized={target.initialized}>
-                        {target.initialized ? '已启用应用' : '待首次应用'}
+                        {target.initialized ? '已应用' : '未应用'}
                       </span>
                     </span>
                     <small class="target-path" title={target.path}>{target.path}</small>
@@ -299,6 +265,48 @@
         </fieldset>
       </div>
     {/if}
+  </div>
+
+  <div class="shared-actions">
+    <div class="actions">
+      <button
+        type="button"
+        class="btn-primary"
+        disabled={busy || !view || (!dirty && view.draft !== null)}
+        onclick={() => {
+          const toSave = view?.draft && view.draft.includes('\r\n') ? draft.replace(/\r?\n/g, '\r\n') : draft;
+          void run('save', { markdown: toSave, expected: view?.draft ?? null }, true);
+        }}
+      >
+        保存主稿
+      </button>
+      <button
+        type="button"
+        class="btn-secondary"
+        disabled={busy || dirty || view?.draft == null || !view.selected.length}
+        onclick={() => run('preview')}
+      >
+        预览并应用到本机
+      </button>
+      {#if view?.targets.some((t) => t.initialized && view?.selected.includes(t.key))}
+        <button
+          type="button"
+          class="btn-secondary selected"
+          disabled={busy || dirty}
+          onclick={() => run('quick_apply')}
+        >
+          一键应用到本机
+        </button>
+      {/if}
+    </div>
+    <button
+      type="button"
+      class="btn-secondary"
+      disabled={busy || dirty || !view?.enabled}
+      onclick={() => run('sync', {}, true)}
+    >
+      同步到设备
+    </button>
   </div>
 
   {#if view}
@@ -378,14 +386,14 @@
   message={busy || !view ? '' : [view.message, ...view.results].filter(Boolean).join('\n')}
   {error}
   duration={8000}
+  dismissible
 />
 
 <style>
   .shared {
     display: flex;
     flex-direction: column;
-    gap: 12px;
-    padding: 14px 16px;
+    min-width: 0;
     background: var(--bg-card);
     border: 1px solid var(--border-subtle);
     border-radius: var(--radius-md);
@@ -410,7 +418,7 @@
     justify-content: space-between;
     gap: 12px;
     flex-wrap: wrap;
-    padding-bottom: 10px;
+    padding: 14px 18px;
     border-bottom: 1px solid var(--border-subtle);
   }
 
@@ -437,11 +445,6 @@
     font-weight: 700;
     letter-spacing: -0.015em;
     color: var(--text-primary);
-  }
-
-  .shared-subtitle {
-    font-size: 0.71875rem;
-    color: var(--text-muted);
   }
 
   .state-pill {
@@ -487,17 +490,16 @@
   /* Two-Column Workbench Layout */
   .shared-workbench {
     display: grid;
-    grid-template-columns: minmax(0, 1.25fr) minmax(320px, 1fr);
-    gap: 16px;
+    grid-template-columns: minmax(0, 1.35fr) minmax(300px, 1fr);
     align-items: stretch;
   }
 
   .shared-editor-pane {
     display: flex;
     flex-direction: column;
-    gap: 8px;
+    gap: 10px;
     min-width: 0;
-    height: 100%;
+    padding: 16px 18px;
   }
 
   .editor-label-bar {
@@ -508,9 +510,9 @@
   }
 
   .editor-label-bar label {
-    font-size: 0.75rem;
+    font-size: 0.8125rem;
     font-weight: 600;
-    color: var(--text-secondary);
+    color: var(--text-primary);
   }
 
   .draft-metrics {
@@ -551,27 +553,45 @@
     flex-wrap: wrap;
     align-items: center;
     gap: 8px;
-    padding-top: 2px;
+  }
+
+  .shared-actions {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    flex-wrap: wrap;
+    gap: 8px 16px;
+    padding: 12px 18px;
+    border-top: 1px solid var(--border-subtle);
   }
 
   /* Right Column: Sync & Targets */
   .shared-side-pane {
     display: flex;
     flex-direction: column;
-    gap: 10px;
     min-width: 0;
+    padding: 16px 18px;
+    border-left: 1px solid var(--border-subtle);
+    background: var(--bg-secondary);
   }
 
   .shared-card-fieldset {
     margin: 0;
-    padding: 11px 13px;
+    padding: 0;
     min-width: 0;
-    border: 1px solid var(--border-subtle);
-    border-radius: var(--radius-sm);
-    background: var(--bg-secondary);
+    border: 0;
     display: flex;
     flex-direction: column;
-    gap: 8px;
+    gap: 10px;
+  }
+
+  .sync-fieldset {
+    padding-bottom: 16px;
+    border-bottom: 1px solid var(--border-subtle);
+  }
+
+  .targets-fieldset {
+    padding-top: 16px;
   }
 
   .fieldset-header {
@@ -587,9 +607,8 @@
     gap: 6px;
   }
 
-  legend {
-    padding: 0;
-    font-size: 0.75rem;
+  .fieldset-header h3 {
+    font-size: 0.8125rem;
     font-weight: 600;
     color: var(--text-primary);
   }
@@ -613,7 +632,7 @@
   .sync-options {
     display: flex;
     flex-direction: column;
-    gap: 6px;
+    gap: 10px;
   }
 
   .check-row {
@@ -690,7 +709,6 @@
   .target-list {
     display: flex;
     flex-direction: column;
-    gap: 5px;
     max-height: 212px;
     overflow-y: auto;
     padding-right: 4px;
@@ -714,20 +732,19 @@
     align-items: center;
     justify-content: space-between;
     gap: 8px;
-    padding: 6px 10px;
-    background: var(--bg-card);
-    border: 1px solid var(--border-subtle);
-    border-radius: var(--radius-sm);
-    transition: border-color var(--transition-fast), background-color var(--transition-fast);
+    flex-shrink: 0;
+    min-width: 0;
+    padding: 9px 6px;
+    border-bottom: 1px solid var(--border-subtle);
+    transition: background-color var(--transition-fast);
+  }
+
+  .target:last-child {
+    border-bottom: 0;
   }
 
   .target:hover {
-    border-color: var(--border-strong);
-  }
-
-  .target.selected {
-    border-color: var(--brand-border);
-    background: linear-gradient(90deg, var(--brand-subtle) 0%, var(--bg-card) 100%);
+    background: var(--bg-card-hover);
   }
 
   .target-label {
@@ -751,29 +768,29 @@
     display: flex;
     align-items: center;
     gap: 6px;
-    flex-wrap: wrap;
+    min-width: 0;
   }
 
   .target-title {
     font-size: 0.75rem;
     font-weight: 600;
     color: var(--text-primary);
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
   }
 
   .target-status-tag {
-    font-size: 0.625rem;
+    font-size: 0.6875rem;
     font-weight: 500;
-    padding: 0 5px;
-    border-radius: 4px;
-    background: var(--bg-secondary);
     color: var(--text-muted);
-    border: 1px solid var(--border-subtle);
+    flex-shrink: 0;
+    white-space: nowrap;
   }
 
   .target-status-tag.initialized {
-    background: var(--color-exact-bg);
     color: var(--color-exact);
-    border-color: var(--color-exact-border);
   }
 
   .target-path {
@@ -792,7 +809,7 @@
     font-size: 0.65625rem;
     font-weight: 500;
     color: var(--text-secondary);
-    background: var(--bg-secondary);
+    background: var(--bg-card);
     border: 1px solid var(--border-subtle);
     border-radius: 4px;
     white-space: nowrap;
@@ -822,6 +839,7 @@
     border-radius: var(--radius-sm);
     background: var(--bg-secondary);
     min-width: 0;
+    margin: 0 18px 16px;
   }
 
   .conflict-review {
@@ -931,7 +949,7 @@
   }
 
   .shared.fit-standalone textarea {
-    min-height: 160px;
+    min-height: 120px;
     resize: none;
   }
 
@@ -942,25 +960,32 @@
 
   .shared.fit-standalone .target-list {
     flex: 1;
-    min-height: 120px;
+    min-height: 0;
     max-height: none;
   }
 
-  @media (max-width: 980px) {
+  @media (max-width: 980px), (max-height: 650px) {
     .shared.fit-standalone {
       flex: none;
     }
 
     .shared.fit-standalone .shared-workbench {
-      grid-template-rows: auto auto;
+      flex: none;
+      grid-template-rows: auto;
+    }
+
+    .shared.fit-standalone .shared-editor-pane,
+    .shared.fit-standalone .shared-side-pane {
+      height: auto;
     }
 
     .shared.fit-standalone textarea {
-      min-height: 220px;
+      min-height: 240px;
       resize: vertical;
     }
 
     .shared.fit-standalone .target-list {
+      flex: none;
       max-height: 260px;
     }
   }
@@ -968,6 +993,11 @@
   @media (max-width: 980px) {
     .shared-workbench {
       grid-template-columns: 1fr;
+    }
+
+    .shared-side-pane {
+      border-top: 1px solid var(--border-subtle);
+      border-left: 0;
     }
   }
 </style>

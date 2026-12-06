@@ -695,7 +695,7 @@
       class:compact-page={activeTab === 'models' || activeTab === 'projects' || isLocalConfigTab}
       class:compact-session={activeTab === 'sessions' && ($sessionState.pageSize <= 7 || ($sessionState.loading && !$sessionState.analysis))}
       class:is-refreshing={isContentRefreshing}
-      aria-busy={isContentRefreshing || undefined}
+      aria-busy={(!isLocalConfigTab && loading) || isContentRefreshing || undefined}
     >
       {#if errorMessage && !isLocalConfigTab}
         <div class="notice-box" role="alert">

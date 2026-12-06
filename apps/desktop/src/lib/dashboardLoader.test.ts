@@ -86,3 +86,57 @@ it('renders the saved range before the Agent is ready and replaces it after refr
     localStorage.clear();
   }
 });
+
+it('shows loading for an uncached range and clears old data if the query fails', async () => {
+  vi.clearAllMocks();
+  localStorage.clear();
+  const ready = { running: true, databaseReady: true } as AgentStatus;
+  vi.mocked(startAgent).mockResolvedValue(ready);
+  vi.mocked(getAgentStatus).mockResolvedValue(ready);
+  let range: DashboardRange = 'all';
+  const initial = { range, generated_at_ms: Date.now(), identity: { device_id: 'local' } } as DashboardSnapshot;
+  let finishToday!: (snapshot: DashboardSnapshot) => void;
+  const todayRequest = new Promise<DashboardSnapshot>((resolve) => { finishToday = resolve; });
+  vi.mocked(getDashboardSnapshot)
+    .mockResolvedValueOnce(initial)
+    .mockReturnValueOnce(todayRequest)
+    .mockRejectedValueOnce(new Error('查询失败'));
+
+  let displayed: DashboardSnapshot | null = null;
+  let loading = false;
+  const errorChanged = vi.fn();
+  const loader = createDashboardLoader({
+    runtimeAvailable: () => true,
+    selection: () => ({ range, start: '', end: '' }),
+    agentChanged: vi.fn(),
+    loadingChanged: (value) => { loading = value; },
+    refreshingChanged: vi.fn(),
+    errorChanged,
+    snapshotCleared: () => { displayed = null; },
+    snapshotChanged: (snapshot) => { displayed = snapshot; },
+    snapshotLoaded: vi.fn(),
+  });
+
+  try {
+    await loader.load();
+    expect(displayed).toBe(initial);
+    range = 'today';
+    const pending = loader.load();
+    expect(loading).toBe(true);
+    expect(displayed).toBeNull();
+    const today = { ...initial, range: 'today' } as DashboardSnapshot;
+    finishToday(today);
+    await pending;
+    expect(displayed).toBe(today);
+    expect(loading).toBe(false);
+
+    range = '7d';
+    await loader.load();
+    expect(displayed).toBeNull();
+    expect(loading).toBe(false);
+    expect(errorChanged).toHaveBeenLastCalledWith('查询失败');
+  } finally {
+    loader.dispose();
+    localStorage.clear();
+  }
+});

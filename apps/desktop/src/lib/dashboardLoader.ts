@@ -88,6 +88,9 @@ export function createDashboardLoader(options: DashboardLoaderOptions) {
         options.cachedSnapshotChanged?.(true);
         options.snapshotChanged(saved);
         options.loadingChanged(false);
+      } else {
+        clearSnapshot();
+        options.loadingChanged(true);
       }
     }
     try {

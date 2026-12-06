@@ -5,10 +5,9 @@ use crate::{
 };
 use std::{
     sync::atomic::Ordering,
-    thread,
     time::{Duration, Instant},
 };
-use tauri::{AppHandle, Emitter, Manager};
+use tauri::{AppHandle, Manager};
 use tokenscope_local_ipc::{
     DashboardResponse, SessionAnalysisResponse, SessionDeleteRequest, SessionDeleteResponse,
 };
@@ -26,8 +25,7 @@ pub(super) fn dashboard_key(
     )
 }
 
-/// Returns a cached projection immediately so range switches feel instant; a
-/// stale entry is refreshed in the background and pushed as an event.
+/// Returns a current cached projection, or waits for a fresh one if it is stale.
 pub(super) fn query_agent(
     app: &AppHandle,
     range: &str,
@@ -64,52 +62,22 @@ pub(super) fn query_agent(
                 .map(|at| at.with_timezone(&chrono::Local).date_naive())
                 != Some(chrono::Local::now().date_naive())
                 || cached.snapshot.data_revision < watch.revision.load(Ordering::Acquire);
-            if !is_stale || cached.snapshot.identity.is_some() {
-                if is_stale {
-                    spawn_dashboard_refresh(app, range, start_date, end_date);
+            if !is_stale {
+                // The watcher pauses while the window is hidden, so its revision
+                // can lag behind the database when the window is reopened.
+                let db = database_path(app)?;
+                let store = LocalStore::open_readonly(&db)
+                    .map_err(|e| format!("读取本地数据库失败：{e}"))?;
+                let (revision, _) = store
+                    .dashboard_revisions()
+                    .map_err(|e| format!("查询 Dashboard 数据版本失败：{e}"))?;
+                if cached.snapshot.data_revision == revision {
+                    return Ok(cached);
                 }
-                return Ok(cached);
             }
         }
     }
     query_agent_fresh(app, range, session_offset, start_date, end_date)
-}
-
-fn spawn_dashboard_refresh(
-    app: &AppHandle,
-    range: &str,
-    start_date: Option<&str>,
-    end_date: Option<&str>,
-) {
-    let app = app.clone();
-    let range = range.to_owned();
-    let start_date = start_date.map(str::to_owned);
-    let end_date = end_date.map(str::to_owned);
-    let key = dashboard_key(&range, start_date.as_deref(), end_date.as_deref(), 0);
-    let already_running = {
-        let watch = app.state::<DashboardWatch>();
-        let result = match watch.refreshing.lock() {
-            Ok(mut refreshing) => !refreshing.insert(key.clone()),
-            Err(_) => true,
-        };
-        result
-    };
-    if already_running {
-        return;
-    }
-    thread::spawn(move || {
-        let result = query_agent_fresh(&app, &range, 0, start_date.as_deref(), end_date.as_deref());
-        let watch = app.state::<DashboardWatch>();
-        if let Ok(mut refreshing) = watch.refreshing.lock() {
-            refreshing.remove(&key);
-        }
-        match result {
-            Ok(response) => {
-                let _ = app.emit("dashboard-updated", response);
-            }
-            Err(error) => eprintln!("TokenScope dashboard refresh warning: {error}"),
-        }
-    });
 }
 
 pub(crate) fn query_agent_fresh(

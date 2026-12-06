@@ -48,6 +48,20 @@
   font-weight: 600;
 }
 
+.dashboard-refresh-status {
+  position: absolute;
+  top: calc(100% + 6px);
+  right: 24px;
+  padding: 5px 9px;
+  color: var(--brand-primary);
+  background-color: var(--bg-card);
+  border: 1px solid var(--border-subtle);
+  border-radius: var(--radius-sm);
+  box-shadow: var(--shadow-card);
+  white-space: nowrap;
+  pointer-events: none;
+}
+
 .topbar-actions {
   display: flex;
   align-items: center;

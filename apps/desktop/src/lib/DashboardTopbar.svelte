@@ -88,7 +88,9 @@
     <span>TokenScope</span>
     <span class="sep">/</span>
     <strong>{activeTabLabel}</strong>
-    {#if showControls && restoredSnapshot && snapshot}
+    {#if showControls && refreshing && snapshot}
+      <small class="dashboard-refresh-status" role="status">正在更新统计…</small>
+    {:else if showControls && restoredSnapshot && snapshot}
       <small title={new Date(snapshot.generated_at_ms).toLocaleString()}>
         上次更新 {relativeTime(snapshot.generated_at_ms, $liveMinute)}
       </small>

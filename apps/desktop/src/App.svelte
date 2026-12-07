@@ -140,7 +140,7 @@
     range: () => range,
     customStart: () => customStart,
     customEnd: () => customEnd,
-    refreshDashboard: (showSpinner) => loadDashboard(showSpinner),
+    refreshDashboard: async (showSpinner) => { await loadDashboard(showSpinner); },
   });
   const sessionState = sessionController.state;
   const hubController = createHubController(() => runtimeAvailable);

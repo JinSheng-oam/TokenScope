@@ -23,7 +23,7 @@
   export let selectDeviceScope: (scope: DeviceScope) => void;
   export let handleSelectRange: (range: Exclude<DashboardRange, "custom">) => void;
   export let applyCustomRange: (selection: { start: string; end: string }) => void;
-  export let loadDashboard: () => Promise<void>;
+  export let loadDashboard: () => Promise<boolean>;
   export let isEditingOverviewLayout: boolean = false;
   export let onToggleOverviewLayout: () => void = () => {};
 
@@ -51,8 +51,8 @@
       refreshDoneTimer = undefined;
     }
     try {
-      await loadDashboard();
-      if (destroyed) return;
+      const updated = await loadDashboard();
+      if (destroyed || !updated) return;
       justRefreshed = true;
       refreshDoneTimer = setTimeout(() => {
         justRefreshed = false;

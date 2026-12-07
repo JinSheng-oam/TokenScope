@@ -24,7 +24,7 @@ export function createDashboardLoader(options: DashboardLoaderOptions) {
   let restored = false;
   let refreshTimer: number | undefined;
   let appliedRefreshIntervalMs = -1;
-  let pending: { key: string; promise: Promise<void> } | undefined;
+  let pending: { key: string; promise: Promise<boolean> } | undefined;
 
   function acceptSnapshot(next: DashboardSnapshot, key: string) {
     const { range, start, end } = options.selection();
@@ -56,7 +56,7 @@ export function createDashboardLoader(options: DashboardLoaderOptions) {
     );
   }
 
-  function loadDashboard(showSpinner = true): Promise<void> {
+  function loadDashboard(showSpinner = true): Promise<boolean> {
     const { range, start, end } = options.selection();
     const key = dashboardRequestKey(range, start, end);
     if (pending?.key === key) {
@@ -76,7 +76,7 @@ export function createDashboardLoader(options: DashboardLoaderOptions) {
       options.errorChanged('请在 TokenScope 桌面端运行环境查看实时统计。');
       options.loadingChanged(false);
       options.refreshingChanged(false);
-      return;
+      return false;
     }
     if (showSpinner) options.refreshingChanged(true);
     options.errorChanged('');
@@ -105,7 +105,7 @@ export function createDashboardLoader(options: DashboardLoaderOptions) {
           currentAgent = await startAgent(timeZone);
         }
       }
-      if (!dashboardRequests.isCurrent(request)) return;
+      if (!dashboardRequests.isCurrent(request)) return false;
       options.agentChanged(currentAgent);
       if (!currentAgent.running) {
         options.errorChanged(currentAgent.message);
@@ -115,12 +115,15 @@ export function createDashboardLoader(options: DashboardLoaderOptions) {
         if (appliedSnapshotKey !== key) clearSnapshot();
       } else {
         const nextSnapshot = await fetchSnapshot(selectedRange, start, end);
-        if (!dashboardRequests.isCurrent(request)) return;
+        if (!dashboardRequests.isCurrent(request)) return false;
         acceptSnapshot(nextSnapshot, key);
         options.snapshotLoaded(nextSnapshot);
+        return true;
       }
+      return false;
     } catch (error) {
       if (dashboardRequests.isCurrent(request)) options.errorChanged(error instanceof Error ? error.message : String(error));
+      return false;
     } finally {
       if (dashboardRequests.isCurrent(request)) { options.loadingChanged(false); options.refreshingChanged(false); }
     }

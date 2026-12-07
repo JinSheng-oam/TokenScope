@@ -30,12 +30,12 @@ describe('DashboardTopbar.svelte', () => {
     selectDeviceScope: vi.fn(),
     handleSelectRange: vi.fn(),
     applyCustomRange: vi.fn(),
-    loadDashboard: vi.fn().mockResolvedValue(undefined),
+    loadDashboard: vi.fn().mockResolvedValue(true),
   };
 
   it('shows transient done feedback after manual refresh and resets cleanly', async () => {
     vi.useFakeTimers();
-    const loadDashboard = vi.fn().mockResolvedValue(undefined);
+    const loadDashboard = vi.fn().mockResolvedValue(true);
 
     const { getByRole } = render(DashboardTopbar, {
       props: {
@@ -56,6 +56,16 @@ describe('DashboardTopbar.svelte', () => {
     expect(btn.getAttribute('aria-label')).toBe('统计已更新');
 
     vi.advanceTimersByTime(1600);
+    await tick();
+    expect(btn.classList.contains('is-done')).toBe(false);
+    expect(btn.getAttribute('aria-label')).toBe('刷新统计');
+  });
+
+  it('does not show success when the refresh fails or is superseded', async () => {
+    const loadDashboard = vi.fn().mockResolvedValue(false);
+    const { getByRole } = render(DashboardTopbar, { props: { ...baseProps, loadDashboard } });
+    const btn = getByRole('button', { name: '刷新统计' });
+    await fireEvent.click(btn);
     await tick();
     expect(btn.classList.contains('is-done')).toBe(false);
     expect(btn.getAttribute('aria-label')).toBe('刷新统计');

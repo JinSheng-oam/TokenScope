@@ -40,9 +40,9 @@ it('keeps the latest selection and rejects older snapshots from requests and eve
   expect(loader.load(false)).toBe(first);
   expect(loader.load()).toBe(first);
   range = '7d';
-  await loader.load();
+  expect(await loader.load()).toBe(true);
   finishOld({ range: 'all', generated_at_ms: 300 } as DashboardSnapshot);
-  await first;
+  expect(await first).toBe(false);
   loader.acceptSnapshot({ ...current, generated_at_ms: 100 }, dashboardRequestKey('7d'));
   expect(snapshotChanged.mock.calls).toEqual([[current]]);
   expect(snapshotLoaded.mock.calls).toEqual([[current]]);
@@ -118,7 +118,7 @@ it('shows loading for an uncached range and clears old data if the query fails',
   });
 
   try {
-    await loader.load();
+    expect(await loader.load()).toBe(true);
     expect(displayed).toBe(initial);
     range = 'today';
     const pending = loader.load();
@@ -126,17 +126,44 @@ it('shows loading for an uncached range and clears old data if the query fails',
     expect(displayed).toBeNull();
     const today = { ...initial, range: 'today' } as DashboardSnapshot;
     finishToday(today);
-    await pending;
+    expect(await pending).toBe(true);
     expect(displayed).toBe(today);
     expect(loading).toBe(false);
 
     range = '7d';
-    await loader.load();
+    expect(await loader.load()).toBe(false);
     expect(displayed).toBeNull();
     expect(loading).toBe(false);
     expect(errorChanged).toHaveBeenLastCalledWith('查询失败');
   } finally {
     loader.dispose();
     localStorage.clear();
+  }
+});
+
+it.each([
+  { running: false, databaseReady: false, message: '采集服务未启动' },
+  { running: true, databaseReady: false, message: '' },
+])('does not report success while the Agent is unavailable or initializing', async (status) => {
+  vi.clearAllMocks();
+  vi.mocked(startAgent).mockResolvedValue(status as AgentStatus);
+  const errorChanged = vi.fn();
+  const loader = createDashboardLoader({
+    runtimeAvailable: () => true,
+    selection: () => ({ range: 'all', start: '', end: '' }),
+    agentChanged: vi.fn(),
+    loadingChanged: vi.fn(),
+    refreshingChanged: vi.fn(),
+    errorChanged,
+    snapshotCleared: vi.fn(),
+    snapshotChanged: vi.fn(),
+    snapshotLoaded: vi.fn(),
+  });
+  try {
+    expect(await loader.load()).toBe(false);
+    expect(getDashboardSnapshot).not.toHaveBeenCalled();
+    expect(errorChanged).toHaveBeenLastCalledWith(expect.stringMatching(/未启动|初始化/));
+  } finally {
+    loader.dispose();
   }
 });

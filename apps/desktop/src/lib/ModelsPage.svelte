@@ -2,6 +2,7 @@
   import { invoke } from '@tauri-apps/api/core';
   import CustomSelect from './CustomSelect.svelte';
   import { displayCurrency } from './displayCurrency';
+  import { icons } from './icons';
   import { formatCost, formatNumber, formatToolLabel, percentOf } from '../lib/format';
   import type { ModelSortBy } from '../lib/dashboardView';
   import type { DashboardSnapshot, ModelActivityBreakdown, UsageBreakdown } from '../lib/types';
@@ -16,10 +17,24 @@
   const ACTIVITY_PAGE_SIZES = [4, 8, 15, 30] as const;
   const rankPageSizeOptions = RANK_PAGE_SIZES.map((n) => ({ key: String(n), label: `${n} 条 / 页` }));
   const activityPageSizeOptions = ACTIVITY_PAGE_SIZES.map((n) => ({ key: String(n), label: `${n} 条 / 页` }));
+  const RANK_SIZE_KEY = 'tokenscope.models.rankPageSize';
+  const ACTIVITY_SIZE_KEY = 'tokenscope.models.activityPageSize';
 
-  let rankPageSize = 4;
+  function readPageSize(key: string): number {
+    try {
+      const saved = Number(localStorage.getItem(key));
+      return (RANK_PAGE_SIZES as readonly number[]).includes(saved) ? saved : 4;
+    } catch { return 4; }
+  }
+
+  function savePageSize(key: string, value: number) {
+    try { localStorage.setItem(key, String(value)); } catch { /* Optional preference. */ }
+  }
+
+  let modelSearch = '';
+  let rankPageSize = readPageSize(RANK_SIZE_KEY);
   let rankPage = 1;
-  let activityPageSize = 4;
+  let activityPageSize = readPageSize(ACTIVITY_SIZE_KEY);
   let activityPage = 1;
   let prevSortBy = modelSortBy;
 
@@ -29,10 +44,13 @@
   }
 
   $: allModelTokens = sortedModels.reduce((sum, m) => sum + m.total_tokens, 0);
-  $: rankTotalPages = Math.max(1, Math.ceil(sortedModels.length / rankPageSize));
+  $: searchTerm = modelSearch.trim().toLocaleLowerCase();
+  $: modelRanks = new Map(sortedModels.map((model, index) => [model.key, index + 1]));
+  $: filteredModels = searchTerm ? sortedModels.filter((model) => `${model.label} ${model.key}`.toLocaleLowerCase().includes(searchTerm)) : sortedModels;
+  $: rankTotalPages = Math.max(1, Math.ceil(filteredModels.length / rankPageSize));
   $: currentRankPage = Math.min(rankPage, rankTotalPages);
   $: rankOffset = (currentRankPage - 1) * rankPageSize;
-  $: visibleModels = sortedModels.slice(rankOffset, rankOffset + rankPageSize);
+  $: visibleModels = filteredModels.slice(rankOffset, rankOffset + rankPageSize);
 
   let modelActivity: ModelActivityBreakdown[] = [];
   let activityLoading = false;
@@ -56,14 +74,20 @@
   }
 
   $: updateActivity(snapshot.range_start_ms, snapshot.range_end_ms, snapshot.data_revision, deviceScope);
-  $: activityTotalPages = Math.max(1, Math.ceil(modelActivity.length / activityPageSize));
+  $: filteredActivity = searchTerm ? modelActivity.filter((activity) => `${activity.model_id} ${activity.model_id === 'unknown-model' ? '来源未提供模型' : ''}`.toLocaleLowerCase().includes(searchTerm)) : modelActivity;
+  $: activityTotalPages = Math.max(1, Math.ceil(filteredActivity.length / activityPageSize));
   $: currentActivityPage = Math.min(activityPage, activityTotalPages);
   $: activityOffset = (currentActivityPage - 1) * activityPageSize;
-  $: visibleActivity = modelActivity.slice(activityOffset, activityOffset + activityPageSize);
+  $: visibleActivity = filteredActivity.slice(activityOffset, activityOffset + activityPageSize);
 </script>
 
 <div class="page-header">
   <h1>模型排行与用量分析</h1>
+  <div class="models-toolbar">
+  <label class="models-search">
+    <span aria-hidden="true">{@html icons.search}</span>
+    <input type="search" bind:value={modelSearch} oninput={() => { rankPage = 1; activityPage = 1; }} placeholder="搜索模型" aria-label="搜索模型" />
+  </label>
   <div class="range-capsule" role="group" aria-label="模型列表排序模式">
     <button type="button"
       class="range-btn"
@@ -82,6 +106,7 @@
       按 估算成本 排序
     </button>
   </div>
+  </div>
 </div>
 
 <div class="models-stack">
@@ -90,16 +115,16 @@
       <div>
         <h2>模型消耗总榜</h2>
       </div>
-      <span class="panel-tag">{sortedModels.length} 个模型分组</span>
+      <span class="panel-tag">{searchTerm ? `${filteredModels.length} / ${sortedModels.length}` : sortedModels.length} 个模型分组</span>
     </div>
 
-    {#if sortedModels.length > 0}
+    {#if filteredModels.length > 0}
       <div class="rank-list models-rank-list">
         {#each visibleModels as item, index (item.key)}
           <div class="rank-item models-rank-item">
             <div class="rank-row">
               <span class="rank-title" style="min-width: 0;">
-                <span class="rank-num tabular">{String(rankOffset + index + 1).padStart(2, '0')}</span>
+                <span class="rank-num tabular">{String(modelRanks.get(item.key) ?? rankOffset + index + 1).padStart(2, '0')}</span>
                 <strong style="overflow: hidden; text-overflow: ellipsis; white-space: nowrap;" title={item.label}>
                   {item.label}
                 </strong>
@@ -137,7 +162,7 @@
 
       <div class="data-pagination">
         <span class="data-pagination-info tabular" role="status">
-          显示 <strong>{formatNumber(rankOffset + 1)}–{formatNumber(rankOffset + visibleModels.length)}</strong> / 共 <strong>{formatNumber(sortedModels.length)}</strong> 个模型
+          显示 <strong>{formatNumber(rankOffset + 1)}–{formatNumber(rankOffset + visibleModels.length)}</strong> / 共 <strong>{formatNumber(filteredModels.length)}</strong> 个模型
         </span>
         <div class="data-pagination-controls">
           <div class="data-page-size">
@@ -147,7 +172,7 @@
               options={rankPageSizeOptions}
               align="right"
               ariaLabel="设置模型消耗总榜每页数量"
-              onChange={(val) => { rankPageSize = Number(val); rankPage = 1; }}
+              onChange={(val) => { rankPageSize = Number(val); savePageSize(RANK_SIZE_KEY, rankPageSize); rankPage = 1; }}
             />
           </div>
           <div class="data-page-nav" role="group" aria-label="模型消耗总榜分页">
@@ -160,7 +185,7 @@
         </div>
       </div>
     {:else}
-      <div class="empty-box">暂无模型记录</div>
+      <div class="empty-box">{searchTerm ? '没有匹配的模型' : '暂无模型记录'}</div>
     {/if}
   </section>
 
@@ -185,7 +210,7 @@
           updateActivity(snapshot.range_start_ms, snapshot.range_end_ms, snapshot.data_revision, deviceScope);
         }}>重试</button>
       </p>
-    {:else if modelActivity.length > 0}
+    {:else if filteredActivity.length > 0}
       <div class="table-wrap">
         <table class="models-activity-table">
           <thead>
@@ -227,7 +252,7 @@
 
       <div class="data-pagination">
         <span class="data-pagination-info tabular" role="status">
-          显示 <strong>{formatNumber(activityOffset + 1)}–{formatNumber(activityOffset + visibleActivity.length)}</strong> / 共 <strong>{formatNumber(modelActivity.length)}</strong> 条调用
+          显示 <strong>{formatNumber(activityOffset + 1)}–{formatNumber(activityOffset + visibleActivity.length)}</strong> / 共 <strong>{formatNumber(filteredActivity.length)}</strong> 条调用
         </span>
         <div class="data-pagination-controls">
           <div class="data-page-size">
@@ -237,7 +262,7 @@
               options={activityPageSizeOptions}
               align="right"
               ariaLabel="设置模型调用量每页数量"
-              onChange={(val) => { activityPageSize = Number(val); activityPage = 1; }}
+              onChange={(val) => { activityPageSize = Number(val); savePageSize(ACTIVITY_SIZE_KEY, activityPageSize); activityPage = 1; }}
             />
           </div>
           <div class="data-page-nav" role="group" aria-label="模型响应调用量分页">
@@ -250,12 +275,51 @@
         </div>
       </div>
     {:else}
-      <div class="empty-box">暂无响应次数记录。</div>
+      <div class="empty-box">{searchTerm && modelActivity.length > 0 ? '没有匹配的模型调用记录。' : '暂无响应次数记录。'}</div>
     {/if}
   </section>
 </div>
 
 <style>
+  .models-toolbar {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: flex-end;
+    gap: 8px;
+    min-width: 0;
+  }
+
+  .models-search {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    min-width: 0;
+    padding: 5px 9px;
+    border: 1px solid var(--border-subtle);
+    border-radius: var(--radius-sm);
+    background: var(--bg-card);
+    color: var(--text-muted);
+  }
+
+  .models-search:focus-within {
+    outline: 2px solid var(--brand-primary);
+    outline-offset: 1px;
+  }
+
+  .models-search span { display: inline-flex; width: 14px; height: 14px; flex-shrink: 0; }
+  .models-search span :global(svg) { width: 100%; height: 100%; }
+  .models-search input {
+    width: 10rem;
+    min-width: 0;
+    padding: 0;
+    border: 0;
+    outline: 0;
+    background: transparent;
+    color: var(--text-primary);
+    font: inherit;
+    font-size: 0.75rem;
+  }
   .models-stack {
     display: flex;
     flex-direction: column;

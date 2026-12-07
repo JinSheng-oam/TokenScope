@@ -1,0 +1,54 @@
+// @vitest-environment happy-dom
+import { afterEach, describe, expect, it, vi } from 'vitest';
+import { fireEvent, render, waitFor, within } from '@testing-library/svelte';
+import { invoke } from '@tauri-apps/api/core';
+import ModelsPage from './ModelsPage.svelte';
+import type { DashboardSnapshot, UsageBreakdown } from './types';
+
+vi.mock('@tauri-apps/api/core', () => ({ invoke: vi.fn() }));
+
+describe('model search and preferences', () => {
+  afterEach(() => localStorage.clear());
+
+  it('searches both model lists without changing the model’s actual rank', async () => {
+    vi.mocked(invoke).mockResolvedValue([
+      { tool_id: 'codex', model_id: 'gemini-pro', response_count: 7, time_scope: 'selected_range' },
+      { tool_id: 'codex', model_id: 'other', response_count: 4, time_scope: 'selected_range' },
+    ]);
+    const models = ['a', 'b', 'c', 'd', 'gemini-pro'].map((label, index) => ({
+      key: label, label, total_tokens: 500 - index * 100, record_count: 1,
+      exact_records: 1, aggregate_records: 0, estimated_records: 0,
+      unknown_precision_records: 0, untimed_records: 0, estimated_cost_microusd: null,
+    })) as UsageBreakdown[];
+    const snapshot = { range_start_ms: null, range_end_ms: null, data_revision: 1 } as DashboardSnapshot;
+    const { getByRole, getAllByText, getByText, queryByText } = render(ModelsPage, {
+      props: { snapshot, deviceScope: 'local', sortedModels: models, topModelTotal: 500, modelSortBy: 'tokens' },
+    });
+    await waitFor(() => expect(getByText('other')).toBeTruthy());
+    expect(queryByText('gemini-pro')).toBeTruthy(); // Activity can include models beyond the first ranking page.
+    await fireEvent.input(getByRole('searchbox', { name: '搜索模型' }), { target: { value: 'GEMINI' } });
+    expect(getAllByText('gemini-pro')).toHaveLength(2);
+    expect(queryByText('other')).toBeNull();
+    const rank = getAllByText('gemini-pro')[0].closest('.rank-item') as HTMLElement;
+    expect(within(rank).getByText('05')).toBeTruthy();
+    await fireEvent.input(getByRole('searchbox', { name: '搜索模型' }), { target: { value: '不存在' } });
+    expect(getByText('没有匹配的模型')).toBeTruthy();
+    expect(getByText('没有匹配的模型调用记录。')).toBeTruthy();
+  });
+
+  it('remembers each list page size after remounting', async () => {
+    vi.mocked(invoke).mockResolvedValue([{ tool_id: 'codex', model_id: 'a', response_count: 1, time_scope: 'selected_range' }]);
+    const model = { key: 'a', label: 'a', total_tokens: 1, record_count: 1, exact_records: 1, aggregate_records: 0, estimated_records: 0, unknown_precision_records: 0, untimed_records: 0, estimated_cost_microusd: null } as UsageBreakdown;
+    const props = { snapshot: { range_start_ms: null, range_end_ms: null, data_revision: 1 } as DashboardSnapshot, deviceScope: 'local', sortedModels: [model], topModelTotal: 1, modelSortBy: 'tokens' as const };
+    const first = render(ModelsPage, { props });
+    await fireEvent.click(first.getByRole('combobox', { name: '设置模型消耗总榜每页数量' }));
+    await fireEvent.click(first.getByRole('option', { name: '15 条 / 页' }));
+    const activitySize = await first.findByRole('combobox', { name: '设置模型调用量每页数量' });
+    await fireEvent.click(activitySize);
+    await fireEvent.click(first.getByRole('option', { name: '8 条 / 页' }));
+    first.unmount();
+    const second = render(ModelsPage, { props });
+    expect(second.getByRole('combobox', { name: '设置模型消耗总榜每页数量' }).textContent).toContain('15 条 / 页');
+    expect((await second.findByRole('combobox', { name: '设置模型调用量每页数量' })).textContent).toContain('8 条 / 页');
+  });
+});

@@ -3,7 +3,7 @@
   import { buildCostCandidates, buildTokenCandidates } from './adaptiveFormat';
   import { displayCurrency } from './displayCurrency';
   import { resolveSessionActivityState, type DeviceScope } from './dashboardView';
-  import { compactModelLabel, formatCost, formatNumber, formatToolLabel, percentOf, relativeTime } from './format';
+  import { formatCost, formatNumber, formatToolLabel, modelLabelTitle, percentOf, relativeTime, splitModelLabel } from './format';
   import type { HeatmapCalendar } from './heatmap';
   import { liveMinute } from './liveClock';
   import { sessionRateLabel, sessionRateTitle, type SessionRates } from './sessionRates';
@@ -142,19 +142,12 @@
     {#if sortedModels.length > 0}
       <div class="rank-list">
         {#each sortedModels.slice(0, cardRows) as model, idx}
-          {@const shortLabel = compactModelLabel(model.label)}
+          {@const info = splitModelLabel(model.label)}
           <div class="rank-item">
             <div class="rank-row" use:adaptiveFitRow={{ minTitleWidth: 112 }}>
               <span class="rank-title">
                 <span class="rank-num tabular">{String(idx + 1).padStart(2, '0')}</span>
-                <strong title={model.label}>
-                  {#if shortLabel === model.label}
-                    {model.label}
-                  {:else}
-                    <span class="model-label-full">{model.label}</span>
-                    <span class="model-label-compact" aria-hidden="true">{shortLabel}</span>
-                  {/if}
-                </strong>
+                <strong title={modelLabelTitle(model.label)} aria-label={info.provider ? `${info.name}，供应商：${info.provider}` : info.name}>{info.name}</strong>
               </span>
               <span class="rank-meta">
                 <span

@@ -3,7 +3,7 @@
   import { adaptiveFitRow, adaptiveFitText } from './adaptiveFit';
   import { buildTokenCandidates } from './adaptiveFormat';
   import CustomSelect from './CustomSelect.svelte';
-  import { formatNumber, percentOf, relativeTime } from '../lib/format';
+  import { formatNumber, modelLabelTitle, percentOf, relativeTime, splitModelLabel } from '../lib/format';
   import { icons } from '../lib/icons';
   import type { DashboardSnapshot, RemoteDevice, RemoteUsageBreakdown, UsageTotals } from '../lib/types';
 
@@ -338,16 +338,12 @@
       {#if remoteModelRows.length > 0}
         <div class="rank-list">
           {#each remoteModelRows.slice(0, 6) as row, idx}
-            {@const slash = row.label.lastIndexOf('/')}
-            {@const prefix = slash >= 0 && slash < row.label.length - 1 ? row.label.slice(0, slash + 1) : ''}
-            {@const model = prefix ? row.label.slice(slash + 1) : row.label}
+            {@const info = splitModelLabel(row.label)}
             <div class="rank-item">
               <div class="rank-row" use:adaptiveFitRow={{ minTitleWidth: 140 }}>
                 <span class="rank-title">
                   <span class="rank-num tabular">0{idx + 1}</span>
-                  <span class="device-model-label" title={row.label}>
-                    {#if prefix}<span class="device-model-prefix">{prefix}</span>{/if}<strong>{model}</strong>
-                  </span>
+                  <strong title={modelLabelTitle(row.label)} aria-label={info.provider ? `${info.name}，供应商：${info.provider}` : info.name}>{info.name}</strong>
                 </span>
                 <span class="rank-meta">
                   <span

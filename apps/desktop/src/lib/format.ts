@@ -48,9 +48,13 @@ export function percentOf(value: number, total: number): number {
   return Math.max(0, Math.min(100, (value / total) * 100));
 }
 
-export function compactModelLabel(label: string): string {
-  const [provider, model, ...rest] = label.split('/');
-  return provider && model && rest.length === 0 && model.toLowerCase().startsWith(`${provider.toLowerCase()}-`)
-    ? model
-    : label;
+export function splitModelLabel(label: string): { name: string; provider: string | null } {
+  const slash = label.lastIndexOf('/');
+  if (slash <= 0 || slash === label.length - 1) return { name: label, provider: null };
+  return { name: label.slice(slash + 1), provider: label.slice(0, slash) };
+}
+
+export function modelLabelTitle(label: string): string {
+  const { provider } = splitModelLabel(label);
+  return provider ? `供应商：${provider}` : label;
 }

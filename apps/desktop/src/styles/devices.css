@@ -273,27 +273,6 @@
   flex-shrink: 0;
 }
 
-.device-model-label {
-  display: flex;
-  align-items: baseline;
-  min-width: 0;
-  overflow: hidden;
-  white-space: nowrap;
-}
-
-.device-model-prefix {
-  flex: 0 1 auto;
-  min-width: 0;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  color: var(--text-secondary);
-}
-
-.device-model-label strong {
-  flex: 0 0 auto;
-  max-width: 100%;
-}
-
 @container (max-width: 680px) {
   .device-drilldown-grid {
     grid-template-columns: minmax(0, 1fr);

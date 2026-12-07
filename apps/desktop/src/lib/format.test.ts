@@ -4,8 +4,10 @@ import {
   formatNumber,
   formatPercent,
   formatToolLabel,
+  modelLabelTitle,
   percentOf,
   relativeTime,
+  splitModelLabel,
 } from './format';
 
 describe('dashboard formatters', () => {
@@ -34,5 +36,12 @@ describe('dashboard formatters', () => {
     expect(formatToolLabel('codex')).toBe('Codex');
     expect(formatToolLabel('deepseek-harness')).toBe('DeepSeek Harness');
     expect(formatToolLabel('future-tool')).toBe('future-tool');
+  });
+  it('separates the model name from its provider without altering the identity', () => {
+    const raw = 'magpie-responses/command/deepseek/deepseek-v4.1-flash';
+    expect(splitModelLabel(raw)).toEqual({ name: 'deepseek-v4.1-flash', provider: 'magpie-responses/command/deepseek' });
+    expect(modelLabelTitle(raw)).toBe('供应商：magpie-responses/command/deepseek');
+    expect(splitModelLabel('gpt-6.1-terra')).toEqual({ name: 'gpt-6.1-terra', provider: null });
+    expect(splitModelLabel('provider/')).toEqual({ name: 'provider/', provider: null });
   });
 });

@@ -493,10 +493,6 @@
   white-space: nowrap;
 }
 
-.model-label-compact {
-  display: none;
-}
-
 @container model-usage (max-width: 360px) {
   .model-usage-card .rank-row {
     gap: 6px;
@@ -523,18 +519,6 @@
     min-width: 0;
   }
 
-  .model-label-full {
-    /* Preserve the full value for assistive technology. */
-    position: absolute;
-    clip-path: inset(50%);
-    width: 1px;
-    height: 1px;
-    overflow: hidden;
-  }
-
-  .model-label-compact {
-    display: inline;
-  }
 }
 
 /* Models & Projects Rank Colors */

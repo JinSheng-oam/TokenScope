@@ -2,7 +2,7 @@
   import { adaptiveFitRow, adaptiveFitText } from '../adaptiveFit';
   import { buildCostCandidates } from '../adaptiveFormat';
   import { displayCurrency } from '../displayCurrency';
-  import { compactModelLabel, formatCost, formatNumber, percentOf } from '../format';
+  import { formatCost, formatNumber, modelLabelTitle, percentOf, splitModelLabel } from '../format';
   import type { UsageBreakdown, UsageTotals } from '../types';
 
   let {
@@ -63,11 +63,12 @@
     <div class="rank-list">
       {#each costRankedModels.slice(0, cardRows) as model, idx}
         {@const modelCost = model.estimated_cost_microusd ?? 0}
+        {@const info = splitModelLabel(model.label)}
         <div class="rank-item">
           <div class="rank-row" use:adaptiveFitRow={{ minTitleWidth: 112 }}>
             <span class="rank-title">
               <span class="rank-num tabular">{String(idx + 1).padStart(2, '0')}</span>
-              <strong title={model.label}>{compactModelLabel(model.label)}</strong>
+              <strong title={modelLabelTitle(model.label)} aria-label={info.provider ? `${info.name}，供应商：${info.provider}` : info.name}>{info.name}</strong>
             </span>
             <span class="rank-meta">
               <span class="rank-value tabular" use:adaptiveFitText={{ candidates: buildCostCandidates(modelCost, $displayCurrency), title: formatCost(modelCost, $displayCurrency) }}></span>

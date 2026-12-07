@@ -26,9 +26,9 @@ describe('remote device breakdown', () => {
     } });
 
     const panel = view.getByRole('heading', { name: '远端设备用量' }).closest('section')!;
-    const label = within(panel).getByTitle(model);
-    expect(label.textContent?.replace(/\s+/g, '')).toBe(model);
-    expect(label.querySelector('strong')?.textContent).toBe('deepseek-v4.1-flash');
+    const label = within(panel).getByTitle('供应商：magpie-responses/command/deepseek');
+    expect(label.textContent?.trim()).toBe('deepseek-v4.1-flash');
+    expect(label.getAttribute('aria-label')).toContain('magpie-responses/command/deepseek');
     const value = label.closest('.rank-row')?.querySelector<HTMLElement>('.rank-value');
     expect(value?.textContent).toBe('11,188,906');
     expect(value?.title).toBe('11,188,906 Token');

@@ -4,7 +4,7 @@
   import ContentSkeleton from './ContentSkeleton.svelte';
   import { displayCurrency } from './displayCurrency';
   import { icons } from './icons';
-  import { formatCost, formatNumber, formatToolLabel, percentOf } from '../lib/format';
+  import { formatCost, formatNumber, formatToolLabel, modelLabelTitle, percentOf, splitModelLabel } from '../lib/format';
   import type { ModelSortBy } from '../lib/dashboardView';
   import type { DashboardSnapshot, ModelActivityBreakdown, UsageBreakdown } from '../lib/types';
 
@@ -125,12 +125,13 @@
     {#if filteredModels.length > 0}
       <div class="rank-list models-rank-list">
         {#each visibleModels as item, index (item.key)}
+          {@const info = splitModelLabel(item.label)}
           <div class="rank-item models-rank-item">
             <div class="rank-row">
               <span class="rank-title" style="min-width: 0;">
                 <span class="rank-num tabular">{String(modelRanks.get(item.key) ?? rankOffset + index + 1).padStart(2, '0')}</span>
-                <strong style="overflow: hidden; text-overflow: ellipsis; white-space: nowrap;" title={item.label}>
-                  {item.label}
+                <strong style="overflow: hidden; text-overflow: ellipsis; white-space: nowrap;" title={modelLabelTitle(item.label)} aria-label={info.provider ? `${info.name}，供应商：${info.provider}` : info.name}>
+                  {info.name}
                 </strong>
               </span>
               <span class="rank-meta">
@@ -228,6 +229,7 @@
           </thead>
           <tbody>
             {#each visibleActivity as activity}
+              {@const info = splitModelLabel(activity.model_id)}
               <tr>
                 <td>
                   <span class="session-facet-chip" style="font-weight: 500;">
@@ -238,9 +240,10 @@
                   <strong
                     title={activity.model_id === 'unknown-model'
                       ? '来源会话没有提供模型标识；响应已计入统计'
-                      : activity.model_id}
+                      : modelLabelTitle(activity.model_id)}
+                    aria-label={activity.model_id === 'unknown-model' ? '来源未提供模型' : info.provider ? `${info.name}，供应商：${info.provider}` : info.name}
                   >
-                    {activity.model_id === 'unknown-model' ? '来源未提供模型' : activity.model_id}
+                    {activity.model_id === 'unknown-model' ? '来源未提供模型' : info.name}
                   </strong>
                 </td>
                 <td class="tabular"><strong>{formatNumber(activity.response_count)}</strong></td>

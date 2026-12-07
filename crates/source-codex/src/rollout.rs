@@ -161,9 +161,12 @@ fn session_header_from_reader<R: BufRead>(rdr: &mut R) -> Result<SessionHeader> 
     let payload = v
         .get("payload")
         .ok_or(CodexError::Invalid("session payload"))?;
-    // Codex Desktop and CLI names vary. Reject explicit foreign originators.
+    // Orca Desktop writes the same Codex rollout format into CODEX_HOME.
+    // Keep rejecting other explicit foreign originators.
     if let Some(origin) = payload.get("originator").and_then(Value::as_str) {
-        if !origin.to_ascii_lowercase().contains("codex") {
+        if !origin.to_ascii_lowercase().contains("codex")
+            && !origin.eq_ignore_ascii_case("orca_desktop")
+        {
             return Err(CodexError::Invalid("non-Codex originator"));
         }
     }

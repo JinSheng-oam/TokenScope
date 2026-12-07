@@ -281,6 +281,34 @@ fn tolerant_collection_skips_broken_source_and_keeps_others() {
     assert_eq!(res.inserted, 1);
     assert_eq!(active(&db).len(), 1);
 }
+
+#[test]
+fn orca_desktop_codex_rollouts_are_collected_without_accepting_unknown_origins() {
+    let f = Fx::new();
+    fs::write(
+        &f.file,
+        format!("{{\"timestamp\":\"2026-11-01T23:59:00Z\",\"type\":\"session_meta\",\"payload\":{{\"id\":\"{SESSION}\",\"originator\":\"orca_desktop\"}}}}\n"),
+    ).unwrap();
+    f.model("remote-magpie/codex/gpt-6.1-terra");
+    f.response("orca-response", "2026-11-02T01:00:00Z", 100, 30, 0, 3);
+    let unrelated = f.file.with_file_name("rollout-unrelated.jsonl");
+    fs::write(
+        unrelated,
+        format!(
+            "{{\"type\":\"session_meta\",\"payload\":{{\"id\":\"019a9b8c-b777-4d55-9222-333333333333\",\"originator\":\"unrelated-tool\"}}}}\n{}",
+            response("unrelated", "2026-11-02T02:00:00Z", 198, 0, 0, 2)
+        ),
+    ).unwrap();
+
+    let mut db = store();
+    let report = collect_codex_precise_tolerant(&f.root, &mut db, "dev1").unwrap();
+    assert_eq!((report.inserted, report.unsupported), (1, 1));
+    assert_eq!(db.usage_overview().unwrap().total_tokens, 103);
+    assert_eq!(
+        active(&db)[0].model_id.as_deref(),
+        Some("remote-magpie/codex/gpt-6.1-terra")
+    );
+}
 #[test]
 fn duplicate_response_identity_fails_closed() {
     let f = Fx::new();

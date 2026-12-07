@@ -905,7 +905,7 @@
         <!-- TAB 5: PROJECTS (项目分析) -->
         {:else if activeTab === 'projects' && loadedPages.projects}
           {@const ProjectsView = loadedPages.projects}
-          <ProjectsView snapshot={snapshot} local={dashboardView.local} projects={dashboardView.scopedProjects} />
+          <ProjectsView snapshot={snapshot} local={dashboardView.local} projects={dashboardView.scopedProjects} {deviceScope} />
         <!-- PROVIDER QUOTAS AND ACTIVITY -->
         {:else if activeTab === 'quota' && loadedPages.quota}
           {@const QuotaView = loadedPages.quota}

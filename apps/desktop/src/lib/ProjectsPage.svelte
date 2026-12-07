@@ -1,18 +1,20 @@
 <script lang="ts">
   import { onDestroy } from 'svelte';
   import CustomSelect from './CustomSelect.svelte';
-  import { formatCompactTokens } from '../lib/dashboardView';
+  import { formatCompactTokens, type DeviceScope } from '../lib/dashboardView';
   import { formatNumber, percentOf } from '../lib/format';
   import type { DashboardSnapshot, UsageBreakdown, UsageTotals } from '../lib/types';
 
   export let snapshot: DashboardSnapshot;
   export let local: UsageTotals | undefined;
   export let projects: UsageBreakdown[] | undefined = undefined;
+  export let deviceScope: DeviceScope = 'all';
 
   const PAGE_SIZES = [12, 20, 30, 50] as const;
   const pageSizeOptions = PAGE_SIZES.map((n) => ({ key: String(n), label: `${n} 条 / 页` }));
 
-  let groupMode: 'merged' | 'raw' = 'merged';
+  let groupMode: 'merged' | 'raw' = 'raw';
+  let expandedKey = '';
   let copiedKey = '';
   let copyTimer: ReturnType<typeof setTimeout> | undefined;
 
@@ -27,14 +29,13 @@
   $: unassignedProjectTokens = rawProjects
     .filter(isUnassignedProject)
     .reduce((sum, project) => sum + project.total_tokens, 0);
-  $: unassignedTokens = unassignedProjectTokens + snapshot.unassigned.total_tokens;
-
-  $: localProjectKeys = new Set(snapshot.by_project.map((p) => p.key));
-  $: remoteProjectKeys = new Set(snapshot.remote_by_project.map((p) => p.key));
+  $: localProjectKeys = new Set((deviceScope === 'all' || deviceScope === 'local' ? snapshot.by_project : []).map((p) => p.key));
+  $: remoteProjectKeys = new Set((deviceScope === 'local' ? [] : snapshot.remote_by_project.filter((p) => deviceScope === 'all' || p.owner_device_id === deviceScope)).map((p) => p.key));
 
   interface DisplayProject extends UsageBreakdown {
     isAnonymous: boolean;
     workspaceKeys: string[];
+    workspaces: UsageBreakdown[];
     hasLocal: boolean;
     hasRemote: boolean;
   }
@@ -86,6 +87,7 @@
           label: anon ? `未命名工作区 ${shortHash(p.key)}` : p.label,
           isAnonymous: anon,
           workspaceKeys: [p.key],
+          workspaces: [p],
           hasLocal: localProjectKeys.has(p.key),
           hasRemote: remoteProjectKeys.has(p.key),
         };
@@ -114,6 +116,7 @@
         }
         if (!existing.workspaceKeys.includes(p.key)) {
           existing.workspaceKeys.push(p.key);
+          existing.workspaces.push(p);
         }
         existing.hasLocal = existing.hasLocal || hasLocal;
         existing.hasRemote = existing.hasRemote || hasRemote;
@@ -123,6 +126,7 @@
           label: anon ? '未命名 / 尚无项目名称' : p.label,
           isAnonymous: anon,
           workspaceKeys: [p.key],
+          workspaces: [p],
           hasLocal,
           hasRemote,
         });
@@ -155,16 +159,17 @@
         class="range-btn"
         class:selected={groupMode === 'merged'}
         aria-pressed={groupMode === 'merged'}
-        onclick={() => { groupMode = 'merged'; page = 1; }}
+        title="将名称相同的工作区合并统计"
+        onclick={() => { groupMode = 'merged'; expandedKey = ''; page = 1; }}
       >
-        智能归并 ({displayProjects.length})
+        按名称归并
       </button>
       <button
         type="button"
         class="range-btn"
         class:selected={groupMode === 'raw'}
         aria-pressed={groupMode === 'raw'}
-        onclick={() => { groupMode = 'raw'; page = 1; }}
+        onclick={() => { groupMode = 'raw'; expandedKey = ''; page = 1; }}
       >
         按工作区展开 ({workspaceProjects.length})
       </button>
@@ -176,9 +181,9 @@
 <div class="device-summary-strip project-summary-strip">
   <div class="summary-pill-card">
     <div class="summary-head-row">
-      <span class="summary-label">已识别项目数</span>
+      <span class="summary-label">{groupMode === 'raw' ? '已识别工作区' : '归并后项目数'}</span>
       {#if namedProjectCount > 0}
-        <span class="precision-chip quota">{namedProjectCount} 个具名项目</span>
+        <span class="precision-chip quota">{namedProjectCount} 个具名{groupMode === 'raw' ? '工作区' : '项目'}</span>
       {/if}
     </div>
     <strong class="tabular">{displayProjects.length}</strong>
@@ -194,11 +199,11 @@
   </div>
   <div class="summary-pill-card">
     <div class="summary-head-row">
-      <span class="summary-label">未关联项目 / 全局</span>
-      <span class="precision-chip muted">保护隔离</span>
+      <span class="summary-label">未关联项目</span>
+      <span class="precision-chip muted">当前设备范围</span>
     </div>
-    <strong class="tabular">{formatNumber(unassignedTokens)}</strong>
-    <span class="summary-foot">未关联工作区的用量，以及独立会话或全局命令</span>
+    <strong class="tabular">{formatNumber(unassignedProjectTokens)}</strong>
+    <span class="summary-foot">未关联工作区的用量</span>
   </div>
 </div>
 
@@ -209,28 +214,6 @@
     </div>
     <div class="panel-head-actions">
       <span class="panel-tag">{displayProjects.length} 个项目条目</span>
-      {#if workspaceProjects.length > 0}
-        <div class="trend-mode-switch" role="group" aria-label="项目展示聚合方式">
-          <button
-            type="button"
-            class="trend-mode-btn"
-            class:selected={groupMode === 'merged'}
-            aria-pressed={groupMode === 'merged'}
-            onclick={() => { groupMode = 'merged'; page = 1; }}
-          >
-            智能归并
-          </button>
-          <button
-            type="button"
-            class="trend-mode-btn"
-            class:selected={groupMode === 'raw'}
-            aria-pressed={groupMode === 'raw'}
-            onclick={() => { groupMode = 'raw'; page = 1; }}
-          >
-            按工作区 ({workspaceProjects.length})
-          </button>
-        </div>
-      {/if}
     </div>
   </div>
 
@@ -272,12 +255,15 @@
                       </button>
                     {/if}
                   {:else if prj.workspaceKeys.length > 1}
-                    <span
+                    <button
+                      type="button"
                       class="project-workspace-badge"
-                      title={`合并自 ${prj.workspaceKeys.length} 个工作区：\n${prj.workspaceKeys.join('\n')}`}
+                      aria-expanded={expandedKey === prj.key}
+                      aria-label={`${expandedKey === prj.key ? '收起' : '展开'} ${prj.label} 的 ${prj.workspaceKeys.length} 个工作区`}
+                      onclick={() => (expandedKey = expandedKey === prj.key ? '' : prj.key)}
                     >
-                      {prj.workspaceKeys.length} 个工作区
-                    </span>
+                      {prj.workspaceKeys.length} 个工作区 {expandedKey === prj.key ? '−' : '+'}
+                    </button>
                   {/if}
                 </div>
               </td>
@@ -306,6 +292,22 @@
                 </div>
               </td>
             </tr>
+            {#if expandedKey === prj.key && prj.workspaces.length > 1}
+              <tr class="workspace-detail-row">
+                <td colspan="7">
+                  <ul class="workspace-detail-list" aria-label={`${prj.label} 的工作区明细`}>
+                    {#each prj.workspaces as workspace (workspace.key)}
+                      <li>
+                        <span class="workspace-detail-name">{isUnnamedLabel(workspace.label, workspace.key) ? '未命名工作区' : workspace.label}</span>
+                        <button type="button" class="project-hash-pill" title="复制工作区标识" onclick={() => copyProjectKey(workspace.key)}>{copiedKey === workspace.key ? '已复制' : shortHash(workspace.key)}</button>
+                        <span class="workspace-detail-source">{localProjectKeys.has(workspace.key) && remoteProjectKeys.has(workspace.key) ? '本机 + 远端' : remoteProjectKeys.has(workspace.key) ? '远端' : '本机'}</span>
+                        <strong class="tabular">{formatNumber(workspace.total_tokens)} Token</strong>
+                      </li>
+                    {/each}
+                  </ul>
+                </td>
+              </tr>
+            {/if}
           {/each}
         </tbody>
       </table>
@@ -386,4 +388,23 @@
     padding-top: 6px;
     padding-bottom: 6px;
   }
+
+  .project-workspace-badge { cursor: pointer; }
+  .workspace-detail-list {
+    list-style: none;
+    display: grid;
+    gap: 6px;
+    margin: 0;
+    padding: 5px 8px;
+  }
+  .workspace-detail-list li {
+    display: flex;
+    align-items: center;
+    flex-wrap: wrap;
+    gap: 6px 10px;
+    color: var(--text-secondary);
+    font-size: 0.75rem;
+  }
+  .workspace-detail-name { color: var(--text-primary); min-width: 8rem; }
+  .workspace-detail-source { margin-inline-end: auto; }
 </style>

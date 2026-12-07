@@ -603,6 +603,9 @@ impl LocalStore {
         if batch_seq <= current_seq {
             return Ok(0);
         }
+        if current_seq.checked_add(1) != Some(batch_seq) {
+            return Err(StoreError::InvalidInput("webdav batch sequence gap"));
+        }
         let mut applied = 0usize;
         for record in records {
             if record.record.owner_device_id != owner_device_id {

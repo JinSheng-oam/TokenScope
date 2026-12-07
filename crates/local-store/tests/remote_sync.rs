@@ -163,6 +163,12 @@ fn webdav_device_batch_apply_and_cursor_tracking() {
         .unwrap();
     assert_eq!(reapply, 0);
 
+    // A missing batch must never advance the cursor past data we have not read.
+    assert!(db
+        .apply_remote_device_records("remote-mac-01", 3, &[], 2500)
+        .is_err());
+    assert_eq!(db.webdav_cursor("remote-mac-01").unwrap(), 1);
+
     // Apply batch 2 with an updated record
     remote.usage.output_tokens = 50;
     let env2 = RevisionedRecord::from_store(remote, 2).unwrap();

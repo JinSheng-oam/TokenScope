@@ -166,6 +166,14 @@ pub fn sync_webdav_pull(
         let manifest_path = format!("data/{dev_id}/manifest.json");
         let manifest: Option<WebDavDeviceManifest> = client.get_json(&manifest_path)?;
         let Some(manifest) = manifest else { continue };
+        if manifest.protocol_version != 1
+            || manifest.device_id != dev_id
+            || manifest.last_batch_seq < current_cursor
+        {
+            return Err(WebDavClientError::Serialization(
+                "WebDAV 设备清单无效或已回退".into(),
+            ));
+        }
 
         // Process batches that are strictly greater than current cursor in order
         let mut missing_batches: Vec<_> = manifest
@@ -175,10 +183,40 @@ pub fn sync_webdav_pull(
             .collect();
         missing_batches.sort_by_key(|b| b.batch_seq);
 
+        // Check the whole remaining sequence before advancing any cursor.
+        let mut expected = current_cursor;
+        for batch in &missing_batches {
+            expected = expected.checked_add(1).ok_or_else(|| {
+                WebDavClientError::Serialization("WebDAV 批次序号无效".into())
+            })?;
+            if batch.batch_seq != expected {
+                return Err(WebDavClientError::Serialization(
+                    "WebDAV 批次序号不连续，已保留同步进度".into(),
+                ));
+            }
+        }
+        if expected != manifest.last_batch_seq {
+            return Err(WebDavClientError::Serialization(
+                "WebDAV 批次序号不连续，已保留同步进度".into(),
+            ));
+        }
+
         for batch_entry in missing_batches {
             let batch_path = format!("data/{dev_id}/{}", batch_entry.file_name);
             let batch: Option<WebDavBatchFile> = client.get_json(&batch_path)?;
-            let Some(batch) = batch else { continue };
+            let batch = batch.ok_or_else(|| {
+                WebDavClientError::Serialization("WebDAV 数据批次暂时缺失，请稍后重试".into())
+            })?;
+            if batch.protocol_version != 1
+                || batch.device_id != dev_id
+                || batch.batch_seq != batch_entry.batch_seq
+                || batch.batch_id != batch_entry.batch_id
+                || batch.records.len() != batch_entry.count
+            {
+                return Err(WebDavClientError::Serialization(
+                    "WebDAV 数据批次与设备清单不一致".into(),
+                ));
+            }
 
             let applied = store
                 .apply_remote_device_records(dev_id, batch_entry.batch_seq, &batch.records, now)

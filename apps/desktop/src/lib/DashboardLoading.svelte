@@ -1,6 +1,5 @@
 <script lang="ts">
   import { onMount } from 'svelte';
-  import LoadingStatus from './LoadingStatus.svelte';
   import {
     cardWidthToGridClass,
     CARD_CATALOG,
@@ -10,6 +9,7 @@
   } from './dashboardLayout';
 
   export let activeTab = 'overview';
+  export let label = '正在加载页面';
 
   const METRIC_SKELETONS = [
     { titleW: '38%', valW: '72%', subW: '44%' },
@@ -36,10 +36,8 @@
   $: defaultRows = $dashboardLayoutPrefs.defaultRows;
 </script>
 
-<div class="loading-state" role="status" aria-live="polite" data-loading-tab={activeTab}>
+<div class="loading-state" role="status" aria-live="polite" aria-label={label} data-loading-tab={activeTab}>
   {#if activeTab === 'overview'}
-    <LoadingStatus message="正在加载用量…" stage="WAL 并发只读通道" />
-
     {#if visibleCards.length > 0}
       <div
         class="overview-grid loading-overview-grid"
@@ -195,11 +193,6 @@
       </div>
     {/if}
   {:else}
-    <div class="loading-page-head" aria-hidden="true">
-      <span class="sk-bone sk-page-title"></span>
-      <LoadingStatus message="正在加载用量…" stage="WAL 并发只读通道" />
-    </div>
-
     {#if activeTab === 'quota'}
       <div class="loading-quota-grid" aria-hidden="true">
         <div class="sk-quota-stack">

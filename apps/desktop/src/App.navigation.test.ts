@@ -7,9 +7,18 @@ const pendingPage = vi.hoisted(() => {
   const promise = new Promise<void>((done) => { resolve = done; });
   return { promise, resolve };
 });
+const pendingQuota = vi.hoisted(() => {
+  let resolve!: () => void;
+  const promise = new Promise<void>((done) => { resolve = done; });
+  return { promise, resolve };
+});
 
 vi.mock('./lib/SettingsPage.svelte', async () => {
   await pendingPage.promise;
+  return import('./lib/LoadingStatus.svelte');
+});
+vi.mock('./lib/QuotaPage.svelte', async () => {
+  await pendingQuota.promise;
   return import('./lib/LoadingStatus.svelte');
 });
 vi.mock('./lib/McpConfigPage.svelte', () => { throw new Error('页面资源不可用'); });
@@ -18,14 +27,21 @@ import App from './App.svelte';
 
 describe('lazy page navigation', () => {
   it('shows the requested page while loading and allows recovery from a failed import', async () => {
-    const { getByRole, getByText, queryByText } = render(App);
+    const { container, getByRole, queryByRole, queryByText } = render(App);
     await fireEvent.click(getByRole('button', { name: '系统设置' }));
-    expect(getByText('正在打开页面…').closest('[role="status"]')).toBeTruthy();
+    expect(getByRole('status', { name: '正在加载系统设置' }).getAttribute('data-loading-tab')).toBe('settings');
+    expect(container.querySelector('[data-loading-tab="settings"] .loading-skeleton-panel')).toBeTruthy();
+    expect(container.querySelector('[data-loading-tab="settings"] .loading-spinner-ring')).toBeNull();
     expect(getByRole('button', { name: '系统设置' }).getAttribute('aria-current')).toBe('page');
+
+    await fireEvent.click(getByRole('button', { name: '额度活动' }));
+    expect(getByRole('status', { name: '正在加载额度活动' }).getAttribute('data-loading-tab')).toBe('quota');
+    expect(container.querySelector('[data-loading-tab="quota"] .loading-quota-grid')).toBeTruthy();
 
     await fireEvent.click(getByRole('button', { name: '使用总览' }));
     pendingPage.resolve();
-    await waitFor(() => expect(queryByText('正在打开页面…')).toBeNull());
+    pendingQuota.resolve();
+    await waitFor(() => expect(queryByRole('status', { name: '正在加载额度活动' })).toBeNull());
     expect(getByRole('button', { name: '使用总览' }).getAttribute('aria-current')).toBe('page');
 
     await fireEvent.click(getByRole('button', { name: 'MCP 配置' }));

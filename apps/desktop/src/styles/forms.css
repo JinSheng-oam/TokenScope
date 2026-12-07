@@ -519,21 +519,6 @@
   border-radius: var(--radius-pill);
 }
 
-.loading-page-head {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  flex-wrap: wrap;
-  gap: 10px 16px;
-  min-height: 34px;
-}
-
-.sk-page-title {
-  width: 124px;
-  height: 22px;
-  border-radius: var(--radius-sm);
-}
-
 .loading-quota-grid {
   display: grid;
   grid-template-columns: minmax(0, 1fr) 360px;

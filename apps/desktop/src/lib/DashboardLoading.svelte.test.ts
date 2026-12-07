@@ -75,9 +75,13 @@ describe('DashboardLoading.svelte', () => {
   });
 
   it('switches skeleton layout structure when activeTab is not overview', () => {
-    const { container } = render(DashboardLoading, { props: { activeTab: 'quota' } });
+    const { container, getByRole } = render(DashboardLoading, {
+      props: { activeTab: 'quota', label: '正在加载额度活动' },
+    });
+    expect(getByRole('status', { name: '正在加载额度活动' })).toBeTruthy();
     expect(container.querySelector('.loading-quota-grid')).not.toBeNull();
     expect(container.querySelector('.loading-overview-grid')).toBeNull();
+    expect(container.querySelector('.loading-spinner-ring')).toBeNull();
   });
 
   it('reserves the configured row counts for large overview cards', () => {

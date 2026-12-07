@@ -35,7 +35,6 @@
   import type { AgentStatus, AntigravityQuota, CodexQuota, DashboardObservations, DashboardRange, DashboardSnapshot, RemoteDevice, SessionActivity } from './lib/types';
   import OverviewPage from './lib/OverviewPage.svelte';
   import DashboardLoading from './lib/DashboardLoading.svelte';
-  import LoadingStatus from './lib/LoadingStatus.svelte';
   import AppDialogHost from './lib/AppDialogHost.svelte';
   import OperationToast from './lib/OperationToast.svelte';
   import { pendingProjectUpdate, projectUpdateNotice, startProjectUpdateChecks } from './lib/projectUpdateState';
@@ -742,7 +741,7 @@
 
       {#if pendingTab}
         <div class="page-header"><h1>{activeTabLabel}</h1></div>
-        <div class="panel-card empty-box" role="status"><LoadingStatus message="正在打开页面…" /></div>
+        <DashboardLoading activeTab={pendingTab} label={`正在加载${activeTabLabel}`} />
       {:else if failedTab}
         <div class="page-header"><h1>{activeTabLabel}</h1></div>
         <section class="panel-card empty-box" role="alert">
@@ -783,7 +782,8 @@
           onRunDiagnostics={runDiagnostics}
         />
       {:else if loading}
-        <DashboardLoading {activeTab} />
+        <div class="page-header"><h1>{activeTabLabel}</h1></div>
+        <DashboardLoading {activeTab} label={`正在加载${activeTabLabel}`} />
       {:else if snapshot}
         <!-- TAB 1: OVERVIEW (DASHBOARD) -->
         {#if activeTab === 'overview'}

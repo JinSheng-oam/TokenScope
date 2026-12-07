@@ -1,5 +1,6 @@
 <script lang="ts">
   import OperationToast from './OperationToast.svelte';
+  import ContentSkeleton from './ContentSkeleton.svelte';
   import { onDestroy, onMount } from 'svelte';
   import ProjectAbout from './ProjectAbout.svelte';
   import { pendingProjectUpdate } from './projectUpdateState';
@@ -278,7 +279,7 @@
   </section>
 
   <!-- Full Health Diagnostics -->
-  <section class="panel-card diagnostic-panel settings-card settings-section">
+  <section class="panel-card diagnostic-panel settings-card settings-section" aria-busy={diagnosticsBusy}>
     <div class="panel-head">
       <div>
         <h2>系统诊断</h2>
@@ -338,7 +339,11 @@
                   </div>
                 {/each}
               </div>
-            {:else if !diagnosticsBusy}
+            {:else if diagnosticsBusy}
+              <ContentSkeleton variant="list" label="正在运行系统诊断" rows={3} />
+            {:else if diagnosticsError}
+              <div class="empty-box">诊断未完成，请重试。</div>
+            {:else}
               <div class="empty-box">尚未运行诊断。升级后、发现统计异常或采集器停止时，建议先运行一次。</div>
             {/if}
           </section>

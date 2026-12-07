@@ -26,6 +26,16 @@ function localSkill(): SkillLibraryItem {
   };
 }
 
+it('shows the library skeleton before the first result instead of an empty state', async () => {
+  let resolve!: (value: unknown) => void;
+  vi.mocked(invoke).mockReturnValueOnce(new Promise((done) => { resolve = done; }));
+  const view = render(SkillLibraryView, { runtimeAvailable: true });
+  expect(view.getByRole('status', { name: '正在加载技能库' })).toBeTruthy();
+  expect(view.queryByText(/还没有纳入管理的技能/)).toBeNull();
+  resolve({ items: [], installed_providers: [] });
+  expect(await view.findByText(/还没有纳入管理的技能/)).toBeTruthy();
+});
+
 it('imports discovered skills in place and persists removal through the context menu', async () => {
   const item = localSkill();
   vi.mocked(invoke).mockResolvedValue({ items: [item], installed_providers: ['codex'] });

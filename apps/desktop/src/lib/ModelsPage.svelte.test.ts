@@ -10,6 +10,36 @@ vi.mock('@tauri-apps/api/core', () => ({ invoke: vi.fn() }));
 describe('model search and preferences', () => {
   afterEach(() => localStorage.clear());
 
+  it('keeps existing activity while refreshing the same range and clears it for a different range', async () => {
+    let first!: (value: unknown) => void;
+    let refresh!: (value: unknown) => void;
+    let nextRange!: (value: unknown) => void;
+    vi.mocked(invoke)
+      .mockReturnValueOnce(new Promise((done) => { first = done; }))
+      .mockReturnValueOnce(new Promise((done) => { refresh = done; }))
+      .mockReturnValueOnce(new Promise((done) => { nextRange = done; }));
+    const snapshot = { range_start_ms: null, range_end_ms: null, data_revision: 1 } as DashboardSnapshot;
+    const view = render(ModelsPage, {
+      props: { snapshot, deviceScope: 'local', sortedModels: [], topModelTotal: 0, modelSortBy: 'tokens' },
+    });
+    expect(view.getByRole('status', { name: '正在加载模型活动' })).toBeTruthy();
+    first([{ tool_id: 'codex', model_id: 'first-model', response_count: 7, time_scope: 'selected_range' }]);
+    await view.findByText('first-model');
+
+    await view.rerender({ snapshot: { ...snapshot, data_revision: 2 } });
+    expect(view.getByText('first-model')).toBeTruthy();
+    expect(view.getByText('first-model').closest('[aria-busy]')?.getAttribute('aria-busy')).toBe('true');
+
+    await view.rerender({ snapshot: { ...snapshot, range_start_ms: 1000, data_revision: 2 } });
+    expect(view.queryByText('first-model')).toBeNull();
+    expect(view.getByRole('status', { name: '正在加载模型活动' })).toBeTruthy();
+    nextRange([{ tool_id: 'codex', model_id: 'new-model', response_count: 3, time_scope: 'selected_range' }]);
+    await view.findByText('new-model');
+    refresh([{ tool_id: 'codex', model_id: 'stale-model', response_count: 2, time_scope: 'selected_range' }]);
+    await waitFor(() => expect(view.queryByText('stale-model')).toBeNull());
+    expect(view.getByText('new-model')).toBeTruthy();
+  });
+
   it('searches both model lists without changing the model’s actual rank', async () => {
     vi.mocked(invoke).mockResolvedValue([
       { tool_id: 'codex', model_id: 'gemini-pro', response_count: 7, time_scope: 'selected_range' },

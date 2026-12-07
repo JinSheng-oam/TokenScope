@@ -1,5 +1,6 @@
 <script lang="ts">
   import OperationToast from './OperationToast.svelte';
+  import ContentSkeleton from './ContentSkeleton.svelte';
   import { onMount, onDestroy } from 'svelte';
   import { invoke } from '@tauri-apps/api/core';
   import { confirmDialog } from './dialogStore';
@@ -151,6 +152,9 @@
     {/if}
   </div>
 
+  {#if !view && !error}
+    <ContentSkeleton variant="workbench" label="正在加载统一指令" />
+  {:else}
   <div class="shared-workbench">
     <!-- Left Column: Master Draft Editor -->
     <div class="shared-editor-pane">
@@ -273,6 +277,7 @@
       </div>
     {/if}
   </div>
+  {/if}
 
   <div class="shared-actions">
     <div class="actions">

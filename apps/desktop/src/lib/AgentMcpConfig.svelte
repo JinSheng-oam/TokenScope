@@ -1,5 +1,6 @@
 <script lang="ts">
   import OperationToast from './OperationToast.svelte';
+  import ContentSkeleton from './ContentSkeleton.svelte';
   import { onMount } from 'svelte';
   import { invoke } from '@tauri-apps/api/core';
   import { confirmDialog } from './dialogStore';
@@ -387,7 +388,9 @@
 
   <OperationToast message={notice} {error} />
 
-  {#if view && mode === 'visual'}
+  {#if !view && !error}
+    <ContentSkeleton variant="list" label="正在加载 MCP 配置" />
+  {:else if view && mode === 'visual'}
     {#if editing}
       <form
         class="mcp-form"

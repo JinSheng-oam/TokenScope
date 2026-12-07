@@ -88,7 +88,7 @@
 
   let items: SkillLibraryItem[] = [];
   let refreshGeneration = 0;
-  let loading = false;
+  let loading = runtimeAvailable;
   let busy = false;
   let error = '';
   let notice = '';

@@ -26,6 +26,7 @@
   import type { UpdateInfo } from './agentSkillSourceTypes';
   import type { SkillUpdateItemState } from './skillBatchUpdater';
   import AgentFileEditor from './AgentFileEditor.svelte';
+  import ContentSkeleton from './ContentSkeleton.svelte';
   import AgentSkillUpdates from './AgentSkillUpdates.svelte';
 
   export let item: SkillLibraryItem;
@@ -56,6 +57,8 @@
   let contentTab: 'preview' | 'edit' = 'preview';
   let sourceExpanded = true;
   let loadingContent = false;
+  let contentLoadError = '';
+  let contentRequest = 0;
   let saving = false;
   let content = '';
   let original: string | null = null;
@@ -114,20 +117,24 @@
   }
 
   async function loadContent(target: SkillLibraryItem) {
+    const request = ++contentRequest;
+    contentLoadError = '';
     if (!target.path) {
       original = target.description || '';
       content = target.description || '';
+      loadingContent = false;
       return;
     }
     loadingContent = true;
     try {
       const raw = await invoke<string | null>('read_customization', { id: target.primary_id });
+      if (request !== contentRequest) return;
       original = raw;
       content = raw ? normalizeLines(raw) : '';
     } catch (e) {
-      error = String(e);
+      if (request === contentRequest) contentLoadError = String(e);
     } finally {
-      loadingContent = false;
+      if (request === contentRequest) loadingContent = false;
     }
   }
 
@@ -145,7 +152,7 @@
   }
 
   async function saveContent() {
-    if (!editable || saving) return;
+    if (!editable || saving || loadingContent || contentLoadError) return;
     saving = true;
     error = '';
     notice = '';
@@ -240,6 +247,7 @@
   }
 
   onDestroy(() => {
+    contentRequest += 1;
     if (copyTimer) clearTimeout(copyTimer);
     if (codeCopyTimer) clearTimeout(codeCopyTimer);
   });
@@ -726,7 +734,7 @@
         <button
           type="button"
           class="btn-primary btn-xs"
-          disabled={saving || (!dirty && item.exists)}
+          disabled={saving || loadingContent || Boolean(contentLoadError) || (!dirty && item.exists)}
           onclick={() => void saveContent()}
         >
           {saving ? '保存中…' : '保存更改'}
@@ -735,7 +743,12 @@
     </div>
 
     {#if loadingContent}
-      <div class="content-loading">正在读取 SKILL.md…</div>
+      <ContentSkeleton variant="document" label="正在读取技能正文" />
+    {:else if contentLoadError}
+      <div class="content-error" role="alert">
+        <span>技能正文读取失败：{contentLoadError}</span>
+        <button type="button" class="btn-secondary btn-sm" onclick={() => void loadContent(item)}>重试</button>
+      </div>
     {:else if contentTab === 'preview'}
       <div class="skill-doc-preview md-render">
         {#each previewBlocks as block, idx}
@@ -1403,12 +1416,22 @@
     font-weight: 600;
   }
 
-  .content-loading,
   .empty-doc {
     padding: 20px 16px;
     font-size: 0.75rem;
     color: var(--text-muted);
     margin: 0;
+  }
+
+  .content-error {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    flex-wrap: wrap;
+    gap: 10px;
+    padding: 20px 16px;
+    color: var(--color-danger);
+    font-size: 0.75rem;
   }
 
   .skill-doc-preview {

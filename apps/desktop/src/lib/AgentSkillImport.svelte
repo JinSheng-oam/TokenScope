@@ -1,6 +1,7 @@
 <script lang="ts">
   import { invoke } from "@tauri-apps/api/core";
   import CustomSelect from "./CustomSelect.svelte";
+  import ContentSkeleton from './ContentSkeleton.svelte';
   import type { Inspection } from "./agentSkillSourceTypes";
   import type { Provider } from "./agentCustomizationEntries";
   import {
@@ -96,6 +97,9 @@
       <button type="button" class="btn-primary" disabled={busy || !targetProviders.length} onclick={() => void installSource()}>{installButtonLabel}</button>
       <button type="button" class="btn-secondary" disabled={busy} onclick={onCancel}>返回技能库</button>
     </div>
+  {:else if busy}
+    <ContentSkeleton variant="form" label="正在读取技能来源" />
+    <div><button type="button" class="btn-secondary" disabled>返回技能库</button></div>
   {:else}
     <div><button type="button" class="btn-secondary" disabled={busy} onclick={onCancel}>返回技能库</button></div>
   {/if}

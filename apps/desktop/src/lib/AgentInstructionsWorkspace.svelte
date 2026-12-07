@@ -16,6 +16,7 @@
     type Provider,
   } from './agentCustomizationEntries';
   import AgentFileEditor from './AgentFileEditor.svelte';
+  import ContentSkeleton from './ContentSkeleton.svelte';
   import AgentCreatePanel from './AgentCreatePanel.svelte';
   import AgentAuxReferenceBar from './AgentAuxReferenceBar.svelte';
 
@@ -36,6 +37,8 @@
   let content = '';
   let original: string | null = null;
   let busy = false;
+  let loadingEntries = runtimeAvailable;
+  let loadingEntry = false;
   let error = '';
   let notice = '';
   let creatingInstruction = false;
@@ -179,6 +182,8 @@
     if (!runtimeAvailable) return;
     const current = ++request;
     busy = true;
+    loadingEntries = true;
+    loadingEntry = false;
     error = '';
     try {
       const result = await invoke<Entry[]>('list_customizations', { provider });
@@ -186,13 +191,17 @@
     } catch (e) {
       if (current === request) error = String(e);
     } finally {
-      if (current === request) busy = false;
+      if (current === request) {
+        busy = false;
+        loadingEntries = false;
+      }
     }
   }
 
   async function switchProvider(next: Provider) {
     if (provider === next || !(await canLeave())) return;
     provider = next;
+    entries = [];
     selected = null;
     content = '';
     original = null;
@@ -206,6 +215,8 @@
     if (!(await canLeave()) || !entry.editable) return;
     const current = ++request;
     busy = true;
+    loadingEntry = true;
+    loadingEntries = false;
     error = '';
     notice = '';
     try {
@@ -218,7 +229,10 @@
     } catch (e) {
       if (current === request) error = String(e);
     } finally {
-      if (current === request) busy = false;
+      if (current === request) {
+        busy = false;
+        loadingEntry = false;
+      }
     }
   }
 
@@ -409,7 +423,9 @@
         <div class="catalog-head">
           <div class="catalog-head-left">
             <strong>本地指令</strong>
-            <span class="catalog-total-pill">{filteredInstructions.length} 项</span>
+            {#if !loadingEntries || entries.length > 0}
+              <span class="catalog-total-pill">{filteredInstructions.length} 项</span>
+            {/if}
           </div>
           <div class="catalog-head-actions">
             <button
@@ -458,6 +474,9 @@
       </div>
 
       <div class="catalog-items">
+        {#if loadingEntries && entries.length === 0}
+          <ContentSkeleton variant="list" label="正在加载指令文件" />
+        {:else}
         {#each filteredInstructions as entry}
           {@const info = instructionInfo(entry, instructions)}
           <button
@@ -486,13 +505,16 @@
             <span class="file-sub-root">{instructionRootLabel(entry.id.root)} · {entry.exists ? '已保存' : '未创建'}</span>
           </button>
         {:else}
-          <p class="empty-list">{query ? '未匹配到指令文件' : '暂无指令文件'}</p>
+          <p class="empty-list">{error && entries.length === 0 ? '指令文件暂时无法读取' : query ? '未匹配到指令文件' : '暂无指令文件'}</p>
         {/each}
+        {/if}
       </div>
     </section>
 
     <section class="editor" class:is-editing={Boolean(selected && !creatingInstruction)} aria-label="指令编辑器">
-      {#if creatingInstruction}
+      {#if loadingEntry || (loadingEntries && entries.length === 0)}
+        <ContentSkeleton variant="document" label={loadingEntry ? '正在读取指令内容' : '正在加载指令'} />
+      {:else if creatingInstruction}
         <AgentCreatePanel
           mode="instruction"
           {provider}
@@ -869,7 +891,6 @@
   .file-row.active {
     background: var(--brand-subtle);
     border-color: var(--brand-border);
-    box-shadow: inset 2.5px 0 0 var(--brand-primary);
   }
 
   .file-row-main {

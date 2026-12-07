@@ -3,6 +3,7 @@
   import { invoke } from "@tauri-apps/api/core";
   import { icons } from "./icons";
   import { PROVIDER_BADGE_MAP } from "./providerBadges";
+  import ContentSkeleton from './ContentSkeleton.svelte';
 
   export let runtimeAvailable: boolean;
   export let showAiConfig: boolean;
@@ -26,6 +27,8 @@
   let codexModels: string[] = [];
   let fetchingModels = false;
   let aiSaving = false;
+  let configLoading = runtimeAvailable;
+  let configLoadError = '';
 
   $: isCodexMode = (aiConfig.mode || 'openai').toLowerCase() === 'codex';
   $: activeModels = isCodexMode ? codexModels : availableModels;
@@ -79,6 +82,8 @@
 
   async function loadAiConfig() {
     if (!runtimeAvailable) return;
+    configLoading = true;
+    configLoadError = '';
     try {
       const cfg = await invoke<AiConfig>('get_ai_config');
       if (cfg) {
@@ -89,8 +94,10 @@
           model: cfg.model ?? '',
         };
       }
-    } catch {
-      // ignore
+    } catch (e) {
+      configLoadError = String(e);
+    } finally {
+      configLoading = false;
     }
   }
 
@@ -178,15 +185,25 @@
         <div class="ai-config-title">
           <span class="ai-config-icon">{@html icons.sparkle}</span>
           <strong>AI 助手服务配置</strong>
-          {#if hasAiConfig}
+          {#if configLoading}
+            <span class="sk-bone" style="width: 46px; height: 16px" aria-hidden="true"></span>
+          {:else if hasAiConfig && !configLoadError}
             <span class="ai-saved-pill">已配置</span>
-          {:else}
+          {:else if !configLoadError}
             <span class="ai-unsaved-pill">待配置</span>
           {/if}
         </div>
         <button type="button" class="btn-compact btn-close" onclick={() => showAiConfig = false} title="收起配置面板">✕ 收起</button>
       </div>
 
+      {#if configLoading}
+        <ContentSkeleton variant="form" label="正在加载 AI 助手配置" />
+      {:else if configLoadError}
+        <div class="ai-config-error" role="alert">
+          <span>读取 AI 助手配置失败：{configLoadError}</span>
+          <button type="button" class="btn-secondary btn-sm" onclick={() => void loadAiConfig()}>重试</button>
+        </div>
+      {:else}
       <div class="ai-mode-row">
         <span class="presets-label">调用方式：</span>
         <div class="mode-segmented" role="group" aria-label="AI 助手调用方式">
@@ -312,6 +329,7 @@
           </button>
         </div>
       </div>
+      {/if}
     </div>
   {/if}
 
@@ -339,6 +357,16 @@
     align-items: center;
     justify-content: space-between;
     min-height: 30px;
+  }
+
+  .ai-config-error {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    flex-wrap: wrap;
+    gap: 10px;
+    color: var(--color-danger);
+    font-size: 0.75rem;
   }
 
   .ai-config-title {

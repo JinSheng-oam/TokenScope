@@ -27,6 +27,18 @@ describe('SharedInstruction.svelte', () => {
     vi.mocked(invoke).mockReset();
   });
 
+  it('shows a workbench skeleton until the initial draft is available', async () => {
+    let resolve!: (value: typeof initialView) => void;
+    vi.mocked(invoke).mockReturnValueOnce(new Promise((done) => { resolve = done; }));
+    const view = render(SharedInstruction, { props: { standalone: true } });
+
+    expect(view.getByRole('status', { name: '正在加载统一指令' })).toBeTruthy();
+    expect(view.queryByRole('textbox', { name: '主稿内容' })).toBeNull();
+    resolve(initialView);
+    expect(await view.findByDisplayValue('原主稿')).toBeTruthy();
+    expect(view.queryByRole('status', { name: '正在加载统一指令' })).toBeNull();
+  });
+
   it('keeps editing, target selection, preview, application and sync available', async () => {
     vi.mocked(invoke).mockResolvedValueOnce(initialView);
     const view = render(SharedInstruction, { props: { standalone: true } });

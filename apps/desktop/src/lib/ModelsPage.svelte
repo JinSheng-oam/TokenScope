@@ -1,6 +1,7 @@
 <script lang="ts">
   import { invoke } from '@tauri-apps/api/core';
   import CustomSelect from './CustomSelect.svelte';
+  import ContentSkeleton from './ContentSkeleton.svelte';
   import { displayCurrency } from './displayCurrency';
   import { icons } from './icons';
   import { formatCost, formatNumber, formatToolLabel, percentOf } from '../lib/format';
@@ -57,13 +58,16 @@
   let activityError = '';
   let activityRequest = 0;
   let activityKey = '';
+  let activitySelection = '';
 
   function updateActivity(fromMs: number | null, toMs: number | null, revision: number, scope: string) {
-    const key = scope === 'all' || scope === 'local' ? `${fromMs}|${toMs}|${revision}` : '';
+    const selection = scope === 'all' || scope === 'local' ? `${fromMs}|${toMs}` : '';
+    const key = selection ? `${selection}|${revision}` : '';
     if (key === activityKey) return;
     activityKey = key;
     const request = ++activityRequest;
-    modelActivity = [];
+    if (selection !== activitySelection) modelActivity = [];
+    activitySelection = selection;
     activityError = '';
     activityLoading = Boolean(key);
     if (!key) return;
@@ -201,8 +205,8 @@
 
     {#if deviceScope !== 'all' && deviceScope !== 'local'}
       <div class="empty-box">暂无该设备的调用数据。</div>
-    {:else if activityLoading}
-      <p class="empty-state" role="status">正在加载模型活动…</p>
+    {:else if activityLoading && filteredActivity.length === 0}
+      <ContentSkeleton variant="table" label="正在加载模型活动" rows={activityPageSize} />
     {:else if activityError}
       <p class="empty-state" role="alert">{activityError}
         <button type="button" class="range-btn" onclick={() => {
@@ -211,7 +215,8 @@
         }}>重试</button>
       </p>
     {:else if filteredActivity.length > 0}
-      <div class="table-wrap">
+      <div class="table-wrap" class:is-refreshing={activityLoading} aria-busy={activityLoading}>
+        {#if activityLoading}<div class="session-table-progress" aria-hidden="true"></div>{/if}
         <table class="models-activity-table">
           <thead>
             <tr>

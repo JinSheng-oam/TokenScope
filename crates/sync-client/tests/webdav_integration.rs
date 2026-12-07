@@ -169,6 +169,34 @@ fn webdav_sync_cycle_roundtrip_with_mock_server() {
             time_zone: "UTC".into(),
         })
         .unwrap();
+    let local_fixture: RevisionedRecord = serde_json::from_str(fixture).unwrap();
+    let local_records = (0..2)
+        .map(|index| {
+            let mut record = local_fixture.record.clone();
+            record.owner_device_id = "dev-local".into();
+            record.tool_id = "codex".into();
+            record.record_id = tokenscope_core_domain::stable_record_id(
+                "codex",
+                b"local",
+                format!("{index}").as_bytes(),
+            )
+            .unwrap();
+            record
+        })
+        .collect::<Vec<_>>();
+    let checkpoint = tokenscope_local_store::SourceCheckpoint {
+        tool_id: "codex".into(),
+        source_key: "local".into(),
+        source_fingerprint: "test".into(),
+        read_offset: 1,
+        parser_version: 1,
+        last_scan_ms: 100,
+        last_complete_scan_ms: Some(100),
+        last_status: "complete".into(),
+    };
+    store
+        .apply_scan(None, &checkpoint, &local_records, 100, false)
+        .unwrap();
 
     let raw_url = format!("http://127.0.0.1:{port}/dav/sync");
     let url = WebDavUrl::parse(&raw_url).unwrap();
@@ -199,6 +227,8 @@ fn webdav_sync_cycle_roundtrip_with_mock_server() {
     );
     assert_eq!(report.pulled_records, 1);
     assert_eq!(report.pulled_batches, 1);
+    assert_eq!(report.uploaded_records, 2);
+    assert!(store.pending_outbox(200).unwrap().is_empty());
     assert_eq!(devices.len(), 1);
     assert_eq!(devices[0].device_id, "dev-remote");
     assert_eq!(devices[0].display_name, "MacBook Pro");

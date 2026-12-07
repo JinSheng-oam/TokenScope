@@ -3,7 +3,7 @@ use std::time::{SystemTime, UNIX_EPOCH};
 use crate::{
     client::{HubClient, HubClientError},
     pairing::DeviceToken,
-    sync::{UsageAckStatus, MAX_PROJECT_NAME_BATCH, MAX_SYNC_BATCH},
+    sync::{UsageAckStatus, UsageBatchResponse, MAX_PROJECT_NAME_BATCH, MAX_SYNC_BATCH},
 };
 use tokenscope_local_store::{LocalStore, ProjectName};
 
@@ -113,43 +113,7 @@ pub fn sync_outbox_once(
             }
         }
     };
-    let mut report = SyncReport::default();
-    for ack in response.results {
-        match ack.status {
-            UsageAckStatus::Accepted => {
-                report.uploaded += 1;
-                if store
-                    .ack_outbox_if_revision(&ack.record_id, ack.record_revision)
-                    .map_err(|e| SyncWorkerError::Store(e.to_string()))?
-                {
-                    report.acknowledged += 1;
-                }
-            }
-            UsageAckStatus::Unchanged => {
-                report.unchanged += 1;
-                if store
-                    .ack_outbox_if_revision(&ack.record_id, ack.record_revision)
-                    .map_err(|e| SyncWorkerError::Store(e.to_string()))?
-                {
-                    report.acknowledged += 1;
-                }
-            }
-            UsageAckStatus::Superseded => {
-                report.superseded += 1;
-                if store
-                    .block_outbox_revision(
-                        &ack.record_id,
-                        ack.record_revision,
-                        now,
-                        "hub_superseded",
-                    )
-                    .map_err(|e| SyncWorkerError::Store(e.to_string()))?
-                {
-                    report.blocked += 1;
-                }
-            }
-        }
-    }
+    let mut report = acknowledge_batch(store, &response, now)?;
     let finished = now_ms()?;
     let status = if report.blocked > 0 {
         "blocked"
@@ -171,6 +135,45 @@ pub fn sync_outbox_once(
         .sync_outbox_status(finished)
         .map_err(|e| SyncWorkerError::Store(e.to_string()))?;
     report.remaining_due = usize::try_from(status_snapshot.pending).unwrap_or(usize::MAX);
+    Ok(report)
+}
+
+fn acknowledge_batch(
+    store: &mut LocalStore,
+    response: &UsageBatchResponse,
+    now: i64,
+) -> Result<SyncReport, SyncWorkerError> {
+    let mut report = SyncReport::default();
+    let mut acknowledged = Vec::with_capacity(response.results.len());
+    for ack in &response.results {
+        match ack.status {
+            UsageAckStatus::Accepted => {
+                report.uploaded += 1;
+                acknowledged.push((ack.record_id.as_str(), ack.record_revision));
+            }
+            UsageAckStatus::Unchanged => {
+                report.unchanged += 1;
+                acknowledged.push((ack.record_id.as_str(), ack.record_revision));
+            }
+            UsageAckStatus::Superseded => {
+                report.superseded += 1;
+                if store
+                    .block_outbox_revision(
+                        &ack.record_id,
+                        ack.record_revision,
+                        now,
+                        "hub_superseded",
+                    )
+                    .map_err(|e| SyncWorkerError::Store(e.to_string()))?
+                {
+                    report.blocked += 1;
+                }
+            }
+        }
+    }
+    report.acknowledged = store
+        .ack_outbox_batch_if_revision(&acknowledged)
+        .map_err(|e| SyncWorkerError::Store(e.to_string()))?;
     Ok(report)
 }
 
@@ -260,6 +263,7 @@ pub fn pull_project_names_once(
 #[cfg(test)]
 mod tests {
     use super::*;
+
     #[test]
     fn transient_errors_are_retryable_but_auth_errors_are_not() {
         assert!(retryable(&HubClientError::Transport));
@@ -269,5 +273,74 @@ mod tests {
         assert!(!retryable(&HubClientError::Unauthorized));
         assert!(!retryable(&HubClientError::DeviceRevoked));
         assert!(!retryable(&HubClientError::ProtocolMismatch));
+    }
+
+    #[test]
+    fn hub_acknowledgements_keep_superseded_records_quarantined() {
+        use crate::sync::UsageAckItem;
+        use tokenscope_core_domain::{stable_record_id, RevisionedRecord};
+        use tokenscope_local_store::{LocalIdentity, SourceCheckpoint};
+
+        let mut store = LocalStore::open_in_memory().unwrap();
+        store
+            .init_identity(&LocalIdentity {
+                device_id: "local".into(),
+                display_name: "Local".into(),
+                time_zone: "UTC".into(),
+            })
+            .unwrap();
+        let fixture = include_str!("../../../fixtures/domain/canonical-record-v1.json");
+        let sample: RevisionedRecord = serde_json::from_str(fixture).unwrap();
+        let records = (0..3)
+            .map(|index| {
+                let mut record = sample.record.clone();
+                record.owner_device_id = "local".into();
+                record.tool_id = "codex".into();
+                record.record_id =
+                    stable_record_id("codex", b"source", format!("{index}").as_bytes()).unwrap();
+                record
+            })
+            .collect::<Vec<_>>();
+        let checkpoint = SourceCheckpoint {
+            tool_id: "codex".into(),
+            source_key: "source".into(),
+            source_fingerprint: "test".into(),
+            read_offset: 1,
+            parser_version: 1,
+            last_scan_ms: 100,
+            last_complete_scan_ms: Some(100),
+            last_status: "complete".into(),
+        };
+        store
+            .apply_scan(None, &checkpoint, &records, 100, false)
+            .unwrap();
+        let response = UsageBatchResponse {
+            protocol_version: 1,
+            batch_id: "test".into(),
+            results: records
+                .iter()
+                .zip([
+                    UsageAckStatus::Accepted,
+                    UsageAckStatus::Unchanged,
+                    UsageAckStatus::Superseded,
+                ])
+                .map(|(record, status)| UsageAckItem {
+                    record_id: record.record_id.clone(),
+                    record_revision: 1,
+                    status,
+                    hub_revision: 1,
+                })
+                .collect(),
+        };
+        let report = acknowledge_batch(&mut store, &response, 200).unwrap();
+        assert_eq!(
+            (report.uploaded, report.unchanged, report.superseded),
+            (1, 1, 1)
+        );
+        assert_eq!((report.acknowledged, report.blocked), (2, 1));
+        let pending = store.pending_outbox(200).unwrap();
+        assert_eq!(pending.len(), 1);
+        assert_eq!(pending[0].envelope.record.record_id, records[2].record_id);
+        assert_eq!(store.sync_outbox_status(200).unwrap().blocked, 1);
     }
 }

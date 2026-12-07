@@ -135,3 +135,44 @@ fn sync_state_records_attempt_and_success() {
     assert_eq!(s.last_success_ms, Some(200));
     assert_eq!(s.last_error, None);
 }
+
+#[test]
+fn batch_acknowledgement_is_atomic_and_keeps_newer_revisions() {
+    let mut db = setup();
+    let mut first = record();
+    let mut second = record();
+    second.record_id = stable_record_id("codex", b"source", b"event-2").unwrap();
+    db.apply_scan(
+        None,
+        &checkpoint(100),
+        &[first.clone(), second.clone()],
+        100,
+        false,
+    )
+    .unwrap();
+
+    // An invalid later acknowledgement must roll back earlier deletes too.
+    assert!(db
+        .ack_outbox_batch_if_revision(&[(&first.record_id, 1), (&second.record_id, u64::MAX)])
+        .is_err());
+    assert_eq!(db.pending_outbox(200).unwrap().len(), 2);
+
+    first.usage.output_tokens += 1;
+    db.apply_scan(
+        Some(&checkpoint(100)),
+        &checkpoint(200),
+        std::slice::from_ref(&first),
+        200,
+        false,
+    )
+    .unwrap();
+    assert_eq!(
+        db.ack_outbox_batch_if_revision(&[(&first.record_id, 1), (&second.record_id, 1)])
+            .unwrap(),
+        1
+    );
+    let remaining = db.pending_outbox(200).unwrap();
+    assert_eq!(remaining.len(), 1);
+    assert_eq!(remaining[0].envelope.record.record_id, first.record_id);
+    assert_eq!(remaining[0].envelope.record_revision, 2);
+}

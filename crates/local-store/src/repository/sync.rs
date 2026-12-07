@@ -498,14 +498,30 @@ impl LocalStore {
     /// Delete only on an authoritative Hub accepted/unchanged response. The
     /// network layer must NOT interpret `superseded` as a safe acknowledgement.
     pub fn ack_outbox_if_revision(&mut self, record_id: &str, revision: u64) -> Result<bool> {
-        if revision == 0 {
+        Ok(self.ack_outbox_batch_if_revision(&[(record_id, revision)])? == 1)
+    }
+
+    /// Atomically acknowledge a bounded batch while preserving newer revisions.
+    pub fn ack_outbox_batch_if_revision(&mut self, entries: &[(&str, u64)]) -> Result<usize> {
+        if entries.len() > 200 || entries.iter().any(|(_, revision)| *revision == 0) {
             return Err(StoreError::InvalidInput("ack revision"));
         }
-        let changed = self.conn.execute(
-            "DELETE FROM sync_outbox WHERE record_id=?1 AND record_revision=?2",
-            params![record_id, db_int(revision)?],
-        )?;
-        Ok(changed == 1)
+        if entries.is_empty() {
+            return Ok(0);
+        }
+        let tx = self
+            .conn
+            .transaction_with_behavior(TransactionBehavior::Immediate)?;
+        let mut changed = 0;
+        {
+            let mut statement =
+                tx.prepare("DELETE FROM sync_outbox WHERE record_id=?1 AND record_revision=?2")?;
+            for (record_id, revision) in entries {
+                changed += statement.execute(params![record_id, db_int(*revision)?])?;
+            }
+        }
+        tx.commit()?;
+        Ok(changed)
     }
 
     pub fn note_outbox_failure(

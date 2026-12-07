@@ -98,17 +98,18 @@ pub fn sync_webdav_push(
         client.put_json(&manifest_path, &manifest)?;
 
         // 3. Acknowledge uploaded records locally
-        for entry in &current_pending {
-            if store
-                .ack_outbox_if_revision(
-                    &entry.envelope.record.record_id,
+        let acknowledgements: Vec<_> = current_pending
+            .iter()
+            .map(|entry| {
+                (
+                    entry.envelope.record.record_id.as_str(),
                     entry.envelope.record_revision,
                 )
-                .map_err(|e| WebDavClientError::Transport(e.to_string()))?
-            {
-                total_acked += 1;
-            }
-        }
+            })
+            .collect();
+        total_acked += store
+            .ack_outbox_batch_if_revision(&acknowledgements)
+            .map_err(|e| WebDavClientError::Transport(e.to_string()))?;
         total_batches += 1;
 
         // Fetch next pending batch
@@ -186,9 +187,9 @@ pub fn sync_webdav_pull(
         // Check the whole remaining sequence before advancing any cursor.
         let mut expected = current_cursor;
         for batch in &missing_batches {
-            expected = expected.checked_add(1).ok_or_else(|| {
-                WebDavClientError::Serialization("WebDAV 批次序号无效".into())
-            })?;
+            expected = expected
+                .checked_add(1)
+                .ok_or_else(|| WebDavClientError::Serialization("WebDAV 批次序号无效".into()))?;
             if batch.batch_seq != expected {
                 return Err(WebDavClientError::Serialization(
                     "WebDAV 批次序号不连续，已保留同步进度".into(),

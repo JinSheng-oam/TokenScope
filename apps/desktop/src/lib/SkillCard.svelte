@@ -177,6 +177,7 @@
   </div>
 
   <div class="card-body">
+    <div class="card-brief-slot">
     {#if isRunning}
       <div class="live-status-row running">
         <span class="live-dot"></span>
@@ -204,16 +205,19 @@
           重试
         </button>
       </div>
-    {/if}
-
+    {:else}
     <p class="card-brief" class:is-ai={brief.isAi} class:is-empty={!brief.text} title={brief.text || undefined}>
       {#if brief.isAi}
         <span class="brief-ai-mark" title="AI 智能分析简介">{@html icons.sparkle}</span>
       {/if}
       <span>{brief.text || '暂无简介，点击右上角 AI 按钮生成中文功能摘要'}</span>
     </p>
+    {/if}
+    </div>
     {#if lastUpdatedAt}
       <time class="last-skill-update" datetime={new Date(lastUpdatedAt).toISOString()}>上次更新 {formatSkillUpdateTime(lastUpdatedAt)}</time>
+    {:else}
+      <span class="last-skill-update" aria-hidden="true">&nbsp;</span>
     {/if}
   </div>
 
@@ -263,6 +267,7 @@
   .last-skill-update {
     color: var(--text-muted);
     font-size: 0.6875rem;
+    line-height: 1.4;
   }
 
   .skill-card {
@@ -514,6 +519,11 @@
     min-height: 36px;
   }
 
+  .card-brief-slot {
+    min-width: 0;
+    min-height: 2.25rem;
+  }
+
   .live-status-row {
     display: flex;
     align-items: center;
@@ -523,6 +533,13 @@
     border-radius: var(--radius-xs);
     font-size: 0.65625rem;
     font-weight: 500;
+    min-width: 0;
+  }
+
+  .live-status-row > span:not(.live-dot) {
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
   }
 
   .live-status-row.running {

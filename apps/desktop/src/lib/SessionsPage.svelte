@@ -231,7 +231,7 @@
     <SessionLoading rows={sessionPageSize} />
   {:else if sessionPage && sessionPage.sessions.length > 0}
     <div class="session-sort-bar" role="group" aria-label="会话排序，仅对本页生效">
-      <span class="session-sort-label" title="仅对本页排序">排序：</span>
+      <span class="session-sort-label">本页排序：</span>
       {#each sortOptions as opt}
         <button
           type="button"

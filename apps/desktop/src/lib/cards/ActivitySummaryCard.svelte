@@ -1,5 +1,5 @@
 <script lang="ts">
-  import { formatCompactTokens } from '../dashboardView';
+  import { formatCompactTokens, type DeviceScope } from '../dashboardView';
   import { formatNumber } from '../format';
   import type { HeatmapCalendar } from '../heatmap';
   import { buildActivitySummary } from '../overviewCards';
@@ -7,16 +7,19 @@
 
   let {
     snapshot,
+    deviceScope = 'local',
+    daily = [],
     heatmapCalendar = null,
-    totalTokens = 0,
   }: {
     snapshot: DashboardSnapshot;
+    deviceScope?: DeviceScope;
+    daily?: DashboardSnapshot['daily'];
     heatmapCalendar?: HeatmapCalendar | null;
-    totalTokens?: number;
   } = $props();
 
+  let localSessionsAvailable = $derived(deviceScope === 'all' || deviceScope === 'local');
   let activitySummary = $derived(
-    buildActivitySummary(snapshot.daily, heatmapCalendar, snapshot.session_usage.total, totalTokens),
+    buildActivitySummary(daily, heatmapCalendar, snapshot.session_usage.total, snapshot.local.total_tokens),
   );
 </script>
 
@@ -42,12 +45,12 @@
       <strong class="mini-kpi-val tabular">{formatCompactTokens(activitySummary.peakTokens)}</strong>
     </div>
     <div class="mini-kpi-item">
-      <span class="mini-kpi-label">会话总数</span>
-      <strong class="mini-kpi-val tabular">{formatNumber(activitySummary.sessionCount)}</strong>
+      <span class="mini-kpi-label">本机会话数</span>
+      <strong class="mini-kpi-val tabular">{localSessionsAvailable ? formatNumber(activitySummary.sessionCount) : '—'}</strong>
     </div>
     <div class="mini-kpi-item">
-      <span class="mini-kpi-label">单会话均耗</span>
-      <strong class="mini-kpi-val tabular">{formatCompactTokens(activitySummary.avgTokensPerSession)}</strong>
+      <span class="mini-kpi-label" title="本机用量除以本机会话数">本机单会话均耗</span>
+      <strong class="mini-kpi-val tabular">{localSessionsAvailable ? formatCompactTokens(activitySummary.avgTokensPerSession) : '—'}</strong>
     </div>
   </div>
 

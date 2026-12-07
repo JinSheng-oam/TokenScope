@@ -30,7 +30,7 @@
 <section class="panel-card resets-card">
   <div class="panel-head">
     <div>
-      <h2>额度重置倒计时</h2>
+      <h2>本机额度重置倒计时</h2>
     </div>
     <button type="button" class="panel-tag" onclick={onNavigateQuota}>查看明细 →</button>
   </div>

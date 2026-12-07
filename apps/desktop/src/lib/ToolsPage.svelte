@@ -20,7 +20,7 @@
     <div>
       <h2>工具用量详细矩阵</h2>
     </div>
-    <span class="panel-tag">{activeTools.length} 个本地来源</span>
+    <span class="panel-tag">{activeTools.length} 个工具</span>
   </div>
 
   {#if activeTools.length > 0}
@@ -33,7 +33,7 @@
             <th class="tabular">Token 总量</th>
             <th class="tabular">用量记录数</th>
             <th class="tabular">估算成本</th>
-            <th class="tabular" style="width: 180px;">全机占比</th>
+            <th class="tabular" style="width: 180px;">当前范围占比</th>
           </tr>
         </thead>
         <tbody>
@@ -73,7 +73,7 @@
 <section class="panel-card">
   <div class="panel-head">
     <div>
-      <h2>采集器健康度与检查点</h2>
+      <h2>本机采集器健康度与检查点</h2>
     </div>
     <span class="panel-tag">{completeCount} / {snapshot.source_health.length} 状态正常</span>
   </div>

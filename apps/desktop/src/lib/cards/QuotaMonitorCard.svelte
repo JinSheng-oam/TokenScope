@@ -34,7 +34,7 @@
 <section class="panel-card quota-monitor-card" style:--overview-card-rows={cardRows}>
   <div class="panel-head">
     <div class="quota-monitor-title-row">
-      <h2>额度与限额监控</h2>
+      <h2>本机额度与限额</h2>
       {#if exhaustedQuotaCount > 0}
         <span class="quota-summary-pill exhausted">{exhaustedQuotaCount} 已耗尽</span>
       {:else if warningQuotaCount > 0}

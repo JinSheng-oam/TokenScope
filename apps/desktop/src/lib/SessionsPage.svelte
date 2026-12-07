@@ -172,7 +172,7 @@
 </script>
 
 <section class="session-workspace" aria-label="会话分析">
-  <div class="page-header"><h1>会话分析</h1></div>
+  <div class="page-header"><h1>会话分析</h1><span class="panel-tag">仅本机</span></div>
 
   <div class="session-filter-panel">
     <div class="session-filter-row">

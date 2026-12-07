@@ -1,6 +1,6 @@
 <script lang="ts">
   import { displayCurrency } from './displayCurrency';
-  import { findActivityForSession, type TrendViewMode } from '../lib/dashboardView';
+  import { findActivityForSession, type DeviceScope, type TrendViewMode } from '../lib/dashboardView';
   import UsageCurve from './UsageCurve.svelte';
   import UsageHeatmap from './UsageHeatmap.svelte';
   import HeatmapSettingsPanel from './HeatmapSettingsPanel.svelte';
@@ -43,6 +43,7 @@
   import OverviewSupportCard from './OverviewSupportCard.svelte';
 
   export let snapshot: DashboardSnapshot;
+  export let deviceScope: DeviceScope = 'local';
   export let sessionActivity: SessionActivity[] = [];
   export let sessionRates: SessionRates | null = null;
   export let local: UsageTotals | undefined;
@@ -574,6 +575,8 @@
             cardId={card.id}
             cardRows={card.rows ?? cardRows}
             {snapshot}
+            {deviceScope}
+            {chartValues}
             {local}
             {activeTools}
             {topToolTotal}

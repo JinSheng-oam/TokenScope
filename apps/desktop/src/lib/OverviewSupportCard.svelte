@@ -2,7 +2,7 @@
   import { adaptiveFitRow, adaptiveFitText } from './adaptiveFit';
   import { buildCostCandidates, buildTokenCandidates } from './adaptiveFormat';
   import { displayCurrency } from './displayCurrency';
-  import { resolveSessionActivityState } from './dashboardView';
+  import { resolveSessionActivityState, type DeviceScope } from './dashboardView';
   import { compactModelLabel, formatCost, formatNumber, formatToolLabel, percentOf, relativeTime } from './format';
   import type { HeatmapCalendar } from './heatmap';
   import { liveMinute } from './liveClock';
@@ -20,6 +20,8 @@
     cardId,
     cardRows = 5,
     snapshot,
+    deviceScope = 'local',
+    chartValues = [],
     local,
     activeTools = [],
     topToolTotal = 1,
@@ -56,6 +58,8 @@
     cardId: CardId;
     cardRows?: number;
     snapshot: DashboardSnapshot;
+    deviceScope?: DeviceScope;
+    chartValues?: DashboardSnapshot['daily'];
     local: UsageTotals | undefined;
     activeTools?: UsageBreakdown[];
     topToolTotal?: number;
@@ -182,12 +186,14 @@
   <section class="panel-card">
     <div class="panel-head">
       <div>
-        <h2>最近会话</h2>
+        <h2>本机最近会话</h2>
       </div>
       <button type="button" class="panel-tag" onclick={onNavigateSessions}>查看全部 →</button>
     </div>
 
-    {#if pendingActivity.length > 0 || visibleRecentSessions.length > 0}
+    {#if deviceScope !== 'all' && deviceScope !== 'local'}
+      <div class="empty-box">远端会话明细和实时状态暂未同步</div>
+    {:else if pendingActivity.length > 0 || visibleRecentSessions.length > 0}
       <div class="recent-session-list">
         {#each pendingActivity as activity, index (`${activity.tool_id}:${activity.session_id}`)}
           {@const rate = sessionRateLabel(sessionRates, activity, $liveMinute)}
@@ -260,7 +266,7 @@
   <section class="panel-card">
     <div class="panel-head">
       <div>
-        <h2>采集源状态</h2>
+        <h2>本机采集源状态</h2>
       </div>
       <button type="button" class="panel-tag" onclick={onNavigateTools}>运行明细 →</button>
     </div>
@@ -357,7 +363,7 @@
   <DevicesSyncCard {cardRows} {snapshot} {remoteDevices} {onNavigateDevices} />
 
 {:else if cardId === 'activity'}
-  <ActivitySummaryCard {snapshot} {heatmapCalendar} totalTokens={local?.total_tokens ?? 0} />
+  <ActivitySummaryCard {snapshot} {deviceScope} daily={chartValues} {heatmapCalendar} />
 
 {:else if cardId === 'resets'}
   <QuotaResetsCard {activeCodexQuotas} {activeAntigravityQuotas} {onNavigateQuota} />

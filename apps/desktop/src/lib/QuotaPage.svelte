@@ -103,6 +103,7 @@
 
 <div class="page-header quota-page-header">
   <h1>额度与活动</h1>
+  <span class="panel-tag">本机快照</span>
   <button
     type="button"
     class="btn-secondary"

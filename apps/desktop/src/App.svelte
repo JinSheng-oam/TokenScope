@@ -745,6 +745,7 @@
         {#if activeTab === 'overview'}
           <OverviewPage
             {snapshot}
+            {deviceScope}
             {sessionActivity}
             {sessionRates}
             local={dashboardView.local}
@@ -841,6 +842,13 @@
           />
         {:else if activeTab === 'sessions' && loadedPages.sessions}
           {@const SessionsView = loadedPages.sessions}
+          {#if deviceScope !== 'all' && deviceScope !== 'local'}
+            <div class="page-header"><h1>会话分析</h1></div>
+            <section class="panel-card empty-box">
+              <p>远端会话明细和实时状态暂未同步，请在源设备查看。</p>
+              <button type="button" class="btn-secondary" onclick={() => selectDeviceScope('local')}>查看本机会话</button>
+            </section>
+          {:else}
           <SessionsView
             timeZone={snapshot?.time_zone ?? 'UTC'}
             {sessionActivity}
@@ -877,6 +885,7 @@
             onShowAllDates={() => handleSelectRange('all')}
             onLoadSessionAnalysis={sessionController.load}
           />
+          {/if}
         <!-- TAB 5: PROJECTS (项目分析) -->
         {:else if activeTab === 'projects' && loadedPages.projects}
           {@const ProjectsView = loadedPages.projects}

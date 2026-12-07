@@ -6,6 +6,7 @@ use std::{
     io::Write,
     path::PathBuf,
     str::FromStr,
+    sync::Mutex,
     time::{SystemTime, UNIX_EPOCH},
 };
 use tauri::{AppHandle, Manager};
@@ -15,6 +16,7 @@ use tokenscope_local_store::LocalStore;
 const CONFIG_FILE: &str = "budget-alerts-config.json";
 const STATE_FILE: &str = "budget-alert-state.json";
 const ALLOWED_TOOLS: &[&str] = &["codex", "claude", "antigravity", "deepseek-harness", "pi"];
+static ALERT_STATE_CACHE: Mutex<Option<BudgetAlertState>> = Mutex::new(None);
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
@@ -223,14 +225,46 @@ pub(crate) fn save_budget_alert_config(
 }
 
 pub(crate) fn read_budget_alert_state(app: &AppHandle) -> Result<BudgetAlertState, String> {
-    read_local_json(app, STATE_FILE)
+    load_alert_state(&ALERT_STATE_CACHE, || read_local_json(app, STATE_FILE))
 }
 
 pub(crate) fn write_budget_alert_state(
     app: &AppHandle,
     state: &BudgetAlertState,
 ) -> Result<(), String> {
-    write_local_json(app, STATE_FILE, state)
+    cache_alert_state_and_write(&ALERT_STATE_CACHE, state, |state| {
+        write_local_json(app, STATE_FILE, state)
+    })
+}
+
+pub(crate) fn load_alert_state(
+    cache: &Mutex<Option<BudgetAlertState>>,
+    read: impl FnOnce() -> Result<BudgetAlertState, String>,
+) -> Result<BudgetAlertState, String> {
+    if let Some(state) = cache
+        .lock()
+        .map_err(|_| "预算告警状态缓存锁中毒".to_string())?
+        .as_ref()
+        .cloned()
+    {
+        return Ok(state);
+    }
+    let loaded = read()?;
+    let mut cached = cache
+        .lock()
+        .map_err(|_| "预算告警状态缓存锁中毒".to_string())?;
+    Ok(cached.get_or_insert(loaded).clone())
+}
+
+pub(crate) fn cache_alert_state_and_write(
+    cache: &Mutex<Option<BudgetAlertState>>,
+    state: &BudgetAlertState,
+    write: impl FnOnce(&BudgetAlertState) -> Result<(), String>,
+) -> Result<(), String> {
+    *cache
+        .lock()
+        .map_err(|_| "预算告警状态缓存锁中毒".to_string())? = Some(state.clone());
+    write(state)
 }
 
 fn local_midnight(date: chrono::NaiveDate, zone: Tz) -> Result<i64, String> {
@@ -391,7 +425,7 @@ pub(crate) fn send_notification(app: &AppHandle, title: &str, body: &str) -> Res
         .map_err(|error| format!("发送系统通知失败：{error}"))
 }
 
-fn apply_budget_observations(
+pub(crate) fn apply_budget_observations(
     state: &mut BudgetAlertState,
     statuses: &[BudgetRuleStatus],
     mut send: impl FnMut(&str, &str) -> Result<(), String>,
@@ -435,32 +469,36 @@ fn apply_budget_observations(
     failures
 }
 
-pub(crate) fn evaluate_budget_alerts(app: &AppHandle) {
+pub(crate) fn evaluate_budget_alerts(app: &AppHandle) -> bool {
     let config = match get_budget_alert_config(app.clone()) {
         Ok(config) => config,
         Err(error) => {
             eprintln!("TokenScope budget config evaluation warning: {error}");
-            return;
+            return true;
         }
     };
     if !config.budget_alerts_enabled {
-        return;
+        return false;
     }
     let mut statuses = Vec::new();
+    let mut retry_pending = false;
     for rule in config.rules.iter().filter(|rule| rule.enabled) {
         match compute_budget_status_for_rule(app, rule) {
             Ok(status) => statuses.push(status),
-            Err(error) => eprintln!(
-                "TokenScope budget status evaluation warning for {}: {error}",
-                rule.id
-            ),
+            Err(error) => {
+                retry_pending = true;
+                eprintln!(
+                    "TokenScope budget status evaluation warning for {}: {error}",
+                    rule.id
+                );
+            }
         }
     }
     let mut state = match read_budget_alert_state(app) {
         Ok(state) => state,
         Err(error) => {
             eprintln!("TokenScope budget alert state read warning: {error}");
-            return;
+            return true;
         }
     };
     let failures = apply_budget_observations(&mut state, &statuses, |title, body| {
@@ -470,11 +508,14 @@ pub(crate) fn evaluate_budget_alerts(app: &AppHandle) {
         .notifications
         .retain(|row| config.rules.iter().any(|rule| rule.id == row.rule_id));
     for failure in failures {
+        retry_pending = true;
         eprintln!("TokenScope {failure}");
     }
     if let Err(error) = write_budget_alert_state(app, &state) {
+        retry_pending = true;
         eprintln!("TokenScope budget alert state write warning: {error}");
     }
+    retry_pending
 }
 
 #[cfg(test)]
@@ -619,6 +660,30 @@ mod tests {
             panic!("sent watermark should suppress repeat")
         });
         assert!(state.notifications[0].warning_sent);
+    }
+
+    #[test]
+    fn state_cache_keeps_successful_watermark_after_temporary_write_failure() {
+        let cache = Mutex::new(None);
+        let state = BudgetAlertState {
+            notifications: vec![BudgetNotificationState {
+                rule_id: "monthly".into(),
+                period_key: "2026-12".into(),
+                warning_sent: true,
+                exceeded_sent: false,
+            }],
+            quotas: Vec::new(),
+        };
+        assert!(cache_alert_state_and_write(&cache, &state, |_| {
+            Err("disk temporarily unavailable".into())
+        })
+        .is_err());
+        let recovered = load_alert_state(&cache, || {
+            panic!("the same process must use its in-memory state before reading disk")
+        })
+        .unwrap();
+        assert_eq!(recovered, state);
+        assert_eq!(recovered.notifications[0].due(85.0), None);
     }
 
     #[test]

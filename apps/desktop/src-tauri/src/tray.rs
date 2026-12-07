@@ -18,6 +18,54 @@ use tokenscope_local_store::{AntigravityQuota, CodexQuota, LocalStore};
 static QUOTA_REFRESHING: AtomicBool = AtomicBool::new(false);
 static ALERT_REFRESHING: AtomicBool = AtomicBool::new(false);
 static COLD_START_PENDING: AtomicBool = AtomicBool::new(true);
+static ALERT_RETRY_PENDING: AtomicBool = AtomicBool::new(false);
+const MAX_RETRY_INTERVAL_POLLS: u8 = 16;
+
+struct RetrySchedule {
+    polls_until_retry: u8,
+    retry_interval_polls: u8,
+}
+
+impl Default for RetrySchedule {
+    fn default() -> Self {
+        Self {
+            polls_until_retry: 0,
+            retry_interval_polls: 1,
+        }
+    }
+}
+
+impl RetrySchedule {
+    fn should_refresh(&mut self, inputs_changed: bool, retry_pending: bool) -> bool {
+        if inputs_changed {
+            self.polls_until_retry = 0;
+            self.retry_interval_polls = 1;
+            return true;
+        }
+        if !retry_pending {
+            self.polls_until_retry = 0;
+            self.retry_interval_polls = 1;
+            return false;
+        }
+        if self.polls_until_retry > 0 {
+            self.polls_until_retry -= 1;
+            return false;
+        }
+        self.polls_until_retry = self.retry_interval_polls.saturating_sub(1);
+        self.retry_interval_polls = self
+            .retry_interval_polls
+            .saturating_mul(2)
+            .min(MAX_RETRY_INTERVAL_POLLS);
+        true
+    }
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+struct MonitorVersion {
+    revision: (u64, u64),
+    day: String,
+    config_modified: Option<std::time::SystemTime>,
+}
 
 struct AlertRefreshGuard;
 
@@ -352,6 +400,7 @@ fn evaluate_quota_transitions(
         Ok(config) => config,
         Err(error) => {
             eprintln!("TokenScope tray quota config read warning: {error}");
+            ALERT_RETRY_PENDING.store(true, Ordering::Release);
             return true;
         }
     };
@@ -359,6 +408,7 @@ fn evaluate_quota_transitions(
         Ok(path) => path,
         Err(error) => {
             eprintln!("TokenScope tray quota database path warning: {error}");
+            ALERT_RETRY_PENDING.store(true, Ordering::Release);
             return true;
         }
     };
@@ -366,6 +416,7 @@ fn evaluate_quota_transitions(
         Ok(store) => store,
         Err(error) => {
             eprintln!("TokenScope tray quota store open warning: {error}");
+            ALERT_RETRY_PENDING.store(true, Ordering::Release);
             return true;
         }
     };
@@ -373,6 +424,7 @@ fn evaluate_quota_transitions(
         Ok(state) => state,
         Err(error) => {
             eprintln!("TokenScope quota alert state read warning: {error}");
+            ALERT_RETRY_PENDING.store(true, Ordering::Release);
             return true;
         }
     };
@@ -382,6 +434,7 @@ fn evaluate_quota_transitions(
             Ok(rows) => rows,
             Err(error) => {
                 eprintln!("TokenScope Codex quota snapshot read warning: {error}");
+                ALERT_RETRY_PENDING.store(true, Ordering::Release);
                 return true;
             }
         },
@@ -392,6 +445,7 @@ fn evaluate_quota_transitions(
             Ok(rows) => rows,
             Err(error) => {
                 eprintln!("TokenScope Antigravity quota snapshot read warning: {error}");
+                ALERT_RETRY_PENDING.store(true, Ordering::Release);
                 return true;
             }
         },
@@ -429,17 +483,19 @@ fn evaluate_quota_transitions(
         chrono::Utc::now().timestamp_millis(),
         |title, body| budgets::send_notification(app, title, body),
     );
+    let mut retry_pending = !failures.is_empty();
     for failure in failures {
         eprintln!("TokenScope {failure}");
     }
     if let Err(error) = budgets::write_budget_alert_state(app, &state) {
+        retry_pending = true;
         eprintln!("TokenScope quota alert state write warning: {error}");
-        return true;
     }
     if cold_start {
         COLD_START_PENDING.store(false, Ordering::Release);
     }
-    budgets::evaluate_budget_alerts(app);
+    retry_pending |= budgets::evaluate_budget_alerts(app);
+    ALERT_RETRY_PENDING.store(retry_pending, Ordering::Release);
     true
 }
 
@@ -669,12 +725,11 @@ fn refresh_quotas(app: AppHandle) {
 pub(crate) fn start_monitor(app: AppHandle) {
     thread::spawn(move || {
         refresh_now(&app);
-        let mut last_revision = None;
-        let mut last_day = String::new();
-        let mut last_config = None;
+        let mut last_inputs: Option<MonitorVersion> = None;
+        let mut retries = RetrySchedule::default();
         loop {
             thread::sleep(Duration::from_secs(30));
-            let revision = match database_path(&app)
+            let revision_result = database_path(&app)
                 .and_then(|path| {
                     LocalStore::open_readonly(&path).map_err(|error| error.to_string())
                 })
@@ -682,39 +737,46 @@ pub(crate) fn start_monitor(app: AppHandle) {
                     store
                         .dashboard_revisions()
                         .map_err(|error| error.to_string())
-                }) {
-                Ok(revision) => Some(revision),
-                Err(error) => {
-                    eprintln!("TokenScope tray revision watch warning: {error}");
-                    None
-                }
-            };
+                });
+            if let Err(error) = &revision_result {
+                eprintln!("TokenScope tray revision watch warning: {error}");
+            }
+            let revision_failed = revision_result.is_err();
+            let revision = revision_result.ok();
             let day = chrono::Local::now().date_naive().to_string();
-            let config = match app.path().app_local_data_dir() {
-                Ok(dir) => match std::fs::metadata(dir.join("budget-alerts-config.json")) {
-                    Ok(meta) => match meta.modified() {
-                        Ok(modified) => Some(modified),
-                        Err(error) => {
-                            eprintln!("TokenScope tray config version warning: {error}");
-                            None
-                        }
+            let config_result = app
+                .path()
+                .app_local_data_dir()
+                .map_err(|error| error.to_string())
+                .and_then(
+                    |dir| match std::fs::metadata(dir.join("budget-alerts-config.json")) {
+                        Ok(meta) => meta.modified().map(Some).map_err(|error| error.to_string()),
+                        Err(error) if error.kind() == std::io::ErrorKind::NotFound => Ok(None),
+                        Err(error) => Err(error.to_string()),
                     },
-                    Err(error) if error.kind() == std::io::ErrorKind::NotFound => None,
-                    Err(error) => {
-                        eprintln!("TokenScope tray config metadata warning: {error}");
-                        None
-                    }
-                },
-                Err(error) => {
-                    eprintln!("TokenScope tray local data path warning: {error}");
-                    None
-                }
-            };
-            if revision != last_revision || day != last_day || config != last_config {
+                );
+            if let Err(error) = &config_result {
+                eprintln!("TokenScope tray config version warning: {error}");
+            }
+            let config_failed = config_result.is_err();
+            let config = config_result.ok();
+            let version = revision
+                .zip(config)
+                .map(|(revision, config_modified)| MonitorVersion {
+                    revision,
+                    day: day.clone(),
+                    config_modified,
+                });
+            let inputs_changed = version
+                .as_ref()
+                .is_some_and(|version| last_inputs.as_ref() != Some(version));
+            if let Some(version) = version {
+                last_inputs = Some(version);
+            }
+            let polling_failed = revision_failed || config_failed;
+            let retry_pending = polling_failed || ALERT_RETRY_PENDING.load(Ordering::Acquire);
+            if retries.should_refresh(inputs_changed, retry_pending) {
                 refresh_now(&app);
-                last_revision = revision;
-                last_day = day;
-                last_config = config;
             }
         }
     });
@@ -852,6 +914,237 @@ mod tests {
             Ok(())
         });
         assert_eq!(sends, 1);
+    }
+
+    #[test]
+    fn budget_notification_failure_retries_on_unchanged_monitor_inputs() {
+        let version = MonitorVersion {
+            revision: (7, 11),
+            day: "2026-12-07".into(),
+            config_modified: None,
+        };
+        let mut last_version = None;
+        let mut schedule = RetrySchedule::default();
+        let inputs_changed = last_version.as_ref() != Some(&version);
+        assert!(schedule.should_refresh(inputs_changed, false));
+        last_version = Some(version.clone());
+
+        let status = crate::budgets::BudgetRuleStatus {
+            rule_id: "monthly".into(),
+            label: "Monthly".into(),
+            tool_id: None,
+            period: BudgetPeriod::Monthly,
+            period_key: "2026-12".into(),
+            limit_microusd: 100,
+            spent_microusd: 85,
+            priced_records: 1,
+            unpriced_records: 0,
+            percent_used: 85.0,
+            alert_level: "warning".into(),
+            enabled: true,
+        };
+        let mut state = crate::budgets::BudgetAlertState::default();
+        let mut pending = !crate::budgets::apply_budget_observations(
+            &mut state,
+            std::slice::from_ref(&status),
+            |_, _| Err("OS temporarily unavailable".into()),
+        )
+        .is_empty();
+        assert!(pending);
+        assert_eq!(last_version.as_ref(), Some(&version));
+
+        let mut sends = 1;
+        for _ in 0..MAX_RETRY_INTERVAL_POLLS {
+            let inputs_changed = last_version.as_ref() != Some(&version);
+            if !schedule.should_refresh(inputs_changed, pending) {
+                break;
+            }
+            pending = !crate::budgets::apply_budget_observations(
+                &mut state,
+                std::slice::from_ref(&status),
+                |_, _| {
+                    sends += 1;
+                    Ok(())
+                },
+            )
+            .is_empty();
+            last_version = Some(version.clone());
+        }
+        assert!(!pending);
+        assert_eq!(sends, 2);
+        for _ in 0..3 {
+            assert!(!schedule.should_refresh(last_version.as_ref() != Some(&version), pending));
+        }
+        assert_eq!(sends, 2);
+    }
+
+    #[test]
+    fn quota_notification_failure_retries_on_unchanged_monitor_inputs() {
+        let version = MonitorVersion {
+            revision: (19, 23),
+            day: "2026-12-07".into(),
+            config_modified: Some(std::time::UNIX_EPOCH),
+        };
+        let mut last_version = None;
+        let mut schedule = RetrySchedule::default();
+        assert!(schedule.should_refresh(last_version.as_ref() != Some(&version), false));
+        last_version = Some(version.clone());
+
+        let healthy = quota_state("codex", "acct", "pool", "5h", Some(10_000), None, 20);
+        let warning = quota_state("codex", "acct", "pool", "5h", Some(1_900), None, 20);
+        let mut states = vec![healthy];
+        let mut pending = !apply_quota_observations(
+            &mut states,
+            std::slice::from_ref(&warning),
+            false,
+            true,
+            true,
+            0,
+            |_, _| Err("OS temporarily unavailable".into()),
+        )
+        .is_empty();
+        assert!(pending);
+        assert_eq!(last_version.as_ref(), Some(&version));
+
+        let mut sends = 1;
+        for _ in 0..MAX_RETRY_INTERVAL_POLLS {
+            if !schedule.should_refresh(last_version.as_ref() != Some(&version), pending) {
+                break;
+            }
+            pending = !apply_quota_observations(
+                &mut states,
+                std::slice::from_ref(&warning),
+                false,
+                true,
+                true,
+                0,
+                |_, _| {
+                    sends += 1;
+                    Ok(())
+                },
+            )
+            .is_empty();
+            last_version = Some(version.clone());
+        }
+        assert!(!pending);
+        assert_eq!(sends, 2);
+        for _ in 0..3 {
+            assert!(!schedule.should_refresh(last_version.as_ref() != Some(&version), pending));
+        }
+        assert_eq!(sends, 2);
+    }
+
+    #[test]
+    fn retry_schedule_backs_off_to_a_bounded_interval_and_new_inputs_run_immediately() {
+        let mut schedule = RetrySchedule::default();
+        let mut refresh_polls = Vec::new();
+        for poll in 0..100 {
+            if schedule.should_refresh(false, true) {
+                refresh_polls.push(poll);
+            }
+        }
+        assert!(refresh_polls.len() < 20);
+        let gaps: Vec<_> = refresh_polls
+            .windows(2)
+            .map(|pair| pair[1] - pair[0])
+            .collect();
+        assert!(gaps.contains(&(MAX_RETRY_INTERVAL_POLLS as usize)));
+        assert!(gaps
+            .iter()
+            .all(|gap| *gap <= MAX_RETRY_INTERVAL_POLLS as usize));
+        assert!(schedule.should_refresh(true, true));
+        assert_eq!(schedule.retry_interval_polls, 1);
+        assert!(!schedule.should_refresh(false, false));
+        assert!(schedule.should_refresh(false, true));
+    }
+
+    #[test]
+    fn temporary_state_write_failure_does_not_repeat_delivered_budget_or_quota_notices() {
+        let cache = std::sync::Mutex::new(None);
+        let mut schedule = RetrySchedule::default();
+        assert!(schedule.should_refresh(true, false));
+        let budget = crate::budgets::BudgetRuleStatus {
+            rule_id: "monthly".into(),
+            label: "Monthly".into(),
+            tool_id: None,
+            period: BudgetPeriod::Monthly,
+            period_key: "2026-12".into(),
+            limit_microusd: 100,
+            spent_microusd: 85,
+            priced_records: 1,
+            unpriced_records: 0,
+            percent_used: 85.0,
+            alert_level: "warning".into(),
+            enabled: true,
+        };
+        let healthy = quota_state("codex", "acct", "pool", "5h", Some(10_000), None, 20);
+        let warning = quota_state("codex", "acct", "pool", "5h", Some(1_900), None, 20);
+        let mut state = crate::budgets::BudgetAlertState {
+            notifications: Vec::new(),
+            quotas: vec![healthy],
+        };
+        let mut sends = 0;
+        assert!(crate::budgets::apply_budget_observations(
+            &mut state,
+            std::slice::from_ref(&budget),
+            |_, _| {
+                sends += 1;
+                Ok(())
+            },
+        )
+        .is_empty());
+        assert!(apply_quota_observations(
+            &mut state.quotas,
+            std::slice::from_ref(&warning),
+            false,
+            true,
+            true,
+            0,
+            |_, _| {
+                sends += 1;
+                Ok(())
+            },
+        )
+        .is_empty());
+        assert_eq!(sends, 2);
+        assert!(
+            crate::budgets::cache_alert_state_and_write(&cache, &state, |_| {
+                Err("disk temporarily unavailable".into())
+            })
+            .is_err()
+        );
+        assert!(schedule.should_refresh(false, true));
+
+        let recovered = crate::budgets::load_alert_state(&cache, || {
+            panic!("a live process must recover its cached notification watermarks")
+        })
+        .unwrap();
+        let mut state = recovered;
+        assert!(crate::budgets::apply_budget_observations(
+            &mut state,
+            std::slice::from_ref(&budget),
+            |_, _| {
+                sends += 1;
+                Ok(())
+            },
+        )
+        .is_empty());
+        assert!(apply_quota_observations(
+            &mut state.quotas,
+            std::slice::from_ref(&warning),
+            false,
+            true,
+            true,
+            0,
+            |_, _| {
+                sends += 1;
+                Ok(())
+            },
+        )
+        .is_empty());
+        assert!(crate::budgets::cache_alert_state_and_write(&cache, &state, |_| Ok(())).is_ok());
+        assert!(!schedule.should_refresh(false, false));
+        assert_eq!(sends, 2);
     }
 
     #[test]

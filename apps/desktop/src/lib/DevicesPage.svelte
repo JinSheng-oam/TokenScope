@@ -5,6 +5,7 @@
   import CustomSelect from './CustomSelect.svelte';
   import { formatNumber, modelLabelTitle, percentOf, relativeTime, splitModelLabel } from '../lib/format';
   import { icons } from '../lib/icons';
+  import { maskDeviceId, maskDeviceName, privacyMode } from '../lib/privacyMode';
   import type { DashboardSnapshot, RemoteDevice, RemoteUsageBreakdown, UsageTotals } from '../lib/types';
 
   export let snapshot: DashboardSnapshot;
@@ -188,11 +189,12 @@
               </button>
             </form>
           {:else}
+            {@const localTitle = $privacyMode ? maskDeviceName(snapshot.identity?.display_name ?? '本机设备', snapshot.identity?.device_id, true) : (snapshot.identity?.display_name ?? '本机设备')}
             <div class="device-name-row">
-              <strong title={snapshot.identity?.display_name ?? '本机设备'}>
-                {snapshot.identity?.display_name ?? '本机设备'}
+              <strong title={localTitle}>
+                {localTitle}
               </strong>
-              {#if snapshot.identity}
+              {#if snapshot.identity && !$privacyMode}
                 <button
                   type="button"
                   class="device-rename-btn"
@@ -205,7 +207,7 @@
               {/if}
             </div>
           {/if}
-          <small>本机节点 · {snapshot.identity?.device_id ?? '未分配'}</small>
+          <small>本机节点 · {$privacyMode ? maskDeviceId(snapshot.identity?.device_id) : (snapshot.identity?.device_id ?? '未分配')}</small>
           {#if renameLocalError}
             <span class="device-rename-error" role="alert">{renameLocalError}</span>
           {/if}
@@ -228,6 +230,7 @@
   <!-- Remote Devices Cards -->
   {#each otherRemoteDevices as dev}
     {@const devTokens = snapshot.remote_by_device.find((d) => d.owner_device_id === dev.device_id)?.total_tokens ?? 0}
+    {@const remoteTitle = $privacyMode ? maskDeviceName(dev.display_name, dev.device_id, false) : dev.display_name}
     <article class="device-matrix-card">
       <div class="device-card-top">
         <div class="device-avatar-wrap">
@@ -241,8 +244,8 @@
             {/if}
           </div>
           <div class="device-name-block">
-            <strong title={dev.display_name}>{dev.display_name}</strong>
-            <small>{dev.device_id}</small>
+            <strong title={remoteTitle}>{remoteTitle}</strong>
+            <small>{$privacyMode ? maskDeviceId(dev.device_id) : dev.device_id}</small>
           </div>
         </div>
         <span class="precision-chip" class:quota={!dev.revoked_at_ms} class:danger={!!dev.revoked_at_ms}>
@@ -284,8 +287,8 @@
             { key: 'all', label: '全部远端设备汇总' },
             ...selectableRemoteDevices.map((d) => ({
               key: d.device_id,
-              label: d.display_name,
-              subtext: d.device_id.slice(-6),
+              label: $privacyMode ? maskDeviceName(d.display_name, d.device_id, false) : d.display_name,
+              subtext: $privacyMode ? maskDeviceId(d.device_id) : d.device_id.slice(-6),
             })),
           ]}
           ariaLabel="选择远端透视设备"

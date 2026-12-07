@@ -40,6 +40,7 @@ describe('dashboardLayout', () => {
     expect(layout.find((c) => c.id === 'models')?.width).toBe('1/3');
     expect(layout.find((c) => c.id === 'sessions')?.visible).toBe(true);
     expect(layout.find((c) => c.id === 'sources')?.visible).toBe(true);
+    expect(layout.find((c) => c.id === 'budget')?.visible).toBe(true);
     expect(layout.find((c) => c.id === 'integrity')?.visible).toBe(false);
     expect(layout.find((c) => c.id === 'projects')?.visible).toBe(false);
     expect(layout.find((c) => c.id === 'quotas')?.visible).toBe(false);
@@ -48,6 +49,7 @@ describe('dashboardLayout', () => {
     expect(layout.find((c) => c.id === 'devices')?.visible).toBe(false);
     expect(layout.find((c) => c.id === 'activity')?.visible).toBe(false);
     expect(layout.find((c) => c.id === 'resets')?.visible).toBe(false);
+    expect(layout.find((c) => c.id === 'subscription_roi')?.visible).toBe(false);
   });
 
   it('loads saved layout from storage and preserves custom order and size', () => {

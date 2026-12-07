@@ -40,6 +40,10 @@
         return icons.arrowUpRight;
       case 'resets':
         return icons.quota;
+      case 'budget':
+        return icons.bell;
+      case 'subscription_roi':
+        return icons.pricing;
       default:
         return icons.layout;
     }

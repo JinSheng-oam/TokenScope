@@ -32,6 +32,9 @@
   import { icons } from './lib/icons';
   import { createSessionController } from './lib/sessionController';
   import { createSettingsController } from './lib/settingsController';
+  import { privacyMode, maskDeviceName } from './lib/privacyMode';
+  import { budgetStatusStore, loadBudgetAlertConfigAndStatus, refreshBudgetStatus } from './lib/budgetStore';
+  import { subscriptionPlansStore, loadSubscriptionPlans } from './lib/subscriptionStore';
   import type { AgentStatus, AntigravityQuota, CodexQuota, DashboardObservations, DashboardRange, DashboardSnapshot, RemoteDevice, SessionActivity } from './lib/types';
   import OverviewPage from './lib/OverviewPage.svelte';
   import DashboardLoading from './lib/DashboardLoading.svelte';
@@ -137,6 +140,7 @@
     snapshotLoaded: (next) => {
       if (!$hubState.displayName && next.identity?.display_name) hubController.setDisplayName(next.identity.display_name);
       if (activeTab === "sessions") void sessionController.load(false, next.data_revision);
+      if (runtimeAvailable) void refreshBudgetStatus();
     },
   });
 
@@ -201,23 +205,40 @@
     }
   }
 
-  // Navigation Items
-  const navItems: { id: Tab; label: string; iconKey: keyof typeof icons }[] = [
+  // Navigation Items (Grouped)
+  type NavItem = { id: Tab; label: string; iconKey: keyof typeof icons };
+  const monitoringNavItems: NavItem[] = [
     { id: 'overview', label: '使用总览', iconKey: 'dashboard' },
-    { id: 'devices', label: '设备网络', iconKey: 'devices' },
-    { id: 'tools', label: '工具分析', iconKey: 'tools' },
-    { id: 'models', label: '模型排行', iconKey: 'models' },
-    { id: 'pricing', label: '模型定价', iconKey: 'pricing' },
-    { id: 'projects', label: '项目分析', iconKey: 'projects' },
-    { id: 'sessions', label: '会话分析', iconKey: 'sessions' },
     { id: 'quota', label: '额度活动', iconKey: 'quota' },
+    { id: 'sessions', label: '会话分析', iconKey: 'sessions' },
+    { id: 'models', label: '模型排行', iconKey: 'models' },
+    { id: 'tools', label: '工具分析', iconKey: 'tools' },
+    { id: 'projects', label: '项目分析', iconKey: 'projects' },
+    { id: 'devices', label: '设备网络', iconKey: 'devices' },
+  ];
+  const toolboxNavItems: NavItem[] = [
     { id: 'customizations', label: '技能库', iconKey: 'layers' },
     { id: 'shared-instruction', label: '指令文件', iconKey: 'edit' },
     { id: 'mcp', label: 'MCP 配置', iconKey: 'cpu' },
-    { id: 'settings', label: '系统设置', iconKey: 'settings' },
+    { id: 'pricing', label: '模型定价', iconKey: 'pricing' },
   ];
+  const settingsNavItem: NavItem = { id: 'settings', label: '系统设置', iconKey: 'settings' };
+  const navItems: NavItem[] = [...monitoringNavItems, ...toolboxNavItems, settingsNavItem];
+  const toolboxTabSet = new Set<Tab>(toolboxNavItems.map((item) => item.id));
 
   $: displayedTab = pendingTab ?? failedTab ?? activeTab;
+  function reconcileToolboxTab(showToolbox: boolean) {
+    if (showToolbox) return;
+    const current = pendingTab ?? failedTab ?? activeTab;
+    if (toolboxTabSet.has(current)) {
+      navSequence += 1;
+      pendingTab = null;
+      failedTab = null;
+      pageLoadError = '';
+      activeTab = 'overview';
+    }
+  }
+  $: reconcileToolboxTab($settingsState.showAgentToolbox);
   $: isLocalConfigTab =
     displayedTab === 'pricing' ||
     displayedTab === 'customizations' ||
@@ -276,7 +297,10 @@
   })();
 
   $: deviceScopeLabel = (() => {
-    const localName = snapshot?.identity?.display_name ?? '本机工作站';
+    const rawLocalName = snapshot?.identity?.display_name ?? '本机工作站';
+    const localName = $privacyMode
+      ? maskDeviceName(rawLocalName, snapshot?.identity?.device_id, true)
+      : rawLocalName;
     if (deviceScope === 'all') {
       return selectableRemoteDevices.length > 0 || (snapshot?.remote.total_tokens ?? 0) > 0
         ? `全部设备汇总 (${1 + Math.max(selectableRemoteDevices.length, snapshot?.remote_by_device.length ?? 0)}台)`
@@ -286,7 +310,10 @@
       return `本机 · ${localName}`;
     }
     const found = selectableRemoteDevices.find((d) => d.device_id === deviceScope);
-    return found ? `远端 · ${found.display_name}` : `远端 · ${deviceScope.slice(0, 6)}`;
+    const remoteName = found
+      ? ($privacyMode ? maskDeviceName(found.display_name, found.device_id, false) : found.display_name)
+      : ($privacyMode ? maskDeviceName(deviceScope, deviceScope, false) : deviceScope.slice(0, 6));
+    return `远端 · ${remoteName}`;
   })();
 
   function selectDeviceScope(nextScope: DeviceScope) {
@@ -456,6 +483,7 @@
   }
 
   async function handleSelectTab(nextTab: Tab) {
+    if (!$settingsState.showAgentToolbox && toolboxTabSet.has(nextTab)) return;
     if (pendingTab === nextTab || (!pendingTab && !failedTab && activeTab === nextTab)) return;
     const activeDirtyPrompt =
       activeTab === 'customizations' && customizationDirty
@@ -593,6 +621,8 @@
     }
 
     void pollSessionActivity();
+    void loadBudgetAlertConfigAndStatus();
+    void loadSubscriptionPlans();
 
     void loadDashboard().then(() => {
       if ($hubState.hubUrl) void hubController.refreshDevices();
@@ -647,29 +677,67 @@
     </div>
 
     <nav aria-label="主导航">
-      {#each navItems as item}
+      <div class="nav-group" role="group" aria-label="用量与配额监控">
+        <div class="nav-group-label" aria-hidden="true">用量与配额监控</div>
+        {#each monitoringNavItems as item (item.id)}
+          <button type="button"
+            class="nav-button"
+            class:active={displayedTab === item.id}
+            aria-current={displayedTab === item.id ? 'page' : undefined}
+            aria-label={item.label}
+            title={item.label}
+            onclick={() => handleSelectTab(item.id)}
+          >
+            <span class="nav-icon">{@html icons[item.iconKey]}</span>
+            <span class="nav-label">{item.label}</span>
+            {#if item.id === 'quota' && exhaustedQuotaCount > 0}
+              <span class="nav-badge alert" title={`${exhaustedQuotaCount} 个额度池已耗尽`}>{exhaustedQuotaCount}</span>
+            {:else if item.id === 'quota' && warningQuotaCount > 0}
+              <span class="nav-badge warn" title={`${warningQuotaCount} 个额度池即将用尽`}>{warningQuotaCount}</span>
+            {/if}
+          </button>
+        {/each}
+      </div>
+
+      {#if $settingsState.showAgentToolbox}
+        <div class="nav-group-divider" aria-hidden="true"></div>
+        <div class="nav-group" role="group" aria-label="Agent 配置工具箱">
+          <div class="nav-group-label" aria-hidden="true">Agent 配置工具箱</div>
+          {#each toolboxNavItems as item (item.id)}
+            <button type="button"
+              class="nav-button"
+              class:active={displayedTab === item.id}
+              aria-current={displayedTab === item.id ? 'page' : undefined}
+              aria-label={item.label}
+              title={item.label}
+              onclick={() => handleSelectTab(item.id)}
+            >
+              <span class="nav-icon">{@html icons[item.iconKey]}</span>
+              <span class="nav-label">{item.label}</span>
+            </button>
+          {/each}
+        </div>
+      {/if}
+
+      <div class="sidebar-spacer"></div>
+
+      <div class="nav-bottom-group">
         <button type="button"
           class="nav-button"
-          class:active={displayedTab === item.id}
-          aria-current={displayedTab === item.id ? 'page' : undefined}
-          aria-label={item.id === 'settings' && $pendingProjectUpdate ? `${item.label}，发现新版本 v${$pendingProjectUpdate}` : item.label}
-          title={item.id === 'settings' && $pendingProjectUpdate ? `发现新版本 v${$pendingProjectUpdate}` : item.label}
-          onclick={() => handleSelectTab(item.id)}
+          class:active={displayedTab === settingsNavItem.id}
+          aria-current={displayedTab === settingsNavItem.id ? 'page' : undefined}
+          aria-label={$pendingProjectUpdate ? `${settingsNavItem.label}，发现新版本 v${$pendingProjectUpdate}` : settingsNavItem.label}
+          title={$pendingProjectUpdate ? `发现新版本 v${$pendingProjectUpdate}` : settingsNavItem.label}
+          onclick={() => handleSelectTab(settingsNavItem.id)}
         >
-          <span class="nav-icon">{@html icons[item.iconKey]}</span>
-          <span class="nav-label">{item.label}</span>
-          {#if item.id === 'quota' && exhaustedQuotaCount > 0}
-            <span class="nav-badge alert" title={`${exhaustedQuotaCount} 个额度池已耗尽`}>{exhaustedQuotaCount}</span>
-          {:else if item.id === 'quota' && warningQuotaCount > 0}
-            <span class="nav-badge warn" title={`${warningQuotaCount} 个额度池即将用尽`}>{warningQuotaCount}</span>
-          {:else if item.id === 'settings' && $pendingProjectUpdate}
+          <span class="nav-icon">{@html icons[settingsNavItem.iconKey]}</span>
+          <span class="nav-label">{settingsNavItem.label}</span>
+          {#if $pendingProjectUpdate}
             <span class="nav-badge" aria-hidden="true">新</span>
           {/if}
         </button>
-      {/each}
+      </div>
     </nav>
-
-    <div class="sidebar-spacer"></div>
 
     <div class="sidebar-footer">
       <div class="agent-heart-row" title={agent?.running ? '采集服务运行中' : '采集服务未连接'}>
@@ -766,6 +834,7 @@
           currentTheme={$settingsState.theme}
           typography={$settingsState.typography}
           rollingNumbersEnabled={$settingsState.rollingNumbersEnabled}
+          showAgentToolbox={$settingsState.showAgentToolbox}
           refreshIntervalMs={$settingsState.refreshIntervalMs}
           autostartEnabled={$settingsState.autostartEnabled}
           autostartLoaded={$settingsState.autostartLoaded}
@@ -776,6 +845,7 @@
           onSwitchTheme={settingsController.setTheme}
           onSetTypography={settingsController.setTypography}
           onToggleRollingNumbers={settingsController.toggleRollingNumbers}
+          onToggleAgentToolbox={settingsController.toggleShowAgentToolbox}
           onSetRefreshInterval={settingsController.setRefreshInterval}
           onToggleAutostart={settingsController.toggleAutostart}
           onRefreshAutostart={settingsController.refreshAutostart}
@@ -790,6 +860,11 @@
           <OverviewPage
             {snapshot}
             {deviceScope}
+            {deviceScopeLabel}
+            {range}
+            rangeLabel={dashboardView.rangeLabel}
+            budgetStatus={$budgetStatusStore}
+            subscriptionPlans={$subscriptionPlansStore}
             {sessionActivity}
             {sessionRates}
             local={dashboardView.local}
@@ -827,6 +902,11 @@
             onNavigateQuota={() => handleSelectTab('quota')}
             onNavigateDevices={() => handleSelectTab('devices')}
             onNavigatePricing={() => handleSelectTab('pricing')}
+            onNavigateBudgetSettings={() => {
+              void handleSelectTab('settings').then(() => {
+                setTimeout(() => document.getElementById('budget-settings')?.scrollIntoView({ behavior: 'smooth', block: 'start' }), 60);
+              });
+            }}
             isEditingLayout={isEditingOverviewLayout}
             onToggleEditLayout={() => (isEditingOverviewLayout = !isEditingOverviewLayout)}
           />
@@ -880,6 +960,9 @@
           <ModelsView
             {snapshot}
             {deviceScope}
+            {deviceScopeLabel}
+            {range}
+            rangeLabel={dashboardView.rangeLabel}
             sortedModels={dashboardView.sortedModels}
             topModelTotal={dashboardView.topModelTotal}
             bind:modelSortBy
@@ -901,6 +984,7 @@
             {sessionPageStart}
             {sessionPageEnd}
             {range}
+            {deviceScopeLabel}
             rangeLabel={dashboardView.rangeLabel}
             bind:sessionSearch={$sessionState.search}
             bind:sessionToolFilter={$sessionState.toolFilter}
@@ -933,7 +1017,7 @@
         <!-- TAB 5: PROJECTS (项目分析) -->
         {:else if activeTab === 'projects' && loadedPages.projects}
           {@const ProjectsView = loadedPages.projects}
-          <ProjectsView snapshot={snapshot} local={dashboardView.local} projects={dashboardView.scopedProjects} {deviceScope} />
+          <ProjectsView snapshot={snapshot} local={dashboardView.local} projects={dashboardView.scopedProjects} {deviceScope} {deviceScopeLabel} {range} rangeLabel={dashboardView.rangeLabel} />
         <!-- PROVIDER QUOTAS AND ACTIVITY -->
         {:else if activeTab === 'quota' && loadedPages.quota}
           {@const QuotaView = loadedPages.quota}

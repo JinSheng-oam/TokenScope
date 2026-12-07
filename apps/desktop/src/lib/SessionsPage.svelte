@@ -6,8 +6,12 @@
   import SessionDetailsDrawer from './SessionDetailsDrawer.svelte';
   import { groupSessionTimeline, sessionCacheRate, sessionEventTime, sessionProjectLabels } from './sessionTimeline';
   import CustomSelect from './CustomSelect.svelte';
+  import ExportMenu from './ExportMenu.svelte';
+  import { displayCurrency } from './displayCurrency';
   import { formatNumber, formatToolLabel, percentOf, relativeTime } from '../lib/format';
   import { icons } from '../lib/icons';
+  import { maskProjectName, maskSessionTitle, privacyMode } from '../lib/privacyMode';
+  import { buildSessionsReport } from '../lib/reportExport';
   import {
     resolveSessionActivityState,
     sortSessions,
@@ -30,6 +34,7 @@
   export let sessionPageEnd: number;
   export let range: DashboardRange;
   export let rangeLabel: string;
+  export let deviceScopeLabel: string = '本机设备';
   export let timeZone: string;
   export let sessionSearch: string;
   export let sessionToolFilter: string;
@@ -171,13 +176,36 @@
     { key: '', label: '全部项目' },
     ...sessionFilterOptions.projects
       .filter((o) => !o.label.startsWith('prj_') && o.label !== '项目名称未提供')
-      .map((o) => ({ key: o.key, label: o.label, count: o.session_count })),
+      .map((o) => ({
+        key: o.key,
+        label: $privacyMode ? maskProjectName(o.label, o.key) : o.label,
+        count: o.session_count,
+      })),
   ];
 
 </script>
 
 <section class="session-workspace" aria-label="会话分析">
-  <div class="page-header"><h1>会话分析</h1><span class="panel-tag">仅本机</span></div>
+  <div class="page-header">
+    <h1>会话分析</h1>
+    <div style="display: flex; align-items: center; gap: 8px; flex-wrap: wrap;">
+      <span class="panel-tag">仅本机</span>
+      <ExportMenu
+        disabled={!sessionPage || sortedSessions.length === 0}
+        buildReport={() =>
+          buildSessionsReport({
+            range,
+            rangeLabel,
+            deviceScopeLabel,
+            currency: $displayCurrency,
+            privacyMode: $privacyMode,
+            sessions: sortedSessions,
+            getProjectLabel: getSessionProjectLabel,
+            totalFilteredCount: sessionPage?.total,
+          })}
+      />
+    </div>
+  </div>
 
   <div class="session-filter-panel">
     <div class="session-filter-row">
@@ -260,7 +288,10 @@
             {#if group.label}<h2><span>{group.label}</span></h2>{/if}
             <ul>
               {#each group.sessions as session (sessionActionKey(session))}
-                {@const projects = sessionProjectLabels(session, getSessionProjectLabel)}
+                {@const projects = $privacyMode
+                  ? session.project_ids.map((pid) => maskProjectName(getSessionProjectLabel(pid), pid)).filter(Boolean)
+                  : sessionProjectLabels(session, getSessionProjectLabel)}
+                {@const visibleTitle = $privacyMode ? maskSessionTitle(session.display_name, session.session_id) : (session.display_name ?? '未命名会话')}
                 {@const state = resolveSessionActivityState(session, sessionActivity, $liveMinute)}
                 {@const rate = sessionRateLabel(sessionRates, session, $liveMinute)}
                 {@const eventTime = sessionEventTime(session)}
@@ -269,7 +300,7 @@
                     aria-haspopup="dialog" onclick={(event) => openDetails(session, event)}>
                     <span class="session-entry-main">
                       <span class="session-entry-title">
-                        <strong title={session.display_name ?? undefined}>{session.display_name ?? '未命名会话'}</strong>
+                        <strong title={$privacyMode ? visibleTitle : (session.display_name ?? undefined)}>{visibleTitle}</strong>
                         {#if state}<span class="session-activity">{state === 'generating' ? '进行中' : '近期活跃'}</span>{/if}
                       </span>
                       <span class="session-entry-meta">
@@ -361,7 +392,9 @@
 {#if detailSession}
   <SessionDetailsDrawer
     session={detailSession}
-    projects={sessionProjectLabels(detailSession, getSessionProjectLabel)}
+    projects={$privacyMode
+      ? detailSession.project_ids.map((pid) => maskProjectName(getSessionProjectLabel(pid), pid)).filter(Boolean)
+      : sessionProjectLabels(detailSession, getSessionProjectLabel)}
     {rangeLabel}
     historyLabel={!historyTools.has(detailSession.tool_id) ? null : readOnlyHistoryTools.has(detailSession.tool_id) ? '查看历史' : '编辑历史'}
     actionError={sessionActionError}

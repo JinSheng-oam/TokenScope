@@ -9,6 +9,7 @@ export type UsageTotals = {
   reasoning_known_records: number;
   record_count: number;
   estimated_cost_microusd: number | null;
+  estimated_cache_savings_microusd?: number | null;
   priced_records: number;
   unpriced_records: number;
   exact_records: number;
@@ -312,4 +313,57 @@ export type PairHubResult = {
 
 export type DashboardObservations = Pick<DashboardSnapshot, 'source_health' | 'codex_quota' | 'antigravity_quota' | 'sync_status'> & {
   observed_at_ms: number;
+};
+
+export type BudgetPeriod = 'daily' | 'weekly' | 'monthly';
+
+export type BudgetRule = {
+  id: string;
+  label: string;
+  toolId: string | null;
+  period: BudgetPeriod;
+  limitMicrousd: number;
+  enabled: boolean;
+};
+
+export type BudgetAlertConfig = {
+  quotaAlertsEnabled: boolean;
+  quotaWarningPercent: number;
+  quotaResetNotifyEnabled: boolean;
+  budgetAlertsEnabled: boolean;
+  rules: BudgetRule[];
+};
+
+export type BudgetRuleStatus = {
+  ruleId: string;
+  label: string;
+  toolId: string | null;
+  period: BudgetPeriod;
+  periodKey: string;
+  limitMicrousd: number;
+  spentMicrousd: number;
+  pricedRecords: number;
+  unpricedRecords: number;
+  percentUsed: number;
+  alertLevel: 'ok' | 'warning' | 'exceeded';
+  enabled: boolean;
+};
+
+export type BudgetStatusSnapshot = {
+  generatedAtMs: number;
+  timeZone: string;
+  rules: BudgetRuleStatus[];
+};
+
+export type SubscriptionPlan = {
+  id: string;
+  toolId: string | null;
+  planName: string;
+  monthlyPriceMicrousd: number;
+  enabled: boolean;
+};
+
+export type ExportSaveResult = {
+  path: string;
+  bytes: number;
 };

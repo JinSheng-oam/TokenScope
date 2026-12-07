@@ -6,6 +6,7 @@
   import { formatCost, formatNumber, formatToolLabel, modelLabelTitle, percentOf, relativeTime, splitModelLabel } from './format';
   import type { HeatmapCalendar } from './heatmap';
   import { liveMinute } from './liveClock';
+  import { maskProjectName, maskSessionTitle, privacyMode } from './privacyMode';
   import { sessionRateLabel, sessionRateTitle, type SessionRates } from './sessionRates';
   import type { CardId } from './dashboardLayout';
   import type { CodexQuota, DashboardSnapshot, RemoteDevice, SessionActivity, SessionUsage, UsageBreakdown, UsageTotals } from './types';
@@ -15,6 +16,9 @@
   import EfficiencyCard from './cards/EfficiencyCard.svelte';
   import DevicesSyncCard from './cards/DevicesSyncCard.svelte';
   import ActivitySummaryCard from './cards/ActivitySummaryCard.svelte';
+  import BudgetCard from './cards/BudgetCard.svelte';
+  import SubscriptionRoiCard from './cards/SubscriptionRoiCard.svelte';
+  import type { BudgetStatusSnapshot, DashboardRange, SubscriptionPlan } from './types';
 
   let {
     cardId,
@@ -47,6 +51,9 @@
     cacheShareRate = '0',
     reasoningShareRate = '0',
     cacheTokens = 0,
+    range = 'all',
+    budgetStatus = null,
+    subscriptionPlans = [],
     onNavigateTools = () => {},
     onNavigateModels = () => {},
     onNavigateSessions = () => {},
@@ -54,6 +61,7 @@
     onNavigateQuota = () => {},
     onNavigateDevices = () => {},
     onNavigatePricing = () => {},
+    onNavigateBudgetSettings = () => {},
   }: {
     cardId: CardId;
     cardRows?: number;
@@ -85,6 +93,9 @@
     cacheShareRate?: string;
     reasoningShareRate?: string;
     cacheTokens?: number;
+    range?: DashboardRange;
+    budgetStatus?: BudgetStatusSnapshot | null;
+    subscriptionPlans?: SubscriptionPlan[];
     onNavigateTools?: () => void;
     onNavigateModels?: () => void;
     onNavigateSessions?: () => void;
@@ -92,6 +103,7 @@
     onNavigateQuota?: () => void;
     onNavigateDevices?: () => void;
     onNavigatePricing?: () => void;
+    onNavigateBudgetSettings?: () => void;
   } = $props();
 
 </script>
@@ -190,10 +202,11 @@
       <div class="recent-session-list">
         {#each pendingActivity as activity, index (`${activity.tool_id}:${activity.session_id}`)}
           {@const rate = sessionRateLabel(sessionRates, activity, $liveMinute)}
+          {@const actTitle = $privacyMode ? maskSessionTitle(activity.display_name, activity.session_id) : (activity.display_name || '未命名会话')}
           <div class="recent-session-row">
             <span class="recent-session-rank tabular">{String(index + 1).padStart(2, '0')}</span>
             <span class="recent-session-main">
-              <strong title={activity.display_name ?? '未命名会话'}>{activity.display_name || '未命名会话'}</strong>
+              <strong title={actTitle}>{actTitle}</strong>
               <small>{[formatToolLabel(activity.tool_id), activity.model_id, relativeTime(activity.observed_at_ms, $liveMinute)].filter(Boolean).join(' · ')}</small>
             </span>
             <span class="recent-session-right">
@@ -216,11 +229,12 @@
         {#each visibleRecentSessions as session, index}
           {@const actState = resolveSessionActivityState(session, sessionActivity, $liveMinute)}
           {@const rate = sessionRateLabel(sessionRates, session, $liveMinute)}
+          {@const sessTitle = $privacyMode ? maskSessionTitle(session.display_name, session.session_id) : (session.display_name ?? '未命名会话')}
           <div class="recent-session-row" use:adaptiveFitRow={{ minTitleWidth: 120 }}>
             <span class="recent-session-rank tabular">{String(index + pendingActivity.length + 1).padStart(2, '0')}</span>
             <span class="recent-session-main">
-              <strong title={session.display_name ?? session.session_id}>
-                {session.display_name ?? '未命名会话'}
+              <strong title={$privacyMode ? sessTitle : (session.display_name ?? session.session_id)}>
+                {sessTitle}
               </strong>
               <small>
                 {[
@@ -306,11 +320,12 @@
     {#if visibleProjects.length > 0}
       <div class="rank-list">
         {#each visibleProjects.slice(0, cardRows) as project, idx}
+          {@const projectTitle = $privacyMode ? maskProjectName(project.label, project.key) : project.label}
           <div class="rank-item">
             <div class="rank-row" use:adaptiveFitRow={{ minTitleWidth: 112 }}>
               <span class="rank-title">
                 <span class="rank-num tabular">{String(idx + 1).padStart(2, '0')}</span>
-                <strong title={project.label}>{project.label}</strong>
+                <strong title={projectTitle}>{projectTitle}</strong>
               </span>
               <span class="rank-meta">
                 <span class="rank-value tabular" use:adaptiveFitText={{ candidates: buildTokenCandidates(project.total_tokens) }}></span>
@@ -339,7 +354,34 @@
   />
 
 {:else if cardId === 'cost'}
-  <CostBreakdownCard {cardRows} {local} {sortedModels} {onNavigatePricing} />
+  <CostBreakdownCard
+    {cardRows}
+    {local}
+    {sortedModels}
+    {budgetStatus}
+    {subscriptionPlans}
+    {range}
+    rangeStartMs={snapshot.range_start_ms}
+    rangeEndMs={snapshot.range_end_ms}
+    dailyCount={chartValues.length}
+    {onNavigatePricing}
+    {onNavigateBudgetSettings}
+  />
+
+{:else if cardId === 'budget'}
+  <BudgetCard {cardRows} {budgetStatus} {onNavigateBudgetSettings} />
+
+{:else if cardId === 'subscription_roi'}
+  <SubscriptionRoiCard
+    {local}
+    tools={activeTools}
+    plans={subscriptionPlans}
+    {range}
+    rangeStartMs={snapshot.range_start_ms}
+    rangeEndMs={snapshot.range_end_ms}
+    dailyCount={chartValues.length}
+    {onNavigatePricing}
+  />
 
 {:else if cardId === 'efficiency'}
   <EfficiencyCard

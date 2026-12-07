@@ -100,6 +100,18 @@ describe('dashboardView quota utilities', () => {
     expect(resolveSessionActivityState(session,[{tool_id:'codex',session_id:'same',display_name:'Demo',model_id:null,state:'generating',observed_at_ms:now-120_000}],now)).toBe('generating');
     expect(resolveSessionActivityState(session,[],now)).toBeNull();
   });
+
+  it('merges estimated_cache_savings_microusd across local and remote without fabricating zero', () => {
+    const emptySavings = devices();
+    expect(resolveScopedTotals(emptySavings, 'all')?.estimated_cache_savings_microusd).toBeNull();
+
+    emptySavings.local.estimated_cache_savings_microusd = 1_200_000;
+    expect(resolveScopedTotals(emptySavings, 'all')?.estimated_cache_savings_microusd).toBe(1_200_000);
+
+    emptySavings.remote.estimated_cache_savings_microusd = 800_000;
+    expect(resolveScopedTotals(emptySavings, 'all')?.estimated_cache_savings_microusd).toBe(2_000_000);
+    expect(resolveScopedTotals(emptySavings, 'local')?.estimated_cache_savings_microusd).toBe(1_200_000);
+  });
 });
 
 function totals(patch: Partial<UsageTotals>): UsageTotals {

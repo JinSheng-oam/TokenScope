@@ -5,6 +5,7 @@
   import { relativeTime } from "./format";
   import { icons } from "./icons";
   import { liveMinute } from "./liveClock";
+  import { maskDeviceId, maskDeviceName, privacyMode, togglePrivacyMode } from "./privacyMode";
   import type { DashboardSnapshot, DashboardRange } from "./types";
 
   export let activeTabLabel: string;
@@ -143,7 +144,7 @@
               onclick={() => chooseDevice('local')}
             >
               <div class="scope-opt-main">
-                <span class="scope-opt-title">本机 · {snapshot?.identity?.display_name ?? 'This device'}</span>
+                <span class="scope-opt-title">本机 · {$privacyMode ? maskDeviceName(snapshot?.identity?.display_name ?? 'This device', snapshot?.identity?.device_id, true) : (snapshot?.identity?.display_name ?? 'This device')}</span>
               </div>
               <span class="scope-opt-badge tabular">
                 {formatCompactTokens(snapshot?.local.total_tokens ?? 0)}
@@ -163,8 +164,8 @@
                   onclick={() => chooseDevice(rDev.device_id)}
                 >
                   <div class="scope-opt-main">
-                    <span class="scope-opt-title">{rDev.display_name}</span>
-                    <span class="scope-opt-sub">ID: …{rDev.device_id.slice(-8)}</span>
+                    <span class="scope-opt-title">{$privacyMode ? maskDeviceName(rDev.display_name, rDev.device_id, false) : rDev.display_name}</span>
+                    <span class="scope-opt-sub">ID: {$privacyMode ? maskDeviceId(rDev.device_id) : `…${rDev.device_id.slice(-8)}`}</span>
                   </div>
                   <span class="scope-opt-badge tabular">{formatCompactTokens(rTokens)}</span>
                 </button>
@@ -222,6 +223,18 @@
           {/if}
         </div>
       </div>
+
+      <button
+        type="button"
+        class="icon-btn privacy-toggle-btn"
+        class:active={$privacyMode}
+        aria-label={$privacyMode ? '关闭隐私脱敏模式' : '开启隐私脱敏模式'}
+        aria-pressed={$privacyMode}
+        title={$privacyMode ? '隐私脱敏已开启：隐藏项目、设备与会话名称（点击关闭）' : '开启隐私脱敏模式：截图或演示时隐藏敏感项目、设备与会话名称'}
+        onclick={() => togglePrivacyMode()}
+      >
+        {@html $privacyMode ? icons.eyeOff : icons.eye}
+      </button>
 
       {#if activeTabLabel === '使用总览'}
         <button

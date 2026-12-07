@@ -52,6 +52,8 @@ export function resolveScopedTotals(
   if (deviceScope === 'all') {
     const hasLocalCost = local.estimated_cost_microusd !== null;
     const hasRemoteCost = remote.estimated_cost_microusd !== null;
+    const hasLocalSavings = local.estimated_cache_savings_microusd != null;
+    const hasRemoteSavings = remote.estimated_cache_savings_microusd != null;
     return {
       total_tokens: local.total_tokens + remote.total_tokens,
       input_tokens: local.input_tokens + remote.input_tokens,
@@ -65,6 +67,10 @@ export function resolveScopedTotals(
       estimated_cost_microusd:
         hasLocalCost || hasRemoteCost
           ? (local.estimated_cost_microusd ?? 0) + (remote.estimated_cost_microusd ?? 0)
+          : null,
+      estimated_cache_savings_microusd:
+        hasLocalSavings || hasRemoteSavings
+          ? (local.estimated_cache_savings_microusd ?? 0) + (remote.estimated_cache_savings_microusd ?? 0)
           : null,
       priced_records: local.priced_records + remote.priced_records,
       unpriced_records: local.unpriced_records + remote.unpriced_records,
@@ -89,6 +95,7 @@ export function resolveScopedTotals(
       reasoning_known_records: 0,
       record_count: 0,
       estimated_cost_microusd: null,
+      estimated_cache_savings_microusd: null,
       priced_records: 0,
       unpriced_records: 0,
       exact_records: 0,

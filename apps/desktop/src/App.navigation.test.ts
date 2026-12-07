@@ -1,6 +1,6 @@
 // @vitest-environment happy-dom
-import { describe, expect, it, vi } from 'vitest';
-import { fireEvent, render, waitFor } from '@testing-library/svelte';
+import { afterEach, describe, expect, it, vi } from 'vitest';
+import { fireEvent, render, waitFor, within } from '@testing-library/svelte';
 
 const pendingPage = vi.hoisted(() => {
   let resolve!: () => void;
@@ -26,6 +26,10 @@ vi.mock('./lib/McpConfigPage.svelte', () => { throw new Error('页面资源不�
 import App from './App.svelte';
 
 describe('lazy page navigation', () => {
+  afterEach(() => {
+    localStorage.clear();
+  });
+
   it('shows the requested page while loading and allows recovery from a failed import', async () => {
     const { container, getByRole, queryByRole, queryByText } = render(App);
     await fireEvent.click(getByRole('button', { name: '系统设置' }));
@@ -51,5 +55,23 @@ describe('lazy page navigation', () => {
     await waitFor(() => expect(getByRole('button', { name: '重试打开' })).toBeTruthy());
     await fireEvent.click(getByRole('button', { name: '使用总览' }));
     expect(queryByText(/页面加载失败/)).toBeNull();
+  });
+
+  it('renders grouped sidebar navigation and hides Agent toolbox when disabled', async () => {
+    const view = render(App);
+    const nav = view.getByRole('navigation', { name: '主导航' });
+    expect(within(nav).getByRole('group', { name: '用量与配额监控' })).toBeTruthy();
+    expect(within(nav).getByRole('group', { name: 'Agent 配置工具箱' })).toBeTruthy();
+    expect(within(nav).getByRole('button', { name: '模型定价' })).toBeTruthy();
+    expect(within(nav).getByRole('button', { name: '系统设置' })).toBeTruthy();
+    view.unmount();
+
+    localStorage.setItem('tokenscope.showAgentToolbox', 'false');
+    const hiddenView = render(App);
+    const hiddenNav = hiddenView.getByRole('navigation', { name: '主导航' });
+    expect(within(hiddenNav).getByRole('group', { name: '用量与配额监控' })).toBeTruthy();
+    expect(within(hiddenNav).queryByRole('group', { name: 'Agent 配置工具箱' })).toBeNull();
+    expect(within(hiddenNav).queryByRole('button', { name: '技能库' })).toBeNull();
+    expect(within(hiddenNav).getByRole('button', { name: '系统设置' })).toBeTruthy();
   });
 });

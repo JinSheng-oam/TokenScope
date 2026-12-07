@@ -129,4 +129,84 @@ describe('overview card rows', () => {
     await fireEvent.click(within(trend).getByText('悬浮数据'));
     expect((within(trend).getByRole('checkbox', { name: '缓存读取' }) as HTMLInputElement).checked).toBe(true);
   });
+
+  it('shows truthful cache savings and export menu in overview header', async () => {
+    saveDashboardLayout(DEFAULT_DASHBOARD_CARDS.map((card) => ({ ...card, visible: card.id === 'metrics' })));
+    const snapshot = {
+      daily: [],
+      session_usage: { sessions: [] },
+      by_tool: [],
+      source_health: [],
+    } as unknown as DashboardSnapshot;
+
+    const { getByRole, getByText, rerender } = render(OverviewPage, {
+      props: {
+        snapshot,
+        local: {
+          total_tokens: 1000,
+          input_tokens: 200,
+          cache_read_tokens: 500,
+          cache_write_tokens: 0,
+          output_tokens: 300,
+          unclassified_tokens: 0,
+          reasoning_tokens: 0,
+          reasoning_known_records: 0,
+          record_count: 1,
+          estimated_cost_microusd: 1_000_000,
+          estimated_cache_savings_microusd: null,
+          priced_records: 1,
+          unpriced_records: 0,
+          exact_records: 1,
+          aggregate_records: 0,
+          estimated_records: 0,
+          unknown_precision_records: 0,
+        },
+        exactRatio: '100.0',
+        cacheHitRate: '71.4',
+        inputShareRate: '20.0',
+        outputShareRate: '30.0',
+        cacheShareRate: '50.0',
+        reasoningShareRate: '0.0',
+        cacheTokens: 500,
+        trendViewMode: 'curve',
+        hoveredCurveIndex: null,
+        hoveredHeatmapCell: null,
+        chartValues: [],
+        chartMax: 1,
+        chartPoints: [],
+        hoveredCurvePoint: null,
+        heatmapCalendar: buildHeatmapCalendar([], '2026-12-07'),
+        topToolTotal: 1,
+        onSwitchTrendView: vi.fn(),
+        onNavigateTools: vi.fn(),
+        onNavigateSessions: vi.fn(),
+      },
+    });
+
+    expect(getByRole('button', { name: '导出' })).toBeTruthy();
+    expect(getByText('缓存省 暂无费率')).toBeTruthy();
+
+    await rerender({
+      local: {
+        total_tokens: 1000,
+        input_tokens: 200,
+        cache_read_tokens: 500,
+        cache_write_tokens: 0,
+        output_tokens: 300,
+        unclassified_tokens: 0,
+        reasoning_tokens: 0,
+        reasoning_known_records: 0,
+        record_count: 1,
+        estimated_cost_microusd: 1_000_000,
+        estimated_cache_savings_microusd: 1_250_000,
+        priced_records: 1,
+        unpriced_records: 0,
+        exact_records: 1,
+        aggregate_records: 0,
+        estimated_records: 0,
+        unknown_precision_records: 0,
+      },
+    });
+    expect(getByText('$1.25')).toBeTruthy();
+  });
 });

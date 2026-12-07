@@ -2,6 +2,7 @@
   import OperationToast from './OperationToast.svelte';
   import { onDestroy, onMount } from 'svelte';
   import ProjectAbout from './ProjectAbout.svelte';
+  import { pendingProjectUpdate } from './projectUpdateState';
   import CustomSelect from './CustomSelect.svelte';
   import { BOOTSTRAP_STAGE } from '../lib/status';
   import { formatNumber } from '../lib/format';
@@ -34,6 +35,7 @@
   let diagnosticsError = '';
   let diagnosticsCopied = false;
   let diagnosticsCopyTimer: ReturnType<typeof setTimeout> | undefined;
+  let projectAbout: HTMLDivElement;
 
   onMount(() => { void onRefreshAutostart(); });
 
@@ -113,6 +115,9 @@
 <div class="settings-page">
   <div class="page-header settings-header">
     <h1>系统设置</h1>
+    {#if $pendingProjectUpdate}
+      <button type="button" class="btn-secondary" onclick={() => projectAbout?.scrollIntoView({ block: 'start' })}>发现 v{$pendingProjectUpdate} · 查看更新</button>
+    {/if}
   </div>
 
   <div class="settings-preferences">
@@ -337,7 +342,7 @@
               <div class="empty-box">尚未运行诊断。升级后、发现统计异常或采集器停止时，建议先运行一次。</div>
             {/if}
           </section>
-  <ProjectAbout {runtimeAvailable} />
+  <div bind:this={projectAbout}><ProjectAbout {runtimeAvailable} /></div>
 </div>
 
 <style>

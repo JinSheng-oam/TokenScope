@@ -38,7 +38,7 @@
   import LoadingStatus from './lib/LoadingStatus.svelte';
   import AppDialogHost from './lib/AppDialogHost.svelte';
   import OperationToast from './lib/OperationToast.svelte';
-  import { projectUpdateNotice, startProjectUpdateChecks } from './lib/projectUpdateState';
+  import { pendingProjectUpdate, projectUpdateNotice, startProjectUpdateChecks } from './lib/projectUpdateState';
   import { confirmDialog } from './lib/dialogStore';
 
   type Tab = 'overview' | 'devices' | 'tools' | 'models' | 'pricing' | 'sessions' | 'projects' | 'quota' | 'settings' | 'customizations' | 'shared-instruction' | 'mcp';
@@ -646,8 +646,8 @@
           class="nav-button"
           class:active={displayedTab === item.id}
           aria-current={displayedTab === item.id ? 'page' : undefined}
-          aria-label={item.label}
-          title={item.label}
+          aria-label={item.id === 'settings' && $pendingProjectUpdate ? `${item.label}，发现新版本 v${$pendingProjectUpdate}` : item.label}
+          title={item.id === 'settings' && $pendingProjectUpdate ? `发现新版本 v${$pendingProjectUpdate}` : item.label}
           onclick={() => handleSelectTab(item.id)}
         >
           <span class="nav-icon">{@html icons[item.iconKey]}</span>
@@ -656,6 +656,8 @@
             <span class="nav-badge alert" title={`${exhaustedQuotaCount} 个额度池已耗尽`}>{exhaustedQuotaCount}</span>
           {:else if item.id === 'quota' && warningQuotaCount > 0}
             <span class="nav-badge warn" title={`${warningQuotaCount} 个额度池即将用尽`}>{warningQuotaCount}</span>
+          {:else if item.id === 'settings' && $pendingProjectUpdate}
+            <span class="nav-badge" aria-hidden="true">新</span>
           {/if}
         </button>
       {/each}

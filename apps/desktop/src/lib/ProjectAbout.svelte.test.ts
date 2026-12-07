@@ -58,3 +58,14 @@ it('saves the automatic-check switch across page navigation', async () => {
   const reopened = render(ProjectAbout, { runtimeAvailable: true });
   expect(reopened.getByRole('switch', { name: '自动检测更新' }).getAttribute('aria-checked')).toBe('false');
 });
+
+it('lets the user dismiss a version reminder without hiding the available update', async () => {
+  vi.mocked(invoke).mockResolvedValue({ latest_version: '0.2.0', update_available: true, can_install: true });
+  const about = render(ProjectAbout, { runtimeAvailable: true });
+  await fireEvent.click(about.getByRole('button', { name: '检查更新' }));
+  const dismiss = await about.findByRole('button', { name: '忽略此版本提醒' });
+  await fireEvent.click(dismiss);
+  expect(about.queryByRole('button', { name: '忽略此版本提醒' })).toBeNull();
+  expect(about.getByRole('button', { name: '下载安装' })).toBeTruthy();
+  expect(about.getByText('发现新版本 v0.2.0')).toBeTruthy();
+});

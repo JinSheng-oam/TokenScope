@@ -7,7 +7,7 @@
   import { confirmDialog } from './dialogStore';
   import {
     autoCheckProjectUpdates, checkProjectUpdates, projectUpdateCheck as check,
-    projectUpdateInstallation as installation, setAutoCheckProjectUpdates, type InstallProgress,
+    pendingProjectUpdate, dismissProjectUpdate, projectUpdateInstallation as installation, setAutoCheckProjectUpdates, type InstallProgress,
   } from './projectUpdateState';
 
   export let runtimeAvailable: boolean;
@@ -108,12 +108,16 @@
         {:else if $check.result?.update_available}
           发现新版本 v{$check.result.latest_version}{#if !$check.result.can_install} · 请前往发布页更新{/if}
         {:else if $check.result}已是最新版本（GitHub 正式版 v{$check.result.latest_version}）
+        {:else if $pendingProjectUpdate}发现新版本 v{$pendingProjectUpdate} · 检查更新后可查看安装方式
         {/if}
       </span>
       {#if downloading}<progress aria-label="更新下载进度" max="100" value={percent}></progress>{/if}
     </div>
     <div class="release-actions">
       <a href={repository + '/releases'} target="_blank" rel="noopener noreferrer" onclick={(event) => openPage(event, true)}>查看发布页 ↗</a>
+      {#if $pendingProjectUpdate}
+        <button type="button" class="btn-secondary" onclick={dismissProjectUpdate}>忽略此版本提醒</button>
+      {/if}
       {#if $check.result?.can_install}
         <button type="button" class="btn-primary" disabled={busy || !runtimeAvailable} onclick={installUpdate}>
           {$installation.error ? '重试更新' : '下载安装'}

@@ -4,8 +4,10 @@ mod agent;
 mod agent_control;
 mod agent_customizations;
 mod ai_assistant;
+mod budgets;
 mod dashboard;
 mod diagnostics;
+mod export;
 mod hub;
 mod instruction_sync;
 mod lifecycle;
@@ -18,6 +20,8 @@ mod session_history;
 mod settings;
 mod skill_sources;
 mod state;
+mod subscriptions;
+mod tray;
 mod webdav;
 
 use agent::{start_agent_inner, stop_agent_inner};
@@ -39,6 +43,7 @@ pub fn run() {
             MacosLauncher::LaunchAgent,
             Some(vec!["--background"]),
         ))
+        .plugin(tauri_plugin_notification::init())
         .setup(|app| {
             if app.config().plugins.0.contains_key("updater") {
                 app.handle()
@@ -47,6 +52,7 @@ pub fn run() {
             build_tray(app)?;
             spawn_dashboard_watch(app.handle().clone());
             instruction_sync::start_polling(app.handle().clone());
+            tray::start_monitor(app.handle().clone());
             // Login autostart runs the collector and tray only. No WebView is
             // created until the user chooses Open, keeping idle memory lower.
             let is_bg = env::args().any(|arg| arg == "--background");
@@ -146,6 +152,13 @@ pub fn run() {
             settings::get_autostart_enabled,
             settings::set_autostart_enabled,
             settings::set_theme_preference,
+            budgets::get_budget_alert_config,
+            budgets::save_budget_alert_config,
+            budgets::get_budget_status,
+            budgets::send_test_notification,
+            subscriptions::get_subscription_plans,
+            subscriptions::save_subscription_plans,
+            export::save_export_file,
             settings::rename_local_device,
             hub::pair_hub_device,
             hub::list_hub_devices,

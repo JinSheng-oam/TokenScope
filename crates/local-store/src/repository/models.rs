@@ -140,6 +140,8 @@ pub struct RemoteUsageTotals {
     pub estimated_records: u64,
     pub unknown_precision_records: u64,
     pub estimated_cost_microusd: Option<i64>,
+    #[serde(default)]
+    pub estimated_cache_savings_microusd: Option<i64>,
 }
 
 #[derive(Clone, Debug, Default, Serialize, Deserialize)]
@@ -359,12 +361,22 @@ pub struct UsageTotals {
     pub reasoning_known_records: u64,
     pub record_count: u64,
     pub estimated_cost_microusd: Option<i64>,
+    #[serde(default)]
+    pub estimated_cache_savings_microusd: Option<i64>,
     pub priced_records: u64,
     pub unpriced_records: u64,
     pub exact_records: u64,
     pub aggregate_records: u64,
     pub estimated_records: u64,
     pub unknown_precision_records: u64,
+}
+
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct BudgetUsageTotals {
+    pub tool_id: String,
+    pub spent_microusd: i64,
+    pub priced_records: u64,
+    pub unpriced_records: u64,
 }
 
 #[derive(Clone, Debug, Serialize, Deserialize)]

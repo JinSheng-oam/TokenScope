@@ -70,6 +70,7 @@ pub(super) fn read_remote_totals(
         estimated_records: n(11)?,
         unknown_precision_records: n(12)?,
         estimated_cost_microusd: row.get(offset + 13)?,
+        estimated_cache_savings_microusd: None,
     })
 }
 impl LocalStore {

@@ -46,6 +46,53 @@ impl<'a> PriceBookCache<'a> {
         self.active_version.is_some() || !self.preferences.manual_entries.is_empty()
     }
 
+    /// Return the effective input minus cache-read rate for display-only
+    /// cache savings. Manual entries follow the same matching and fallback
+    /// rules as record pricing.
+    pub(in crate::repository) fn cache_read_savings_delta(
+        &mut self,
+        tool_id: &str,
+        model_id: &str,
+    ) -> Result<Option<i64>> {
+        let candidates = model_candidates(tool_id, model_id, self.preferences.keyword_matching);
+        let mut exact_manual = self
+            .preferences
+            .manual_entries
+            .iter()
+            .filter(|entry| entry.model_id == model_id);
+        let unique_exact = exact_manual
+            .next()
+            .filter(|_| exact_manual.next().is_none());
+        let manual = candidates
+            .iter()
+            .find_map(|(provider, model)| {
+                self.preferences
+                    .manual_entries
+                    .iter()
+                    .find(|entry| entry.provider_id == *provider && entry.model_id == *model)
+            })
+            .or(unique_exact);
+        if let Some(rate) = manual {
+            return Ok(valid_savings_delta(
+                rate.input_rate_nanos,
+                rate.cache_read_rate_nanos,
+            ));
+        }
+        let Some(version) = self.active_version.clone() else {
+            return Ok(None);
+        };
+        for (provider, model) in candidates {
+            if let Some(rate) = self.rate_for(&version, provider, model)? {
+                if let Some(delta) =
+                    valid_savings_delta(rate.input_rate_nanos, rate.cache_read_rate_nanos)
+                {
+                    return Ok(Some(delta));
+                }
+            }
+        }
+        Ok(None)
+    }
+
     fn rate_for(
         &mut self,
         version: &str,
@@ -194,6 +241,17 @@ impl<'a> PriceBookCache<'a> {
         Ok(None)
     }
 }
+
+fn valid_savings_delta(input: Option<i64>, cache: Option<i64>) -> Option<i64> {
+    let (Some(input), Some(cache)) = (input, cache) else {
+        return None;
+    };
+    if input < cache {
+        return None;
+    }
+    input.checked_sub(cache)
+}
+
 fn estimate_cost(record: &CanonicalRecord, entry: &ModelPriceEntry) -> Option<i64> {
     if record.scope != UsageScope::DeviceLocal || record.precision == Precision::Unknown {
         return None;
@@ -337,5 +395,19 @@ fn provider_for_tool(tool_id: &str) -> Option<&'static str> {
         "antigravity" => Some("google"),
         "deepseek-harness" => Some("deepseek"),
         _ => None,
+    }
+}
+
+#[cfg(test)]
+mod cache_savings_tests {
+    use super::valid_savings_delta;
+
+    #[test]
+    fn savings_require_both_rates_and_allow_equal_rates() {
+        assert_eq!(valid_savings_delta(Some(1_000), None), None);
+        assert_eq!(valid_savings_delta(None, Some(500)), None);
+        assert_eq!(valid_savings_delta(Some(500), Some(500)), Some(0));
+        assert_eq!(valid_savings_delta(Some(1_000), Some(250)), Some(750));
+        assert_eq!(valid_savings_delta(Some(250), Some(1_000)), None);
     }
 }

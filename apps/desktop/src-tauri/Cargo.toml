@@ -16,6 +16,7 @@ tauri-build = { version = "2.0.0", features = [] }
 tauri = { version = "2.0.0", features = ["tray-icon"] }
 tauri-plugin-autostart = "2.0.0"
 tauri-plugin-updater = "2.14.1"
+tauri-plugin-notification = "2"
 tokenscope-local-ipc = { path = "../../../crates/local-ipc" }
 tokenscope-local-store = { path = "../../../crates/local-store" }
 tokenscope-core-domain = { path = "../../../crates/core-domain" }
@@ -30,8 +31,10 @@ yaml-rust2 = { version = "0.11", default-features = false }
 sha2 = "0.10"
 iana-time-zone = "0.1"
 chrono = { version = "0.4", default-features = false, features = ["std", "clock"] }
+chrono-tz = "0.10"
 zeroize = { version = "1.8", features = ["alloc"] }
 reqwest = { version = "0.12", default-features = false, features = ["json", "rustls-tls"] }
+tempfile = "3"
 
 semver = "1"
 open = "5"

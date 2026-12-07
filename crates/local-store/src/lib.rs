@@ -10,13 +10,13 @@ pub use error::{Result, StoreError};
 pub use repository::PricingPreferences;
 pub use repository::{
     read_dashboard_snapshot, read_session_analysis, AntigravityActivity,
-    AntigravityActivitySummary, AntigravityQuota, ApplyReport, CodexQuota, DailyUsage,
-    DashboardObservations, DashboardQuery, DashboardSnapshot, LocalIdentity, LocalStore,
-    ModelActivityBreakdown, ModelPriceCatalogState, ModelPriceEntry, ModelPriceInstallReport,
-    OutboxEntry, ProjectName, ReconcileReport, RemoteDailyUsage, RemoteDeviceUsage,
-    RemoteUsageBreakdown, RemoteUsageChange, RemoteUsageTotals, SessionAnalysisOptions,
-    SessionAnalysisPage, SessionFilterOption, SessionFilterOptions, SessionUsage, SessionUsagePage,
-    SourceCheckpoint, SourceHealth, SyncOutboxStatus, ToolUsageOverview, UsageBreakdown,
-    UsageOverview, UsageTotals,
+    AntigravityActivitySummary, AntigravityQuota, ApplyReport, BudgetUsageTotals, CodexQuota,
+    DailyUsage, DashboardObservations, DashboardQuery, DashboardSnapshot, LocalIdentity,
+    LocalStore, ModelActivityBreakdown, ModelPriceCatalogState, ModelPriceEntry,
+    ModelPriceInstallReport, OutboxEntry, ProjectName, ReconcileReport, RemoteDailyUsage,
+    RemoteDeviceUsage, RemoteUsageBreakdown, RemoteUsageChange, RemoteUsageTotals,
+    SessionAnalysisOptions, SessionAnalysisPage, SessionFilterOption, SessionFilterOptions,
+    SessionUsage, SessionUsagePage, SourceCheckpoint, SourceHealth, SyncOutboxStatus,
+    ToolUsageOverview, UsageBreakdown, UsageOverview, UsageTotals,
 };
 pub const MODULE_ID: &str = "local-store";

@@ -6,6 +6,13 @@ use tokenscope_core_domain::{
     UsageScope,
 };
 
+pub(super) fn usable_response_id(payload: &Value) -> Option<&str> {
+    payload
+        .get("response_id")
+        .and_then(Value::as_str)
+        .filter(|id| !id.is_empty() && id.len() <= 512)
+}
+
 pub(super) fn clean_title(raw: &str) -> Option<String> {
     let mut out = String::new();
     let mut depth = 0usize;

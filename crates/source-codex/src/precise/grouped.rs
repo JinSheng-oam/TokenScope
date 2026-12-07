@@ -1,5 +1,5 @@
 //! Reconcile all rollouts of a logical thread as one authoritative source.
-use super::{scanner::scan_precise_body, PreciseReport, VERSION};
+use super::{scanner::scan_precise_body, usage::usable_response_id, PreciseReport, VERSION};
 use crate::{is_zstd_rollout, mtime_ns, now_ms, rollout::MAX_DECOMPRESSED, CodexError, Result};
 use serde::Deserialize;
 use serde_json::{value::RawValue, Value};
@@ -155,7 +155,7 @@ pub(super) fn collect(
                 header = Some(v.clone());
             }
             if v.get("type").and_then(|x| x.as_str()) == Some("token_usage_record") {
-                if let Some(id) = v.pointer("/payload/response_id").and_then(|x| x.as_str()) {
+                if let Some(id) = v.get("payload").and_then(usable_response_id) {
                     let payload = v.get("payload").cloned().unwrap_or_default();
                     if let Some(old) = responses.insert(id.to_owned(), payload.clone()) {
                         if old != payload {

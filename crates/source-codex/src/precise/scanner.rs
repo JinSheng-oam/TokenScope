@@ -1,6 +1,9 @@
 use super::{
     model::{BodyReader, PreciseScan, V2Cursor},
-    usage::{clean_title, codex_project_metadata, legacy_difference, record, usage, RecordInput},
+    usage::{
+        clean_title, codex_project_metadata, legacy_difference, record, usable_response_id, usage,
+        RecordInput,
+    },
     MAX_BATCH, VERSION,
 };
 use crate::{
@@ -304,10 +307,9 @@ fn scan_precise_mode(
             response_seq = response_seq
                 .checked_add(1)
                 .ok_or(CodexError::Invalid("response overflow"))?;
-            let native = match p.get("response_id").and_then(Value::as_str) {
-                Some(id) if !id.is_empty() && id.len() <= 512 => format!("response:{id}"),
-                _ => format!("response-offset:{start}"),
-            };
+            let native = usable_response_id(p)
+                .map(|id| format!("response:{id}"))
+                .unwrap_or_else(|| format!("response-offset:{start}"));
             let response_model = explicit_response_model(p).or_else(|| model.clone());
             let r = record(
                 RecordInput {

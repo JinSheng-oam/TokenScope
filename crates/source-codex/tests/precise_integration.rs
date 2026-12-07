@@ -422,6 +422,67 @@ fn grouped_rollouts_keep_identity_on_archive_and_deduplicate_responses() {
     assert_eq!(db.usage_overview().unwrap().total_tokens, 300);
     assert_eq!(db.usage_overview().unwrap().record_count, 2);
 }
+
+#[test]
+fn grouped_empty_and_oversized_response_ids_do_not_drop_later_usage() {
+    let f = Fx::new();
+    let oversized = "x".repeat(513);
+    let first = response("", "2026-11-02T00:00:01Z", 98, 0, 0, 2);
+    f.append(&first);
+    f.response("", "2026-11-02T00:00:02Z", 198, 0, 0, 2);
+    f.response(&oversized, "2026-11-02T00:00:03Z", 298, 0, 0, 2);
+    f.response(&oversized, "2026-11-02T00:00:04Z", 398, 0, 0, 2);
+    let mut db = store();
+    collect_codex_precise_tolerant(&f.root, &mut db, "dev1").unwrap();
+    assert_eq!(db.usage_overview().unwrap().total_tokens, 1000);
+
+    let header = fs::read_to_string(&f.file)
+        .unwrap()
+        .lines()
+        .next()
+        .unwrap()
+        .to_owned();
+    fs::write(
+        f.file.with_file_name("rollout-z.jsonl"),
+        format!(
+            "{header}\n{first}{}",
+            response("new", "2026-11-02T00:00:05Z", 498, 0, 0, 2)
+        ),
+    )
+    .unwrap();
+    let report = collect_codex_precise_tolerant(&f.root, &mut db, "dev1").unwrap();
+    assert_eq!(report.unsupported, 0);
+    assert_eq!(db.usage_overview().unwrap().total_tokens, 1500);
+    assert_eq!(db.usage_overview().unwrap().record_count, 5);
+    collect_codex_precise_tolerant(&f.root, &mut db, "dev1").unwrap();
+    assert_eq!(db.usage_overview().unwrap().total_tokens, 1500);
+}
+
+#[test]
+fn grouped_conflicting_valid_response_id_retains_the_previous_snapshot() {
+    let f = Fx::new();
+    f.response("same", "2026-11-02T00:00:01Z", 98, 0, 0, 2);
+    let mut db = store();
+    collect_codex_precise_tolerant(&f.root, &mut db, "dev1").unwrap();
+    let header = fs::read_to_string(&f.file)
+        .unwrap()
+        .lines()
+        .next()
+        .unwrap()
+        .to_owned();
+    fs::write(
+        f.file.with_file_name("rollout-z.jsonl"),
+        format!(
+            "{header}\n{}",
+            response("same", "2026-11-02T00:00:02Z", 198, 0, 0, 2)
+        ),
+    )
+    .unwrap();
+    let report = collect_codex_precise_tolerant(&f.root, &mut db, "dev1").unwrap();
+    assert_eq!(report.unsupported, 1);
+    assert_eq!(db.usage_overview().unwrap().total_tokens, 100);
+    assert_eq!(db.usage_overview().unwrap().record_count, 1);
+}
 #[test]
 fn grouped_legacy_counters_share_the_previous_rollout_baseline() {
     let f = Fx::new();

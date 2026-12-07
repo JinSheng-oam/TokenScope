@@ -167,3 +167,33 @@ it.each([
     loader.dispose();
   }
 });
+
+it('discards a previous-day request even when its range key is unchanged', async () => {
+  vi.clearAllMocks();
+  localStorage.clear();
+  vi.mocked(startAgent).mockResolvedValue({ running: true, databaseReady: true } as AgentStatus);
+  vi.mocked(getAgentStatus).mockResolvedValue({ running: true, databaseReady: true } as AgentStatus);
+  let finishOld!: (snapshot: DashboardSnapshot) => void;
+  const old = new Promise<DashboardSnapshot>((resolve) => { finishOld = resolve; });
+  const fresh = { range: 'today', generated_at_ms: Date.now() } as DashboardSnapshot;
+  vi.mocked(getDashboardSnapshot).mockReturnValueOnce(old).mockResolvedValueOnce(fresh);
+  const snapshotChanged = vi.fn();
+  const loader = createDashboardLoader({
+    runtimeAvailable: () => true,
+    selection: () => ({ range: 'today', start: '', end: '' }),
+    agentChanged: vi.fn(), loadingChanged: vi.fn(), refreshingChanged: vi.fn(), errorChanged: vi.fn(),
+    snapshotCleared: vi.fn(), snapshotChanged, snapshotLoaded: vi.fn(),
+  });
+  try {
+    const previousDay = loader.load();
+    await vi.waitFor(() => expect(getDashboardSnapshot).toHaveBeenCalledTimes(1));
+    loader.resetForLocalDateChange();
+    expect(await loader.load()).toBe(true);
+    finishOld({ ...fresh, generated_at_ms: fresh.generated_at_ms - 1000 });
+    expect(await previousDay).toBe(false);
+    expect(snapshotChanged).toHaveBeenLastCalledWith(fresh);
+  } finally {
+    loader.dispose();
+    localStorage.clear();
+  }
+});

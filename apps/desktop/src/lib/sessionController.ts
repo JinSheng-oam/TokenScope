@@ -123,10 +123,11 @@ export function createSessionController(dependencies: SessionControllerDependenc
     );
   }
 
-  function resetForRangeChange() {
+  function resetForRangeChange(clearCachedPages = false) {
     requestSequence += 1;
     pendingKey = undefined;
     loadedKey = undefined;
+    if (clearCachedPages) pages.clear();
     clearDebounce();
     update({ offset: 0, loading: false });
   }

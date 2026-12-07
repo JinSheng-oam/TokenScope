@@ -47,6 +47,13 @@ export function createDashboardLoader(options: DashboardLoaderOptions) {
     options.snapshotCleared();
   }
 
+  function resetForLocalDateChange() {
+    dashboardRequests.invalidate();
+    pending = undefined;
+    clearSnapshot();
+    options.refreshingChanged(false);
+  }
+
   function fetchSnapshot(selectedRange: DashboardRange, start: string, end: string) {
     return getDashboardSnapshot(
       selectedRange,
@@ -148,5 +155,5 @@ export function createDashboardLoader(options: DashboardLoaderOptions) {
     refreshTimer = undefined;
   }
 
-  return { load: loadDashboard, setRefreshInterval: applyRefreshInterval, acceptSnapshot, dispose };
+  return { load: loadDashboard, setRefreshInterval: applyRefreshInterval, resetForLocalDateChange, acceptSnapshot, dispose };
 }

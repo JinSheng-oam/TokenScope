@@ -121,7 +121,7 @@
   let remoteSelectedDevice = 'all';
   let deviceScope: DeviceScope = (typeof localStorage !== 'undefined' && localStorage.getItem('tokenscope.deviceScope')) || 'all';
 
-  const { load: loadDashboard, setRefreshInterval: applyRefreshInterval, acceptSnapshot, dispose: disposeDashboard } = createDashboardLoader({
+  const { load: loadDashboard, setRefreshInterval: applyRefreshInterval, resetForLocalDateChange: resetDashboardForLocalDateChange, acceptSnapshot, dispose: disposeDashboard } = createDashboardLoader({
     runtimeAvailable: () => runtimeAvailable,
     selection: () => ({ range, start: customStart, end: customEnd }),
     agentChanged: (value) => { agent = value; },
@@ -504,6 +504,22 @@
     const cleanSettingsListener = settingsController.mount();
     const finishExchangeRateRefresh = runtimeAvailable ? startOnlineExchangeRateRefresh() : undefined;
     const stopProjectUpdateChecks = runtimeAvailable ? startProjectUpdateChecks() : undefined;
+    let localDayTimer: number | undefined;
+    const syncLocalDay = () => {
+      const now = new Date();
+      const nextDay = toIsoDate(now);
+      const changed = Boolean(todayIso && todayIso !== nextDay);
+      todayIso = nextDay;
+      if (changed && (range === 'today' || range === '7d' || range === '30d')) {
+        sessionController.resetForRangeChange(true);
+        resetDashboardForLocalDateChange();
+        if (runtimeAvailable) void loadDashboard();
+      }
+      if (localDayTimer !== undefined) window.clearTimeout(localDayTimer);
+      const midnight = new Date(now.getFullYear(), now.getMonth(), now.getDate() + 1);
+      localDayTimer = window.setTimeout(syncLocalDay, Math.max(1000, midnight.getTime() - now.getTime() + 50));
+    };
+    syncLocalDay();
     const syncVisibilityTimers = () => {
       const visible = document.visibilityState === 'visible';
       document.documentElement.toggleAttribute('data-page-hidden', !visible);
@@ -530,17 +546,18 @@
     const handleVisibilityChange = () => {
       const isVisible = syncVisibilityTimers();
       if (!wasVisible && isVisible) {
+        syncLocalDay();
         if (activeTab === 'overview' || activeTab === 'sessions') void pollSessionActivity();
         if (activeTab === 'quota') pollVisibleCodexQuota();
       }
       wasVisible = isVisible;
     };
     document.addEventListener('visibilitychange', handleVisibilityChange);
+    window.addEventListener('focus', syncLocalDay);
     const unsubscribeRefreshInterval = settingsState.subscribe((current) => {
       applyRefreshInterval(current.refreshIntervalMs);
     });
 
-    todayIso = toIsoDate(new Date());
     if (!customEnd) customEnd = todayIso;
     if (!customStart) customStart = toIsoDate(new Date(Date.now() - 6 * 86_400_000));
 
@@ -579,6 +596,8 @@
     return () => {
       disposed = true;
       document.removeEventListener('visibilitychange', handleVisibilityChange);
+      window.removeEventListener('focus', syncLocalDay);
+      if (localDayTimer !== undefined) window.clearTimeout(localDayTimer);
       document.documentElement.removeAttribute('data-page-hidden');
       disposeDashboard();
       heatmapRequest += 1;

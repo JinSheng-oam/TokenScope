@@ -80,15 +80,21 @@ pub(crate) struct BudgetNotificationState {
 }
 
 impl BudgetNotificationState {
-    fn observe(&mut self, percent_used: f64) -> Option<&'static str> {
+    fn due(&self, percent_used: f64) -> Option<&'static str> {
         if percent_used >= 100.0 && !self.exceeded_sent {
-            self.exceeded_sent = true;
             Some("exceeded")
         } else if (80.0..100.0).contains(&percent_used) && !self.warning_sent {
-            self.warning_sent = true;
             Some("warning")
         } else {
             None
+        }
+    }
+
+    fn mark_sent(&mut self, notice: &str) {
+        match notice {
+            "warning" => self.warning_sent = true,
+            "exceeded" => self.exceeded_sent = true,
+            _ => {}
         }
     }
 }
@@ -210,11 +216,7 @@ pub(crate) fn save_budget_alert_config(
     validate_config(&config)?;
     write_local_json(&app, CONFIG_FILE, &config)?;
     let handle = app.clone();
-    let rules = config.rules.clone();
     tauri::async_runtime::spawn_blocking(move || {
-        for rule in rules.iter().filter(|rule| rule.enabled) {
-            let _ = compute_budget_status_for_rule(&handle, rule);
-        }
         crate::tray::refresh_now(&handle);
     });
     Ok(config)
@@ -244,6 +246,20 @@ fn local_midnight(date: chrono::NaiveDate, zone: Tz) -> Result<i64, String> {
     Err("无法解析本地日期边界".into())
 }
 
+fn resolve_timezone(
+    identity_zone: Option<&str>,
+    detected_zone: Result<String, String>,
+) -> Result<(String, Tz), String> {
+    if let Some(name) = identity_zone {
+        if let Ok(zone) = Tz::from_str(name) {
+            return Ok((name.to_owned(), zone));
+        }
+    }
+    let name = detected_zone.map_err(|error| format!("无法检测本机 IANA 时区：{error}"))?;
+    let zone = Tz::from_str(&name).map_err(|error| format!("本机 IANA 时区无效：{error}"))?;
+    Ok((name, zone))
+}
+
 fn period_start(period: BudgetPeriod, today: chrono::NaiveDate) -> (chrono::NaiveDate, String) {
     match period {
         BudgetPeriod::Daily => (today, today.format("%Y-%m-%d").to_string()),
@@ -270,12 +286,10 @@ pub(crate) fn compute_budget_status_for_rule(
         .as_ref()
         .map(|value| value.device_id.clone())
         .unwrap_or_default();
-    let identity_zone = identity.map(|id| id.time_zone);
-    let time_zone = identity_zone
-        .filter(|value| Tz::from_str(value).is_ok())
-        .or_else(|| iana_time_zone::get_timezone().ok())
-        .unwrap_or_else(|| "UTC".into());
-    let zone = Tz::from_str(&time_zone).map_err(|error| format!("本机时区无效：{error}"))?;
+    let (_, zone) = resolve_timezone(
+        identity.as_ref().map(|id| id.time_zone.as_str()),
+        iana_time_zone::get_timezone().map_err(|error| error.to_string()),
+    )?;
     let generated = Utc::now();
     let generated_at_ms = generated.timestamp_millis();
     let today = generated.with_timezone(&zone).date_naive();
@@ -335,16 +349,14 @@ pub(crate) async fn get_budget_status(app: AppHandle) -> Result<BudgetStatusSnap
         let config: BudgetAlertConfig = read_local_json(&app, CONFIG_FILE)?;
         validate_config(&config)?;
         let database = crate::paths::database_path(&app)?;
-        let identity_zone = LocalStore::open_readonly(&database)
+        let identity = LocalStore::open_readonly(&database)
             .map_err(|error| error.to_string())?
             .identity()
-            .map_err(|error| error.to_string())?
-            .map(|id| id.time_zone);
-        let time_zone = identity_zone
-            .filter(|value| Tz::from_str(value).is_ok())
-            .or_else(|| iana_time_zone::get_timezone().ok())
-            .unwrap_or_else(|| "UTC".into());
-        Tz::from_str(&time_zone).map_err(|error| format!("本机时区无效：{error}"))?;
+            .map_err(|error| error.to_string())?;
+        let (time_zone, _) = resolve_timezone(
+            identity.as_ref().map(|id| id.time_zone.as_str()),
+            iana_time_zone::get_timezone().map_err(|error| error.to_string()),
+        )?;
         let generated_at_ms = SystemTime::now()
             .duration_since(UNIX_EPOCH)
             .map_err(|error| error.to_string())?
@@ -379,71 +391,89 @@ pub(crate) fn send_notification(app: &AppHandle, title: &str, body: &str) -> Res
         .map_err(|error| format!("发送系统通知失败：{error}"))
 }
 
+fn apply_budget_observations(
+    state: &mut BudgetAlertState,
+    statuses: &[BudgetRuleStatus],
+    mut send: impl FnMut(&str, &str) -> Result<(), String>,
+) -> Vec<String> {
+    let mut failures = Vec::new();
+    for status in statuses.iter().filter(|status| status.enabled) {
+        let index = state
+            .notifications
+            .iter()
+            .position(|row| row.rule_id == status.rule_id && row.period_key == status.period_key);
+        let index = index.unwrap_or_else(|| {
+            state.notifications.push(BudgetNotificationState {
+                rule_id: status.rule_id.clone(),
+                period_key: status.period_key.clone(),
+                warning_sent: false,
+                exceeded_sent: false,
+            });
+            state.notifications.len() - 1
+        });
+        let Some(notice) = state.notifications[index].due(status.percent_used) else {
+            continue;
+        };
+        let title = if notice == "exceeded" {
+            "TokenScope 预算已超支"
+        } else {
+            "TokenScope 预算预警"
+        };
+        let body = format!("{} 已使用 {:.0}%", status.label, status.percent_used);
+        match send(title, &body) {
+            Ok(()) => state.notifications[index].mark_sent(notice),
+            Err(error) => failures.push(format!("{} 通知发送失败：{error}", status.rule_id)),
+        }
+    }
+    // Drop old periods only after their rule was queried successfully; disabled
+    // rules and temporary database failures keep their watermarks intact.
+    state.notifications.retain(|row| {
+        !statuses.iter().any(|status| {
+            status.enabled && status.rule_id == row.rule_id && status.period_key != row.period_key
+        })
+    });
+    failures
+}
+
 pub(crate) fn evaluate_budget_alerts(app: &AppHandle) {
-    let Ok(config) = get_budget_alert_config(app.clone()) else {
-        return;
+    let config = match get_budget_alert_config(app.clone()) {
+        Ok(config) => config,
+        Err(error) => {
+            eprintln!("TokenScope budget config evaluation warning: {error}");
+            return;
+        }
     };
     if !config.budget_alerts_enabled {
         return;
     }
-    let Ok(mut state) = read_budget_alert_state(app) else {
-        return;
-    };
-    let mut current_periods = std::collections::HashMap::new();
-    let mut pending = Vec::new();
+    let mut statuses = Vec::new();
     for rule in config.rules.iter().filter(|rule| rule.enabled) {
-        let Ok(status) = compute_budget_status_for_rule(app, rule) else {
-            continue;
-        };
-        current_periods.insert(rule.id.clone(), status.period_key.clone());
-        let Some(existing) = state
-            .notifications
-            .iter_mut()
-            .find(|row| row.rule_id == rule.id && row.period_key == status.period_key)
-        else {
-            let mut first = BudgetNotificationState {
-                rule_id: rule.id.clone(),
-                period_key: status.period_key.clone(),
-                warning_sent: false,
-                exceeded_sent: false,
-            };
-            let notice = first.observe(status.percent_used);
-            state.notifications.push(first);
-            if let Some(notice) = notice {
-                let title = if notice == "exceeded" {
-                    "TokenScope 预算已超支"
-                } else {
-                    "TokenScope 预算预警"
-                };
-                pending.push((
-                    title,
-                    format!("{} 已使用 {:.0}%", rule.label, status.percent_used),
-                ));
-            }
-            continue;
-        };
-        if let Some(notice) = existing.observe(status.percent_used) {
-            let title = if notice == "exceeded" {
-                "TokenScope 预算已超支"
-            } else {
-                "TokenScope 预算预警"
-            };
-            pending.push((
-                title,
-                format!("{} 已使用 {:.0}%", rule.label, status.percent_used),
-            ));
+        match compute_budget_status_for_rule(app, rule) {
+            Ok(status) => statuses.push(status),
+            Err(error) => eprintln!(
+                "TokenScope budget status evaluation warning for {}: {error}",
+                rule.id
+            ),
         }
     }
-    state.notifications.retain(|row| {
-        current_periods
-            .get(&row.rule_id)
-            .is_some_and(|period| period == &row.period_key)
+    let mut state = match read_budget_alert_state(app) {
+        Ok(state) => state,
+        Err(error) => {
+            eprintln!("TokenScope budget alert state read warning: {error}");
+            return;
+        }
+    };
+    let failures = apply_budget_observations(&mut state, &statuses, |title, body| {
+        send_notification(app, title, body)
     });
-    if write_budget_alert_state(app, &state).is_err() {
-        return;
+    state
+        .notifications
+        .retain(|row| config.rules.iter().any(|rule| rule.id == row.rule_id));
+    for failure in failures {
+        eprintln!("TokenScope {failure}");
     }
-    for (title, body) in pending {
-        let _ = send_notification(app, title, &body);
+    if let Err(error) = write_budget_alert_state(app, &state) {
+        eprintln!("TokenScope budget alert state write warning: {error}");
     }
 }
 
@@ -505,11 +535,90 @@ mod tests {
             warning_sent: false,
             exceeded_sent: false,
         };
-        assert_eq!(state.observe(79.99), None);
-        assert_eq!(state.observe(80.0), Some("warning"));
-        assert_eq!(state.observe(95.0), None);
-        assert_eq!(state.observe(100.0), Some("exceeded"));
-        assert_eq!(state.observe(120.0), None);
+        assert_eq!(state.due(79.99), None);
+        assert_eq!(state.due(80.0), Some("warning"));
+        state.mark_sent("warning");
+        assert_eq!(state.due(95.0), None);
+        assert_eq!(state.due(100.0), Some("exceeded"));
+        state.mark_sent("exceeded");
+        assert_eq!(state.due(120.0), None);
+    }
+
+    fn status(percent_used: f64, enabled: bool, period_key: &str) -> BudgetRuleStatus {
+        BudgetRuleStatus {
+            rule_id: "monthly".into(),
+            label: "Monthly".into(),
+            tool_id: None,
+            period: BudgetPeriod::Monthly,
+            period_key: period_key.into(),
+            limit_microusd: 100,
+            spent_microusd: percent_used as i64,
+            priced_records: 1,
+            unpriced_records: 0,
+            percent_used,
+            alert_level: if percent_used >= 100.0 {
+                "exceeded"
+            } else {
+                "warning"
+            }
+            .into(),
+            enabled,
+        }
+    }
+
+    #[test]
+    fn failed_budget_notification_remains_retryable_without_duplicate_success() {
+        let mut state = BudgetAlertState::default();
+        let current = status(85.0, true, "2026-12");
+        let failures =
+            apply_budget_observations(&mut state, std::slice::from_ref(&current), |_, _| {
+                Err("OS unavailable".into())
+            });
+        assert_eq!(failures.len(), 1);
+        assert!(!state.notifications[0].warning_sent);
+
+        let mut sent = 0;
+        assert!(
+            apply_budget_observations(&mut state, std::slice::from_ref(&current), |_, _| {
+                sent += 1;
+                Ok(())
+            })
+            .is_empty()
+        );
+        assert_eq!(sent, 1);
+        assert!(state.notifications[0].warning_sent);
+        apply_budget_observations(&mut state, &[current], |_, _| {
+            sent += 1;
+            Ok(())
+        });
+        assert_eq!(sent, 1);
+    }
+
+    #[test]
+    fn disabled_rules_and_failed_queries_keep_budget_notification_watermarks() {
+        let mut state = BudgetAlertState {
+            notifications: vec![BudgetNotificationState {
+                rule_id: "monthly".into(),
+                period_key: "2026-12".into(),
+                warning_sent: true,
+                exceeded_sent: false,
+            }],
+            quotas: Vec::new(),
+        };
+        apply_budget_observations(&mut state, &[], |_, _| {
+            panic!("no status should not notify")
+        });
+        assert!(state.notifications[0].warning_sent);
+        let disabled = status(90.0, false, "2026-12");
+        apply_budget_observations(&mut state, &[disabled], |_, _| {
+            panic!("disabled rule should not notify")
+        });
+        assert!(state.notifications[0].warning_sent);
+        let reenabled = status(90.0, true, "2026-12");
+        apply_budget_observations(&mut state, &[reenabled], |_, _| {
+            panic!("sent watermark should suppress repeat")
+        });
+        assert!(state.notifications[0].warning_sent);
     }
 
     #[test]
@@ -519,5 +628,37 @@ mod tests {
         assert_eq!(period_start(BudgetPeriod::Weekly, date).1, "2026-W50");
         assert_eq!(period_start(BudgetPeriod::Monthly, date).1, "2026-12");
         assert_eq!(period_start(BudgetPeriod::Weekly, date).0, date);
+        let year_boundary = chrono::NaiveDate::from_ymd_opt(2021, 1, 1).unwrap();
+        assert_eq!(
+            period_start(BudgetPeriod::Weekly, year_boundary).1,
+            "2020-W53"
+        );
+        assert_eq!(
+            period_start(BudgetPeriod::Weekly, year_boundary).0,
+            chrono::NaiveDate::from_ymd_opt(2020, 12, 28).unwrap()
+        );
+        assert_eq!(
+            period_start(BudgetPeriod::Monthly, year_boundary).0,
+            year_boundary
+        );
+    }
+
+    #[test]
+    fn budget_time_zone_requires_a_valid_iana_source_and_resolves_dst_days() {
+        let (name, zone) =
+            resolve_timezone(Some("America/New_York"), Err("unused".into())).unwrap();
+        assert_eq!(name, "America/New_York");
+        let spring = chrono::NaiveDate::from_ymd_opt(2026, 3, 8).unwrap();
+        let spring_hours = (local_midnight(spring + Duration::days(1), zone).unwrap()
+            - local_midnight(spring, zone).unwrap())
+            / 3_600_000;
+        assert_eq!(spring_hours, 23);
+        let fall = chrono::NaiveDate::from_ymd_opt(2026, 11, 1).unwrap();
+        let fall_hours = (local_midnight(fall + Duration::days(1), zone).unwrap()
+            - local_midnight(fall, zone).unwrap())
+            / 3_600_000;
+        assert_eq!(fall_hours, 25);
+        assert!(resolve_timezone(None, Err("timezone unavailable".into())).is_err());
+        assert!(resolve_timezone(None, Ok("Not/A_Zone".into())).is_err());
     }
 }

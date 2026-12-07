@@ -17,12 +17,21 @@ use tokenscope_local_store::{AntigravityQuota, CodexQuota, LocalStore};
 
 static QUOTA_REFRESHING: AtomicBool = AtomicBool::new(false);
 static ALERT_REFRESHING: AtomicBool = AtomicBool::new(false);
+static COLD_START_PENDING: AtomicBool = AtomicBool::new(true);
 
 struct AlertRefreshGuard;
 
 impl Drop for AlertRefreshGuard {
     fn drop(&mut self) {
         ALERT_REFRESHING.store(false, Ordering::Release);
+    }
+}
+
+struct QuotaRefreshGuard;
+
+impl Drop for QuotaRefreshGuard {
+    fn drop(&mut self) {
+        QUOTA_REFRESHING.store(false, Ordering::Release);
     }
 }
 
@@ -41,13 +50,37 @@ fn money(value: i64) -> String {
 }
 
 pub(crate) fn format_tooltip(value: &str) -> String {
-    let mut chars = value.chars();
-    let text: String = chars.by_ref().take(120).collect();
-    if chars.next().is_some() {
-        text.chars().take(119).collect::<String>() + "…"
-    } else {
-        text
+    let mut text = String::new();
+    let mut units = 0;
+    let mut truncated = false;
+    for character in value.chars() {
+        let next_units = character.len_utf16();
+        if units + next_units > 120 {
+            truncated = true;
+            break;
+        }
+        text.push(character);
+        units += next_units;
     }
+    if truncated {
+        while units + 1 > 120 {
+            if let Some(character) = text.pop() {
+                units -= character.len_utf16();
+            }
+        }
+        text.push('…');
+    }
+    text
+}
+
+fn retry_pending_evaluation(
+    mut try_evaluate: impl FnMut() -> bool,
+    mut update_summary: impl FnMut(),
+) {
+    while !try_evaluate() {
+        thread::sleep(Duration::from_millis(10));
+    }
+    update_summary();
 }
 
 fn quota_percent(value: Option<u16>) -> String {
@@ -84,23 +117,36 @@ fn quota_summary(codex_rows: &[CodexQuota], antigravity_rows: &[AntigravityQuota
 }
 
 fn summaries(app: &AppHandle) -> (String, String, String) {
-    let Ok(db_path) = database_path(app) else {
-        return (
-            "今日：暂无用量".into(),
-            "预算：未配置".into(),
-            "额度：暂无快照".into(),
-        );
+    let db_path = match database_path(app) {
+        Ok(path) => path,
+        Err(error) => {
+            eprintln!("TokenScope tray database path warning: {error}");
+            return (
+                "今日：暂无用量".into(),
+                "预算：未配置".into(),
+                "额度：暂无快照".into(),
+            );
+        }
     };
-    let Ok(store) = LocalStore::open_readonly(&db_path) else {
-        return (
-            "今日：暂无用量".into(),
-            "预算：未配置".into(),
-            "额度：暂无快照".into(),
-        );
+    let store = match LocalStore::open_readonly(&db_path) {
+        Ok(store) => store,
+        Err(error) => {
+            eprintln!("TokenScope tray store open warning: {error}");
+            return (
+                "今日：暂无用量".into(),
+                "预算：未配置".into(),
+                "额度：暂无快照".into(),
+            );
+        }
     };
-    let today = store
-        .dashboard_snapshot_for_range_with_details("today", 0, None, None, false)
-        .ok();
+    let today = match store.dashboard_snapshot_for_range_with_details("today", 0, None, None, false)
+    {
+        Ok(snapshot) => Some(snapshot),
+        Err(error) => {
+            eprintln!("TokenScope tray today summary warning: {error}");
+            None
+        }
+    };
     let today_summary = today
         .as_ref()
         .filter(|snapshot| snapshot.local.record_count > 0)
@@ -112,8 +158,14 @@ fn summaries(app: &AppHandle) -> (String, String, String) {
             )
         })
         .unwrap_or_else(|| "今日：暂无用量".into());
-    let budget_summary = budgets::get_budget_alert_config(app.clone())
-        .ok()
+    let budget_config = match budgets::get_budget_alert_config(app.clone()) {
+        Ok(config) => Some(config),
+        Err(error) => {
+            eprintln!("TokenScope tray budget config warning: {error}");
+            None
+        }
+    };
+    let budget_summary = budget_config
         .and_then(|config| {
             let monthly = config
                 .rules
@@ -124,7 +176,13 @@ fn summaries(app: &AppHandle) -> (String, String, String) {
                     BudgetPeriod::Weekly => 1,
                     BudgetPeriod::Daily => 2,
                 })?;
-            let snapshot = budgets::compute_budget_status_for_rule(app, &monthly).ok()?;
+            let snapshot = match budgets::compute_budget_status_for_rule(app, &monthly) {
+                Ok(snapshot) => snapshot,
+                Err(error) => {
+                    eprintln!("TokenScope tray budget summary warning: {error}");
+                    return None;
+                }
+            };
             Some(format!(
                 "预算：{} {:.0}% ({} / {})",
                 match monthly.period {
@@ -138,8 +196,20 @@ fn summaries(app: &AppHandle) -> (String, String, String) {
             ))
         })
         .unwrap_or_else(|| "预算：未配置".into());
-    let codex = store.codex_quota_snapshots(32).unwrap_or_default();
-    let antigravity = store.antigravity_quota_snapshots(200).unwrap_or_default();
+    let codex = match store.codex_quota_snapshots(32) {
+        Ok(rows) => rows,
+        Err(error) => {
+            eprintln!("TokenScope tray Codex quota summary warning: {error}");
+            Vec::new()
+        }
+    };
+    let antigravity = match store.antigravity_quota_snapshots(200) {
+        Ok(rows) => rows,
+        Err(error) => {
+            eprintln!("TokenScope tray Antigravity quota summary warning: {error}");
+            Vec::new()
+        }
+    };
     let quota_summary = quota_summary(&codex, &antigravity);
     (today_summary, budget_summary, quota_summary)
 }
@@ -153,10 +223,10 @@ fn quota_state(
     reset: Option<i64>,
     threshold: u8,
 ) -> QuotaNotificationState {
-    let percent = remaining.map(|value| value / 100);
-    let state = match percent {
+    let threshold = u16::from(threshold).saturating_mul(100);
+    let state = match remaining {
         Some(0) => "exhausted",
-        Some(value) if value >= u16::from(threshold) => "healthy",
+        Some(value) if value >= threshold => "healthy",
         Some(_) => "warning",
         None => "unknown",
     };
@@ -199,124 +269,178 @@ fn quota_transition(
     }
 }
 
-fn evaluate_quota_transitions(
-    app: &AppHandle,
-    refreshed_codex: Option<&[CodexQuota]>,
-    refreshed_antigravity: Option<&[AntigravityQuota]>,
-) {
-    if ALERT_REFRESHING.swap(true, Ordering::AcqRel) {
-        return;
+fn apply_quota_observations(
+    previous_states: &mut Vec<QuotaNotificationState>,
+    current: &[QuotaNotificationState],
+    cold_start: bool,
+    alerts_enabled: bool,
+    reset_notify_enabled: bool,
+    now_ms: i64,
+    mut send: impl FnMut(&str, &str) -> Result<(), String>,
+) -> Vec<String> {
+    if cold_start {
+        *previous_states = current.to_vec();
+        return Vec::new();
     }
-    let _guard = AlertRefreshGuard;
-    let Ok(config) = budgets::get_budget_alert_config(app.clone()) else {
-        return;
-    };
-    let Ok(path) = database_path(app) else {
-        return;
-    };
-    let Ok(store) = LocalStore::open_readonly(&path) else {
-        return;
-    };
-    let Ok(mut state) = budgets::read_budget_alert_state(app) else {
-        return;
-    };
-    let mut current = Vec::new();
-    if let Some(rows) = refreshed_codex
-        .map(ToOwned::to_owned)
-        .or_else(|| store.codex_quota_snapshots(32).ok())
-    {
-        for row in rows {
-            current.push(quota_state(
-                "codex",
-                &row.source_id,
-                &row.pool_id,
-                &row.window_duration_minutes.to_string(),
-                row.remaining_basis_points,
-                row.reset_at_ms,
-                config.quota_warning_percent,
-            ));
-        }
-    }
-    if let Some(rows) = refreshed_antigravity
-        .map(ToOwned::to_owned)
-        .or_else(|| store.antigravity_quota_snapshots(200).ok())
-    {
-        for row in rows {
-            current.push(quota_state(
-                "antigravity",
-                &row.source_id,
-                &row.pool_id,
-                &row.window_id,
-                row.remaining_basis_points,
-                row.reset_at_ms,
-                config.quota_warning_percent,
-            ));
-        }
-    }
-    let now = chrono::Utc::now().timestamp_millis();
-    let mut pending = Vec::new();
-    for next in &current {
-        let Some(previous) = state.quotas.iter_mut().find(|row| {
+    let mut failures = Vec::new();
+    for next in current {
+        let Some(index) = previous_states.iter().position(|row| {
             row.provider == next.provider
                 && row.source_id == next.source_id
                 && row.pool_id == next.pool_id
                 && row.window_key == next.window_key
         }) else {
-            // First observation establishes a quiet baseline.
-            state.quotas.push(next.clone());
+            // A key first observed during this process is a quiet baseline.
+            previous_states.push(next.clone());
             continue;
         };
-        if config.quota_alerts_enabled {
-            match quota_transition(previous, next, config.quota_reset_notify_enabled) {
-                Some("warning") => {
-                    pending.push((
-                        "TokenScope 配额预警",
-                        format!(
-                            "{} 配额剩余 {}%",
-                            next.provider,
-                            next.remaining_basis_points.unwrap_or_default() / 100
-                        ),
-                    ));
-                }
-                Some("exhausted") => {
-                    let countdown = next
-                        .reset_at_ms
-                        .map(|reset| {
-                            let minutes = reset.saturating_sub(now).max(0) / 60_000;
-                            format!("，预计 {} 小时 {} 分钟后重置", minutes / 60, minutes % 60)
-                        })
-                        .unwrap_or_default();
-                    pending.push((
-                        "TokenScope 配额已耗尽",
-                        format!("{} 配额已耗尽{countdown}", next.provider),
-                    ));
-                }
-                Some("reset") => {
-                    pending.push((
-                        "TokenScope 配额已重置",
-                        format!("{} 配额已恢复", next.provider),
-                    ));
-                }
-                _ => {}
-            }
+        if !alerts_enabled {
+            previous_states[index] = next.clone();
+            continue;
         }
-        *previous = next.clone();
+        let Some(notice) = quota_transition(&previous_states[index], next, reset_notify_enabled)
+        else {
+            previous_states[index] = next.clone();
+            continue;
+        };
+        let (title, body) = match notice {
+            "warning" => (
+                "TokenScope 配额预警",
+                format!(
+                    "{} 配额剩余 {}%",
+                    next.provider,
+                    next.remaining_basis_points.unwrap_or_default() / 100
+                ),
+            ),
+            "exhausted" => {
+                let countdown = next
+                    .reset_at_ms
+                    .map(|reset| {
+                        let minutes = reset.saturating_sub(now_ms).max(0) / 60_000;
+                        format!("，预计 {} 小时 {} 分钟后重置", minutes / 60, minutes % 60)
+                    })
+                    .unwrap_or_default();
+                (
+                    "TokenScope 配额已耗尽",
+                    format!("{} 配额已耗尽{countdown}", next.provider),
+                )
+            }
+            "reset" => (
+                "TokenScope 配额已重置",
+                format!("{} 配额已恢复", next.provider),
+            ),
+            _ => continue,
+        };
+        match send(title, &body) {
+            Ok(()) => previous_states[index] = next.clone(),
+            Err(error) => failures.push(format!("{} 配额通知发送失败：{error}", next.provider)),
+        }
     }
-    state.quotas.retain(|old| {
-        current.iter().any(|next| {
-            old.provider == next.provider
-                && old.source_id == next.source_id
-                && old.pool_id == next.pool_id
-                && old.window_key == next.window_key
-        })
-    });
-    if budgets::write_budget_alert_state(app, &state).is_err() {
-        return;
+    failures
+}
+
+fn evaluate_quota_transitions(
+    app: &AppHandle,
+    refreshed_codex: Option<&[CodexQuota]>,
+    refreshed_antigravity: Option<&[AntigravityQuota]>,
+) -> bool {
+    if ALERT_REFRESHING.swap(true, Ordering::AcqRel) {
+        return false;
     }
-    for (title, body) in pending {
-        let _ = budgets::send_notification(app, title, &body);
+    let _guard = AlertRefreshGuard;
+    let config = match budgets::get_budget_alert_config(app.clone()) {
+        Ok(config) => config,
+        Err(error) => {
+            eprintln!("TokenScope tray quota config read warning: {error}");
+            return true;
+        }
+    };
+    let path = match database_path(app) {
+        Ok(path) => path,
+        Err(error) => {
+            eprintln!("TokenScope tray quota database path warning: {error}");
+            return true;
+        }
+    };
+    let store = match LocalStore::open_readonly(&path) {
+        Ok(store) => store,
+        Err(error) => {
+            eprintln!("TokenScope tray quota store open warning: {error}");
+            return true;
+        }
+    };
+    let mut state = match budgets::read_budget_alert_state(app) {
+        Ok(state) => state,
+        Err(error) => {
+            eprintln!("TokenScope quota alert state read warning: {error}");
+            return true;
+        }
+    };
+    let codex_rows = match refreshed_codex {
+        Some(rows) => rows.to_vec(),
+        None => match store.codex_quota_snapshots(32) {
+            Ok(rows) => rows,
+            Err(error) => {
+                eprintln!("TokenScope Codex quota snapshot read warning: {error}");
+                return true;
+            }
+        },
+    };
+    let antigravity_rows = match refreshed_antigravity {
+        Some(rows) => rows.to_vec(),
+        None => match store.antigravity_quota_snapshots(200) {
+            Ok(rows) => rows,
+            Err(error) => {
+                eprintln!("TokenScope Antigravity quota snapshot read warning: {error}");
+                return true;
+            }
+        },
+    };
+    let mut current = Vec::new();
+    for row in codex_rows {
+        current.push(quota_state(
+            "codex",
+            &row.source_id,
+            &row.pool_id,
+            &row.window_duration_minutes.to_string(),
+            row.remaining_basis_points,
+            row.reset_at_ms,
+            config.quota_warning_percent,
+        ));
+    }
+    for row in antigravity_rows {
+        current.push(quota_state(
+            "antigravity",
+            &row.source_id,
+            &row.pool_id,
+            &row.window_id,
+            row.remaining_basis_points,
+            row.reset_at_ms,
+            config.quota_warning_percent,
+        ));
+    }
+    let cold_start = COLD_START_PENDING.load(Ordering::Acquire);
+    let failures = apply_quota_observations(
+        &mut state.quotas,
+        &current,
+        cold_start,
+        config.quota_alerts_enabled,
+        config.quota_reset_notify_enabled,
+        chrono::Utc::now().timestamp_millis(),
+        |title, body| budgets::send_notification(app, title, body),
+    );
+    for failure in failures {
+        eprintln!("TokenScope {failure}");
+    }
+    if let Err(error) = budgets::write_budget_alert_state(app, &state) {
+        eprintln!("TokenScope quota alert state write warning: {error}");
+        return true;
+    }
+    if cold_start {
+        COLD_START_PENDING.store(false, Ordering::Release);
     }
     budgets::evaluate_budget_alerts(app);
+    true
 }
 
 fn install_menu(app: &AppHandle, values: &(String, String, String)) -> tauri::Result<()> {
@@ -487,13 +611,34 @@ fn refresh_now_with_quotas(
     codex: Option<&[CodexQuota]>,
     antigravity: Option<&[AntigravityQuota]>,
 ) {
-    evaluate_quota_transitions(app, codex, antigravity);
+    if !evaluate_quota_transitions(app, codex, antigravity) {
+        let handle = app.clone();
+        let codex = codex.map(ToOwned::to_owned);
+        let antigravity = antigravity.map(ToOwned::to_owned);
+        tauri::async_runtime::spawn_blocking(move || {
+            retry_pending_evaluation(
+                || evaluate_quota_transitions(&handle, codex.as_deref(), antigravity.as_deref()),
+                || update_menu(&handle, codex.as_deref(), antigravity.as_deref()),
+            );
+        });
+        return;
+    }
+    update_menu(app, codex, antigravity);
+}
+
+fn update_menu(
+    app: &AppHandle,
+    codex: Option<&[CodexQuota]>,
+    antigravity: Option<&[AntigravityQuota]>,
+) {
     let values = summaries(app);
     let mut values = values;
     if let (Some(codex), Some(antigravity)) = (codex, antigravity) {
         values.2 = quota_summary(codex, antigravity);
     }
-    let _ = install_menu(app, &values);
+    if let Err(error) = install_menu(app, &values) {
+        eprintln!("TokenScope tray menu refresh warning: {error}");
+    }
 }
 
 fn refresh_quotas(app: AppHandle) {
@@ -501,6 +646,7 @@ fn refresh_quotas(app: AppHandle) {
         return;
     }
     tauri::async_runtime::spawn_blocking(move || {
+        let _guard = QuotaRefreshGuard;
         let codex = agent::refresh_codex_quota_inner(&app);
         let antigravity = agent::refresh_antigravity_quota_inner(&app);
         if let Err(error) = &codex {
@@ -517,7 +663,6 @@ fn refresh_quotas(app: AppHandle) {
                 .ok()
                 .map(|value| value.snapshots.as_slice()),
         );
-        QUOTA_REFRESHING.store(false, Ordering::Release);
     });
 }
 
@@ -529,17 +674,42 @@ pub(crate) fn start_monitor(app: AppHandle) {
         let mut last_config = None;
         loop {
             thread::sleep(Duration::from_secs(30));
-            let revision = database_path(&app)
-                .ok()
-                .and_then(|path| LocalStore::open_readonly(&path).ok())
-                .and_then(|store| store.dashboard_revisions().ok());
+            let revision = match database_path(&app)
+                .and_then(|path| {
+                    LocalStore::open_readonly(&path).map_err(|error| error.to_string())
+                })
+                .and_then(|store| {
+                    store
+                        .dashboard_revisions()
+                        .map_err(|error| error.to_string())
+                }) {
+                Ok(revision) => Some(revision),
+                Err(error) => {
+                    eprintln!("TokenScope tray revision watch warning: {error}");
+                    None
+                }
+            };
             let day = chrono::Local::now().date_naive().to_string();
-            let config = app
-                .path()
-                .app_local_data_dir()
-                .ok()
-                .and_then(|dir| std::fs::metadata(dir.join("budget-alerts-config.json")).ok())
-                .and_then(|meta| meta.modified().ok());
+            let config = match app.path().app_local_data_dir() {
+                Ok(dir) => match std::fs::metadata(dir.join("budget-alerts-config.json")) {
+                    Ok(meta) => match meta.modified() {
+                        Ok(modified) => Some(modified),
+                        Err(error) => {
+                            eprintln!("TokenScope tray config version warning: {error}");
+                            None
+                        }
+                    },
+                    Err(error) if error.kind() == std::io::ErrorKind::NotFound => None,
+                    Err(error) => {
+                        eprintln!("TokenScope tray config metadata warning: {error}");
+                        None
+                    }
+                },
+                Err(error) => {
+                    eprintln!("TokenScope tray local data path warning: {error}");
+                    None
+                }
+            };
             if revision != last_revision || day != last_day || config != last_config {
                 refresh_now(&app);
                 last_revision = revision;
@@ -558,6 +728,24 @@ mod tests {
     fn tooltip_is_truncated_to_one_hundred_twenty_characters() {
         assert_eq!(format_tooltip(&"中".repeat(150)).chars().count(), 120);
         assert_eq!(format_tooltip("short"), "short");
+        assert!(format_tooltip(&"😀".repeat(100)).encode_utf16().count() <= 120);
+        let mixed = format!("{}x{}", "😀".repeat(59), "😀".repeat(10));
+        assert!(format_tooltip(&mixed).encode_utf16().count() <= 120);
+    }
+
+    #[test]
+    fn a_busy_alert_evaluator_retries_and_refreshes_once_available() {
+        let mut attempts = 0;
+        let mut refreshed = false;
+        retry_pending_evaluation(
+            || {
+                attempts += 1;
+                attempts >= 3
+            },
+            || refreshed = true,
+        );
+        assert_eq!(attempts, 3);
+        assert!(refreshed);
     }
 
     #[test]
@@ -585,5 +773,102 @@ mod tests {
             Some("reset")
         );
         assert_eq!(quota_transition(&exhausted, &recovered, false), None);
+    }
+
+    #[test]
+    fn restart_uses_persisted_quota_state_only_as_a_quiet_baseline() {
+        let persisted = quota_state("codex", "acct", "pool", "5h", Some(10_000), None, 20);
+        let after_restart = quota_state("codex", "acct", "pool", "5h", Some(1_900), None, 20);
+        let mut states = vec![persisted];
+        let mut sends = 0;
+        assert!(apply_quota_observations(
+            &mut states,
+            std::slice::from_ref(&after_restart),
+            true,
+            true,
+            true,
+            0,
+            |_, _| {
+                sends += 1;
+                Ok(())
+            },
+        )
+        .is_empty());
+        assert_eq!(sends, 0);
+        assert_eq!(states, vec![after_restart.clone()]);
+        assert!(apply_quota_observations(
+            &mut states,
+            &[after_restart],
+            false,
+            true,
+            true,
+            0,
+            |_, _| {
+                sends += 1;
+                Ok(())
+            },
+        )
+        .is_empty());
+        assert_eq!(sends, 0);
+    }
+
+    #[test]
+    fn failed_quota_notification_keeps_previous_state_for_retry() {
+        let healthy = quota_state("codex", "acct", "pool", "5h", Some(10_000), None, 20);
+        let warning = quota_state("codex", "acct", "pool", "5h", Some(1_900), None, 20);
+        let mut states = vec![healthy.clone()];
+        assert_eq!(
+            apply_quota_observations(
+                &mut states,
+                std::slice::from_ref(&warning),
+                false,
+                true,
+                true,
+                0,
+                |_, _| Err("OS unavailable".into()),
+            )
+            .len(),
+            1
+        );
+        assert_eq!(states, vec![healthy]);
+        let mut sends = 0;
+        assert!(apply_quota_observations(
+            &mut states,
+            std::slice::from_ref(&warning),
+            false,
+            true,
+            true,
+            0,
+            |_, _| {
+                sends += 1;
+                Ok(())
+            },
+        )
+        .is_empty());
+        assert_eq!(sends, 1);
+        assert_eq!(states, vec![warning.clone()]);
+        apply_quota_observations(&mut states, &[warning], false, true, true, 0, |_, _| {
+            sends += 1;
+            Ok(())
+        });
+        assert_eq!(sends, 1);
+    }
+
+    #[test]
+    fn quota_classification_preserves_basis_point_precision() {
+        assert_eq!(
+            quota_state("c", "s", "p", "w", Some(0), None, 20).state,
+            "exhausted"
+        );
+        for value in [1, 99, 100, 1_999] {
+            assert_eq!(
+                quota_state("c", "s", "p", "w", Some(value), None, 20).state,
+                "warning"
+            );
+        }
+        assert_eq!(
+            quota_state("c", "s", "p", "w", Some(2_000), None, 20).state,
+            "healthy"
+        );
     }
 }

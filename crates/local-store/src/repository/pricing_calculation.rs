@@ -73,8 +73,10 @@ impl<'a> PriceBookCache<'a> {
             })
             .or(unique_exact);
         if let Some(rate) = manual {
-            let cache = rate.cache_read_rate_nanos.or(rate.input_rate_nanos);
-            return Ok(valid_savings_delta(rate.input_rate_nanos, cache));
+            return Ok(valid_savings_delta(
+                rate.input_rate_nanos,
+                rate.cache_read_rate_nanos,
+            ));
         }
         let Some(version) = self.active_version.clone() else {
             return Ok(None);
@@ -249,6 +251,7 @@ fn valid_savings_delta(input: Option<i64>, cache: Option<i64>) -> Option<i64> {
     }
     input.checked_sub(cache)
 }
+
 fn estimate_cost(record: &CanonicalRecord, entry: &ModelPriceEntry) -> Option<i64> {
     if record.scope != UsageScope::DeviceLocal || record.precision == Precision::Unknown {
         return None;
@@ -392,5 +395,19 @@ fn provider_for_tool(tool_id: &str) -> Option<&'static str> {
         "antigravity" => Some("google"),
         "deepseek-harness" => Some("deepseek"),
         _ => None,
+    }
+}
+
+#[cfg(test)]
+mod cache_savings_tests {
+    use super::valid_savings_delta;
+
+    #[test]
+    fn savings_require_both_rates_and_allow_equal_rates() {
+        assert_eq!(valid_savings_delta(Some(1_000), None), None);
+        assert_eq!(valid_savings_delta(None, Some(500)), None);
+        assert_eq!(valid_savings_delta(Some(500), Some(500)), Some(0));
+        assert_eq!(valid_savings_delta(Some(1_000), Some(250)), Some(750));
+        assert_eq!(valid_savings_delta(Some(250), Some(1_000)), None);
     }
 }

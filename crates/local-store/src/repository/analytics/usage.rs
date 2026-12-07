@@ -49,14 +49,7 @@ pub(super) fn cache_savings_by_owner(
             continue;
         };
         matched = true;
-        let numerator = i128::from(tokens)
-            .checked_mul(i128::from(delta))
-            .and_then(|value| value.checked_add(RATE_SCALE / 2))
-            .ok_or(StoreError::IntegerOutOfRange)?;
-        let savings = numerator
-            .checked_div(RATE_SCALE)
-            .and_then(|value| i64::try_from(value).ok())
-            .ok_or(StoreError::IntegerOutOfRange)?;
+        let savings = cache_savings_amount(tokens, delta)?;
         total = total
             .checked_add(savings)
             .ok_or(StoreError::IntegerOutOfRange)?;
@@ -66,6 +59,62 @@ pub(super) fn cache_savings_by_owner(
             .ok_or(StoreError::IntegerOutOfRange)?;
     }
     Ok((matched.then_some(total), results))
+}
+
+pub(super) fn cache_savings_total(
+    conn: &rusqlite::Connection,
+    source: Source,
+    owner_device_id: Option<&str>,
+    from_ms: Option<i64>,
+    to_ms: Option<i64>,
+) -> Result<Option<i64>> {
+    let rows = usage_rows(source, from_ms, to_ms);
+    let owner_filter = if matches!(source, Source::Local) {
+        " AND owner_device_id=?1"
+    } else {
+        ""
+    };
+    let sql = format!(
+        "{rows} SELECT tool_id,NULLIF(model_key,char(0)),SUM(cache_read_tokens)
+         FROM usage_rows WHERE scope='device_local'{owner_filter}
+         GROUP BY tool_id,model_key HAVING SUM(cache_read_tokens)>0"
+    );
+    let mut statement = conn.prepare(&sql)?;
+    let mut prices = PriceBookCache::new(conn)?;
+    let mut matched = false;
+    let mut total = 0_i64;
+    let mut groups = if matches!(source, Source::Local) {
+        statement.query([owner_device_id.unwrap_or_default()])?
+    } else {
+        statement.query([])?
+    };
+    while let Some(row) = groups.next()? {
+        let tool: Option<String> = row.get(0)?;
+        let model: Option<String> = row.get(1)?;
+        let tokens: i64 = row.get(2)?;
+        let (Some(tool), Some(model)) = (tool, model) else {
+            continue;
+        };
+        let Some(delta) = prices.cache_read_savings_delta(&tool, &model)? else {
+            continue;
+        };
+        matched = true;
+        total = total
+            .checked_add(cache_savings_amount(tokens, delta)?)
+            .ok_or(StoreError::IntegerOutOfRange)?;
+    }
+    Ok(matched.then_some(total))
+}
+
+fn cache_savings_amount(tokens: i64, delta: i64) -> Result<i64> {
+    let numerator = i128::from(tokens)
+        .checked_mul(i128::from(delta))
+        .and_then(|value| value.checked_add(RATE_SCALE / 2))
+        .ok_or(StoreError::IntegerOutOfRange)?;
+    numerator
+        .checked_div(RATE_SCALE)
+        .and_then(|value| i64::try_from(value).ok())
+        .ok_or(StoreError::IntegerOutOfRange)
 }
 impl LocalStore {
     pub fn budget_usage_by_tool(

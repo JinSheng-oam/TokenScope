@@ -164,6 +164,59 @@ fn remote_dashboard_estimates_cache_savings_for_remote_totals_and_devices() {
 }
 
 #[test]
+fn remote_total_rounds_same_model_across_devices_before_summing() {
+    use tokenscope_core_domain::RevisionedRecord;
+    use tokenscope_local_store::{DashboardQuery, ModelPriceEntry, RemoteUsageChange};
+    let mut db = setup();
+    db.install_model_price_catalog(
+        &format!("models.dev:{}", "e".repeat(64)),
+        &[ModelPriceEntry {
+            provider_id: "openai".into(),
+            model_id: "gpt-6".into(),
+            input_rate_nanos: Some(750_000_000),
+            output_rate_nanos: Some(750_000_000),
+            cache_read_rate_nanos: Some(500_000_000),
+            cache_write_rate_nanos: Some(750_000_000),
+            reasoning_rate_nanos: None,
+        }],
+        None,
+        1_000,
+    )
+    .unwrap();
+    let mut changes = Vec::new();
+    for (sequence, owner) in [(1, "remote-a"), (2, "remote-b")] {
+        let mut remote = rec(&format!("remote-cache-{owner}"), 0);
+        remote.owner_device_id = owner.into();
+        remote.usage.cache_read_tokens = 1;
+        remote.usage.reasoning_tokens = None;
+        changes.push(RemoteUsageChange {
+            change_seq: sequence,
+            owner_device_id: owner.into(),
+            envelope: RevisionedRecord::from_store(remote, 1).unwrap(),
+        });
+    }
+    db.apply_remote_changes(&changes, 2).unwrap();
+    let snapshot = db
+        .dashboard_snapshot(DashboardQuery {
+            range: "all",
+            from_ms: None,
+            to_ms: None,
+            daily_ranges: &[],
+            generated_at_ms: 2_000,
+            time_zone: "UTC".into(),
+            time_zone_valid: true,
+            session_offset: 0,
+        })
+        .unwrap();
+    assert_eq!(snapshot.remote.estimated_cache_savings_microusd, Some(1));
+    assert_eq!(snapshot.remote_by_device.len(), 2);
+    assert!(snapshot
+        .remote_by_device
+        .iter()
+        .all(|device| device.usage.estimated_cache_savings_microusd == Some(0)));
+}
+
+#[test]
 fn invalid_remote_page_rolls_back_cache_and_cursor() {
     use tokenscope_core_domain::RevisionedRecord;
     use tokenscope_local_store::RemoteUsageChange;

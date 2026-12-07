@@ -135,6 +135,70 @@ fn cache_savings_uses_manual_pricing_preferences() {
 }
 
 #[test]
+fn manual_cache_savings_requires_both_rates_and_keeps_equal_rates_valid() {
+    let path = unique_db();
+    let mut db = LocalStore::open(&path).unwrap();
+    db.init_identity(&common::identity()).unwrap();
+    let mut missing_cache = rec("manual-missing-cache", 0);
+    missing_cache.model_id = Some("manual-missing-cache".into());
+    missing_cache.usage.cache_read_tokens = 1;
+    let checkpoint = cp("manual-cache-rates", 1_000);
+    db.apply_scan(None, &checkpoint, &[missing_cache], 1_000, false)
+        .unwrap();
+    PricingPreferences {
+        keyword_matching: false,
+        manual_entries: vec![ModelPriceEntry {
+            provider_id: "openai".into(),
+            model_id: "manual-missing-cache".into(),
+            input_rate_nanos: Some(1_000_000_000),
+            output_rate_nanos: Some(1_000_000_000),
+            cache_read_rate_nanos: None,
+            cache_write_rate_nanos: None,
+            reasoning_rate_nanos: None,
+        }],
+    }
+    .write(&path)
+    .unwrap();
+    assert_eq!(
+        snapshot(&db, &[]).local.estimated_cache_savings_microusd,
+        None
+    );
+
+    let mut equal_rate = rec("manual-equal-rate", 0);
+    equal_rate.model_id = Some("manual-equal-rate".into());
+    equal_rate.usage.cache_read_tokens = 1;
+    db.apply_scan(
+        None,
+        &cp("manual-equal-rate", 2_000),
+        &[equal_rate],
+        2_000,
+        false,
+    )
+    .unwrap();
+    PricingPreferences {
+        keyword_matching: false,
+        manual_entries: vec![ModelPriceEntry {
+            provider_id: "openai".into(),
+            model_id: "manual-equal-rate".into(),
+            input_rate_nanos: Some(500_000_000),
+            output_rate_nanos: Some(500_000_000),
+            cache_read_rate_nanos: Some(500_000_000),
+            cache_write_rate_nanos: None,
+            reasoning_rate_nanos: None,
+        }],
+    }
+    .write(&path)
+    .unwrap();
+    assert_eq!(
+        snapshot(&db, &[]).local.estimated_cache_savings_microusd,
+        Some(0)
+    );
+    drop(db);
+    let _ = std::fs::remove_file(&path);
+    let _ = std::fs::remove_file(path.with_extension("pricing.json"));
+}
+
+#[test]
 fn cache_savings_accumulates_multiple_models_with_checked_arithmetic() {
     let mut db = setup();
     let mut first = rec("cache-model-a", 0);

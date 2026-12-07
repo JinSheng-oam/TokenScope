@@ -18,6 +18,7 @@ fn webdav_sync_cycle_roundtrip_with_mock_server() {
     let listener = TcpListener::bind("127.0.0.1:0").unwrap();
     let port = listener.local_addr().unwrap().port();
     let (tx_done, rx_done) = mpsc::channel();
+    let (tx_collections, rx_collections) = mpsc::channel();
 
     // Prepare a valid remote record
     let fixture = include_str!("../../../fixtures/domain/canonical-record-v1.json");
@@ -65,6 +66,9 @@ fn webdav_sync_cycle_roundtrip_with_mock_server() {
             let req = String::from_utf8_lossy(&request[..header_end]);
 
             if req.starts_with("MKCOL") {
+                tx_collections
+                    .send(req.lines().next().unwrap().to_owned())
+                    .unwrap();
                 let _ = stream.write_all(
                     b"HTTP/1.1 201 Created\r\nConnection: close\r\nContent-Length: 0\r\n\r\n",
                 );
@@ -181,6 +185,14 @@ fn webdav_sync_cycle_roundtrip_with_mock_server() {
     };
 
     let (report, devices) = sync_webdav_cycle(&client, &mut store, &dev_info).unwrap();
+    assert_eq!(
+        rx_collections.try_iter().collect::<Vec<_>>(),
+        [
+            "MKCOL /dav/sync/devices/ HTTP/1.1",
+            "MKCOL /dav/sync/data/ HTTP/1.1",
+            "MKCOL /dav/sync/data/dev-local/ HTTP/1.1",
+        ]
+    );
     assert_eq!(report.pulled_records, 1);
     assert_eq!(report.pulled_batches, 1);
     assert_eq!(devices.len(), 1);

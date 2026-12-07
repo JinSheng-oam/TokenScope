@@ -31,8 +31,8 @@ pub fn sync_webdav_push(
 
     // Always update device presence file in devices/{device_id}.json
     client.ensure_collection("devices")?;
-    client.ensure_collection("data")?;
     let dev_data_dir = format!("data/{}", device_info.device_id);
+    // The recursive call also ensures the parent data collection exists.
     client.ensure_collection(&dev_data_dir)?;
     let mut updated_info = device_info.clone();
     updated_info.last_seen_ms = now;

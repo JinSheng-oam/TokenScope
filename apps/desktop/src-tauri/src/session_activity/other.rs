@@ -6,13 +6,55 @@ use std::{
     fs::{self, File},
     io::{BufRead, BufReader, Read},
     path::Path,
-    sync::{Mutex, OnceLock},
+    sync::{
+        atomic::{AtomicBool, AtomicU64, Ordering},
+        Mutex, OnceLock,
+    },
     time::{SystemTime, UNIX_EPOCH},
 };
 use tokenscope_core_domain::{session_key, stable_record_id};
 
 static OTHER_ACTIVITY: OnceLock<Mutex<HashMap<String, SessionActivity>>> = OnceLock::new();
 static OTHER_WATCHER: OnceLock<Mutex<Option<RecommendedWatcher>>> = OnceLock::new();
+static ANTIGRAVITY_REFRESH: ActivityRefresh = ActivityRefresh::new();
+
+struct ActivityRefresh {
+    dirty: AtomicBool,
+    last_check_ms: AtomicU64,
+}
+
+impl ActivityRefresh {
+    const fn new() -> Self {
+        Self {
+            dirty: AtomicBool::new(true),
+            last_check_ms: AtomicU64::new(0),
+        }
+    }
+
+    fn mark_dirty(&self) {
+        self.dirty.store(true, Ordering::Release);
+    }
+
+    fn should_refresh(&self, now: u64) -> bool {
+        let changed = self.dirty.swap(false, Ordering::AcqRel);
+        let last = self.last_check_ms.load(Ordering::Acquire);
+        if !changed && now.saturating_sub(last) < 30_000 {
+            return false;
+        }
+        if self
+            .last_check_ms
+            .compare_exchange(last, now, Ordering::AcqRel, Ordering::Acquire)
+            .is_ok()
+        {
+            true
+        } else {
+            if changed {
+                self.mark_dirty();
+            }
+            false
+        }
+    }
+}
 
 fn active_roots() -> Vec<(std::path::PathBuf, &'static str, bool)> {
     let mut roots = Vec::new();
@@ -265,27 +307,31 @@ fn ensure_other_watchers() {
             .duration_since(UNIX_EPOCH)
             .map(|d| d.as_millis() as u64)
             .unwrap_or_default();
-        let states = OTHER_ACTIVITY.get_or_init(|| Mutex::new(HashMap::new()));
-        if let Ok(mut states) = states.lock() {
-            states.retain(|_, activity| now.saturating_sub(activity.observed_at_ms) <= 120_000);
-            for path in event.paths {
-                let summary_root = watcher_roots.iter().find_map(|(root, tool, _)| {
-                    let name = path.file_name()?.to_str()?;
-                    (*tool == "antigravity-summary"
-                        && root == path.parent()?
-                        && (name == "conversation_summaries.db"
-                            || name == "conversation_summaries.db-wal"))
-                        .then_some(root)
-                });
-                if let Some(root) = summary_root {
-                    let db = root.join("conversation_summaries.db");
-                    if let Some(active) = read_antigravity_active(&db, now) {
-                        states.retain(|_, activity| activity.tool_id != "antigravity");
-                        for activity in active {
-                            states.insert(activity.session_id.clone(), activity);
-                        }
-                    }
-                } else if let Some(activity) = activity_from_path(&path, &watcher_roots, now) {
+        let mut changed = Vec::new();
+        for path in event.paths {
+            let summary_changed = watcher_roots.iter().any(|(root, tool, _)| {
+                path.file_name()
+                    .and_then(|name| name.to_str())
+                    .is_some_and(|name| {
+                        *tool == "antigravity-summary"
+                            && path.parent() == Some(root.as_path())
+                            && (name == "conversation_summaries.db"
+                                || name == "conversation_summaries.db-wal")
+                    })
+            });
+            if summary_changed {
+                // A database can emit many events per response. Defer the read
+                // until the UI next asks for activity, coalescing the burst.
+                ANTIGRAVITY_REFRESH.mark_dirty();
+            } else if let Some(activity) = activity_from_path(&path, &watcher_roots, now) {
+                changed.push(activity);
+            }
+        }
+        if !changed.is_empty() {
+            let states = OTHER_ACTIVITY.get_or_init(|| Mutex::new(HashMap::new()));
+            if let Ok(mut states) = states.lock() {
+                states.retain(|_, activity| now.saturating_sub(activity.observed_at_ms) <= 120_000);
+                for activity in changed {
                     states.insert(activity.session_id.clone(), activity);
                 }
             }
@@ -295,7 +341,7 @@ fn ensure_other_watchers() {
         return;
     };
     let mut watched = 0usize;
-    for (path, tool, recursive) in &roots {
+    for (path, _, recursive) in &roots {
         let mode = if *recursive {
             RecursiveMode::Recursive
         } else {
@@ -304,45 +350,25 @@ fn ensure_other_watchers() {
         if watcher.watch(path, mode).is_ok() {
             watched += 1;
         }
-        if *tool == "antigravity-summary" {
-            if let Some(active) = read_antigravity_active(
-                &path.join("conversation_summaries.db"),
-                SystemTime::now()
-                    .duration_since(UNIX_EPOCH)
-                    .map(|d| d.as_millis() as u64)
-                    .unwrap_or_default(),
-            ) {
-                if let Ok(mut states) = OTHER_ACTIVITY
-                    .get_or_init(|| Mutex::new(HashMap::new()))
-                    .lock()
-                {
-                    for activity in active {
-                        states.insert(activity.session_id.clone(), activity);
-                    }
-                }
-            }
-        }
     }
     if watched > 0 {
+        ANTIGRAVITY_REFRESH.mark_dirty();
         *lock = Some(watcher);
     }
 }
 
+pub(super) fn stop_other_watchers() {
+    let watcher = OTHER_WATCHER
+        .get()
+        .and_then(|slot| slot.lock().ok())
+        .and_then(|mut slot| slot.take());
+    drop(watcher);
+}
+
 pub(super) fn other_activities(now: u64) -> Vec<SessionActivity> {
     ensure_other_watchers();
-    // File events are a fast path; quiet generations still need a heartbeat.
-    static LAST_CHECK: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
-    let last = LAST_CHECK.load(std::sync::atomic::Ordering::Relaxed);
-    if now.saturating_sub(last) >= 30_000
-        && LAST_CHECK
-            .compare_exchange(
-                last,
-                now,
-                std::sync::atomic::Ordering::Relaxed,
-                std::sync::atomic::Ordering::Relaxed,
-            )
-            .is_ok()
-    {
+    // Quiet generations still need a heartbeat if no file events are received.
+    if ANTIGRAVITY_REFRESH.should_refresh(now) {
         let mut active = Vec::new();
         let mut succeeded = false;
         for (root, tool, _) in active_roots() {
@@ -375,4 +401,31 @@ pub(super) fn other_activities(now: u64) -> Vec<SessionActivity> {
             states.values().cloned().collect()
         })
         .unwrap_or_default()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::ActivityRefresh;
+
+    #[test]
+    fn summary_events_coalesce_until_activity_is_requested() {
+        let refresh = ActivityRefresh::new();
+        assert!(refresh.should_refresh(1_000));
+        for _ in 0..100 {
+            refresh.mark_dirty();
+        }
+        assert!(refresh.should_refresh(11_000));
+        assert!(!refresh.should_refresh(11_001));
+        assert!(!refresh.should_refresh(40_999));
+        assert!(refresh.should_refresh(41_000));
+    }
+
+    #[test]
+    fn event_during_a_read_is_retained_for_the_next_request() {
+        let refresh = ActivityRefresh::new();
+        assert!(refresh.should_refresh(1_000));
+        refresh.mark_dirty();
+        assert!(refresh.should_refresh(11_000));
+        assert!(!refresh.should_refresh(11_001));
+    }
 }

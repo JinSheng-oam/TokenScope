@@ -20,6 +20,7 @@ pub(crate) fn spawn_dashboard_watch(app: AppHandle) {
         loop {
             thread::sleep(Duration::from_millis(1_200));
             if !dashboard_visible(&app) {
+                crate::session_activity::stop_watching();
                 reader = None;
                 last_full = None;
                 last_observations = None;

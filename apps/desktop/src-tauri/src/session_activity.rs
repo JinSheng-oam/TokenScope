@@ -10,6 +10,10 @@ mod other;
 use codex::read_codex_activity;
 use other::other_activities;
 
+pub(crate) fn stop_watching() {
+    other::stop_other_watchers();
+}
+
 const ACTIVE_TURN_RETENTION_MS: u64 = 20 * 60 * 1000;
 const FRESH_FILE_ACTIVE_MS: u64 = 90 * 1000;
 static ACTIVE_TURNS: OnceLock<Mutex<HashMap<String, u64>>> = OnceLock::new();

@@ -15,7 +15,7 @@
     type TrendViewMode,
   } from './lib/dashboardView';
   import { heatmapConfig } from './lib/heatmapConfig';
-  import { filterActiveCodexQuotas } from './lib/quotaPageView';
+  import { codexQuotaFallbackDue, filterActiveCodexQuotas } from './lib/quotaPageView';
   import {
     getDashboardSnapshot,
     getRecentSessionActivity,
@@ -103,6 +103,7 @@
   let activityTimer: number | undefined;
   let quotaTimer: number | undefined;
   let lastQuotaAttemptAt = 0;
+  let quotaVisibleSince = Date.now();
   let errorMessage = '';
   let runtimeAvailable = isTauriRuntime();
   let latestObservations: DashboardObservations | null = null;
@@ -402,8 +403,9 @@
 
   function pollVisibleCodexQuota() {
     if (!runtimeAvailable || activeTab !== 'quota' || document.visibilityState !== 'visible' || codexQuotaRefreshing) return;
-    const newest = Math.max(0, ...(codexQuotaOverride ?? snapshot?.codex_quota ?? []).map((q) => q.observed_at_ms));
-    if (Date.now() - newest >= 60_000 && Date.now() - lastQuotaAttemptAt >= 60_000) void handleRefreshCodexQuota();
+    if (codexQuotaFallbackDue(codexQuotaOverride ?? snapshot?.codex_quota ?? [], Date.now(), lastQuotaAttemptAt, quotaVisibleSince)) {
+      void handleRefreshCodexQuota();
+    }
   }
 
   function beginRangeSwitchTransition() {
@@ -546,6 +548,7 @@
     const handleVisibilityChange = () => {
       const isVisible = syncVisibilityTimers();
       if (!wasVisible && isVisible) {
+        quotaVisibleSince = Date.now();
         syncLocalDay();
         if (activeTab === 'overview' || activeTab === 'sessions') void pollSessionActivity();
         if (activeTab === 'quota') pollVisibleCodexQuota();

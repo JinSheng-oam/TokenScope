@@ -1,5 +1,21 @@
 import { expect, it } from 'vitest';
-import { filterActiveCodexQuotas, groupUpcomingResets } from './quotaPageView';
+import { codexQuotaFallbackDue, filterActiveCodexQuotas, groupUpcomingResets } from './quotaPageView';
+
+it('lets the background quota worker refresh before issuing a fallback query', () => {
+  const now = 1_000_000;
+  const row = (observed_at_ms: number) => ({
+    source_id: 'local_codex', pool_id: 'codex', window_duration_minutes: 300,
+    observed_at_ms, remaining_basis_points: 9800, reset_at_ms: null,
+  });
+  const visibleSince = now - 30_000;
+  expect(codexQuotaFallbackDue([row(now - 60_000)], now, 0, visibleSince)).toBe(false);
+  expect(codexQuotaFallbackDue([row(now - 149_999)], now, 0, visibleSince)).toBe(false);
+  expect(codexQuotaFallbackDue([row(now - 150_000)], now, 0, visibleSince)).toBe(true);
+  expect(codexQuotaFallbackDue([row(now - 150_000)], now, now - 149_999, visibleSince)).toBe(false);
+  expect(codexQuotaFallbackDue([], now, 0, now - 19_999)).toBe(false);
+  expect(codexQuotaFallbackDue([], now, 0, now - 20_000)).toBe(true);
+  expect(codexQuotaFallbackDue([row(now + 1_000)], now, 0, visibleSince)).toBe(false);
+});
 
 it('keeps only the newest batch per Codex source and pool, regardless of window duration', () => {
   const row = (window_duration_minutes: number, observed_at_ms: number, source_id = 'local_codex') => ({

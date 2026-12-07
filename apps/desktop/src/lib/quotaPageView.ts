@@ -1,6 +1,23 @@
 import { quotaIsStale } from './dashboardView';
 import type { CodexQuota } from './types';
 
+// The Agent refreshes once a minute. Only fall back to a direct query if the
+// persisted observation stays stale, or no observation appears after opening.
+const CODEX_FALLBACK_STALE_MS = 150_000;
+const CODEX_VISIBILITY_GRACE_MS = 20_000;
+
+export function codexQuotaFallbackDue(
+  rows: readonly CodexQuota[],
+  now: number,
+  lastAttemptAt: number,
+  visibleSince: number,
+): boolean {
+  if (now - visibleSince < CODEX_VISIBILITY_GRACE_MS) return false;
+  if (lastAttemptAt > 0 && now - lastAttemptAt < CODEX_FALLBACK_STALE_MS) return false;
+  const newest = rows.reduce((latest, row) => Math.max(latest, row.observed_at_ms), 0);
+  return newest === 0 || now - newest >= CODEX_FALLBACK_STALE_MS;
+}
+
 export function filterActiveCodexQuotas(rows: readonly CodexQuota[]): CodexQuota[] {
   const poolKey = (row: CodexQuota) => JSON.stringify([row.source_id, row.pool_id]);
   const latest = new Map<string, number>();

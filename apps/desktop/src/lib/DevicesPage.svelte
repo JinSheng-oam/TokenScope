@@ -270,14 +270,14 @@
 {/if}
 
 <!-- Single Device Drilldown -->
-<section class="panel-card" style="margin-bottom: 20px;">
-  <div class="panel-head">
+<section class="panel-card device-drilldown">
+  <div class="panel-head device-drilldown-head">
     <div>
       <h2>远端设备用量</h2>
     </div>
-    <div style="display: flex; align-items: center; gap: 8px; min-width: 220px;">
-      <span style="font-size: 0.6875rem; color: var(--text-secondary); white-space: nowrap;">选择设备：</span>
-      <div style="flex: 1; min-width: 0;">
+    <div class="device-drilldown-selector">
+      <span>选择设备：</span>
+      <div class="device-drilldown-select">
         <CustomSelect
           value={remoteSelectedDevice}
           options={[
@@ -301,20 +301,24 @@
       <h4>暂无远端设备用量</h4>
     </div>
   {:else}
-  <div class="two-col-grid device-drilldown-grid" style="margin-bottom: 0;">
+  <div class="device-drilldown-body">
+  <div class="two-col-grid device-drilldown-grid">
     <div class="device-rank-col">
       <h3 class="device-rank-heading">远端工具分布</h3>
       {#if remoteToolRows.length > 0}
         <div class="rank-list">
           {#each remoteToolRows.slice(0, 6) as row, idx}
             <div class="rank-item">
-              <div class="rank-row">
+              <div class="rank-row" use:adaptiveFitRow={{ minTitleWidth: 120 }}>
                 <span class="rank-title">
                   <span class="rank-num tabular">0{idx + 1}</span>
-                  <strong>{row.label}</strong>
+                  <strong title={row.label}>{row.label}</strong>
                 </span>
                 <span class="rank-meta">
-                  <span class="rank-value tabular">{formatNumber(row.total_tokens)}</span>
+                  <span
+                    class="rank-value tabular"
+                    use:adaptiveFitText={{ candidates: buildTokenCandidates(row.total_tokens), title: `${formatNumber(row.total_tokens)} Token` }}
+                  ></span>
                   <span class="rank-share tabular">{percentOf(row.total_tokens, topRemoteToolTotal).toFixed(1)}%</span>
                 </span>
               </div>
@@ -334,14 +338,22 @@
       {#if remoteModelRows.length > 0}
         <div class="rank-list">
           {#each remoteModelRows.slice(0, 6) as row, idx}
+            {@const slash = row.label.lastIndexOf('/')}
+            {@const prefix = slash >= 0 && slash < row.label.length - 1 ? row.label.slice(0, slash + 1) : ''}
+            {@const model = prefix ? row.label.slice(slash + 1) : row.label}
             <div class="rank-item">
-              <div class="rank-row">
+              <div class="rank-row" use:adaptiveFitRow={{ minTitleWidth: 140 }}>
                 <span class="rank-title">
                   <span class="rank-num tabular">0{idx + 1}</span>
-                  <strong title={row.label}>{row.label}</strong>
+                  <span class="device-model-label" title={row.label}>
+                    {#if prefix}<span class="device-model-prefix">{prefix}</span>{/if}<strong>{model}</strong>
+                  </span>
                 </span>
                 <span class="rank-meta">
-                  <span class="rank-value tabular">{formatNumber(row.total_tokens)}</span>
+                  <span
+                    class="rank-value tabular"
+                    use:adaptiveFitText={{ candidates: buildTokenCandidates(row.total_tokens), title: `${formatNumber(row.total_tokens)} Token` }}
+                  ></span>
                   <span class="rank-share tabular">{percentOf(row.total_tokens, topRemoteModelTotal).toFixed(1)}%</span>
                 </span>
               </div>
@@ -355,6 +367,7 @@
         <div class="empty-box">暂无远端模型记录</div>
       {/if}
     </div>
+  </div>
   </div>
   {/if}
 </section>

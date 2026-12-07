@@ -257,18 +257,31 @@ impl LocalStore {
                 return Err(StoreError::InvalidInput("project display name"));
             }
         }
+        if names.is_empty() {
+            return Ok(0);
+        }
         let tx = self
             .conn
             .transaction_with_behavior(TransactionBehavior::Immediate)?;
         let mut changed = 0usize;
-        for name in names {
-            let cache_key = format!("project:{}", name.project_id);
-            changed += tx.execute(
+        {
+            let mut upsert = tx.prepare(
                 "INSERT INTO session_names(session_id,tool_id,name,updated_at_ms) VALUES(?1,?2,?3,?4) \
                  ON CONFLICT(session_id) DO UPDATE SET tool_id=excluded.tool_id,name=excluded.name,updated_at_ms=excluded.updated_at_ms \
-                 WHERE excluded.updated_at_ms >= session_names.updated_at_ms",
-                params![cache_key, PROJECT_LABEL_TOOL_ID, name.name, name.updated_at_ms],
+                 WHERE excluded.updated_at_ms >= session_names.updated_at_ms \
+                   AND (excluded.tool_id IS NOT session_names.tool_id \
+                     OR excluded.name IS NOT session_names.name \
+                     OR excluded.updated_at_ms IS NOT session_names.updated_at_ms)",
             )?;
+            for name in names {
+                let cache_key = format!("project:{}", name.project_id);
+                changed += upsert.execute(params![
+                    cache_key,
+                    PROJECT_LABEL_TOOL_ID,
+                    name.name,
+                    name.updated_at_ms
+                ])?;
+            }
         }
         tx.commit()?;
         Ok(changed)

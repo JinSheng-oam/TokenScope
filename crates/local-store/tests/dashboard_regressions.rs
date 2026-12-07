@@ -4,7 +4,7 @@ use tokenscope_core_domain::{
     project_key, Precision, RevisionedRecord, TokenBreakdown, UsageScope,
 };
 use tokenscope_local_store::{
-    CodexQuota, DashboardQuery, DashboardSnapshot, LocalStore, RemoteUsageChange,
+    CodexQuota, DashboardQuery, DashboardSnapshot, LocalStore, ProjectName, RemoteUsageChange,
 };
 
 fn snapshot(db: &LocalStore, days: &[(String, i64, i64)]) -> DashboardSnapshot {
@@ -19,6 +19,51 @@ fn snapshot(db: &LocalStore, days: &[(String, i64, i64)]) -> DashboardSnapshot {
         session_offset: 0,
     })
     .unwrap()
+}
+
+#[test]
+fn repeated_remote_project_names_are_noops_but_newer_names_still_merge() {
+    let mut db = setup();
+    let project_id = project_key("codex", b"workspace").unwrap();
+    let initial = ProjectName {
+        project_id,
+        name: "Project".into(),
+        updated_at_ms: 100,
+    };
+    assert_eq!(
+        db.merge_project_names(std::slice::from_ref(&initial))
+            .unwrap(),
+        1
+    );
+    let revision = db.dashboard_revisions().unwrap().0;
+    assert_eq!(
+        db.merge_project_names(std::slice::from_ref(&initial))
+            .unwrap(),
+        0
+    );
+    assert_eq!(db.dashboard_revisions().unwrap().0, revision);
+
+    let mut newer = initial.clone();
+    newer.updated_at_ms = 200;
+    assert_eq!(
+        db.merge_project_names(std::slice::from_ref(&newer))
+            .unwrap(),
+        1
+    );
+    assert_eq!(db.project_names().unwrap(), vec![newer.clone()]);
+    assert_eq!(db.dashboard_revisions().unwrap().0, revision);
+
+    let mut stale = initial;
+    stale.name = "Stale".into();
+    assert_eq!(db.merge_project_names(&[stale]).unwrap(), 0);
+    newer.name = "Renamed".into();
+    assert_eq!(
+        db.merge_project_names(std::slice::from_ref(&newer))
+            .unwrap(),
+        1
+    );
+    assert_eq!(db.project_names().unwrap(), vec![newer]);
+    assert!(db.dashboard_revisions().unwrap().0 > revision);
 }
 
 #[test]

@@ -16,9 +16,9 @@ describe('chart tooltip fields', () => {
     expect(normalizeTrendTooltipFields([])).toEqual(DEFAULT_TREND_TOOLTIP_FIELDS);
   });
 
-  it('uses actual cache reads, marks partial data and preserves a zero price', () => {
+  it('uses actual cache reads and preserves a zero price', () => {
     const rows = trendTooltipRows(day, DEFAULT_TREND_TOOLTIP_FIELDS, USD_DISPLAY);
-    expect(rows.map((row) => row.value)).toEqual(['160', '76.9%（已分类）', '$0.00（部分计价）']);
+    expect(rows.map((row) => row.value)).toEqual(['160', '76.9%', '$0.00']);
     expect(trendTooltipRows({ ...day, unclassified_tokens: 0, unpriced_records: 0, estimated_cost_microusd: 1_000_000 }, ['cost'], { code: 'CNY', multiplier: 7.2, costDecimalPlaces: 2 })[0].value).toMatch(/[¥￥]7\.20/);
   });
 

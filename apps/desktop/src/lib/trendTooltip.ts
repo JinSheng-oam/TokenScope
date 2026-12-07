@@ -60,13 +60,13 @@ export function trendTooltipRows(day: DailyUsage, fields: readonly TrendTooltipF
         const unclassified = day.unclassified_tokens;
         if (read === undefined || write === undefined || unclassified === undefined) return '—';
         const denominator = day.input_tokens + read + write;
-        return denominator === 0 ? '—' : `${(read / denominator * 100).toFixed(1)}%${unclassified > 0 ? '（已分类）' : ''}`;
+        return denominator === 0 ? '—' : `${(read / denominator * 100).toFixed(1)}%`;
       }
       case 'cost':
         if (day.priced_records === undefined || day.unpriced_records === undefined) return '未知';
         if (day.record_count === 0) return '—';
         if (day.estimated_cost_microusd == null) return '暂无价格数据';
-        return `${formatCost(day.estimated_cost_microusd, currency)}${day.unpriced_records > 0 ? '（部分计价）' : ''}`;
+        return formatCost(day.estimated_cost_microusd, currency);
     }
   };
   return TREND_TOOLTIP_OPTIONS.filter((option) => fields.includes(option.id))

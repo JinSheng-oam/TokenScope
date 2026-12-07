@@ -119,16 +119,6 @@
   color: var(--text-secondary);
 }
 
-.tooltip-total-row {
-  display: flex;
-  align-items: baseline;
-  justify-content: space-between;
-  gap: 10px;
-  margin-bottom: 5px;
-  font-size: 0.71875rem;
-  color: var(--text-primary);
-}
-
 .tooltip-total-row strong {
   font-family: var(--font-mono);
   font-variant-numeric: tabular-nums;
@@ -149,6 +139,8 @@
   align-items: center;
   justify-content: space-between;
   gap: 10px;
+  min-height: 1.125rem;
+  line-height: 1.125rem;
 }
 
 .tooltip-row-label {

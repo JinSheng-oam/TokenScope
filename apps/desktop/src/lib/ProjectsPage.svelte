@@ -1,14 +1,21 @@
 <script lang="ts">
   import { onDestroy } from 'svelte';
   import CustomSelect from './CustomSelect.svelte';
+  import ExportMenu from './ExportMenu.svelte';
+  import { displayCurrency } from './displayCurrency';
   import { formatCompactTokens, type DeviceScope } from '../lib/dashboardView';
   import { formatNumber, percentOf } from '../lib/format';
-  import type { DashboardSnapshot, UsageBreakdown, UsageTotals } from '../lib/types';
+  import { maskProjectName, privacyMode } from '../lib/privacyMode';
+  import { buildProjectsReport } from '../lib/reportExport';
+  import type { DashboardRange, DashboardSnapshot, UsageBreakdown, UsageTotals } from '../lib/types';
 
   export let snapshot: DashboardSnapshot;
   export let local: UsageTotals | undefined;
   export let projects: UsageBreakdown[] | undefined = undefined;
   export let deviceScope: DeviceScope = 'all';
+  export let deviceScopeLabel: string = '全部设备';
+  export let range: DashboardRange = 'all';
+  export let rangeLabel: string = '全部';
 
   const PAGE_SIZES = [12, 20, 30, 50] as const;
   const pageSizeOptions = PAGE_SIZES.map((n) => ({ key: String(n), label: `${n} 条 / 页` }));
@@ -152,29 +159,43 @@
 
 <div class="page-header">
   <h1>项目分析</h1>
-  {#if workspaceProjects.length > 0}
-    <div class="range-capsule" role="group" aria-label="项目展示聚合方式">
-      <button
-        type="button"
-        class="range-btn"
-        class:selected={groupMode === 'merged'}
-        aria-pressed={groupMode === 'merged'}
-        title="将名称相同的工作区合并统计"
-        onclick={() => { groupMode = 'merged'; expandedKey = ''; page = 1; }}
-      >
-        按名称归并
-      </button>
-      <button
-        type="button"
-        class="range-btn"
-        class:selected={groupMode === 'raw'}
-        aria-pressed={groupMode === 'raw'}
-        onclick={() => { groupMode = 'raw'; expandedKey = ''; page = 1; }}
-      >
-        按工作区展开 ({workspaceProjects.length})
-      </button>
-    </div>
-  {/if}
+  <div style="display: flex; align-items: center; gap: 8px; flex-wrap: wrap;">
+    {#if workspaceProjects.length > 0}
+      <div class="range-capsule" role="group" aria-label="项目展示聚合方式">
+        <button
+          type="button"
+          class="range-btn"
+          class:selected={groupMode === 'merged'}
+          aria-pressed={groupMode === 'merged'}
+          title="将名称相同的工作区合并统计"
+          onclick={() => { groupMode = 'merged'; expandedKey = ''; page = 1; }}
+        >
+          按名称归并
+        </button>
+        <button
+          type="button"
+          class="range-btn"
+          class:selected={groupMode === 'raw'}
+          aria-pressed={groupMode === 'raw'}
+          onclick={() => { groupMode = 'raw'; expandedKey = ''; page = 1; }}
+        >
+          按工作区展开 ({workspaceProjects.length})
+        </button>
+      </div>
+    {/if}
+    <ExportMenu
+      buildReport={() =>
+        buildProjectsReport({
+          range,
+          rangeLabel,
+          deviceScopeLabel,
+          currency: $displayCurrency,
+          privacyMode: $privacyMode,
+          projects: displayProjects,
+          shareDenominator,
+        })}
+    />
+  </div>
 </div>
 
 <!-- Project Summary Strip -->
@@ -234,17 +255,18 @@
         <tbody>
           {#each visibleProjects as prj, idx}
             {@const avgTokens = prj.record_count > 0 ? Math.round(prj.total_tokens / prj.record_count) : 0}
+            {@const visibleProjectLabel = $privacyMode ? maskProjectName(prj.label, prj.key) : prj.label}
             <tr class:project-row-anon={prj.isAnonymous}>
               <td><span class="rank-num tabular">{String(offset + idx + 1).padStart(2, '0')}</span></td>
               <td>
                 <div class="project-identity-cell">
-                  <strong class="project-title" class:anon={prj.isAnonymous} title={prj.label}>
-                    {prj.label}
+                  <strong class="project-title" class:anon={prj.isAnonymous} title={visibleProjectLabel}>
+                    {visibleProjectLabel}
                   </strong>
 
                   {#if prj.workspaceKeys.length === 1}
                     {@const singleKey = prj.workspaceKeys[0]}
-                    {#if singleKey && singleKey !== prj.label}
+                    {#if singleKey && singleKey !== prj.label && !$privacyMode}
                       <button
                         type="button"
                         class="project-hash-pill"
@@ -259,7 +281,7 @@
                       type="button"
                       class="project-workspace-badge"
                       aria-expanded={expandedKey === prj.key}
-                      aria-label={`${expandedKey === prj.key ? '收起' : '展开'} ${prj.label} 的 ${prj.workspaceKeys.length} 个工作区`}
+                      aria-label={`${expandedKey === prj.key ? '收起' : '展开'} ${visibleProjectLabel} 的 ${prj.workspaceKeys.length} 个工作区`}
                       onclick={() => (expandedKey = expandedKey === prj.key ? '' : prj.key)}
                     >
                       {prj.workspaceKeys.length} 个工作区 {expandedKey === prj.key ? '−' : '+'}
@@ -293,13 +315,17 @@
               </td>
             </tr>
             {#if expandedKey === prj.key && prj.workspaces.length > 1}
+              {@const visibleGroupLabel = $privacyMode ? maskProjectName(prj.label, prj.key) : prj.label}
               <tr class="workspace-detail-row">
                 <td colspan="7">
-                  <ul class="workspace-detail-list" aria-label={`${prj.label} 的工作区明细`}>
+                  <ul class="workspace-detail-list" aria-label={`${visibleGroupLabel} 的工作区明细`}>
                     {#each prj.workspaces as workspace (workspace.key)}
+                      {@const wsLabel = $privacyMode ? maskProjectName(workspace.label, workspace.key) : (isUnnamedLabel(workspace.label, workspace.key) ? '未命名工作区' : workspace.label)}
                       <li>
-                        <span class="workspace-detail-name">{isUnnamedLabel(workspace.label, workspace.key) ? '未命名工作区' : workspace.label}</span>
-                        <button type="button" class="project-hash-pill" title="复制工作区标识" onclick={() => copyProjectKey(workspace.key)}>{copiedKey === workspace.key ? '已复制' : shortHash(workspace.key)}</button>
+                        <span class="workspace-detail-name">{wsLabel}</span>
+                        {#if !$privacyMode}
+                          <button type="button" class="project-hash-pill" title="复制工作区标识" onclick={() => copyProjectKey(workspace.key)}>{copiedKey === workspace.key ? '已复制' : shortHash(workspace.key)}</button>
+                        {/if}
                         <span class="workspace-detail-source">{localProjectKeys.has(workspace.key) && remoteProjectKeys.has(workspace.key) ? '本机 + 远端' : remoteProjectKeys.has(workspace.key) ? '远端' : '本机'}</span>
                         <strong class="tabular">{formatNumber(workspace.total_tokens)} Token</strong>
                       </li>

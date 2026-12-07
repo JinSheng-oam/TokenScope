@@ -7,14 +7,27 @@
   import { describeHeatmapRangeMode, heatmapConfig } from './heatmapConfig';
   import { adaptiveFitRow, adaptiveFitText } from './adaptiveFit';
   import { buildCostCandidates, buildTokenCandidates } from './adaptiveFormat';
-  import { formatNumber, percentOf } from '../lib/format';
+  import { formatCost, formatNumber, percentOf } from '../lib/format';
   import type { ChartPoint } from '../lib/dashboardView';
   import type { HeatmapCalendar, HeatmapCell } from '../lib/heatmap';
   import { icons } from '../lib/icons';
   import RollingNumber from './RollingNumber.svelte';
+  import ExportMenu from './ExportMenu.svelte';
+  import { privacyMode } from './privacyMode';
+  import { buildOverviewReport } from './reportExport';
   import { type SessionRates } from './sessionRates';
   import { liveMinute } from '../lib/liveClock';
-  import type { CodexQuota, DashboardSnapshot, RemoteDevice, SessionActivity, UsageBreakdown, UsageTotals } from '../lib/types';
+  import type {
+    BudgetStatusSnapshot,
+    CodexQuota,
+    DashboardRange,
+    DashboardSnapshot,
+    RemoteDevice,
+    SessionActivity,
+    SubscriptionPlan,
+    UsageBreakdown,
+    UsageTotals,
+  } from '../lib/types';
   import {
     loadDashboardLayout,
     loadDashboardCardGap,
@@ -44,6 +57,11 @@
 
   export let snapshot: DashboardSnapshot;
   export let deviceScope: DeviceScope = 'local';
+  export let deviceScopeLabel: string = '本机设备';
+  export let range: DashboardRange = 'all';
+  export let rangeLabel: string = '全部';
+  export let budgetStatus: BudgetStatusSnapshot | null = null;
+  export let subscriptionPlans: SubscriptionPlan[] = [];
   export let sessionActivity: SessionActivity[] = [];
   export let sessionRates: SessionRates | null = null;
   export let local: UsageTotals | undefined;
@@ -80,6 +98,7 @@
   export let onNavigateQuota: () => void = () => {};
   export let onNavigateDevices: () => void = () => {};
   export let onNavigatePricing: () => void = () => {};
+  export let onNavigateBudgetSettings: () => void = () => {};
   export let rollingNumbersEnabled = true;
   export let isEditingLayout = false;
   export let onToggleEditLayout: () => void = () => {};
@@ -225,6 +244,18 @@
     <div class="overview-header-left">
       <h1>使用总览</h1>
     </div>
+    <ExportMenu
+      buildReport={() =>
+        buildOverviewReport({
+          range,
+          rangeLabel,
+          deviceScopeLabel,
+          currency: $displayCurrency,
+          privacyMode: $privacyMode,
+          local,
+          daily: chartValues,
+        })}
+    />
   </div>
 
   {#if isEditingLayout}
@@ -492,8 +523,14 @@
                 <div class="metric-split-seg cache" style={`width: ${Math.min(100, Math.max(4, Number(cacheHitRate) || 0))}%`}></div>
               </div>
               <div class="metric-foot" use:adaptiveFitRow>
-                <span>读取 <strong use:adaptiveFitText={{ candidates: buildTokenCandidates(local?.cache_read_tokens) }}></strong></span>
-                <span>写入 <strong use:adaptiveFitText={{ candidates: buildTokenCandidates(local?.cache_write_tokens) }}></strong></span>
+                <span>读取 <strong use:adaptiveFitText={{ candidates: buildTokenCandidates(local?.cache_read_tokens) }}></strong> · 写 <strong use:adaptiveFitText={{ candidates: buildTokenCandidates(local?.cache_write_tokens) }}></strong></span>
+                {#if local?.estimated_cache_savings_microusd != null}
+                  <span class="tabular" style="color: var(--color-exact);" title="缓存读取相比全价输入的估算节省费用">
+                    缓存省 <strong>{formatCost(local.estimated_cache_savings_microusd, $displayCurrency)}</strong>
+                  </span>
+                {:else if (local?.cache_read_tokens ?? 0) > 0}
+                  <span class="metric-foot-sub" title="当前存在缓存读取但缺少对应模型缓存费率">缓存省 暂无费率</span>
+                {/if}
               </div>
             </article>
           </div>
@@ -614,6 +651,9 @@
             {cacheShareRate}
             {reasoningShareRate}
             {cacheTokens}
+            {range}
+            {budgetStatus}
+            {subscriptionPlans}
             {onNavigateTools}
             {onNavigateModels}
             {onNavigateSessions}
@@ -621,6 +661,7 @@
             {onNavigateQuota}
             {onNavigateDevices}
             {onNavigatePricing}
+            {onNavigateBudgetSettings}
           />
         {/if}
       </div>

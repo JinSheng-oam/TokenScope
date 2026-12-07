@@ -6,10 +6,25 @@
   import { pendingProjectUpdate } from './projectUpdateState';
   import CustomSelect from './CustomSelect.svelte';
   import { BOOTSTRAP_STAGE } from '../lib/status';
-  import { formatNumber } from '../lib/format';
+  import { formatCost, formatNumber, formatToolLabel } from '../lib/format';
   import type { ThemeMode } from '../lib/theme';
   import { icons } from '../lib/icons';
-  import type { AgentStatus, DiagnosticReport, DiagnosticSeverity } from '../lib/types';
+  import { displayCurrency } from '../lib/displayCurrency';
+  import { sendTestNotification } from '../lib/api';
+  import {
+    budgetConfigStore,
+    budgetStatusStore,
+    loadBudgetAlertConfigAndStatus,
+    updateBudgetAlertConfig,
+  } from '../lib/budgetStore';
+  import type {
+    AgentStatus,
+    BudgetAlertConfig,
+    BudgetPeriod,
+    BudgetRule,
+    DiagnosticReport,
+    DiagnosticSeverity,
+  } from '../lib/types';
   import { REFRESH_INTERVAL_OPTIONS } from './settingsController';
   import { UI_FONT_OPTIONS, UI_FONT_SCALES, UI_FONT_SCALE_OPTIONS, type Typography } from './typography';
 
@@ -27,9 +42,168 @@
   export let onRefreshAutostart: () => Promise<void>;
   export let rollingNumbersEnabled = true;
   export let onToggleRollingNumbers: () => void = () => {};
+  export let showAgentToolbox = true;
+  export let onToggleAgentToolbox: () => void = () => {};
   export let refreshIntervalMs = 300_000;
   export let onSetRefreshInterval: (intervalMs: number) => void = () => {};
   export let onRunDiagnostics: () => Promise<DiagnosticReport>;
+
+  const BUDGET_TOOLS = [
+    { key: '', label: '全部工具（全局）' },
+    { key: 'codex', label: 'Codex' },
+    { key: 'claude', label: 'Claude' },
+    { key: 'antigravity', label: 'Antigravity' },
+    { key: 'deepseek-harness', label: 'DeepSeek Harness' },
+    { key: 'pi', label: 'Pi Agent' },
+  ];
+  const BUDGET_PERIODS: { key: BudgetPeriod; label: string }[] = [
+    { key: 'daily', label: '每日' },
+    { key: 'weekly', label: '每周' },
+    { key: 'monthly', label: '每月' },
+  ];
+
+  let budgetLoading = false;
+  let budgetSaving = false;
+  let testNotifyBusy = false;
+  let budgetToastMsg = '';
+  let budgetToastRev = 0;
+  let budgetError = '';
+  let budgetConfig: BudgetAlertConfig = $budgetConfigStore;
+
+  let ruleFormOpen = false;
+  let editingRuleId: string | null = null;
+  let ruleLabel = '';
+  let ruleToolId = '';
+  let rulePeriod: BudgetPeriod = 'monthly';
+  let ruleAmountInput = '';
+  let ruleEnabled = true;
+
+  onMount(() => {
+    void onRefreshAutostart();
+    void loadBudgetSection();
+  });
+
+  async function loadBudgetSection() {
+    budgetLoading = true;
+    budgetError = '';
+    try {
+      const { config } = await loadBudgetAlertConfigAndStatus();
+      budgetConfig = config;
+    } catch (error) {
+      budgetError = error instanceof Error ? error.message : String(error);
+    } finally {
+      budgetLoading = false;
+    }
+  }
+
+  function showBudgetFeedback(msg: string) {
+    budgetError = '';
+    budgetToastMsg = msg;
+    budgetToastRev += 1;
+  }
+
+  async function persistBudgetConfig(next: BudgetAlertConfig, feedback: string) {
+    if (budgetSaving) return;
+    budgetSaving = true;
+    budgetError = '';
+    try {
+      const { config } = await updateBudgetAlertConfig(next);
+      budgetConfig = config;
+      showBudgetFeedback(feedback);
+    } catch (error) {
+      budgetError = error instanceof Error ? error.message : String(error);
+    } finally {
+      budgetSaving = false;
+    }
+  }
+
+  function clampQuotaPercent(raw: number): number {
+    if (!Number.isFinite(raw)) return 20;
+    return Math.min(50, Math.max(5, Math.round(raw)));
+  }
+
+  function formatRuleInputAmount(limitMicrousd: number): string {
+    const amount = (limitMicrousd / 1_000_000) * $displayCurrency.multiplier;
+    return Number(amount.toFixed(Math.max(2, $displayCurrency.costDecimalPlaces))).toString();
+  }
+
+  function openNewRuleForm() {
+    editingRuleId = null;
+    ruleLabel = '';
+    ruleToolId = '';
+    rulePeriod = 'monthly';
+    ruleAmountInput = $displayCurrency.code === 'CNY' ? '100' : '20';
+    ruleEnabled = true;
+    ruleFormOpen = true;
+    budgetError = '';
+  }
+
+  function openEditRuleForm(rule: BudgetRule) {
+    editingRuleId = rule.id;
+    ruleLabel = rule.label;
+    ruleToolId = rule.toolId ?? '';
+    rulePeriod = rule.period;
+    ruleAmountInput = formatRuleInputAmount(rule.limitMicrousd);
+    ruleEnabled = rule.enabled;
+    ruleFormOpen = true;
+    budgetError = '';
+  }
+
+  async function submitBudgetRule() {
+    const trimmedLabel = ruleLabel.trim();
+    if (!trimmedLabel) {
+      budgetError = '请输入预算规则名称';
+      return;
+    }
+    const parsedAmount = Number(ruleAmountInput);
+    if (!Number.isFinite(parsedAmount) || parsedAmount <= 0) {
+      budgetError = '请输入大于 0 的有效预算金额';
+      return;
+    }
+    const limitMicrousd = Math.max(1, Math.round((parsedAmount / $displayCurrency.multiplier) * 1_000_000));
+    const nextRule: BudgetRule = {
+      id: editingRuleId ?? `rule_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`,
+      label: trimmedLabel,
+      toolId: ruleToolId || null,
+      period: rulePeriod,
+      limitMicrousd,
+      enabled: ruleEnabled,
+    };
+    const nextRules = editingRuleId
+      ? budgetConfig.rules.map((r) => (r.id === editingRuleId ? nextRule : r))
+      : [...budgetConfig.rules, nextRule];
+    await persistBudgetConfig({ ...budgetConfig, rules: nextRules }, editingRuleId ? '已更新预算规则' : '已添加预算规则');
+    if (!budgetError) {
+      ruleFormOpen = false;
+      editingRuleId = null;
+    }
+  }
+
+  async function toggleRuleEnabled(ruleId: string) {
+    const nextRules = budgetConfig.rules.map((r) =>
+      r.id === ruleId ? { ...r, enabled: !r.enabled } : r,
+    );
+    await persistBudgetConfig({ ...budgetConfig, rules: nextRules }, '已更新规则启用状态');
+  }
+
+  async function deleteBudgetRule(ruleId: string) {
+    const nextRules = budgetConfig.rules.filter((r) => r.id !== ruleId);
+    await persistBudgetConfig({ ...budgetConfig, rules: nextRules }, '已删除预算规则');
+  }
+
+  async function handleSendTestNotification() {
+    if (testNotifyBusy) return;
+    testNotifyBusy = true;
+    budgetError = '';
+    try {
+      await sendTestNotification();
+      showBudgetFeedback(runtimeAvailable ? '已发送桌面测试通知' : '当前为浏览器预览模式（桌面端将触发系统原生通知）');
+    } catch (error) {
+      budgetError = error instanceof Error ? error.message : String(error);
+    } finally {
+      testNotifyBusy = false;
+    }
+  }
 
   let diagnostics: DiagnosticReport | null = null;
   let diagnosticsBusy = false;
@@ -37,8 +211,6 @@
   let diagnosticsCopied = false;
   let diagnosticsCopyTimer: ReturnType<typeof setTimeout> | undefined;
   let projectAbout: HTMLDivElement;
-
-  onMount(() => { void onRefreshAutostart(); });
 
   onDestroy(() => {
     if (diagnosticsCopyTimer !== undefined) clearTimeout(diagnosticsCopyTimer);
@@ -187,6 +359,20 @@
           {rollingNumbersEnabled ? '已开启' : '已关闭'}
         </button>
       </div>
+      <div class="setting-row rolling-setting">
+        <div>
+          <strong>显示 Agent 配置工具箱</strong>
+          <p>在侧边栏显示技能库、指令文件、MCP 配置与模型定价入口。</p>
+        </div>
+        <button
+          type="button"
+          class="autostart-switch"
+          role="switch"
+          aria-label="显示 Agent 配置工具箱"
+          aria-checked={showAgentToolbox}
+          onclick={onToggleAgentToolbox}
+        ><span></span></button>
+      </div>
     </section>
 
     <section class="panel-card settings-card">
@@ -240,6 +426,209 @@
       </div>
     </div>
     <OperationToast error={autostartError} />
+  </section>
+
+  <section id="budget-settings" class="panel-card settings-card settings-section" aria-busy={budgetLoading || budgetSaving}>
+    <div class="panel-head">
+      <div>
+        <h2>预算与桌面通知</h2>
+        <p>配置配额水位预警、预算超额提醒与日/周/月消费上限。</p>
+      </div>
+      <div class="budget-head-actions">
+        <button
+          type="button"
+          class="btn-secondary btn-sm"
+          disabled={testNotifyBusy}
+          onclick={() => void handleSendTestNotification()}
+        >
+          {@html icons.bell}
+          <span>{testNotifyBusy ? '发送中…' : '发送测试通知'}</span>
+        </button>
+        <button
+          type="button"
+          class="btn-primary btn-sm"
+          disabled={budgetSaving}
+          onclick={openNewRuleForm}
+        >
+          {@html icons.plus}
+          <span>添加预算规则</span>
+        </button>
+      </div>
+    </div>
+
+    <div class="budget-notify-grid">
+      <div class="budget-notify-item">
+        <div>
+          <strong>配额告警通知</strong>
+          <p>剩余额度低于设定阈值时触发系统通知。</p>
+        </div>
+        <div class="budget-notify-controls">
+          <label class="quota-threshold-wrap" title="低水位阈值（5% - 50%）">
+            <span>低于</span>
+            <input
+              type="number"
+              class="field-input quota-threshold-input tabular"
+              min="5"
+              max="50"
+              step="1"
+              value={budgetConfig.quotaWarningPercent}
+              aria-label="配额低水位阈值"
+              onchange={(e) => {
+                const nextPct = clampQuotaPercent(e.currentTarget.valueAsNumber);
+                e.currentTarget.value = String(nextPct);
+                void persistBudgetConfig({ ...budgetConfig, quotaWarningPercent: nextPct }, '已更新配额告警阈值');
+              }}
+            />
+            <span>%</span>
+          </label>
+          <button
+            type="button"
+            class="autostart-switch"
+            role="switch"
+            aria-label="配额告警通知"
+            aria-checked={budgetConfig.quotaAlertsEnabled}
+            disabled={budgetSaving}
+            onclick={() => void persistBudgetConfig({ ...budgetConfig, quotaAlertsEnabled: !budgetConfig.quotaAlertsEnabled }, '已更新配额告警开关')}
+          ><span></span></button>
+        </div>
+      </div>
+
+      <div class="budget-notify-item">
+        <div>
+          <strong>配额重置恢复通知</strong>
+          <p>额度池自动重置恢复可用时发出提醒。</p>
+        </div>
+        <button
+          type="button"
+          class="autostart-switch"
+          role="switch"
+          aria-label="配额重置恢复通知"
+          aria-checked={budgetConfig.quotaResetNotifyEnabled}
+          disabled={budgetSaving}
+          onclick={() => void persistBudgetConfig({ ...budgetConfig, quotaResetNotifyEnabled: !budgetConfig.quotaResetNotifyEnabled }, '已更新配额重置通知开关')}
+        ><span></span></button>
+      </div>
+
+      <div class="budget-notify-item">
+        <div>
+          <strong>预算超额通知</strong>
+          <p>预算达到 80% 预警或 100% 超额时发出提醒。</p>
+        </div>
+        <button
+          type="button"
+          class="autostart-switch"
+          role="switch"
+          aria-label="预算超额通知"
+          aria-checked={budgetConfig.budgetAlertsEnabled}
+          disabled={budgetSaving}
+          onclick={() => void persistBudgetConfig({ ...budgetConfig, budgetAlertsEnabled: !budgetConfig.budgetAlertsEnabled }, '已更新预算超额通知开关')}
+        ><span></span></button>
+      </div>
+    </div>
+
+    {#if ruleFormOpen}
+      <form
+        class="budget-rule-form"
+        onsubmit={(e) => {
+          e.preventDefault();
+          void submitBudgetRule();
+        }}
+      >
+        <div class="budget-rule-form-grid">
+          <label class="field-label">
+            <span>规则名称</span>
+            <input
+              type="text"
+              class="field-input"
+              bind:value={ruleLabel}
+              placeholder="例如：月度总预算"
+              maxlength="48"
+            />
+          </label>
+          <div class="field-label">
+            <span>适用工具</span>
+            <CustomSelect
+              value={ruleToolId}
+              options={BUDGET_TOOLS}
+              ariaLabel="预算适用工具"
+              onChange={(val) => (ruleToolId = val)}
+            />
+          </div>
+          <div class="field-label">
+            <span>统计周期</span>
+            <CustomSelect
+              value={rulePeriod}
+              options={BUDGET_PERIODS}
+              ariaLabel="预算统计周期"
+              onChange={(val) => (rulePeriod = val as BudgetPeriod)}
+            />
+          </div>
+          <label class="field-label">
+            <span>预算上限 ({$displayCurrency.code})</span>
+            <input
+              type="number"
+              class="field-input tabular"
+              min="0.01"
+              step="any"
+              bind:value={ruleAmountInput}
+              placeholder={$displayCurrency.code === 'CNY' ? '100' : '20'}
+            />
+          </label>
+        </div>
+        <div class="budget-rule-form-foot">
+          <label class="matching-pill">
+            <input type="checkbox" bind:checked={ruleEnabled} />
+            <span>启用此规则</span>
+          </label>
+          <div class="budget-rule-form-actions">
+            <button type="button" class="btn-secondary btn-sm" onclick={() => (ruleFormOpen = false)}>取消</button>
+            <button type="submit" class="btn-primary btn-sm" disabled={budgetSaving}>
+              {budgetSaving ? '保存中…' : editingRuleId ? '保存修改' : '确认添加'}
+            </button>
+          </div>
+        </div>
+      </form>
+    {/if}
+
+    {#if budgetConfig.rules.length > 0}
+      <div class="budget-rule-list">
+        {#each budgetConfig.rules as rule (rule.id)}
+          {@const status = $budgetStatusStore?.rules.find((s) => s.ruleId === rule.id)}
+          <div class="budget-rule-row" class:disabled={!rule.enabled}>
+            <div class="budget-rule-main">
+              <div class="budget-rule-title">
+                <strong>{rule.label}</strong>
+                <span class="budget-tag">{rule.toolId ? formatToolLabel(rule.toolId) : '全局'}</span>
+                <span class="budget-tag">{BUDGET_PERIODS.find((p) => p.key === rule.period)?.label ?? rule.period}</span>
+                <span class="budget-limit tabular">上限 {formatCost(rule.limitMicrousd, $displayCurrency)}</span>
+              </div>
+              {#if status}
+                <div class="budget-rule-status tabular">
+                  已用 {formatCost(status.spentMicrousd, $displayCurrency)}（{status.percentUsed.toFixed(1)}%）
+                </div>
+              {/if}
+            </div>
+            <div class="budget-rule-actions">
+              <button
+                type="button"
+                class="autostart-switch"
+                role="switch"
+                aria-label={`启用预算规则 ${rule.label}`}
+                aria-checked={rule.enabled}
+                disabled={budgetSaving}
+                onclick={() => void toggleRuleEnabled(rule.id)}
+              ><span></span></button>
+              <button type="button" class="btn-secondary btn-compact" disabled={budgetSaving} onclick={() => openEditRuleForm(rule)}>编辑</button>
+              <button type="button" class="btn-danger-ghost btn-compact" disabled={budgetSaving} onclick={() => void deleteBudgetRule(rule.id)}>删除</button>
+            </div>
+          </div>
+        {/each}
+      </div>
+    {:else if !ruleFormOpen}
+      <div class="empty-box budget-empty-box">暂无预算规则，点击右上角「添加预算规则」设置消费限额。</div>
+    {/if}
+
+    <OperationToast message={budgetToastMsg} revision={budgetToastRev} error={budgetError} />
   </section>
 
   <section class="panel-card settings-card settings-section">
@@ -772,5 +1161,168 @@
   .diagnostic-check-main .diagnostic-action {
     color: var(--text-muted);
     font-size: 0.71875rem;
+  }
+
+  .budget-head-actions {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    flex-wrap: wrap;
+  }
+
+  .budget-notify-grid {
+    display: flex;
+    flex-direction: column;
+    gap: 10px;
+    padding-bottom: 12px;
+    border-bottom: 1px solid var(--border-subtle);
+  }
+
+  .budget-notify-item {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 12px;
+    flex-wrap: wrap;
+  }
+
+  .budget-notify-item strong {
+    font-size: 0.78125rem;
+    color: var(--text-primary);
+  }
+
+  .budget-notify-item p {
+    margin: 2px 0 0;
+    font-size: 0.6875rem;
+    color: var(--text-muted);
+  }
+
+  .budget-notify-controls {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+  }
+
+  .quota-threshold-wrap {
+    display: inline-flex;
+    align-items: center;
+    gap: 5px;
+    font-size: 0.71875rem;
+    color: var(--text-secondary);
+  }
+
+  .quota-threshold-input {
+    width: 58px;
+    min-height: 28px;
+    height: 28px;
+    padding: 0 6px;
+    text-align: right;
+  }
+
+  .budget-rule-form {
+    margin-top: 12px;
+    padding: 12px;
+    border-radius: var(--radius-sm);
+    background: var(--bg-secondary);
+    border: 1px solid var(--border-subtle);
+    display: flex;
+    flex-direction: column;
+    gap: 10px;
+  }
+
+  .budget-rule-form-grid {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(150px, 1fr));
+    gap: 10px;
+  }
+
+  .budget-rule-form-foot {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 10px;
+    flex-wrap: wrap;
+  }
+
+  .budget-rule-form-actions {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+  }
+
+  .budget-rule-form .matching-pill {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    font-size: 0.75rem;
+    color: var(--text-secondary);
+  }
+
+  .budget-rule-list {
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+    margin-top: 12px;
+  }
+
+  .budget-rule-row {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 12px;
+    padding: 9px 11px;
+    border-radius: var(--radius-sm);
+    background: var(--bg-secondary);
+    border: 1px solid var(--border-subtle);
+    flex-wrap: wrap;
+  }
+
+  .budget-rule-row.disabled {
+    opacity: 0.65;
+  }
+
+  .budget-rule-main {
+    display: flex;
+    flex-direction: column;
+    gap: 3px;
+    min-width: 0;
+  }
+
+  .budget-rule-title {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    flex-wrap: wrap;
+    font-size: 0.78125rem;
+  }
+
+  .budget-tag {
+    padding: 1px 6px;
+    border-radius: var(--radius-xs);
+    background: var(--bg-card);
+    border: 1px solid var(--border-subtle);
+    color: var(--text-secondary);
+    font-size: 0.625rem;
+    font-weight: 600;
+  }
+
+  .budget-limit {
+    font-size: 0.71875rem;
+    color: var(--text-secondary);
+  }
+
+  .budget-rule-status {
+    font-size: 0.6875rem;
+    color: var(--text-muted);
+  }
+
+  .budget-rule-actions {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+  }
+
+  .budget-empty-box {
+    padding: 18px 12px;
   }
 </style>

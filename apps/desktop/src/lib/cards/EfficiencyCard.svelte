@@ -1,6 +1,7 @@
 <script lang="ts">
   import { formatCompactTokens } from '../dashboardView';
-  import { formatNumber } from '../format';
+  import { displayCurrency } from '../displayCurrency';
+  import { formatCost, formatNumber } from '../format';
   import type { UsageTotals } from '../types';
 
   let {
@@ -31,6 +32,12 @@
       ? ((local?.output_tokens ?? 0) / (local?.input_tokens ?? 1)).toFixed(2)
       : '0.00',
   );
+  let cacheSavingsLabel = $derived.by(() => {
+    if (local?.estimated_cache_savings_microusd != null) {
+      return `缓存省 ${formatCost(local.estimated_cache_savings_microusd, $displayCurrency)}`;
+    }
+    return (local?.cache_read_tokens ?? 0) > 0 ? '暂无费率' : '—';
+  });
 </script>
 
 <section class="panel-card efficiency-card">
@@ -70,6 +77,10 @@
     <div class="mini-kpi-item">
       <span class="mini-kpi-label">单笔均耗</span>
       <strong class="mini-kpi-val tabular">{formatCompactTokens(avgTokensPerRecord)}</strong>
+    </div>
+    <div class="mini-kpi-item">
+      <span class="mini-kpi-label">缓存节省估算</span>
+      <strong class="mini-kpi-val tabular" class:savings-val={local?.estimated_cache_savings_microusd != null}>{cacheSavingsLabel}</strong>
     </div>
   </div>
 </section>
@@ -135,5 +146,9 @@
 
   .legend-dot.cache {
     background: var(--color-exact);
+  }
+
+  .mini-kpi-val.savings-val {
+    color: var(--color-exact);
   }
 </style>

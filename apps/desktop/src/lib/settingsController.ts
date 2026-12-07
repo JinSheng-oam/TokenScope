@@ -5,6 +5,7 @@ import { applyTypography, readTypography, saveTypography, type Typography } from
 
 const ROLLING_STORAGE_KEY = 'tokenscope.rollingNumbers';
 const REFRESH_INTERVAL_STORAGE_KEY = 'tokenscope.refreshIntervalMs';
+export const SHOW_AGENT_TOOLBOX_STORAGE_KEY = 'tokenscope.showAgentToolbox';
 export const DEFAULT_REFRESH_INTERVAL_MS = 300_000;
 export const REFRESH_INTERVAL_OPTIONS = [15_000, 30_000, 60_000, 300_000, 900_000, 0] as const;
 export type RefreshIntervalMs = (typeof REFRESH_INTERVAL_OPTIONS)[number];
@@ -52,6 +53,26 @@ function writeRollingNumbersEnabled(enabled: boolean): void {
   }
 }
 
+function readShowAgentToolbox(): boolean {
+  if (typeof window === 'undefined') return true;
+  try {
+    const raw = window.localStorage.getItem(SHOW_AGENT_TOOLBOX_STORAGE_KEY);
+    if (raw === null) return true;
+    return raw !== 'false' && raw !== '0';
+  } catch {
+    return true;
+  }
+}
+
+function writeShowAgentToolbox(enabled: boolean): void {
+  if (typeof window === 'undefined') return;
+  try {
+    window.localStorage.setItem(SHOW_AGENT_TOOLBOX_STORAGE_KEY, String(enabled));
+  } catch {
+    // Ignore storage write failures in restricted environments.
+  }
+}
+
 export type SettingsApi = {
   getAutostartEnabled: typeof getAutostartEnabled;
   setAutostartEnabled: typeof setAutostartEnabled;
@@ -73,6 +94,7 @@ export type SettingsControllerState = {
   autostartError: string;
   rollingNumbersEnabled: boolean;
   refreshIntervalMs: RefreshIntervalMs;
+  showAgentToolbox: boolean;
 };
 
 export function createSettingsController(
@@ -92,6 +114,7 @@ export function createSettingsController(
     autostartError: '',
     rollingNumbersEnabled: readRollingNumbersEnabled(),
     refreshIntervalMs: readRefreshIntervalMs(),
+    showAgentToolbox: readShowAgentToolbox(),
   });
 
   function update(patch: Partial<SettingsControllerState>) {
@@ -110,6 +133,15 @@ export function createSettingsController(
     const next = !get(state).rollingNumbersEnabled;
     writeRollingNumbersEnabled(next);
     update({ rollingNumbersEnabled: next });
+  }
+
+  function setShowAgentToolbox(enabled: boolean) {
+    writeShowAgentToolbox(enabled);
+    update({ showAgentToolbox: enabled });
+  }
+
+  function toggleShowAgentToolbox() {
+    setShowAgentToolbox(!get(state).showAgentToolbox);
   }
 
   function setTypography(typography: Typography) {
@@ -154,6 +186,7 @@ export function createSettingsController(
     update({
       rollingNumbersEnabled: readRollingNumbersEnabled(),
       refreshIntervalMs: readRefreshIntervalMs(),
+      showAgentToolbox: readShowAgentToolbox(),
     });
     const unlisten = runtime.initThemeListener(() => {});
     if (isRuntimeAvailable()) {
@@ -162,5 +195,5 @@ export function createSettingsController(
     return unlisten;
   }
 
-  return { state, setTheme, setTypography, toggleRollingNumbers, setRefreshInterval, toggleAutostart, refreshAutostart, mount };
+  return { state, setTheme, setTypography, toggleRollingNumbers, setShowAgentToolbox, toggleShowAgentToolbox, setRefreshInterval, toggleAutostart, refreshAutostart, mount };
 }

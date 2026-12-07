@@ -4,6 +4,7 @@
   import { onMount, tick } from 'svelte';
   import { formatToolLabel } from './format';
   import { icons } from './icons';
+  import { maskSessionId, maskSessionTitle, privacyMode } from './privacyMode';
   import type { SessionUsage } from './types';
 
   type Message = { line: number; pointer: string; role: 'user' | 'assistant'; text: string };
@@ -185,6 +186,10 @@
       error = '';
     }
   }
+
+  $: historyTitle = $privacyMode
+    ? maskSessionTitle(session.display_name, session.session_id)
+    : (session.display_name ?? '未命名会话');
 </script>
 
 <dialog
@@ -202,9 +207,9 @@
           <span class="status-pill readonly">{@html icons.lock}只读模式</span>
         {/if}
       </div>
-      <p class="header-subtitle" title={session.display_name ?? session.session_id}>
-        {session.display_name ?? '未命名会话'}
-        <code class="session-id-code">…{session.session_id.slice(-8)}</code>
+      <p class="header-subtitle" title={$privacyMode ? historyTitle : (session.display_name ?? session.session_id)}>
+        {historyTitle}
+        <code class="session-id-code">{$privacyMode ? maskSessionId(session.session_id) : `…${session.session_id.slice(-8)}`}</code>
       </p>
     </div>
     <button type="button" class="btn-secondary btn-compact" disabled={saving} onclick={() => dialog.close()}>
@@ -213,6 +218,12 @@
   </header>
 
   <div class="dialog-banners">
+    {#if $privacyMode}
+      <div class="banner banner-info">
+        <span class="banner-icon" aria-hidden="true">{@html icons.eyeOff}</span>
+        <span>隐私脱敏已开启：标题已脱敏；下方对话正文为本地原始历史记录，截图时请注意遮挡。</span>
+      </div>
+    {/if}
     <div class="banner banner-info">
       <span class="banner-icon" aria-hidden="true">{@html icons.info}</span>
       {#if sourceReadOnly}

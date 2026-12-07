@@ -3,18 +3,40 @@
   import { buildCostCandidates } from '../adaptiveFormat';
   import { displayCurrency } from '../displayCurrency';
   import { formatCost, formatNumber, modelLabelTitle, percentOf, splitModelLabel } from '../format';
-  import type { UsageBreakdown, UsageTotals } from '../types';
+  import { calculateSubscriptionRoi } from '../subscriptionRoi';
+  import type {
+    BudgetRuleStatus,
+    BudgetStatusSnapshot,
+    DashboardRange,
+    SubscriptionPlan,
+    UsageBreakdown,
+    UsageTotals,
+  } from '../types';
 
   let {
     cardRows = 5,
     local,
     sortedModels = [],
+    budgetStatus = null,
+    subscriptionPlans = [],
+    range = 'all',
+    rangeStartMs = null,
+    rangeEndMs = null,
+    dailyCount = 0,
     onNavigatePricing = () => {},
+    onNavigateBudgetSettings = () => {},
   }: {
     cardRows?: number;
     local?: UsageTotals;
     sortedModels?: UsageBreakdown[];
+    budgetStatus?: BudgetStatusSnapshot | null;
+    subscriptionPlans?: SubscriptionPlan[];
+    range?: DashboardRange;
+    rangeStartMs?: number | null;
+    rangeEndMs?: number | null;
+    dailyCount?: number;
     onNavigatePricing?: () => void;
+    onNavigateBudgetSettings?: () => void;
   } = $props();
 
   let costRankedModels = $derived(
@@ -32,6 +54,30 @@
   let totalPriceableRecords = $derived(pricedRecords + (local?.unpriced_records ?? 0));
   let pricingCoveragePct = $derived(
     totalPriceableRecords > 0 ? Math.round((pricedRecords / totalPriceableRecords) * 100) : 0,
+  );
+  let hasCacheSavings = $derived(local?.estimated_cache_savings_microusd != null);
+  let hasCacheRead = $derived((local?.cache_read_tokens ?? 0) > 0);
+  let primaryBudgetRule = $derived.by<BudgetRuleStatus | null>(() => {
+    const enabled = (budgetStatus?.rules ?? []).filter((r) => r.enabled);
+    if (enabled.length === 0) return null;
+    const rank = (r: BudgetRuleStatus) => (r.alertLevel === 'exceeded' || r.percentUsed >= 100 ? 0 : r.alertLevel === 'warning' || r.percentUsed >= 80 ? 1 : 2);
+    return [...enabled].sort((a, b) => rank(a) - rank(b) || b.percentUsed - a.percentUsed)[0];
+  });
+  let primaryBudgetTier = $derived.by<'ok' | 'warning' | 'exceeded'>(() => {
+    if (!primaryBudgetRule) return 'ok';
+    if (primaryBudgetRule.alertLevel === 'exceeded' || primaryBudgetRule.percentUsed >= 100) return 'exceeded';
+    if (primaryBudgetRule.alertLevel === 'warning' || primaryBudgetRule.percentUsed >= 80) return 'warning';
+    return 'ok';
+  });
+  let roi = $derived(
+    calculateSubscriptionRoi({
+      apiCostMicrousd: local?.estimated_cost_microusd ?? null,
+      plans: subscriptionPlans,
+      range,
+      rangeStartMs,
+      rangeEndMs,
+      dailyCount,
+    }),
   );
 </script>
 
@@ -58,6 +104,59 @@
       </span>
     {/if}
   </div>
+
+  {#if hasCacheSavings || hasCacheRead}
+    <div class="cost-inline-strip tabular">
+      <span class="cost-inline-label">缓存读取节省</span>
+      {#if hasCacheSavings}
+        <strong class="cost-inline-savings">缓存省 {formatCost(local?.estimated_cache_savings_microusd, $displayCurrency)}</strong>
+      {:else}
+        <span class="cost-inline-muted">暂无费率</span>
+      {/if}
+    </div>
+  {/if}
+
+  {#if primaryBudgetRule}
+    <button
+      type="button"
+      class="cost-budget-strip"
+      onclick={onNavigateBudgetSettings}
+      title={`${primaryBudgetRule.label} · 点击前往预算设置`}
+    >
+      <div class="cost-budget-top">
+        <span>预算：{primaryBudgetRule.label}</span>
+        <span class={`cost-budget-pct tabular tier-${primaryBudgetTier}`}>
+          {formatCost(primaryBudgetRule.spentMicrousd, $displayCurrency)} / {formatCost(primaryBudgetRule.limitMicrousd, $displayCurrency)} · {primaryBudgetRule.percentUsed.toFixed(0)}%
+        </span>
+      </div>
+      <div class="cost-budget-track" aria-hidden="true">
+        <div class={`cost-budget-fill tier-${primaryBudgetTier}`} style={`width: ${Math.max(0, Math.min(100, primaryBudgetRule.percentUsed))}%`}></div>
+      </div>
+    </button>
+  {/if}
+
+  {#if roi.status !== 'no-plans'}
+    <button
+      type="button"
+      class="cost-roi-strip"
+      onclick={onNavigatePricing}
+      title={roi.basisNote}
+    >
+      <div class="cost-roi-top">
+        <span>订阅对比（{roi.isMonthlyDirect ? '30 天' : `${roi.periodDays} 天折算`}）</span>
+        {#if roi.roiMultiple !== null}
+          <span class={`cost-roi-badge tabular ${roi.paidBack ? 'surplus' : 'under'}`}>
+            {roi.roiMultiple.toFixed(1)}x {roi.paidBack ? '已回本' : '未回本'}
+          </span>
+        {:else}
+          <span class="cost-inline-muted">暂无费率</span>
+        {/if}
+      </div>
+      <div class="cost-budget-track" aria-hidden="true">
+        <div class={`cost-roi-fill ${roi.paidBack ? 'surplus' : 'under'}`} style={`width: ${roi.progressPercent}%`}></div>
+      </div>
+    </button>
+  {/if}
 
   {#if costRankedModels.length > 0}
     <div class="rank-list">
@@ -118,5 +217,133 @@
 
   .rank-fill.cost-fill {
     background: linear-gradient(90deg, var(--accent-cost-start) 0%, var(--accent-cost-end) 100%);
+  }
+
+  .cost-inline-strip {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+    margin-bottom: 10px;
+    padding: 6px 10px;
+    border-radius: var(--radius-sm);
+    background: var(--bg-secondary);
+    border: 1px solid var(--border-subtle);
+    font-size: 0.6875rem;
+  }
+
+  .cost-inline-label {
+    color: var(--text-secondary);
+  }
+
+  .cost-inline-savings {
+    color: var(--color-exact);
+    font-weight: 600;
+  }
+
+  .cost-inline-muted {
+    color: var(--text-muted);
+  }
+
+  .cost-budget-strip,
+  .cost-roi-strip {
+    display: flex;
+    flex-direction: column;
+    gap: 5px;
+    width: 100%;
+    padding: 7px 10px;
+    margin-bottom: 10px;
+    border-radius: var(--radius-sm);
+    background: var(--bg-secondary);
+    border: 1px solid var(--border-subtle);
+    text-align: left;
+    transition: border-color var(--transition-fast), background-color var(--transition-fast);
+  }
+
+  .cost-budget-strip:hover,
+  .cost-roi-strip:hover {
+    border-color: var(--border-strong);
+    background: var(--bg-card-hover);
+  }
+
+  .cost-budget-top,
+  .cost-roi-top {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+    font-size: 0.6875rem;
+    color: var(--text-secondary);
+  }
+
+  .cost-budget-pct {
+    font-weight: 600;
+  }
+
+  .cost-budget-pct.tier-ok {
+    color: var(--color-exact);
+  }
+
+  .cost-budget-pct.tier-warning {
+    color: var(--color-estimated);
+  }
+
+  .cost-budget-pct.tier-exceeded {
+    color: var(--color-danger);
+  }
+
+  .cost-budget-track {
+    width: 100%;
+    height: 5px;
+    border-radius: var(--radius-pill);
+    background: var(--bg-card);
+    overflow: hidden;
+  }
+
+  .cost-budget-fill {
+    height: 100%;
+    border-radius: var(--radius-pill);
+  }
+
+  .cost-budget-fill.tier-ok {
+    background: var(--color-exact);
+  }
+
+  .cost-budget-fill.tier-warning {
+    background: var(--color-estimated);
+  }
+
+  .cost-budget-fill.tier-exceeded {
+    background: var(--color-danger);
+  }
+
+  .cost-roi-badge {
+    padding: 1px 6px;
+    border-radius: var(--radius-pill);
+    font-size: 0.625rem;
+    font-weight: 600;
+  }
+
+  .cost-roi-badge.surplus {
+    color: var(--color-exact);
+    background: var(--color-exact-bg);
+  }
+
+  .cost-roi-badge.under {
+    color: var(--color-estimated);
+    background: var(--color-estimated-bg);
+  }
+
+  .cost-roi-fill {
+    height: 100%;
+    border-radius: var(--radius-pill);
+  }
+
+  .cost-roi-fill.surplus {
+    background: var(--color-exact);
+  }
+
+  .cost-roi-fill.under {
+    background: var(--color-estimated);
   }
 </style>

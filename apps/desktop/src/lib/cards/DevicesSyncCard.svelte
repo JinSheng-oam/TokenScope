@@ -3,6 +3,7 @@
   import { percentOf, relativeTime } from '../format';
   import { liveMinute } from '../liveClock';
   import { buildDeviceComparison } from '../overviewCards';
+  import { maskDeviceName, privacyMode } from '../privacyMode';
   import type { DashboardSnapshot, RemoteDevice } from '../types';
 
   let {
@@ -71,10 +72,11 @@
   {#if deviceRows.length > 0}
     <div class="rank-list">
       {#each deviceRows.slice(0, cardRows) as dev}
+        {@const devDisplayName = $privacyMode ? maskDeviceName(dev.name, dev.deviceId, dev.isLocal) : dev.name}
         <div class="rank-item">
           <div class="rank-row">
             <span class="rank-title">
-              <strong title={dev.name}>{dev.name}</strong>
+              <strong title={devDisplayName}>{devDisplayName}</strong>
               {#if dev.isLocal}
                 <span class="device-local-chip">本机</span>
               {/if}

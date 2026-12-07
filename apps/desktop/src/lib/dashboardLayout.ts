@@ -14,7 +14,9 @@ export type CardId =
   | 'efficiency'
   | 'devices'
   | 'activity'
-  | 'resets';
+  | 'resets'
+  | 'budget'
+  | 'subscription_roi';
 
 export type CardWidth = '1/3' | '1/2' | '2/3' | 'full';
 
@@ -142,6 +144,21 @@ export const CARD_CATALOG: Record<CardId, CardMeta> = {
     defaultWidth: '1/3',
     canResize: true,
   },
+  budget: {
+    id: 'budget',
+    title: '预算监控',
+    description: '日/周/月预算消耗进度、预警水位与超额警示',
+    defaultWidth: '1/3',
+    canResize: true,
+    canSetRows: true,
+  },
+  subscription_roi: {
+    id: 'subscription_roi',
+    title: '订阅月费 ROI',
+    description: '对比订阅月费与等效 API 估算成本，评估回本倍率与净差额',
+    defaultWidth: '1/3',
+    canResize: true,
+  },
 };
 
 export const DEFAULT_DASHBOARD_CARDS: DashboardCardConfig[] = [
@@ -150,6 +167,7 @@ export const DEFAULT_DASHBOARD_CARDS: DashboardCardConfig[] = [
   { id: 'models', visible: true, width: '1/3' },
   { id: 'sessions', visible: true, width: '2/3' },
   { id: 'sources', visible: true, width: '1/3' },
+  { id: 'budget', visible: true, width: '1/3' },
   { id: 'integrity', visible: false, width: 'full' },
   { id: 'tools', visible: false, width: '1/3' },
   { id: 'projects', visible: false, width: '1/2' },
@@ -159,6 +177,7 @@ export const DEFAULT_DASHBOARD_CARDS: DashboardCardConfig[] = [
   { id: 'devices', visible: false, width: '1/3' },
   { id: 'activity', visible: false, width: '1/3' },
   { id: 'resets', visible: false, width: '1/3' },
+  { id: 'subscription_roi', visible: false, width: '1/3' },
 ];
 
 export const STORAGE_KEY = 'tokenscope.dashboardLayout.v3';
@@ -232,6 +251,8 @@ const VALID_CARD_IDS = new Set<CardId>([
   'devices',
   'activity',
   'resets',
+  'budget',
+  'subscription_roi',
 ]);
 
 const VALID_WIDTHS = new Set<CardWidth>(['1/3', '1/2', '2/3', 'full']);

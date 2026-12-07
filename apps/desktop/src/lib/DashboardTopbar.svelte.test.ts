@@ -3,11 +3,14 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import { fireEvent, render } from '@testing-library/svelte';
 import { tick } from 'svelte';
 import DashboardTopbar from './DashboardTopbar.svelte';
+import { maskDeviceName, setPrivacyMode } from './privacyMode';
 import type { DashboardSnapshot } from './types';
 
 describe('DashboardTopbar.svelte', () => {
   afterEach(() => {
     vi.useRealTimers();
+    localStorage.clear();
+    setPrivacyMode(false);
   });
 
   const baseProps = {
@@ -112,5 +115,30 @@ describe('DashboardTopbar.svelte', () => {
     await rerender({ refreshing: false });
     expect(queryByRole('status')).toBeNull();
     expect(getByText(/上次更新/)).toBeTruthy();
+  });
+
+  it('toggles privacy mode and masks device dropdown labels', async () => {
+    const { getByRole, getByText, queryByText } = render(DashboardTopbar, {
+      props: {
+        ...baseProps,
+        snapshot: {
+          ...baseProps.snapshot,
+          identity: { device_id: 'local-secret', display_name: 'Alice-Laptop', time_zone: 'UTC' },
+        } as unknown as DashboardSnapshot,
+        selectableRemoteDevices: [{ device_id: 'remote-secret-1234', display_name: 'Bob-Workstation' }],
+      },
+    });
+
+    const privacyBtn = getByRole('button', { name: '开启隐私脱敏模式' });
+    expect(privacyBtn.getAttribute('aria-pressed')).toBe('false');
+
+    await fireEvent.click(privacyBtn);
+    expect(getByRole('button', { name: '关闭隐私脱敏模式' }).getAttribute('aria-pressed')).toBe('true');
+
+    await fireEvent.click(getByRole('button', { name: /全部设备/ }));
+    expect(queryByText(/Alice-Laptop/)).toBeNull();
+    expect(queryByText(/Bob-Workstation/)).toBeNull();
+    expect(getByText(`本机 · ${maskDeviceName('Alice-Laptop', 'local-secret', true)}`)).toBeTruthy();
+    expect(getByText(maskDeviceName('Bob-Workstation', 'remote-secret-1234', false))).toBeTruthy();
   });
 });

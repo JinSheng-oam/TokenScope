@@ -7,10 +7,13 @@
     COST_DECIMAL_PLACES, DEFAULT_EXCHANGE_RATE, currencyPreference, displayCurrency, exchangeRateStatus,
     refreshOnlineExchangeRate, setCostDecimalPlaces, setDisplayCurrency, setDisplayExchangeRate, setExchangeRateMode,
   } from './displayCurrency';
-  import { formatNumber } from './format';
+  import { formatCost, formatNumber, formatToolLabel } from './format';
   import { icons } from './icons';
   import ManualModelPrice from './ManualModelPrice.svelte';
   import { filterPrices, indexPrices, priceKey, rateColumns as columns, sortPrices, type Catalog, type PriceEntry, type PriceSortField, type PricingPreferences } from './modelPricing';
+  import { SUBSCRIPTION_PRESETS, type SubscriptionPreset } from './subscriptionRoi';
+  import { loadSubscriptionPlans, subscriptionPlansStore, updateSubscriptionPlans } from './subscriptionStore';
+  import type { SubscriptionPlan } from './types';
 
   export let runtimeAvailable: boolean;
 
@@ -46,6 +49,27 @@
 
   let sortBy: PriceSortField = 'model';
   let sortDir: 'asc' | 'desc' = 'asc';
+
+  const SUBSCRIPTION_TOOLS = [
+    { key: '', label: '通用 / 全部工具' },
+    { key: 'claude', label: 'Claude' },
+    { key: 'codex', label: 'Codex / OpenAI' },
+    { key: 'antigravity', label: 'Antigravity' },
+    { key: 'deepseek-harness', label: 'DeepSeek Harness' },
+    { key: 'pi', label: 'Pi Agent' },
+  ];
+
+  let subscriptionPlans: SubscriptionPlan[] = $subscriptionPlansStore;
+  let subSaving = false;
+  let subFormOpen = false;
+  let subEditingId: string | null = null;
+  let subName = '';
+  let subToolId = '';
+  let subPriceInput = '';
+  let subEnabled = true;
+  let subError = '';
+  let subNotice = '';
+  let subNoticeRev = 0;
 
   function toggleSort(field: PriceSortField) {
     if (sortBy === field) {
@@ -203,7 +227,101 @@
     }
     pageSizeReady = true;
     void load();
+    void loadSubscriptionSection();
   });
+
+  async function loadSubscriptionSection() {
+    subscriptionPlans = await loadSubscriptionPlans();
+  }
+
+  function formatSubInputPrice(microUsd: number): string {
+    const amount = (microUsd / 1_000_000) * $displayCurrency.multiplier;
+    return Number(amount.toFixed(Math.max(2, $displayCurrency.costDecimalPlaces))).toString();
+  }
+
+  function openNewSubscriptionForm() {
+    subEditingId = null;
+    subName = '';
+    subToolId = '';
+    subPriceInput = $displayCurrency.code === 'CNY' ? '145' : '20';
+    subEnabled = true;
+    subFormOpen = true;
+    subError = '';
+  }
+
+  function applySubscriptionPreset(preset: SubscriptionPreset) {
+    subEditingId = null;
+    subName = preset.planName;
+    subToolId = preset.toolId ?? '';
+    subPriceInput = formatSubInputPrice(preset.monthlyPriceMicrousd);
+    subEnabled = true;
+    subFormOpen = true;
+    subError = '';
+  }
+
+  function openEditSubscriptionForm(plan: SubscriptionPlan) {
+    subEditingId = plan.id;
+    subName = plan.planName;
+    subToolId = plan.toolId ?? '';
+    subPriceInput = formatSubInputPrice(plan.monthlyPriceMicrousd);
+    subEnabled = plan.enabled;
+    subFormOpen = true;
+    subError = '';
+  }
+
+  async function persistSubscriptions(next: SubscriptionPlan[], feedback: string) {
+    if (subSaving) return;
+    subSaving = true;
+    subError = '';
+    try {
+      subscriptionPlans = await updateSubscriptionPlans(next);
+      subNotice = feedback;
+      subNoticeRev += 1;
+    } catch (reason) {
+      subError = reason instanceof Error ? reason.message : String(reason);
+    } finally {
+      subSaving = false;
+    }
+  }
+
+  async function submitSubscriptionPlan() {
+    const name = subName.trim();
+    if (!name) {
+      subError = '请输入订阅名称';
+      return;
+    }
+    const parsedPrice = Number(subPriceInput);
+    if (!Number.isFinite(parsedPrice) || parsedPrice <= 0) {
+      subError = '请输入大于 0 的月费金额';
+      return;
+    }
+    const monthlyPriceMicrousd = Math.max(1, Math.round((parsedPrice / $displayCurrency.multiplier) * 1_000_000));
+    const nextPlan: SubscriptionPlan = {
+      id: subEditingId ?? `sub_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`,
+      toolId: subToolId || null,
+      planName: name,
+      monthlyPriceMicrousd,
+      enabled: subEnabled,
+    };
+    const nextList = subEditingId
+      ? subscriptionPlans.map((p) => (p.id === subEditingId ? nextPlan : p))
+      : [...subscriptionPlans, nextPlan];
+    await persistSubscriptions(nextList, subEditingId ? '已更新订阅计划' : '已添加订阅计划');
+    if (!subError) {
+      subFormOpen = false;
+      subEditingId = null;
+    }
+  }
+
+  async function toggleSubscriptionEnabled(id: string) {
+    const nextList = subscriptionPlans.map((p) => (p.id === id ? { ...p, enabled: !p.enabled } : p));
+    await persistSubscriptions(nextList, '已更新订阅状态');
+  }
+
+  async function deleteSubscriptionPlan(id: string) {
+    const nextList = subscriptionPlans.filter((p) => p.id !== id);
+    await persistSubscriptions(nextList, '已移除订阅计划');
+  }
 </script>
 
 <div class="page-header">
@@ -574,12 +692,118 @@
       </div>
     {/if}
   </section>
+
+  <section class="panel-card subscription-panel" aria-label="订阅月费与 ROI 配置">
+    <div class="panel-head subscription-head">
+      <div>
+        <h2>订阅月费与 ROI</h2>
+        <p>设置包月订阅费用，在总览卡片中对比等效 API 消耗与回本倍率。</p>
+      </div>
+      <div class="subscription-head-actions">
+        <div class="subscription-presets" role="group" aria-label="快捷订阅预设">
+          {#each SUBSCRIPTION_PRESETS as preset (preset.key)}
+            <button
+              type="button"
+              class="preset-chip"
+              onclick={() => applySubscriptionPreset(preset)}
+            >
+              {preset.planName} ({formatCost(preset.monthlyPriceMicrousd, $displayCurrency)}/月)
+            </button>
+          {/each}
+        </div>
+        <button
+          type="button"
+          class="btn-primary btn-sm"
+          disabled={subSaving}
+          onclick={openNewSubscriptionForm}
+        >
+          {@html icons.plus}
+          <span>添加订阅</span>
+        </button>
+      </div>
+    </div>
+
+    {#if subFormOpen}
+      <form
+        class="subscription-form"
+        onsubmit={(e) => {
+          e.preventDefault();
+          void submitSubscriptionPlan();
+        }}
+      >
+        <div class="subscription-form-grid">
+          <label class="field-label">
+            <span>计划名称</span>
+            <input type="text" class="field-input" bind:value={subName} placeholder="例如：Claude Pro" maxlength="48" />
+          </label>
+          <div class="field-label">
+            <span>关联工具</span>
+            <CustomSelect
+              value={subToolId}
+              options={SUBSCRIPTION_TOOLS}
+              ariaLabel="订阅关联工具"
+              onChange={(val) => (subToolId = val)}
+            />
+          </div>
+          <label class="field-label">
+            <span>月费金额 ({shownCurrency})</span>
+            <input type="number" class="field-input tabular" min="0.01" step="any" bind:value={subPriceInput} placeholder="20" />
+          </label>
+        </div>
+        <div class="subscription-form-foot">
+          <label class="matching-pill">
+            <input type="checkbox" bind:checked={subEnabled} />
+            <span>启用此订阅</span>
+          </label>
+          <div class="subscription-form-actions">
+            <button type="button" class="btn-secondary btn-sm" onclick={() => (subFormOpen = false)}>取消</button>
+            <button type="submit" class="btn-primary btn-sm" disabled={subSaving}>
+              {subSaving ? '保存中…' : subEditingId ? '保存修改' : '确认添加'}
+            </button>
+          </div>
+        </div>
+      </form>
+    {/if}
+
+    {#if subscriptionPlans.length > 0}
+      <div class="subscription-list">
+        {#each subscriptionPlans as plan (plan.id)}
+          <div class="subscription-row" class:disabled={!plan.enabled}>
+            <div class="subscription-row-info">
+              <strong>{plan.planName}</strong>
+              <span class="sub-tool-chip">{plan.toolId ? formatToolLabel(plan.toolId) : '通用'}</span>
+              <span class="sub-price tabular">{formatCost(plan.monthlyPriceMicrousd, $displayCurrency)} / 月</span>
+            </div>
+            <div class="subscription-row-actions">
+              <button
+                type="button"
+                class="btn-secondary btn-compact"
+                class:selected={plan.enabled}
+                aria-pressed={plan.enabled}
+                disabled={subSaving}
+                onclick={() => void toggleSubscriptionEnabled(plan.id)}
+              >
+                {plan.enabled ? '已启用' : '已停用'}
+              </button>
+              <button type="button" class="btn-secondary btn-compact" disabled={subSaving} onclick={() => openEditSubscriptionForm(plan)}>编辑</button>
+              <button type="button" class="btn-danger-ghost btn-compact" disabled={subSaving} onclick={() => void deleteSubscriptionPlan(plan.id)}>删除</button>
+            </div>
+          </div>
+        {/each}
+      </div>
+    {:else if !subFormOpen}
+      <div class="empty-box subscription-empty">暂无订阅计划，可点击上方快捷预设或「添加订阅」开始对比 ROI。</div>
+    {/if}
+
+    <OperationToast message={subNotice} revision={subNoticeRev} error={subError} />
+  </section>
 {/if}
 
 <style>
   .pricing-panel {
     flex: 1 1 0;
     min-width: 0;
+    min-height: 360px;
     padding: 12px 16px;
     display: flex;
     flex-direction: column;
@@ -1130,5 +1354,138 @@
 
   .is-manual-row td {
     background: color-mix(in srgb, var(--brand-subtle) 32%, transparent);
+  }
+
+  .subscription-panel {
+    flex-shrink: 0;
+    margin-top: var(--page-heading-gap, 14px);
+    padding: 14px 16px;
+  }
+
+  .subscription-head {
+    align-items: flex-start;
+    flex-wrap: wrap;
+    gap: 10px 14px;
+    margin-bottom: 10px;
+  }
+
+  .subscription-head-actions {
+    display: flex;
+    align-items: center;
+    flex-wrap: wrap;
+    gap: 8px;
+    margin-left: auto;
+  }
+
+  .subscription-presets {
+    display: flex;
+    align-items: center;
+    flex-wrap: wrap;
+    gap: 6px;
+  }
+
+  .preset-chip {
+    min-height: 28px;
+    padding: 0 9px;
+    border-radius: var(--radius-sm);
+    background: var(--bg-secondary);
+    border: 1px solid var(--border-subtle);
+    color: var(--text-secondary);
+    font-size: 0.6875rem;
+    font-weight: 500;
+    transition: all var(--transition-fast);
+  }
+
+  .preset-chip:hover {
+    color: var(--brand-primary);
+    border-color: var(--brand-border);
+    background: var(--brand-subtle);
+  }
+
+  .subscription-form {
+    padding: 12px;
+    margin-bottom: 10px;
+    border-radius: var(--radius-sm);
+    background: var(--bg-secondary);
+    border: 1px solid var(--border-subtle);
+    display: flex;
+    flex-direction: column;
+    gap: 10px;
+  }
+
+  .subscription-form-grid {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(160px, 1fr));
+    gap: 10px;
+  }
+
+  .subscription-form-foot {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 10px;
+    flex-wrap: wrap;
+  }
+
+  .subscription-form-actions {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+  }
+
+  .subscription-list {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(260px, 1fr));
+    gap: 8px;
+  }
+
+  .subscription-row {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 10px;
+    padding: 8px 10px;
+    border-radius: var(--radius-sm);
+    background: var(--bg-secondary);
+    border: 1px solid var(--border-subtle);
+  }
+
+  .subscription-row.disabled {
+    opacity: 0.65;
+  }
+
+  .subscription-row-info {
+    display: flex;
+    align-items: center;
+    flex-wrap: wrap;
+    gap: 6px;
+    min-width: 0;
+    font-size: 0.78125rem;
+  }
+
+  .sub-tool-chip {
+    padding: 1px 6px;
+    border-radius: var(--radius-xs);
+    background: var(--bg-card);
+    border: 1px solid var(--border-subtle);
+    color: var(--text-secondary);
+    font-size: 0.625rem;
+    font-weight: 600;
+  }
+
+  .sub-price {
+    color: var(--text-secondary);
+    font-size: 0.71875rem;
+  }
+
+  .subscription-row-actions {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    flex-shrink: 0;
+  }
+
+  .subscription-empty {
+    padding: 16px 12px;
   }
 </style>

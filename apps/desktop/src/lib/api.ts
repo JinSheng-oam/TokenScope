@@ -1,5 +1,22 @@
 import { invoke } from '@tauri-apps/api/core';
-import type { AgentStatus, AntigravityQuotaRefreshResult, CodexQuotaRefreshResult, DashboardRange, DashboardResponse, DashboardSnapshot, DiagnosticReport, PairHubResult, RemoteDeviceList, SessionActivity, SessionAnalysisPage, SessionAnalysisResponse } from './types';
+import type {
+  AgentStatus,
+  AntigravityQuotaRefreshResult,
+  BudgetAlertConfig,
+  BudgetStatusSnapshot,
+  CodexQuotaRefreshResult,
+  DashboardRange,
+  DashboardResponse,
+  DashboardSnapshot,
+  DiagnosticReport,
+  ExportSaveResult,
+  PairHubResult,
+  RemoteDeviceList,
+  SessionActivity,
+  SessionAnalysisPage,
+  SessionAnalysisResponse,
+  SubscriptionPlan,
+} from './types';
 
 export function isTauriRuntime(): boolean {
   return typeof window !== 'undefined' && '__TAURI_INTERNALS__' in window;
@@ -151,4 +168,125 @@ export async function syncWebDavNow(): Promise<WebDavSyncReport> {
 
 export async function disconnectHubDevice(hubUrl: string): Promise<boolean> {
   return invoke<boolean>('disconnect_hub_device', { hubUrl });
+}
+
+const PREVIEW_BUDGET_KEY = 'tokenscope.preview.budgetAlertConfig';
+const PREVIEW_SUBSCRIPTIONS_KEY = 'tokenscope.preview.subscriptionPlans';
+
+const DEFAULT_BUDGET_ALERT_CONFIG: BudgetAlertConfig = {
+  quotaAlertsEnabled: true,
+  quotaWarningPercent: 20,
+  quotaResetNotifyEnabled: true,
+  budgetAlertsEnabled: true,
+  rules: [],
+};
+
+function readPreviewJson<T>(storageKey: string, fallback: T): T {
+  try {
+    if (typeof localStorage === 'undefined') return fallback;
+    const raw = localStorage.getItem(storageKey);
+    if (!raw) return fallback;
+    return JSON.parse(raw) as T;
+  } catch {
+    return fallback;
+  }
+}
+
+function writePreviewJson<T>(storageKey: string, value: T): void {
+  try {
+    if (typeof localStorage === 'undefined') return;
+    localStorage.setItem(storageKey, JSON.stringify(value));
+  } catch {
+    // Ignore storage failures in browser preview mode.
+  }
+}
+
+export async function getBudgetAlertConfig(): Promise<BudgetAlertConfig> {
+  if (!isTauriRuntime()) {
+    return readPreviewJson<BudgetAlertConfig>(PREVIEW_BUDGET_KEY, {
+      ...DEFAULT_BUDGET_ALERT_CONFIG,
+      rules: [],
+    });
+  }
+  return invoke<BudgetAlertConfig>('get_budget_alert_config');
+}
+
+export async function saveBudgetAlertConfig(config: BudgetAlertConfig): Promise<BudgetAlertConfig> {
+  if (!isTauriRuntime()) {
+    writePreviewJson(PREVIEW_BUDGET_KEY, config);
+    return config;
+  }
+  return invoke<BudgetAlertConfig>('save_budget_alert_config', { config });
+}
+
+export async function getBudgetStatus(): Promise<BudgetStatusSnapshot> {
+  if (!isTauriRuntime()) {
+    const cfg = readPreviewJson<BudgetAlertConfig>(PREVIEW_BUDGET_KEY, DEFAULT_BUDGET_ALERT_CONFIG);
+    return {
+      generatedAtMs: Date.now(),
+      timeZone: Intl.DateTimeFormat().resolvedOptions().timeZone || 'UTC',
+      rules: cfg.rules.map((rule) => ({
+        ruleId: rule.id,
+        label: rule.label,
+        toolId: rule.toolId,
+        period: rule.period,
+        periodKey: 'preview',
+        limitMicrousd: rule.limitMicrousd,
+        spentMicrousd: 0,
+        pricedRecords: 0,
+        unpricedRecords: 0,
+        percentUsed: 0,
+        alertLevel: 'ok',
+        enabled: rule.enabled,
+      })),
+    };
+  }
+  return invoke<BudgetStatusSnapshot>('get_budget_status');
+}
+
+export async function sendTestNotification(): Promise<void> {
+  if (!isTauriRuntime()) {
+    return;
+  }
+  return invoke<void>('send_test_notification');
+}
+
+export async function getSubscriptionPlans(): Promise<SubscriptionPlan[]> {
+  if (!isTauriRuntime()) {
+    return readPreviewJson<SubscriptionPlan[]>(PREVIEW_SUBSCRIPTIONS_KEY, []);
+  }
+  return invoke<SubscriptionPlan[]>('get_subscription_plans');
+}
+
+export async function saveSubscriptionPlans(plans: SubscriptionPlan[]): Promise<SubscriptionPlan[]> {
+  if (!isTauriRuntime()) {
+    writePreviewJson(PREVIEW_SUBSCRIPTIONS_KEY, plans);
+    return plans;
+  }
+  return invoke<SubscriptionPlan[]>('save_subscription_plans', { plans });
+}
+
+export async function saveExportFile(filename: string, content: string): Promise<ExportSaveResult> {
+  if (!isTauriRuntime()) {
+    const bytes = new TextEncoder().encode(content).byteLength;
+    if (typeof document !== 'undefined' && typeof URL !== 'undefined') {
+      const mime = filename.endsWith('.json')
+        ? 'application/json;charset=utf-8'
+        : filename.endsWith('.md')
+          ? 'text/markdown;charset=utf-8'
+          : 'text/csv;charset=utf-8';
+      const blob = new Blob([content], { type: mime });
+      const href = URL.createObjectURL(blob);
+      const anchor = document.createElement('a');
+      anchor.href = href;
+      anchor.download = filename;
+      anchor.style.display = 'none';
+      document.body.appendChild(anchor);
+      anchor.click();
+      anchor.remove();
+      setTimeout(() => URL.revokeObjectURL(href), 1000);
+    }
+    return { path: filename, bytes };
+  }
+  return invoke<ExportSaveResult>('save_export_file', { filename, content });
 }

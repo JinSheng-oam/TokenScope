@@ -3,13 +3,19 @@
   import CustomSelect from './CustomSelect.svelte';
   import ContentSkeleton from './ContentSkeleton.svelte';
   import { displayCurrency } from './displayCurrency';
+  import ExportMenu from './ExportMenu.svelte';
   import { icons } from './icons';
   import { formatCost, formatNumber, formatToolLabel, modelLabelTitle, percentOf, splitModelLabel } from '../lib/format';
+  import { privacyMode } from '../lib/privacyMode';
+  import { buildModelsReport } from '../lib/reportExport';
   import type { ModelSortBy } from '../lib/dashboardView';
-  import type { DashboardSnapshot, ModelActivityBreakdown, UsageBreakdown } from '../lib/types';
+  import type { DashboardRange, DashboardSnapshot, ModelActivityBreakdown, UsageBreakdown } from '../lib/types';
 
   export let snapshot: DashboardSnapshot;
   export let deviceScope: string;
+  export let deviceScopeLabel: string = '本机设备';
+  export let range: DashboardRange = 'all';
+  export let rangeLabel: string = '全部';
   export let sortedModels: UsageBreakdown[];
   export let topModelTotal: number;
   export let modelSortBy: ModelSortBy;
@@ -110,6 +116,17 @@
       按 估算成本 排序
     </button>
   </div>
+  <ExportMenu
+    buildReport={() =>
+      buildModelsReport({
+        range,
+        rangeLabel,
+        deviceScopeLabel,
+        currency: $displayCurrency,
+        privacyMode: $privacyMode,
+        models: filteredModels,
+      })}
+  />
   </div>
 </div>
 

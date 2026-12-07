@@ -3,6 +3,7 @@
   import { onMount } from 'svelte';
   import { formatNumber, formatToolLabel, percentOf, relativeTime } from './format';
   import { icons } from './icons';
+  import { maskSessionId, maskSessionTitle, privacyMode } from './privacyMode';
   import { sessionCacheRate } from './sessionTimeline';
   import type { SessionUsage } from './types';
 
@@ -39,6 +40,9 @@
     { kind: 'estimated', label: '估算', count: session.estimated_records },
     { kind: 'unknown', label: '未知', count: session.unknown_precision_records },
   ].filter(({ count }) => count > 0);
+  $: drawerTitle = $privacyMode
+    ? maskSessionTitle(session.display_name, session.session_id)
+    : (session.display_name ?? '未命名会话');
 </script>
 
 <dialog
@@ -52,13 +56,13 @@
   <div class="session-drawer-inner">
     <header class="session-drawer-header">
       <div class="session-drawer-title-group">
-        <h2 id="session-details-heading">{session.display_name ?? '未命名会话'}</h2>
+        <h2 id="session-details-heading">{drawerTitle}</h2>
         <div class="session-drawer-subtitle">
           {#if projects.length > 0}
             <span class="session-drawer-meta-item" title={projects.join(' · ')}>{@html icons.projects}{projects.join(' · ')}</span>
           {/if}
           <span class="session-drawer-meta-item">{@html icons.tools}{formatToolLabel(session.tool_id)}</span>
-          <code class="session-drawer-id" title={session.session_id}>…{session.session_id.slice(-8)}</code>
+          <code class="session-drawer-id" title={$privacyMode ? maskSessionId(session.session_id) : session.session_id}>{$privacyMode ? maskSessionId(session.session_id) : `…${session.session_id.slice(-8)}`}</code>
         </div>
       </div>
       <button type="button" class="session-icon-button" bind:this={closeButton} onclick={onClose} aria-label="关闭会话详情">

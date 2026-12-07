@@ -154,4 +154,27 @@ describe('settings controller', () => {
     const reopened = createSettingsController(() => false, runtime);
     expect(state(reopened).typography).toEqual({ font: 'yahei', scale: 130 });
   });
+
+  it('persists showAgentToolbox flag in localStorage with true default', () => {
+    const values = new Map<string, string>();
+    vi.stubGlobal('window', {
+      localStorage: {
+        getItem: (key: string) => values.get(key) ?? null,
+        setItem: (key: string, value: string) => values.set(key, value),
+      },
+    });
+    const settings = createSettingsController(() => false, {
+      api: {
+        getAutostartEnabled: vi.fn().mockResolvedValue(false),
+        setAutostartEnabled: vi.fn().mockResolvedValue(false),
+      },
+      initialTheme: () => 'dark',
+      initThemeListener: () => () => {},
+    });
+
+    expect(state(settings).showAgentToolbox).toBe(true);
+    settings.toggleShowAgentToolbox();
+    expect(state(settings).showAgentToolbox).toBe(false);
+    expect(values.get('tokenscope.showAgentToolbox')).toBe('false');
+  });
 });

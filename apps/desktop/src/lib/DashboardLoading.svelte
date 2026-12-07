@@ -24,7 +24,7 @@
   const ROW_TITLE_WIDTHS = ['46%', '58%', '40%', '52%', '36%'];
 
   function isRankCard(id: CardId): boolean {
-    return id === 'tools' || id === 'models' || id === 'projects' || id === 'cost' || id === 'devices';
+    return id === 'tools' || id === 'models' || id === 'projects' || id === 'cost' || id === 'devices' || id === 'budget';
   }
 
   onMount(() => {

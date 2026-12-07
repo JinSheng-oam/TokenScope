@@ -253,13 +253,15 @@ pub(super) fn upsert_source_record(
 }
 
 pub(super) fn read_record(conn: &Connection, record_id: &str) -> Result<Option<RevisionedRecord>> {
-    let raw = conn.query_row(
+    let mut statement = conn.prepare_cached(
             "SELECT record_id,owner_device_id,tool_id,scope,account_id,model_id,project_id,session_id,event_at_ms, \
                 input_uncached_tokens,cache_read_tokens,cache_write_tokens,output_tokens,unclassified_tokens, \
                 reasoning_tokens,estimated_cost_microusd,price_version,precision,record_revision,payload_hash,is_deleted \
              FROM usage_records WHERE record_id=?1",
-            [record_id], RawRecord::read
-        ).optional()?;
+        )?;
+    let raw = statement
+        .query_row([record_id], RawRecord::read)
+        .optional()?;
     raw.map(RawRecord::into_envelope).transpose()
 }
 
@@ -268,12 +270,22 @@ pub(super) fn load_checkpoint(
     tool: &str,
     key: &str,
 ) -> Result<Option<SourceCheckpoint>> {
-    let stored = conn.query_row(
+    let mut statement = conn.prepare_cached(
         "SELECT source_fingerprint,read_offset,parser_version,last_scan_ms,last_complete_scan_ms,last_status \
-         FROM source_checkpoints WHERE tool_id=?1 AND source_key=?2", params![tool,key],
-        |r| Ok((r.get::<_, String>(0)?,r.get::<_, i64>(1)?,r.get::<_, i64>(2)?,
-                 r.get::<_, i64>(3)?,r.get::<_, Option<i64>>(4)?,r.get::<_, String>(5)?))
-    ).optional()?;
+         FROM source_checkpoints WHERE tool_id=?1 AND source_key=?2",
+    )?;
+    let stored = statement
+        .query_row(params![tool, key], |r| {
+            Ok((
+                r.get::<_, String>(0)?,
+                r.get::<_, i64>(1)?,
+                r.get::<_, i64>(2)?,
+                r.get::<_, i64>(3)?,
+                r.get::<_, Option<i64>>(4)?,
+                r.get::<_, String>(5)?,
+            ))
+        })
+        .optional()?;
     match stored {
         Some((
             source_fingerprint,
@@ -301,10 +313,10 @@ pub(super) fn load_checkpoint(
 }
 
 pub(super) fn enqueue(tx: &rusqlite::Transaction<'_>, id: &str, rev: i64, now: i64) -> Result<()> {
-    tx.execute("INSERT INTO sync_outbox(record_id,record_revision,enqueued_at_ms) VALUES(?1,?2,?3) \
+    tx.prepare_cached("INSERT INTO sync_outbox(record_id,record_revision,enqueued_at_ms) VALUES(?1,?2,?3) \
                 ON CONFLICT(record_id) DO UPDATE SET record_revision=excluded.record_revision, \
-                enqueued_at_ms=excluded.enqueued_at_ms,attempts=0,last_error=NULL,next_attempt_at_ms=0,blocked_at_ms=NULL",
-        params![id,rev,now])?;
+                enqueued_at_ms=excluded.enqueued_at_ms,attempts=0,last_error=NULL,next_attempt_at_ms=0,blocked_at_ms=NULL")?
+        .execute(params![id,rev,now])?;
     Ok(())
 }
 
@@ -326,7 +338,7 @@ pub(super) fn write_record(
         Precision::Estimated => "estimated",
         Precision::Unknown => "unknown",
     };
-    tx.execute(
+    tx.prepare_cached(
         "INSERT INTO usage_records( \
             record_id,owner_device_id,tool_id,scope,account_id,model_id,project_id,session_id,event_at_ms, \
             input_uncached_tokens,cache_read_tokens,cache_write_tokens,output_tokens,unclassified_tokens,reasoning_tokens, \
@@ -341,6 +353,7 @@ pub(super) fn write_record(
             reasoning_tokens=excluded.reasoning_tokens,estimated_cost_microusd=excluded.estimated_cost_microusd, \
             price_version=excluded.price_version,precision=excluded.precision,record_revision=excluded.record_revision, \
             payload_hash=excluded.payload_hash,is_deleted=excluded.is_deleted,updated_at_ms=excluded.updated_at_ms",
+    )?.execute(
         params![rec.record_id,rec.owner_device_id,rec.tool_id,scope,rec.account_id,rec.model_id,rec.project_id,
                 rec.session_id,rec.event_at_ms,db_int(rec.usage.input_uncached_tokens)?,db_int(rec.usage.cache_read_tokens)?,
                 db_int(rec.usage.cache_write_tokens)?,db_int(rec.usage.output_tokens)?,db_int(rec.usage.unclassified_tokens)?,

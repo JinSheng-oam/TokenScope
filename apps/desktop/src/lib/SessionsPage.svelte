@@ -68,6 +68,7 @@
   let historySession: SessionUsage | null = null;
   let SessionHistoryDialogComponent: typeof import('./SessionHistoryDialog.svelte').default | null = null;
   let historyOpening = false;
+  let historyOpenError = '';
   let historyOpenSeq = 0;
   const historyTools = new Set(['codex', 'claude', 'deepseek-harness', 'antigravity', 'pi']);
   const readOnlyHistoryTools = new Set(['antigravity', 'pi']);
@@ -112,11 +113,14 @@
       return;
     }
     historyOpening = true;
+    historyOpenError = '';
     try {
       const mod = await import('./SessionHistoryDialog.svelte');
       if (seq !== historyOpenSeq) return;
       SessionHistoryDialogComponent = mod.default;
       historySession = session;
+    } catch (error) {
+      if (seq === historyOpenSeq) historyOpenError = `打开历史失败：${error instanceof Error ? error.message : String(error)}`;
     } finally {
       if (seq === historyOpenSeq) historyOpening = false;
     }
@@ -125,6 +129,7 @@
   async function closeDetails() {
     historyOpenSeq += 1;
     historyOpening = false;
+    historyOpenError = '';
     if (pendingSessionDeleteKey && !deletingSessionKey) onCancelSessionDelete();
     selectedKey = null;
     await tick();
@@ -360,6 +365,8 @@
     {rangeLabel}
     historyLabel={!historyTools.has(detailSession.tool_id) ? null : readOnlyHistoryTools.has(detailSession.tool_id) ? '查看历史' : '编辑历史'}
     actionError={sessionActionError}
+    historyLoading={historyOpening}
+    historyError={historyOpenError}
     confirming={pendingSessionDeleteKey === selectedKey}
     deleting={deletingSessionKey === selectedKey}
     deleteDisabled={refreshing || deletingSessionKey !== ''}

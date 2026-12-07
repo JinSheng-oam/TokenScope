@@ -35,6 +35,7 @@
   import type { AgentStatus, AntigravityQuota, CodexQuota, DashboardObservations, DashboardRange, DashboardSnapshot, RemoteDevice, SessionActivity } from './lib/types';
   import OverviewPage from './lib/OverviewPage.svelte';
   import DashboardLoading from './lib/DashboardLoading.svelte';
+  import LoadingStatus from './lib/LoadingStatus.svelte';
   import AppDialogHost from './lib/AppDialogHost.svelte';
   import OperationToast from './lib/OperationToast.svelte';
   import { projectUpdateNotice, startProjectUpdateChecks } from './lib/projectUpdateState';
@@ -70,6 +71,8 @@
   };
   let loadedPages: LoadedPages = {};
   let pendingTab: Tab | null = null;
+  let failedTab: Tab | null = null;
+  let pageLoadError = '';
   let navSequence = 0;
   let activeTab: Tab = 'overview';
   let isEditingOverviewLayout = false;
@@ -211,12 +214,13 @@
     { id: 'settings', label: '系统设置', iconKey: 'settings' },
   ];
 
+  $: displayedTab = pendingTab ?? failedTab ?? activeTab;
   $: isLocalConfigTab =
-    activeTab === 'pricing' ||
-    activeTab === 'customizations' ||
-    activeTab === 'shared-instruction' ||
-    activeTab === 'mcp' ||
-    activeTab === 'settings';
+    displayedTab === 'pricing' ||
+    displayedTab === 'customizations' ||
+    displayedTab === 'shared-instruction' ||
+    displayedTab === 'mcp' ||
+    displayedTab === 'settings';
 
   // All dashboard-specific projection rules live behind this pure view module.
   $: dashboardView = buildDashboardProjection({
@@ -234,7 +238,7 @@
   });
 
   $: sessionPage = $sessionState.analysis?.page;
-  $: activeTabLabel = navItems.find((t) => t.id === activeTab)?.label ?? '使用总览';
+  $: activeTabLabel = navItems.find((t) => t.id === displayedTab)?.label ?? '使用总览';
   $: sessionPageStart = sessionPage && sessionPage.total > 0 ? sessionPage.offset + 1 : 0;
   $: sessionPageEnd = Math.min((sessionPage?.offset ?? 0) + (sessionPage?.sessions.length ?? 0), sessionPage?.total ?? 0);
   $: sessionFilterOptions = $sessionState.analysis?.filter_options ?? { tools: [], models: [], projects: [] };
@@ -447,7 +451,7 @@
   }
 
   async function handleSelectTab(nextTab: Tab) {
-    if ((pendingTab ?? activeTab) === nextTab) return;
+    if (pendingTab === nextTab || (!pendingTab && !failedTab && activeTab === nextTab)) return;
     const activeDirtyPrompt =
       activeTab === 'customizations' && customizationDirty
         ? { title: '未保存的更改', message: '当前文件有未保存的更改，确定放弃更改并切换页面？' }
@@ -471,6 +475,8 @@
     if (activeTab === 'mcp') mcpConfigDirty = false;
 
     const seq = ++navSequence;
+    failedTab = null;
+    pageLoadError = '';
     if (nextTab === 'overview' || loadedPages[nextTab]) {
       pendingTab = null;
       activeTab = nextTab;
@@ -489,7 +495,8 @@
     } catch (error) {
       if (disposed || seq !== navSequence) return;
       pendingTab = null;
-      errorMessage = `页面加载失败：${error instanceof Error ? error.message : String(error)}`;
+      failedTab = nextTab;
+      pageLoadError = error instanceof Error ? error.message : String(error);
     }
   }
 
@@ -618,8 +625,8 @@
       {#each navItems as item}
         <button type="button"
           class="nav-button"
-          class:active={(pendingTab ?? activeTab) === item.id}
-          aria-current={(pendingTab ?? activeTab) === item.id ? 'page' : undefined}
+          class:active={displayedTab === item.id}
+          aria-current={displayedTab === item.id ? 'page' : undefined}
           aria-label={item.label}
           title={item.label}
           onclick={() => handleSelectTab(item.id)}
@@ -689,15 +696,15 @@
     <!-- Page Content Area -->
     <section
       class="page-content"
-      class:fit-viewport={loading && !isLocalConfigTab && activeTab !== 'overview'}
-      class:overview-page={activeTab === 'overview'}
-      class:workspace-page={activeTab === 'sessions' || activeTab === 'pricing' || activeTab === 'projects' || activeTab === 'customizations'}
-      class:compact-page={activeTab === 'models' || activeTab === 'projects' || isLocalConfigTab}
-      class:compact-session={activeTab === 'sessions' && ($sessionState.pageSize <= 7 || ($sessionState.loading && !$sessionState.analysis))}
+      class:fit-viewport={loading && !isLocalConfigTab && displayedTab !== 'overview'}
+      class:overview-page={displayedTab === 'overview'}
+      class:workspace-page={displayedTab === 'sessions' || displayedTab === 'pricing' || displayedTab === 'projects' || displayedTab === 'customizations'}
+      class:compact-page={displayedTab === 'models' || displayedTab === 'projects' || isLocalConfigTab}
+      class:compact-session={displayedTab === 'sessions' && ($sessionState.pageSize <= 7 || ($sessionState.loading && !$sessionState.analysis))}
       class:is-refreshing={isContentRefreshing}
-      aria-busy={(!isLocalConfigTab && loading) || isContentRefreshing || undefined}
+      aria-busy={Boolean(pendingTab) || (!isLocalConfigTab && loading) || isContentRefreshing || undefined}
     >
-      {#if errorMessage && !isLocalConfigTab}
+      {#if errorMessage && !isLocalConfigTab && !pendingTab && !failedTab}
         <div class="notice-box" role="alert">
           {@html icons.alert}
           <p>{errorMessage}</p>
@@ -705,7 +712,16 @@
         </div>
       {/if}
 
-      {#if activeTab === 'pricing' && loadedPages.pricing}
+      {#if pendingTab}
+        <div class="page-header"><h1>{activeTabLabel}</h1></div>
+        <div class="panel-card empty-box" role="status"><LoadingStatus message="正在打开页面…" /></div>
+      {:else if failedTab}
+        <div class="page-header"><h1>{activeTabLabel}</h1></div>
+        <section class="panel-card empty-box" role="alert">
+          <p>页面加载失败：{pageLoadError}</p>
+          <button type="button" class="btn-secondary" onclick={() => void handleSelectTab(failedTab!)}>重试打开</button>
+        </section>
+      {:else if activeTab === 'pricing' && loadedPages.pricing}
         {@const ModelPricingView = loadedPages.pricing}
         <ModelPricingView {runtimeAvailable} />
       {:else if activeTab === 'customizations' && loadedPages.customizations}

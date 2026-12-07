@@ -11,6 +11,8 @@
   export let rangeLabel: string;
   export let historyLabel: string | null;
   export let actionError: string;
+  export let historyLoading = false;
+  export let historyError = '';
   export let confirming: boolean;
   export let deleting: boolean;
   export let deleteDisabled: boolean;
@@ -65,7 +67,7 @@
     </header>
 
     <div class="session-drawer-body">
-      <OperationToast error={actionError} />
+      <OperationToast error={historyError || actionError} />
       <div class="session-drawer-total">
         <div class="session-drawer-total-head">
           <span>Token 用量 · {rangeLabel}</span>
@@ -149,8 +151,8 @@
       {:else}
         <button type="button" class="btn-danger-ghost session-remove-button" bind:this={deleteButton} disabled={deleteDisabled} onclick={() => { onRequestDelete(); closeButton.focus(); }}>{@html icons.trash} 从统计移除</button>
         {#if historyLabel}
-          <button type="button" class="btn-secondary session-history-action" onclick={onHistory}>
-            {@html icons.quota} {historyLabel}
+          <button type="button" class="btn-secondary session-history-action" disabled={historyLoading} aria-busy={historyLoading} onclick={onHistory}>
+            {@html icons.quota} {historyLoading ? '正在打开…' : historyError ? '重试打开历史' : historyLabel}
           </button>
         {/if}
       {/if}

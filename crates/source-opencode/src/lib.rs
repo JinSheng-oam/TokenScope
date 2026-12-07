@@ -1,7 +1,7 @@
-//! OpenCode source adapter (M0-06); source SQLite must remain read-only.
+//! Reserved placeholder for the future OpenCode source adapter; source SQLite must remain read-only.
 //!
-//! M0-01 intentionally exposes no fake parser, persistence, or sync functions.
-//! Implement the module at its designated milestone after verifying its contract.
+//! Not yet implemented or wired into `tokenscope-agent --scan-all`.
+//! Exposes no parser, persistence, or sync functions until its fixture-verified contract is built.
 
 /// Build-time module identifier for bootstrap inspection only.
 pub const MODULE_ID: &str = "source-opencode";

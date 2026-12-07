@@ -42,23 +42,13 @@ describe('Tauri invoke <-> generate_handler contract', () => {
 
     const invokedCommands = new Set<string>();
     const missing: Array<{ file: string; command: string }> = [];
-    // Phase 1 commands locked in cross-agent contract while backend branch is merged separately.
-    const pendingPhase1Commands = new Set([
-      'get_budget_alert_config',
-      'save_budget_alert_config',
-      'get_budget_status',
-      'send_test_notification',
-      'get_subscription_plans',
-      'save_subscription_plans',
-      'save_export_file',
-    ]);
 
     for (const file of files) {
       const content = readFileSync(file, 'utf8');
       for (const match of content.matchAll(invokePattern)) {
         const command = match[1];
         invokedCommands.add(command);
-        if (!registeredCommands.has(command) && !pendingPhase1Commands.has(command)) {
+        if (!registeredCommands.has(command)) {
           missing.push({ file: file.replace(desktopRoot, ''), command });
         }
       }

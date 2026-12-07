@@ -1,7 +1,9 @@
 <script lang="ts">
-  import { nextChartIndex } from "./chartInteraction";
+  import { nextChartIndex, positionChartTooltip } from "./chartInteraction";
   import { formatCompactTokens, type ChartPoint } from "./dashboardView";
-  import { formatNumber, percentOf } from "./format";
+  import { displayCurrency } from './displayCurrency';
+  import TrendTooltipContent from './TrendTooltipContent.svelte';
+  import { trendTooltipAriaLabel, trendTooltipFields } from './trendTooltip';
   import type { DashboardSnapshot } from "./types";
 
   export let inputShareRate: string;
@@ -19,6 +21,8 @@
   const CURVE_DOT_LIMIT = 60;
   let stageWidth = 0;
   let stageHeight = 0;
+  let tooltipWidth = 196;
+  let tooltipHeight = 100;
 
   $: plotLeft = CHART_PAD.left;
   $: plotRight = Math.max(plotLeft + 1, stageWidth - CHART_PAD.right);
@@ -35,6 +39,9 @@
     .map((point, index) => `${index === 0 ? 'M' : 'L'} ${point.px.toFixed(1)} ${point.py.toFixed(1)}`)
     .join(' ');
   $: hoveredPlotted = hoveredCurveIndex !== null ? plotted[hoveredCurveIndex] ?? null : null;
+  $: tooltipPosition = hoveredPlotted
+    ? positionChartTooltip(hoveredPlotted.px, hoveredPlotted.py, stageWidth, stageHeight, tooltipWidth, tooltipHeight)
+    : { left: 0, top: 0 };
   $: showCurveDots = plotted.length <= CURVE_DOT_LIMIT;
   $: hitWidth = Math.max(4, plotWidth / Math.max(1, plotted.length));
   $: gridFractions = [1, 0.75, 0.5, 0.25, 0];
@@ -144,7 +151,7 @@
                 class="chart-hit-rect"
                 tabindex="0"
                 role="button"
-                aria-label={`${point.date} ${point.weekdayLabel}，总计 ${formatNumber(point.total_tokens)} Token，输入 ${formatNumber(point.input_tokens)}，输出 ${formatNumber(point.output_tokens)}，缓存/其他 ${formatNumber(point.cache_tokens)}`}
+                aria-label={trendTooltipAriaLabel(point, point.weekdayLabel, $trendTooltipFields, $displayCurrency)}
                 aria-pressed={hoveredCurveIndex === idx}
                 x={point.px - hitWidth / 2}
                 y={plotTop}
@@ -201,7 +208,7 @@
               class="chart-hit-rect"
               tabindex="0"
               role="button"
-              aria-label={`${plotted[0].date} ${plotted[0].weekdayLabel}，总计 ${formatNumber(plotted[0].total_tokens)} Token，输入 ${formatNumber(plotted[0].input_tokens)}，输出 ${formatNumber(plotted[0].output_tokens)}，缓存/其他 ${formatNumber(plotted[0].cache_tokens)}`}
+              aria-label={trendTooltipAriaLabel(plotted[0], plotted[0].weekdayLabel, $trendTooltipFields, $displayCurrency)}
               aria-pressed={hoveredCurveIndex === 0}
               x={plotLeft}
               y={plotTop}
@@ -218,30 +225,11 @@
       {#if hoveredPlotted && hoveredCurvePoint}
         <div
           class="chart-hover-tooltip"
-          style={`left: ${hoveredPlotted.px}px; top: ${Math.max(8, hoveredPlotted.py)}px; transform: translate(${hoveredPlotted.px > stageWidth * 0.65 ? '-106%' : hoveredPlotted.px < stageWidth * 0.28 ? '8%' : '-50%'}, ${hoveredPlotted.py < stageHeight * 0.45 ? '14px' : '-108%'});`}
+          style={`left: ${tooltipPosition.left}px; top: ${tooltipPosition.top}px;`}
+          bind:clientWidth={tooltipWidth}
+          bind:clientHeight={tooltipHeight}
         >
-          <div class="tooltip-head">
-            <span>{hoveredCurvePoint.date}</span>
-            <span class="tooltip-weekday">{hoveredCurvePoint.weekdayLabel}</span>
-          </div>
-          <div class="tooltip-total-row">
-            <span>当日总计</span>
-            <strong>{formatNumber(hoveredCurvePoint.total_tokens)}</strong>
-          </div>
-          <div class="tooltip-breakdown">
-            <div class="tooltip-row">
-              <span class="tooltip-row-label"><span class="integrity-dot" style="background: var(--brand-primary);"></span>输入 Token</span>
-              <span class="tooltip-row-val">{formatNumber(hoveredCurvePoint.input_tokens)}</span>
-            </div>
-            <div class="tooltip-row">
-              <span class="tooltip-row-label"><span class="integrity-dot aggregate"></span>输出 Token</span>
-              <span class="tooltip-row-val">{formatNumber(hoveredCurvePoint.output_tokens)}</span>
-            </div>
-            <div class="tooltip-row">
-              <span class="tooltip-row-label"><span class="integrity-dot exact"></span>缓存/其他</span>
-              <span class="tooltip-row-val">{formatNumber(hoveredCurvePoint.cache_tokens)}</span>
-            </div>
-          </div>
+          <TrendTooltipContent day={hoveredCurvePoint} weekday={hoveredCurvePoint.weekdayLabel} />
         </div>
       {/if}
     </div>

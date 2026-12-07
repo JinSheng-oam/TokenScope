@@ -1,6 +1,9 @@
 <script lang="ts">
   import { formatCompactTokens } from "./dashboardView";
-  import { formatNumber } from "./format";
+  import { positionChartTooltip } from './chartInteraction';
+  import { displayCurrency } from './displayCurrency';
+  import TrendTooltipContent from './TrendTooltipContent.svelte';
+  import { trendTooltipAriaLabel, trendTooltipFields } from './trendTooltip';
   import type { HeatmapCalendar, HeatmapCell } from "./heatmap";
   import { heatmapConfig, resolveHeatmapPaletteStyle } from "./heatmapConfig";
 
@@ -15,15 +18,53 @@
   // 热力图格子尺寸跟随可用高度，保证 7 行完整落在面板内，并在格子较少时避免被拉得过大。
   let heatmapStageWidth = 0;
   let heatmapStageHeight = 0;
+  let heatmapStage: HTMLDivElement;
+  let focusedDate: string | null = null;
+  let hoveredElement: HTMLElement | null = null;
+  let tooltipAnchor = { x: 0, y: 0 };
+  let tooltipWidth = 196;
+  let tooltipHeight = 100;
+  $: focusableCells = heatmapCalendar.weeks.flat().filter((cell) => !cell.isFuture);
+  $: focusableDate = focusableCells.some((cell) => cell.date === focusedDate)
+    ? focusedDate : focusableCells.at(-1)?.date;
   const HEATMAP_LABEL_COL = 25; // 星期标签列 22px + 3px 间距
   $: heatmapWeekCount = Math.max(1, heatmapCalendar.weeks.length);
   $: heatmapCellSize = Math.max(4, Math.min(15, (heatmapStageHeight - 46) / 7));
   $: heatmapMaxWidth = HEATMAP_LABEL_COL + heatmapWeekCount * (heatmapCellSize + 3);
-  $: heatmapInnerWidth = Math.max(0, Math.min(heatmapStageWidth - 4, heatmapMaxWidth));
+  $: tooltipPosition = positionChartTooltip(tooltipAnchor.x, tooltipAnchor.y, heatmapStageWidth, heatmapStageHeight, tooltipWidth, tooltipHeight);
 
-  function heatmapTooltipLeft(colIndex: number) {
-    const offset = (heatmapStageWidth - heatmapInnerWidth) / 2 + HEATMAP_LABEL_COL;
-    return offset + ((colIndex + 0.5) * (heatmapInnerWidth - HEATMAP_LABEL_COL)) / heatmapWeekCount;
+  function updateTooltipAnchor() {
+    if (!hoveredElement || !heatmapStage) return;
+    const cell = hoveredElement.getBoundingClientRect();
+    const stage = heatmapStage.getBoundingClientRect();
+    tooltipAnchor = { x: cell.left - stage.left + cell.width / 2, y: cell.top - stage.top + cell.height / 2 };
+  }
+
+  function showCell(cell: HeatmapCell, element: HTMLElement) {
+    if (cell.isFuture) return;
+    hoveredElement = element;
+    updateTooltipAnchor();
+    hoveredHeatmapCell = cell;
+  }
+
+  function navigateCell(event: KeyboardEvent, cell: HeatmapCell) {
+    if ((event.key === 'Enter' || event.key === ' ') && !cell.isFuture) {
+      event.preventDefault();
+      hoveredHeatmapCell = cell;
+      return;
+    }
+    const delta = event.key === 'ArrowLeft' ? -7 : event.key === 'ArrowRight' ? 7
+      : event.key === 'ArrowUp' ? -1 : event.key === 'ArrowDown' ? 1 : 0;
+    if (!delta && event.key !== 'Home' && event.key !== 'End') return;
+    event.preventDefault();
+    const index = cell.colIndex * 7 + cell.rowIndex;
+    const target = event.key === 'Home' ? focusableCells[0]
+      : event.key === 'End' ? focusableCells.at(-1)
+      : heatmapCalendar.weeks[Math.floor((index + delta) / 7)]?.[(index + delta) % 7];
+    if (target && !target.isFuture) {
+      focusedDate = target.date;
+      heatmapStage.querySelector<HTMLElement>(`[data-heatmap-date="${target.date}"]`)?.focus();
+    }
   }
 
 </script>
@@ -33,12 +74,13 @@
   <div
     class="heatmap-stage"
     role="region"
-    aria-label="GitHub 风格每日 Token 热力图"
+    aria-label="每日 Token 热力图；按方向键、Home 或 End 浏览每日数据"
+    bind:this={heatmapStage}
     bind:clientWidth={heatmapStageWidth}
     bind:clientHeight={heatmapStageHeight}
     onmouseleave={() => (hoveredHeatmapCell = null)}
   >
-    <div class="heatmap-scroll">
+    <div class="heatmap-scroll" onscroll={updateTooltipAnchor}>
       <div class="heatmap-inner" style={`max-width: ${heatmapMaxWidth}px;`}>
         <div
           class="heatmap-months"
@@ -66,11 +108,18 @@
                   class={`heatmap-cell level-${cell.level}`}
                   class:is-today={cell.isToday}
                   class:is-future={cell.isFuture}
-                  role="img"
-                  aria-label={`${cell.date} ${cell.weekdayLabel}：${formatNumber(cell.total_tokens)} Token`}
-                  onmouseenter={() => {
-                    if (!cell.isFuture) hoveredHeatmapCell = cell;
+                  role="button"
+                  aria-disabled={cell.isFuture}
+                  tabindex={!cell.isFuture && cell.date === focusableDate ? 0 : -1}
+                  data-heatmap-date={cell.date}
+                  aria-label={trendTooltipAriaLabel(cell, cell.weekdayLabel, $trendTooltipFields, $displayCurrency)}
+                  onmouseenter={(event) => showCell(cell, event.currentTarget)}
+                  onfocus={(event) => {
+                    if (!cell.isFuture) { focusedDate = cell.date; showCell(cell, event.currentTarget); }
                   }}
+                  onblur={() => (hoveredHeatmapCell = null)}
+                  onkeydown={(event) => navigateCell(event, cell)}
+                  onclick={(event) => showCell(cell, event.currentTarget)}
                 ></div>
               {/if}
             {/each}
@@ -82,34 +131,11 @@
     {#if hoveredHeatmapCell}
       <div
         class="chart-hover-tooltip"
-        style={`left: ${heatmapTooltipLeft(hoveredHeatmapCell.colIndex)}px; top: ${((hoveredHeatmapCell.rowIndex + 1) / 7) * 100}%; transform: translate(${hoveredHeatmapCell.colIndex > heatmapCalendar.weeks.length - 6 ? '-105%' : hoveredHeatmapCell.colIndex < 4 ? '6%' : '-50%'}, ${hoveredHeatmapCell.rowIndex <= 2 ? '14px' : '-115%'});`}
+        style={`left: ${tooltipPosition.left}px; top: ${tooltipPosition.top}px;`}
+        bind:clientWidth={tooltipWidth}
+        bind:clientHeight={tooltipHeight}
       >
-        <div class="tooltip-head">
-          <span>{hoveredHeatmapCell.date}{hoveredHeatmapCell.isToday ? ' (今天)' : ''}</span>
-          <span class="tooltip-weekday">{hoveredHeatmapCell.weekdayLabel}</span>
-        </div>
-        <div class="tooltip-total-row">
-          <span>当日总计</span>
-          <strong>{formatNumber(hoveredHeatmapCell.total_tokens)}</strong>
-        </div>
-        {#if hoveredHeatmapCell.total_tokens > 0}
-          <div class="tooltip-breakdown">
-            <div class="tooltip-row">
-              <span class="tooltip-row-label"><span class="integrity-dot" style="background: var(--brand-primary);"></span>输入 Token</span>
-              <span class="tooltip-row-val">{formatNumber(hoveredHeatmapCell.input_tokens)}</span>
-            </div>
-            <div class="tooltip-row">
-              <span class="tooltip-row-label"><span class="integrity-dot aggregate"></span>输出 Token</span>
-              <span class="tooltip-row-val">{formatNumber(hoveredHeatmapCell.output_tokens)}</span>
-            </div>
-            <div class="tooltip-row">
-              <span class="tooltip-row-label"><span class="integrity-dot exact"></span>缓存/其他</span>
-              <span class="tooltip-row-val">{formatNumber(hoveredHeatmapCell.cache_tokens)}</span>
-            </div>
-          </div>
-        {:else}
-          <div style="font-size: 0.6875rem; color: var(--text-muted);">当日无 Token 消耗记录</div>
-        {/if}
+        <TrendTooltipContent day={hoveredHeatmapCell} weekday={hoveredHeatmapCell.weekdayLabel} isToday={hoveredHeatmapCell.isToday} />
       </div>
     {/if}
   </div>
@@ -229,6 +255,12 @@
     transform: scale(1.12);
     border-color: var(--text-primary);
     z-index: 2;
+  }
+
+  .heatmap-cell:focus-visible {
+    outline: 2px solid var(--brand-primary);
+    outline-offset: 2px;
+    z-index: 3;
   }
 
   .heatmap-legend-scale {

@@ -477,6 +477,13 @@ pub struct DailyUsage {
     pub total_tokens: u64,
     pub input_tokens: u64,
     pub output_tokens: u64,
+    pub cache_read_tokens: u64,
+    pub cache_write_tokens: u64,
+    pub unclassified_tokens: u64,
+    pub record_count: u64,
+    pub priced_records: u64,
+    pub unpriced_records: u64,
+    pub estimated_cost_microusd: Option<i64>,
 }
 
 #[derive(Clone, Debug, Serialize, Deserialize)]

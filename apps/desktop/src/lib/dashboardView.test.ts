@@ -64,6 +64,36 @@ describe('dashboardView quota utilities', () => {
     }
   });
 
+  it('combines daily cache and price coverage without treating missing old data as zero', () => {
+    const snapshot = devices();
+    Object.assign(snapshot.daily[0], {
+      input_tokens: 10, output_tokens: 5, cache_read_tokens: 30, cache_write_tokens: 2,
+      unclassified_tokens: 3, record_count: 2, priced_records: 1, unpriced_records: 1,
+      estimated_cost_microusd: 0,
+    });
+    Object.assign(snapshot.remote_daily[0], {
+      input_tokens: 20, cache_read_tokens: 70, cache_write_tokens: 10, unclassified_tokens: 0,
+      record_count: 1, priced_records: 1, unpriced_records: 0, estimated_cost_microusd: 100,
+    });
+    Object.assign(snapshot.remote_daily[1], {
+      cache_read_tokens: 0, cache_write_tokens: 0, unclassified_tokens: 0,
+      record_count: 1, priced_records: 0, unpriced_records: 1, estimated_cost_microusd: null,
+    });
+    expect(resolveScopedDaily(snapshot, 'A')[0]).toMatchObject({
+      cache_read_tokens: 70, cache_write_tokens: 10, estimated_cost_microusd: 100,
+    });
+    expect(resolveScopedDaily(snapshot, 'all')[0]).toMatchObject({
+      cache_read_tokens: 100, cache_write_tokens: 12, unclassified_tokens: 3,
+      record_count: 4, priced_records: 2, unpriced_records: 2, estimated_cost_microusd: 100,
+    });
+    delete snapshot.remote_daily[1].cache_read_tokens;
+    delete snapshot.remote_daily[1].priced_records;
+    const legacy = resolveScopedDaily(snapshot, 'all')[0];
+    expect(legacy.cache_read_tokens).toBeUndefined();
+    expect(legacy.estimated_cost_microusd).toBeUndefined();
+    expect(resolveScopedDaily(snapshot, 'A')[0].cache_read_tokens).toBe(70);
+  });
+
   it('keeps a running turn during quiet output and clears it after completion', () => {
     const now=2_000_000_000_000;
     const session={tool_id:'codex',session_id:'same',display_name:'Demo',last_event_at_ms:now-300_000,activity_observed_at_ms:null};

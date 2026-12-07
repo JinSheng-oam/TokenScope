@@ -147,6 +147,21 @@ export type RemoteDeviceUsage = {
   usage: RemoteUsageTotals;
 };
 
+// Optional fields keep persisted snapshots from older versions readable until refreshed.
+export type DailyUsage = {
+  date: string;
+  total_tokens: number;
+  input_tokens: number;
+  output_tokens: number;
+  cache_read_tokens?: number;
+  cache_write_tokens?: number;
+  unclassified_tokens?: number;
+  record_count?: number;
+  priced_records?: number;
+  unpriced_records?: number;
+  estimated_cost_microusd?: number | null;
+};
+
 export type DashboardSnapshot = {
   data_revision: number;
   schema_version: number;
@@ -175,7 +190,7 @@ export type DashboardSnapshot = {
     offset: number;
     limit: number;
   };
-  daily: { date: string; total_tokens: number; input_tokens: number; output_tokens: number }[];
+  daily: DailyUsage[];
   remote_daily: (DashboardSnapshot['daily'][number] & { owner_device_id: string })[];
   source_health: {
     tool_id: string;

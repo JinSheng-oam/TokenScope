@@ -1,13 +1,8 @@
 import type { HeatmapConfig } from './heatmapConfig';
-import type { DashboardSnapshot } from './types';
+import type { DailyUsage, DashboardSnapshot } from './types';
 
-export type HeatmapCell = {
-  date: string;
+export type HeatmapCell = DailyUsage & {
   weekdayLabel: string;
-  total_tokens: number;
-  input_tokens: number;
-  output_tokens: number;
-  cache_tokens: number;
   level: 0 | 1 | 2 | 3 | 4;
   isToday: boolean;
   isFuture: boolean;
@@ -188,7 +183,6 @@ export function buildHeatmapCalendar(
       const total = isFuture ? 0 : (entry?.total_tokens ?? 0);
       const input = isFuture ? 0 : (entry?.input_tokens ?? 0);
       const output = isFuture ? 0 : (entry?.output_tokens ?? 0);
-      const cache = Math.max(0, total - input - output);
 
       let level: 0 | 1 | 2 | 3 | 4 = 0;
       if (total > 0) {
@@ -207,12 +201,12 @@ export function buildHeatmapCalendar(
       }
 
       col.push({
+        ...(!isFuture && entry ? entry : {}),
         date: iso,
         weekdayLabel: weekdayNames[d] ?? '',
         total_tokens: total,
         input_tokens: input,
         output_tokens: output,
-        cache_tokens: cache,
         level,
         isToday: iso === todayStr,
         isFuture,

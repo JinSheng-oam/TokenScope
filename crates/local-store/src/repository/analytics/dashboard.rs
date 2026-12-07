@@ -8,6 +8,31 @@ use crate::error::{pos_u64, Result, StoreError};
 use crate::schema;
 use rusqlite::params;
 use std::time::Instant;
+
+fn read_daily_usage(row: &rusqlite::Row<'_>, offset: usize) -> Result<DailyUsage> {
+    let records = pos_u64(row.get(offset + 7)?)?;
+    let priced = pos_u64(row.get(offset + 8)?)?;
+    Ok(DailyUsage {
+        date: row.get(offset)?,
+        total_tokens: pos_u64(row.get(offset + 1)?)?,
+        input_tokens: pos_u64(row.get(offset + 2)?)?,
+        output_tokens: pos_u64(row.get(offset + 3)?)?,
+        cache_read_tokens: pos_u64(row.get(offset + 4)?)?,
+        cache_write_tokens: pos_u64(row.get(offset + 5)?)?,
+        unclassified_tokens: pos_u64(row.get(offset + 6)?)?,
+        record_count: records,
+        priced_records: priced,
+        unpriced_records: records
+            .checked_sub(priced)
+            .ok_or(StoreError::IntegerOutOfRange)?,
+        estimated_cost_microusd: if priced > 0 {
+            Some(row.get(offset + 9)?)
+        } else {
+            None
+        },
+    })
+}
+
 impl LocalStore {
     /// Read-only dashboard aggregate. Daily ranges are calculated by the Agent
     /// with the device IANA timezone, so DST boundaries are not assumed to be 24h.
@@ -136,7 +161,7 @@ impl LocalStore {
         };
         timed!(
             "remote_pricing",
-            self.estimate_remote_dashboard_costs(&mut snapshot, from_ms, to_ms)?
+            self.estimate_remote_dashboard_costs(&mut snapshot, from_ms, to_ms, daily_ranges)?
         );
         transaction.commit()?;
         Ok(snapshot)
@@ -207,54 +232,32 @@ impl LocalStore {
         let local_rows = daily_rows(Source::Local);
         let mut stmt = self.conn.prepare(&format!(
             "{local_rows} SELECT d.day,COALESCE(SUM(p.tokens),0),
-             COALESCE(SUM(p.input),0),COALESCE(SUM(p.output),0)
+             COALESCE(SUM(p.input),0),COALESCE(SUM(p.output),0),
+             COALESCE(SUM(p.cache_read),0),COALESCE(SUM(p.cache_write),0),
+             COALESCE(SUM(p.unclassified),0),COALESCE(SUM(p.records),0),
+             COALESCE(SUM(p.priced),0),COALESCE(SUM(p.cost),0)
              FROM ranges d LEFT JOIN points p ON p.day_idx=d.day_idx
              GROUP BY d.day_idx ORDER BY CAST(d.day_idx AS INTEGER)"
         ))?;
-        let rows = stmt.query_map(params![ranges_json, owner], |r| {
-            Ok((
-                r.get::<_, String>(0)?,
-                r.get::<_, i64>(1)?,
-                r.get::<_, i64>(2)?,
-                r.get::<_, i64>(3)?,
-            ))
-        })?;
+        let mut rows = stmt.query(params![ranges_json, owner])?;
         let mut local = Vec::with_capacity(ranges.len());
-        for row in rows {
-            let (date, total, input, output) = row?;
-            local.push(DailyUsage {
-                date,
-                total_tokens: pos_u64(total)?,
-                input_tokens: pos_u64(input)?,
-                output_tokens: pos_u64(output)?,
-            });
+        while let Some(row) = rows.next()? {
+            local.push(read_daily_usage(row, 0)?);
         }
         let remote_rows = daily_rows(Source::Remote);
         let mut stmt = self.conn.prepare(&format!(
-            "{remote_rows} SELECT p.owner,d.day,SUM(p.tokens),SUM(p.input),SUM(p.output)
+            "{remote_rows} SELECT p.owner,d.day,SUM(p.tokens),SUM(p.input),SUM(p.output),
+             SUM(p.cache_read),SUM(p.cache_write),SUM(p.unclassified),SUM(p.records),
+             SUM(p.priced),SUM(p.cost)
              FROM ranges d JOIN points p ON p.day_idx=d.day_idx
              GROUP BY p.owner,d.day_idx ORDER BY p.owner,CAST(d.day_idx AS INTEGER)"
         ))?;
-        let rows = stmt.query_map([ranges_json], |r| {
-            Ok((
-                r.get::<_, String>(0)?,
-                r.get::<_, String>(1)?,
-                r.get::<_, i64>(2)?,
-                r.get::<_, i64>(3)?,
-                r.get::<_, i64>(4)?,
-            ))
-        })?;
+        let mut rows = stmt.query([ranges_json])?;
         let mut remote = Vec::new();
-        for row in rows {
-            let (owner_device_id, date, total, input, output) = row?;
+        while let Some(row) = rows.next()? {
             remote.push(RemoteDailyUsage {
-                owner_device_id,
-                usage: DailyUsage {
-                    date,
-                    total_tokens: pos_u64(total)?,
-                    input_tokens: pos_u64(input)?,
-                    output_tokens: pos_u64(output)?,
-                },
+                owner_device_id: row.get(0)?,
+                usage: read_daily_usage(row, 1)?,
             });
         }
         Ok((local, remote))

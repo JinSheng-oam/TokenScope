@@ -278,19 +278,26 @@ pub(super) fn daily_rows(source: Source) -> String {
              FROM bounds
              UNION ALL
              SELECT day_idx,end_hour*{HOUR_MS},ends FROM bounds WHERE end_hour>=first_hour
-         ), points(day_idx,owner,tokens,input,output) AS (
-             SELECT b.day_idx,r.owner_device_id,{tokens},r.input_uncached_tokens,r.output_tokens
+         ), points(day_idx,owner,tokens,input,output,cache_read,cache_write,unclassified,records,priced,cost) AS (
+             SELECT b.day_idx,r.owner_device_id,{tokens},r.input_uncached_tokens,r.output_tokens,
+                    r.cache_read_tokens,r.cache_write_tokens,r.unclassified_tokens,r.records,r.priced,r.cost
              FROM bounds b CROSS JOIN dashboard_hourly_usage r
              WHERE r.is_remote={id} AND r.scope='device_local' {owner_filter}
                AND r.hour>=b.first_hour AND r.hour<b.end_hour
              UNION ALL
-             SELECT e.day_idx,r.owner_device_id,{raw_tokens},{},{}
+             SELECT e.day_idx,r.owner_device_id,{raw_tokens},{},{},{},{},{},{},{},{}
              FROM edges e CROSS JOIN {table} r
              WHERE e.lo<e.hi AND {active} {owner_filter}
                AND {}='device_local' AND {event}>=e.lo AND {event}<e.hi
          )",
         metrics[0],
         metrics[3],
+        metrics[1],
+        metrics[2],
+        metrics[4],
+        metrics[7],
+        metrics[8],
+        metrics[13],
         source.field("r", "scope")
     )
 }

@@ -4,6 +4,7 @@ import type { HeatmapConfig } from './heatmapConfig';
 import type {
   DashboardRange,
   DashboardSnapshot,
+  DailyUsage,
   RemoteUsageBreakdown,
   SessionActivity,
   SessionUsage,
@@ -31,7 +32,6 @@ export type DashboardProjectionOptions = {
 };
 
 export type ChartPoint = DashboardSnapshot['daily'][number] & {
-  cache_tokens: number;
   weekdayLabel: string;
   x: number;
   y: number;
@@ -181,21 +181,46 @@ export function resolveScopedBreakdown(
   return Array.from(map.values()).sort((a, b) => b.total_tokens - a.total_tokens);
 }
 
-export function resolveScopedDaily(snapshot: DashboardSnapshot | null, scope: DeviceScope) {
+function emptyDaily(date: string): DailyUsage {
+  return {
+    date, total_tokens: 0, input_tokens: 0, output_tokens: 0,
+    cache_read_tokens: 0, cache_write_tokens: 0, unclassified_tokens: 0,
+    record_count: 0, priced_records: 0, unpriced_records: 0, estimated_cost_microusd: null,
+  };
+}
+
+function addKnown(a: number | undefined, b: number | undefined): number | undefined {
+  return a === undefined || b === undefined ? undefined : a + b;
+}
+
+function addDaily(a: DailyUsage, b: DailyUsage): DailyUsage {
+  const priced = addKnown(a.priced_records, b.priced_records);
+  const costKnown = priced !== undefined
+    && (a.priced_records === 0 || a.estimated_cost_microusd != null)
+    && (b.priced_records === 0 || b.estimated_cost_microusd != null);
+  return {
+    date: a.date,
+    total_tokens: a.total_tokens + b.total_tokens,
+    input_tokens: a.input_tokens + b.input_tokens,
+    output_tokens: a.output_tokens + b.output_tokens,
+    cache_read_tokens: addKnown(a.cache_read_tokens, b.cache_read_tokens),
+    cache_write_tokens: addKnown(a.cache_write_tokens, b.cache_write_tokens),
+    unclassified_tokens: addKnown(a.unclassified_tokens, b.unclassified_tokens),
+    record_count: addKnown(a.record_count, b.record_count),
+    priced_records: priced,
+    unpriced_records: addKnown(a.unpriced_records, b.unpriced_records),
+    estimated_cost_microusd: !costKnown ? undefined : priced === 0 ? null
+      : (a.estimated_cost_microusd ?? 0) + (b.estimated_cost_microusd ?? 0),
+  };
+}
+
+export function resolveScopedDaily(snapshot: DashboardSnapshot | null, scope: DeviceScope): DailyUsage[] {
   if (!snapshot) return [];
   if (scope === 'local') return snapshot.daily;
-  const days = new Map(snapshot.daily.map((d) => [d.date, {
-    date: d.date, total_tokens: scope === 'all' ? d.total_tokens : 0,
-    input_tokens: scope === 'all' ? d.input_tokens : 0,
-    output_tokens: scope === 'all' ? d.output_tokens : 0,
-  }]));
+  const days = new Map(snapshot.daily.map((day) => [day.date, scope === 'all' ? { ...day } : emptyDaily(day.date)]));
   for (const day of snapshot.remote_daily) {
     if (scope !== 'all' && day.owner_device_id !== scope) continue;
-    const current = days.get(day.date) ?? {date:day.date,total_tokens:0,input_tokens:0,output_tokens:0};
-    current.total_tokens += day.total_tokens;
-    current.input_tokens += day.input_tokens;
-    current.output_tokens += day.output_tokens;
-    days.set(day.date,current);
+    days.set(day.date, addDaily(days.get(day.date) ?? emptyDaily(day.date), day));
   }
   return Array.from(days.values()).sort((a,b) => a.date.localeCompare(b.date));
 }
@@ -256,7 +281,6 @@ export function buildChartPoints(daily: DashboardSnapshot['daily']): ChartPoint[
   const chartMax = Math.max(1, ...daily.map((item) => item.total_tokens));
   return daily.map((item, index) => ({
     ...item,
-    cache_tokens: Math.max(0, item.total_tokens - item.input_tokens - item.output_tokens),
     weekdayLabel: formatWeekday(item.date),
     x: daily.length <= 1 ? 420 : 64 + (index / (daily.length - 1)) * 708,
     y: 156 - (item.total_tokens / chartMax) * 124,

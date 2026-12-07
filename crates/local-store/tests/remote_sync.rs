@@ -239,7 +239,7 @@ fn remote_models_estimate_keyword_aliases_without_rewriting_peer_costs() {
             range: "all",
             from_ms: None,
             to_ms: None,
-            daily_ranges: &[],
+            daily_ranges: &[("1970-01-01".into(), 0, 2_000)],
             generated_at_ms: 1_000,
             time_zone: "UTC".into(),
             time_zone_valid: true,
@@ -249,6 +249,15 @@ fn remote_models_estimate_keyword_aliases_without_rewriting_peer_costs() {
     assert_eq!(snapshot.remote.estimated_cost_microusd, Some(34));
     assert_eq!(snapshot.remote.priced_records, 2);
     assert_eq!(snapshot.remote.unpriced_records, 0);
+    let daily = &snapshot.remote_daily[0].usage;
+    assert_eq!(
+        (
+            daily.priced_records,
+            daily.unpriced_records,
+            daily.estimated_cost_microusd
+        ),
+        (2, 0, Some(34))
+    );
     assert_eq!(
         snapshot.remote_by_device[0].usage.estimated_cost_microusd,
         Some(34)
@@ -270,5 +279,127 @@ fn remote_models_estimate_keyword_aliases_without_rewriting_peer_costs() {
             .unwrap()
             .estimated_cost_microusd,
         Some(20)
+    );
+
+    // Calendar boundaries can differ from the main totals query.
+    let daily_only = db
+        .dashboard_snapshot(tokenscope_local_store::DashboardQuery {
+            range: "custom",
+            from_ms: Some(2_000),
+            to_ms: Some(3_000),
+            daily_ranges: &[("1970-01-01".into(), 0, 2_000)],
+            generated_at_ms: 3_000,
+            time_zone: "UTC".into(),
+            time_zone_valid: true,
+            session_offset: 0,
+        })
+        .unwrap();
+    assert_eq!(daily_only.remote.record_count, 0);
+    assert_eq!(
+        daily_only.remote_daily[0].usage.estimated_cost_microusd,
+        Some(34)
+    );
+    assert_eq!(daily_only.remote_daily[0].usage.unpriced_records, 0);
+}
+
+#[test]
+fn remote_daily_estimates_keep_devices_dates_and_unknown_prices_separate() {
+    use tokenscope_core_domain::RevisionedRecord;
+    use tokenscope_local_store::{DashboardQuery, ModelPriceEntry, RemoteUsageChange};
+
+    let mut db = setup();
+    db.install_model_price_catalog(
+        &format!("models.dev:base-v4:{}", "b".repeat(64)),
+        &[ModelPriceEntry {
+            provider_id: "deepseek".into(),
+            model_id: "deepseek-v4-flash".into(),
+            input_rate_nanos: Some(1_000_000_000),
+            output_rate_nanos: Some(2_000_000_000),
+            cache_read_rate_nanos: None,
+            cache_write_rate_nanos: None,
+            reasoning_rate_nanos: None,
+        }],
+        None,
+        1_000,
+    )
+    .unwrap();
+    let mut first = rec("daily-estimate-first", 10);
+    first.owner_device_id = "remote-a".into();
+    first.event_at_ms = Some(999);
+    first.model_id = Some("magpie/deepseek/deepseek-v4.1-flash".into());
+    first.estimated_cost_microusd = None;
+    first.price_version = None;
+    let mut unknown = first.clone();
+    unknown.record_id = rec("daily-estimate-unknown", 10).record_id;
+    unknown.model_id = Some("provider/model-without-price".into());
+    let mut next = first.clone();
+    next.record_id = rec("daily-estimate-next", 10).record_id;
+    next.event_at_ms = Some(1_000);
+    let mut untimed = first.clone();
+    untimed.record_id = rec("daily-estimate-untimed", 10).record_id;
+    untimed.event_at_ms = None;
+    let mut free = rec("daily-estimate-free", 10);
+    free.owner_device_id = "remote-b".into();
+    free.event_at_ms = Some(999);
+    free.estimated_cost_microusd = Some(0);
+    let changes: Vec<_> = [first, unknown, next, untimed, free]
+        .into_iter()
+        .enumerate()
+        .map(|(i, record)| RemoteUsageChange {
+            change_seq: i as u64 + 1,
+            owner_device_id: record.owner_device_id.clone(),
+            envelope: RevisionedRecord::from_store(record, 1).unwrap(),
+        })
+        .collect();
+    db.apply_remote_changes(&changes, changes.len() as u64)
+        .unwrap();
+
+    let result = db
+        .dashboard_snapshot(DashboardQuery {
+            range: "all",
+            from_ms: None,
+            to_ms: None,
+            daily_ranges: &[
+                ("1970-01-01".into(), 0, 1_000),
+                ("1970-01-02".into(), 1_000, 2_000),
+            ],
+            generated_at_ms: 2_000,
+            time_zone: "UTC".into(),
+            time_zone_valid: true,
+            session_offset: 0,
+        })
+        .unwrap();
+    let find = |device: &str, date: &str| {
+        &result
+            .remote_daily
+            .iter()
+            .find(|row| row.owner_device_id == device && row.usage.date == date)
+            .unwrap()
+            .usage
+    };
+    let partial = find("remote-a", "1970-01-01");
+    assert_eq!(
+        (
+            partial.priced_records,
+            partial.unpriced_records,
+            partial.estimated_cost_microusd
+        ),
+        (1, 1, Some(14))
+    );
+    assert_eq!(
+        find("remote-a", "1970-01-02").estimated_cost_microusd,
+        Some(14)
+    );
+    assert_eq!(
+        find("remote-b", "1970-01-01").estimated_cost_microusd,
+        Some(0)
+    );
+    assert_eq!(
+        (
+            result.remote.priced_records,
+            result.remote.unpriced_records,
+            result.remote.estimated_cost_microusd
+        ),
+        (4, 1, Some(42))
     );
 }

@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { nextChartIndex } from './chartInteraction';
+import { nextChartIndex, positionChartTooltip } from './chartInteraction';
 
 describe('chart keyboard navigation', () => {
   it('moves within chart bounds and supports home and end', () => {
@@ -14,4 +14,10 @@ describe('chart keyboard navigation', () => {
   it('returns no point for an empty chart', () => {
     expect(nextChartIndex(null, 'next', 0)).toBeNull();
   });
+});
+
+it('keeps tall and wide chart tooltips inside the available space when possible', () => {
+  expect(positionChartTooltip(8, 10, 250, 180, 196, 100)).toEqual({ left: 4, top: 20 });
+  expect(positionChartTooltip(248, 160, 250, 180, 196, 100)).toEqual({ left: 50, top: 50 });
+  expect(positionChartTooltip(20, 20, 100, 80, 196, 160)).toEqual({ left: 4, top: 4 });
 });

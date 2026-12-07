@@ -163,6 +163,108 @@ fn devices_and_calendar_keep_real_components_precision_and_day_boundaries() {
 }
 
 #[test]
+fn daily_components_and_pricing_preserve_partial_hours_and_zero_cost() {
+    let mut db = setup();
+    let split = 5_400_000;
+    let days = vec![
+        ("1970-01-01".into(), 0, split),
+        ("1970-01-02".into(), split, 9_000_000),
+    ];
+    let mut first = rec("daily-first", 10);
+    first.usage.cache_read_tokens = 30;
+    first.usage.cache_write_tokens = 5;
+    first.usage.unclassified_tokens = 7;
+    first.precision = Precision::Aggregate;
+    first.estimated_cost_microusd = Some(0);
+    let mut second = rec("daily-second", 20);
+    second.event_at_ms = Some(3_600_005);
+    second.usage.cache_read_tokens = 40;
+    second.usage.cache_write_tokens = 6;
+    second.estimated_cost_microusd = None;
+    second.price_version = None;
+    db.apply_scan(None, &cp("daily", 1), &[first, second], 1, false)
+        .unwrap();
+
+    let mut before = rec("remote-before", 1);
+    before.owner_device_id = "remote-a".into();
+    before.event_at_ms = Some(split - 1);
+    before.usage.cache_read_tokens = 3;
+    before.estimated_cost_microusd = Some(8);
+    let mut after = rec("remote-after", 2);
+    after.owner_device_id = "remote-a".into();
+    after.event_at_ms = Some(split);
+    after.usage.cache_write_tokens = 4;
+    after.estimated_cost_microusd = Some(0);
+    let mut untimed = rec("remote-untimed-daily", 9);
+    untimed.owner_device_id = "remote-a".into();
+    untimed.event_at_ms = None;
+    let changes: Vec<_> = [before, after, untimed]
+        .into_iter()
+        .enumerate()
+        .map(|(i, r)| RemoteUsageChange {
+            change_seq: i as u64 + 1,
+            owner_device_id: r.owner_device_id.clone(),
+            envelope: RevisionedRecord::from_store(r, 1).unwrap(),
+        })
+        .collect();
+    db.apply_remote_changes(&changes, changes.len() as u64)
+        .unwrap();
+
+    let result = snapshot(&db, &days);
+    let local = &result.daily[0];
+    assert_eq!(
+        (local.total_tokens, local.input_tokens, local.output_tokens),
+        (122, 30, 4)
+    );
+    assert_eq!(
+        (
+            local.cache_read_tokens,
+            local.cache_write_tokens,
+            local.unclassified_tokens
+        ),
+        (70, 11, 7)
+    );
+    assert_eq!(
+        (
+            local.record_count,
+            local.priced_records,
+            local.unpriced_records,
+            local.estimated_cost_microusd
+        ),
+        (2, 1, 1, Some(0))
+    );
+    assert_eq!(
+        (
+            result.daily[1].record_count,
+            result.daily[1].estimated_cost_microusd
+        ),
+        (0, None)
+    );
+    assert_eq!(
+        (
+            result.remote_daily[0].usage.cache_read_tokens,
+            result.remote_daily[0].usage.estimated_cost_microusd
+        ),
+        (3, Some(8))
+    );
+    assert_eq!(
+        (
+            result.remote_daily[1].usage.cache_write_tokens,
+            result.remote_daily[1].usage.estimated_cost_microusd
+        ),
+        (4, Some(0))
+    );
+    assert_eq!(
+        result
+            .remote_daily
+            .iter()
+            .map(|day| day.usage.record_count)
+            .sum::<u64>(),
+        2
+    );
+}
+
+#[test]
 fn all_projects_reach_the_ui_before_name_merging() {
     let mut db = setup();
     let records = (0..30)

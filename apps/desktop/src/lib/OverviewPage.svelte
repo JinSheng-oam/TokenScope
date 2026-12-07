@@ -3,6 +3,7 @@
   import { findActivityForSession, type DeviceScope, type TrendViewMode } from '../lib/dashboardView';
   import UsageCurve from './UsageCurve.svelte';
   import UsageHeatmap from './UsageHeatmap.svelte';
+  import TrendTooltipSettings from './TrendTooltipSettings.svelte';
   import HeatmapSettingsPanel from './HeatmapSettingsPanel.svelte';
   import { describeHeatmapRangeMode, heatmapConfig } from './heatmapConfig';
   import { adaptiveFitRow, adaptiveFitText } from './adaptiveFit';
@@ -526,8 +527,8 @@
 
         {:else if card.id === 'trend'}
           <!-- Trend Chart -->
-          <section class="panel-card">
-            <div class="panel-head">
+          <section class="panel-card trend-panel">
+            <div class="panel-head trend-panel-head">
               <div>
                 <h2>Token 使用趋势</h2>
                 <p>
@@ -537,6 +538,7 @@
                 </p>
               </div>
               <div class="panel-head-actions">
+                <TrendTooltipSettings />
                 <span class="panel-tag">
                   {trendViewMode === 'heatmap'
                     ? `活跃 ${heatmapCalendar.activeDays} 天`

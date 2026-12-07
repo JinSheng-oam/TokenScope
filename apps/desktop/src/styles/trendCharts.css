@@ -1,9 +1,34 @@
 /* SVG Trend Chart & GitHub Heatmap */
+.trend-panel {
+  container-type: inline-size;
+}
+
+.overview-card-wrapper:has(.tooltip-settings[open]) {
+  position: relative;
+  z-index: 40;
+}
+
 .panel-head-actions {
   display: inline-flex;
   align-items: center;
   gap: 8px;
   flex-shrink: 0;
+}
+
+@container (max-width: 470px) {
+  .trend-panel-head {
+    flex-wrap: wrap;
+    gap: 7px;
+  }
+
+  .trend-panel-head .panel-head-actions {
+    max-width: 100%;
+    flex-wrap: wrap;
+  }
+
+  .trend-panel-head .panel-tag {
+    display: none;
+  }
 }
 
 .trend-mode-switch {

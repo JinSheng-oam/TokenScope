@@ -38,11 +38,11 @@
   summary {
     display: flex;
     align-items: center;
-    min-height: 27px;
+    min-height: 24px;
     padding: 2px 8px;
     border: 1px solid var(--border-subtle);
     border-radius: var(--radius-sm);
-    background: var(--bg-secondary);
+    background: var(--bg-card);
     color: var(--text-secondary);
     font-size: 0.6875rem;
     white-space: nowrap;

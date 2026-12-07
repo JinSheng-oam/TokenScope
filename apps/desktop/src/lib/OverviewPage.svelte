@@ -3,7 +3,6 @@
   import { findActivityForSession, type DeviceScope, type TrendViewMode } from '../lib/dashboardView';
   import UsageCurve from './UsageCurve.svelte';
   import UsageHeatmap from './UsageHeatmap.svelte';
-  import TrendTooltipSettings from './TrendTooltipSettings.svelte';
   import HeatmapSettingsPanel from './HeatmapSettingsPanel.svelte';
   import { describeHeatmapRangeMode, heatmapConfig } from './heatmapConfig';
   import { adaptiveFitRow, adaptiveFitText } from './adaptiveFit';
@@ -295,7 +294,7 @@
         aria-label={meta.title}
       >
         {#if isEditingLayout}
-          <div class="card-edit-bar">
+          <div class="card-edit-bar" class:has-options={meta.canResize || meta.canSetRows}>
             <div
               role="button"
               tabindex="0"
@@ -313,65 +312,13 @@
               <span class="drag-title">{meta.title}</span>
             </div>
 
-            {#if meta.canResize}
-              <div class="card-size-group" role="group" aria-label="卡片尺寸">
-                <button
-                  type="button"
-                  class="size-pill"
-                  class:active={card.width === '1/3'}
-                  onclick={() => handleSetWidth(card.id, '1/3')}
-                >
-                  1/3
-                </button>
-                <button
-                  type="button"
-                  class="size-pill"
-                  class:active={card.width === '1/2'}
-                  onclick={() => handleSetWidth(card.id, '1/2')}
-                >
-                  1/2
-                </button>
-                <button
-                  type="button"
-                  class="size-pill"
-                  class:active={card.width === '2/3'}
-                  onclick={() => handleSetWidth(card.id, '2/3')}
-                >
-                  2/3
-                </button>
-                <button
-                  type="button"
-                  class="size-pill"
-                  class:active={card.width === 'full'}
-                  onclick={() => handleSetWidth(card.id, 'full')}
-                >
-                  全宽
-                </button>
-              </div>
-            {/if}
-
-            {#if meta.canSetRows}
-              {@const activeRows = card.rows ?? cardRows}
-              <div class="card-size-group" role="group" aria-label="显示行数">
-                {#each CARD_ROWS_OPTIONS as option (option.value)}
-                  <button
-                    type="button"
-                    class="size-pill"
-                    class:active={activeRows === option.value}
-                    aria-pressed={activeRows === option.value}
-                    title={`本卡片显示 ${option.label}`}
-                    onclick={() => handleSetCardItemRows(card.id, option.value)}
-                  >{option.value}行</button>
-                {/each}
-              </div>
-            {/if}
-
             <div class="card-control-actions">
               <button
                 type="button"
                 class="quick-move-btn"
                 disabled={idx === 0}
                 title="向前移动"
+                aria-label="向前移动"
                 onclick={() => handleMoveCard(idx, -1)}
               >
                 {@html icons.arrowUp}
@@ -381,6 +328,7 @@
                 class="quick-move-btn"
                 disabled={idx === visibleCards.length - 1}
                 title="向后移动"
+                aria-label="向后移动"
                 onclick={() => handleMoveCard(idx, 1)}
               >
                 {@html icons.arrowDown}
@@ -389,11 +337,74 @@
                 type="button"
                 class="card-hide-btn"
                 title="从看板中隐藏"
+                aria-label="从看板中隐藏"
                 onclick={() => handleHideCard(card.id)}
               >
                 {@html icons.close}
               </button>
             </div>
+
+            {#if meta.canResize || meta.canSetRows}
+              <div class="card-edit-options">
+                {#if meta.canResize}
+                  <div class="card-size-group" role="group" aria-label="卡片尺寸">
+                    <button
+                      type="button"
+                      class="size-pill"
+                      class:active={card.width === '1/3'}
+                      aria-pressed={card.width === '1/3'}
+                      onclick={() => handleSetWidth(card.id, '1/3')}
+                    >
+                      1/3
+                    </button>
+                    <button
+                      type="button"
+                      class="size-pill"
+                      class:active={card.width === '1/2'}
+                      aria-pressed={card.width === '1/2'}
+                      onclick={() => handleSetWidth(card.id, '1/2')}
+                    >
+                      1/2
+                    </button>
+                    <button
+                      type="button"
+                      class="size-pill"
+                      class:active={card.width === '2/3'}
+                      aria-pressed={card.width === '2/3'}
+                      onclick={() => handleSetWidth(card.id, '2/3')}
+                    >
+                      2/3
+                    </button>
+                    <button
+                      type="button"
+                      class="size-pill"
+                      class:active={card.width === 'full'}
+                      aria-pressed={card.width === 'full'}
+                      onclick={() => handleSetWidth(card.id, 'full')}
+                    >
+                      全宽
+                    </button>
+                  </div>
+                {/if}
+
+                {#if meta.canSetRows}
+                  {@const activeRows = card.rows ?? cardRows}
+                  <div class="card-size-group" role="group" aria-label="显示行数">
+                    {#each CARD_ROWS_OPTIONS as option (option.value)}
+                      <button
+                        type="button"
+                        class="size-pill"
+                        class:active={activeRows === option.value}
+                        aria-pressed={activeRows === option.value}
+                        title={`本卡片显示 ${option.label}`}
+                        onclick={() => handleSetCardItemRows(card.id, option.value)}
+                      >{option.value}行</button>
+                    {/each}
+                  </div>
+                {/if}
+              </div>
+            {/if}
+
           </div>
 
           {#if card.id === 'trend'}
@@ -538,7 +549,6 @@
                 </p>
               </div>
               <div class="panel-head-actions">
-                <TrendTooltipSettings />
                 <span class="panel-tag">
                   {trendViewMode === 'heatmap'
                     ? `活跃 ${heatmapCalendar.activeDays} 天`

@@ -327,6 +327,7 @@
 /* Card Editing Mode Styles */
 .overview-card-wrapper.is-editing {
   position: relative;
+  container: card-edit / inline-size;
   border: 1px dashed var(--border-strong);
   border-radius: var(--radius-lg);
   padding: 8px;
@@ -356,20 +357,52 @@
 
 /* Card Edit Bar */
 .card-edit-bar {
-  display: flex;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  grid-template-areas: 'handle actions';
   align-items: center;
-  justify-content: space-between;
-  gap: 8px;
-  padding: 4px 8px 8px;
+  gap: 6px 8px;
+  padding: 4px 4px 8px;
   margin-bottom: 6px;
   border-bottom: 1px solid var(--border-subtle);
+}
+
+.card-edit-bar.has-options {
+  grid-template-areas: 'handle actions' 'options options';
+}
+
+.card-edit-options {
+  grid-area: options;
+  display: flex;
+  align-items: center;
   flex-wrap: wrap;
+  gap: 6px;
+  min-width: 0;
+}
+
+.card-edit-options .card-size-group {
+  flex: 0 0 auto;
+}
+
+.card-edit-options .size-pill {
+  padding-inline: 5px;
+}
+
+@container card-edit (min-width: 34rem) {
+  .card-edit-bar.has-options {
+    grid-template-columns: minmax(0, 1fr) auto auto;
+    grid-template-areas: 'handle actions options';
+  }
 }
 
 .card-drag-handle {
+  grid-area: handle;
   display: inline-flex;
+  justify-self: start;
   align-items: center;
   gap: 6px;
+  max-width: 100%;
+  min-width: 0;
   padding: 3px 8px;
   border-radius: var(--radius-sm);
   background: var(--bg-card);
@@ -386,6 +419,11 @@
   cursor: grabbing;
 }
 
+.card-drag-handle:focus-visible {
+  outline: 2px solid var(--brand-primary);
+  outline-offset: 2px;
+}
+
 .drag-icon {
   display: inline-flex;
   align-items: center;
@@ -395,6 +433,12 @@
 .drag-icon svg {
   width: 14px;
   height: 14px;
+}
+
+.drag-title {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 
 .card-size-group {
@@ -430,6 +474,7 @@
 }
 
 .card-control-actions {
+  grid-area: actions;
   display: inline-flex;
   align-items: center;
   gap: 4px;
@@ -440,8 +485,8 @@
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  width: 22px;
-  height: 22px;
+  width: 24px;
+  height: 24px;
   border-radius: var(--radius-sm);
   background: var(--bg-card);
   border: 1px solid var(--border-subtle);

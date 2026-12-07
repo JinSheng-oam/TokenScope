@@ -3,12 +3,17 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import { fireEvent, render, within } from '@testing-library/svelte';
 import OverviewPage from './OverviewPage.svelte';
 import { DEFAULT_DASHBOARD_CARDS, resetDashboardLayout, saveDashboardCardRows, saveDashboardLayout } from './dashboardLayout';
-import type { HeatmapCalendar } from './heatmap';
+import { buildHeatmapCalendar, type HeatmapCalendar } from './heatmap';
+import { resetHeatmapConfig } from './heatmapConfig';
+import { DEFAULT_TREND_TOOLTIP_FIELDS, trendTooltipFields } from './trendTooltip';
 import type { DashboardSnapshot, UsageBreakdown } from './types';
 
 describe('overview card rows', () => {
   afterEach(() => {
     resetDashboardLayout();
+    resetHeatmapConfig();
+    trendTooltipFields.set([...DEFAULT_TREND_TOOLTIP_FIELDS]);
+    localStorage.removeItem('tokenscope:trend-tooltip-fields:v1');
   });
 
   it('keeps the configured row space when the number of records changes', async () => {
@@ -56,6 +61,11 @@ describe('overview card rows', () => {
     expect(sessions.style.getPropertyValue('--overview-card-rows')).toBe('8');
     expect(within(models).getByText('暂无模型消耗记录')).toBeTruthy();
 
+    const widthOptions = within(models).getByRole('group', { name: '卡片尺寸' });
+    await fireEvent.click(within(widthOptions).getByRole('button', { name: '1/2' }));
+    expect(models.classList.contains('col-span-6')).toBe(true);
+    expect(within(widthOptions).getByRole('button', { name: '1/2' }).getAttribute('aria-pressed')).toBe('true');
+
     await fireEvent.click(within(models).getByRole('button', { name: '5行' }));
     expect(models.style.getPropertyValue('--overview-card-rows')).toBe('5');
     const toolbar = container.querySelector<HTMLElement>('.layout-edit-banner')!;
@@ -69,5 +79,54 @@ describe('overview card rows', () => {
     await rerender({ sortedModels: [] });
     expect(within(models).getByText('暂无模型消耗记录')).toBeTruthy();
     expect(models.style.getPropertyValue('--overview-card-rows')).toBe('5');
+
+    const dragHandle = within(models).getByRole('button', { name: '模型用量分布' });
+    const dataTransfer = { effectAllowed: '', dropEffect: '', setData: vi.fn(), setDragImage: vi.fn() };
+    await fireEvent.dragStart(dragHandle, { dataTransfer });
+    await fireEvent.dragOver(sessions, { dataTransfer });
+    await fireEvent.drop(sessions, { dataTransfer });
+    expect(Array.from(container.querySelectorAll<HTMLElement>('.overview-card-wrapper')).map((card) => card.dataset.cardId))
+      .toEqual(['sessions', 'models']);
+  });
+
+  it('only exposes tooltip settings while editing, for both trend modes', async () => {
+    saveDashboardLayout(DEFAULT_DASHBOARD_CARDS.map((card) => ({ ...card, visible: card.id === 'trend' })));
+    const snapshot = {
+      daily: [], session_usage: { sessions: [] }, by_tool: [], source_health: [],
+    } as unknown as DashboardSnapshot;
+    const onSwitchTrendView = vi.fn();
+    const { container, rerender } = render(OverviewPage, {
+      props: {
+        snapshot, local: undefined, exactRatio: '—', cacheHitRate: '0', inputShareRate: '0',
+        outputShareRate: '0', cacheShareRate: '0', reasoningShareRate: '0', cacheTokens: 0,
+        trendViewMode: 'curve', hoveredCurveIndex: null, hoveredHeatmapCell: null,
+        chartValues: [], chartMax: 1, chartPoints: [], hoveredCurvePoint: null,
+        heatmapCalendar: buildHeatmapCalendar([], '2026-12-07'), topToolTotal: 1,
+        onSwitchTrendView, onNavigateTools: vi.fn(), onNavigateSessions: vi.fn(),
+      },
+    });
+    const trend = container.querySelector<HTMLElement>('[data-card-id="trend"]')!;
+    expect(within(trend).queryByText('悬浮数据')).toBeNull();
+
+    await rerender({ isEditingLayout: true });
+    const settings = within(trend).getByRole('region', { name: '趋势图设置' });
+    await fireEvent.click(within(settings).getByText('悬浮数据'));
+    expect(within(settings).getByRole('group', { name: '选择图表悬浮数据' })).toBeTruthy();
+    await fireEvent.click(within(settings).getByRole('checkbox', { name: '缓存读取' }));
+    expect(onSwitchTrendView).not.toHaveBeenCalled();
+
+    const rangeOptions = within(settings).getByRole('group', { name: '热力图日期范围' });
+    await fireEvent.click(within(rangeOptions).getByRole('button', { name: '自定义' }));
+    expect(onSwitchTrendView).toHaveBeenCalledWith('heatmap');
+    expect(within(settings).getByLabelText('热力图开始日期')).toBeTruthy();
+    expect(within(settings).getByLabelText('热力图结束日期')).toBeTruthy();
+
+    await rerender({ trendViewMode: 'heatmap' });
+    expect(within(trend).getByText('悬浮数据')).toBeTruthy();
+    await rerender({ isEditingLayout: false });
+    expect(within(trend).queryByText('悬浮数据')).toBeNull();
+    await rerender({ isEditingLayout: true });
+    await fireEvent.click(within(trend).getByText('悬浮数据'));
+    expect((within(trend).getByRole('checkbox', { name: '缓存读取' }) as HTMLInputElement).checked).toBe(true);
   });
 });

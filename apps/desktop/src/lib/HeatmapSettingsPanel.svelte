@@ -1,4 +1,5 @@
 <script lang="ts">
+  import TrendTooltipSettings from './TrendTooltipSettings.svelte';
   import {
     HEATMAP_COLOR_PRESETS,
     HEATMAP_RANGE_OPTIONS,
@@ -60,19 +61,21 @@
   $: previewStyle = resolveHeatmapPaletteStyle($heatmapConfig);
 </script>
 
-<div class="hm-settings-panel" role="region" aria-label="热力图设置">
+<div class="hm-settings-panel" role="region" aria-label="趋势图设置">
   <div class="hm-settings-row">
-    <span class="hm-settings-label">热力图范围</span>
-    <div class="card-size-group" role="group" aria-label="热力图日期范围">
-      {#each HEATMAP_RANGE_OPTIONS as opt (opt.value)}
-        <button
-          type="button"
-          class="size-pill"
-          class:active={$heatmapConfig.range === opt.value}
-          aria-pressed={$heatmapConfig.range === opt.value}
-          onclick={() => setRange(opt.value)}
-        >{opt.label}</button>
-      {/each}
+    <div class="hm-setting-group">
+      <span class="hm-settings-label">热力图范围</span>
+      <div class="card-size-group" role="group" aria-label="热力图日期范围">
+        {#each HEATMAP_RANGE_OPTIONS as opt (opt.value)}
+          <button
+            type="button"
+            class="size-pill"
+            class:active={$heatmapConfig.range === opt.value}
+            aria-pressed={$heatmapConfig.range === opt.value}
+            onclick={() => setRange(opt.value)}
+          >{opt.label}</button>
+        {/each}
+      </div>
     </div>
 
     {#if $heatmapConfig.range === 'custom'}
@@ -104,34 +107,39 @@
       </div>
     {/if}
 
-    <button
-      type="button"
-      class="hm-reset-btn"
-      title="恢复热力图默认设置"
-      onclick={() => {
-        onEnsureHeatmapMode();
-        resetHeatmapConfig();
-      }}
-    >重置</button>
+    <div class="hm-settings-actions">
+      <TrendTooltipSettings />
+      <button
+        type="button"
+        class="hm-reset-btn"
+        title="恢复热力图默认设置"
+        onclick={() => {
+          onEnsureHeatmapMode();
+          resetHeatmapConfig();
+        }}
+      >重置热力图</button>
+    </div>
   </div>
 
   <div class="hm-settings-row">
-    <span class="hm-settings-label">少–多阈值</span>
-    <div class="card-size-group" role="group" aria-label="热力图阈值模式">
-      <button
-        type="button"
-        class="size-pill"
-        class:active={$heatmapConfig.thresholdMode === 'auto'}
-        aria-pressed={$heatmapConfig.thresholdMode === 'auto'}
-        onclick={() => setThresholdMode('auto')}
-      >智能</button>
-      <button
-        type="button"
-        class="size-pill"
-        class:active={$heatmapConfig.thresholdMode === 'custom'}
-        aria-pressed={$heatmapConfig.thresholdMode === 'custom'}
-        onclick={() => setThresholdMode('custom')}
-      >自定义 (M)</button>
+    <div class="hm-setting-group">
+      <span class="hm-settings-label">少–多阈值</span>
+      <div class="card-size-group" role="group" aria-label="热力图阈值模式">
+        <button
+          type="button"
+          class="size-pill"
+          class:active={$heatmapConfig.thresholdMode === 'auto'}
+          aria-pressed={$heatmapConfig.thresholdMode === 'auto'}
+          onclick={() => setThresholdMode('auto')}
+        >智能</button>
+        <button
+          type="button"
+          class="size-pill"
+          class:active={$heatmapConfig.thresholdMode === 'custom'}
+          aria-pressed={$heatmapConfig.thresholdMode === 'custom'}
+          onclick={() => setThresholdMode('custom')}
+        >自定义 (M)</button>
+      </div>
     </div>
 
     {#if $heatmapConfig.thresholdMode === 'custom'}
@@ -230,6 +238,19 @@
     gap: 8px 10px;
   }
 
+  .hm-setting-group,
+  .hm-settings-actions {
+    display: inline-flex;
+    align-items: center;
+    flex-wrap: wrap;
+    gap: 6px;
+    min-width: 0;
+  }
+
+  .hm-settings-actions {
+    margin-left: auto;
+  }
+
   .hm-settings-label {
     color: var(--text-muted);
     font-weight: 550;
@@ -237,12 +258,15 @@
   }
 
   .hm-date-range {
-    display: inline-flex;
+    display: flex;
     align-items: center;
+    flex-wrap: wrap;
     gap: 5px;
+    min-width: 0;
   }
 
   .hm-date-input {
+    max-width: 100%;
     height: 24px;
     padding: 0 6px;
     border: 1px solid var(--border-subtle);
@@ -258,7 +282,6 @@
   }
 
   .hm-reset-btn {
-    margin-left: auto;
     height: 24px;
     padding: 0 8px;
     border: 1px solid var(--border-subtle);
@@ -308,6 +331,7 @@
   .hm-color-group {
     display: inline-flex;
     align-items: center;
+    flex-wrap: wrap;
     gap: 6px;
     margin-left: auto;
   }

@@ -1,13 +1,110 @@
 use super::super::models::{
-    tool_display_name, ModelActivityBreakdown, ToolUsageOverview, UsageBreakdown, UsageOverview,
-    UsageTotals,
+    tool_display_name, BudgetUsageTotals, ModelActivityBreakdown, ToolUsageOverview,
+    UsageBreakdown, UsageOverview, UsageTotals,
 };
+use super::super::pricing::{PriceBookCache, RATE_SCALE};
 use super::super::rollup::{usage_rows, Source, UNTIMED};
 use super::super::{LocalStore, PROJECT_LABEL_TOOL_ID};
 use crate::error::{pos_u64, Result, StoreError};
 use rusqlite::params;
 use std::collections::HashMap;
+
+pub(super) fn cache_savings_by_owner(
+    conn: &rusqlite::Connection,
+    source: Source,
+    owner_device_id: Option<&str>,
+    from_ms: Option<i64>,
+    to_ms: Option<i64>,
+) -> Result<(Option<i64>, HashMap<String, i64>)> {
+    let rows = usage_rows(source, from_ms, to_ms);
+    let local_owner_clause = if matches!(source, Source::Local) {
+        " AND owner_device_id=?1"
+    } else {
+        ""
+    };
+    let sql = format!(
+        "{rows} SELECT owner_device_id,tool_id,NULLIF(model_key,char(0)),SUM(cache_read_tokens)
+         FROM usage_rows WHERE scope='device_local'{local_owner_clause}
+         GROUP BY owner_device_id,tool_id,model_key HAVING SUM(cache_read_tokens)>0"
+    );
+    let mut statement = conn.prepare(&sql)?;
+    let mut results = HashMap::<String, i64>::new();
+    let mut prices = PriceBookCache::new(conn)?;
+    let mut matched = false;
+    let mut total = 0_i64;
+    let mut rows = if matches!(source, Source::Local) {
+        statement.query([owner_device_id.unwrap_or_default()])?
+    } else {
+        statement.query([])?
+    };
+    while let Some(row) = rows.next()? {
+        let owner: String = row.get(0)?;
+        let tool: Option<String> = row.get(1)?;
+        let model: Option<String> = row.get(2)?;
+        let tokens: i64 = row.get(3)?;
+        let (Some(tool), Some(model)) = (tool, model) else {
+            continue;
+        };
+        let Some(delta) = prices.cache_read_savings_delta(&tool, &model)? else {
+            continue;
+        };
+        matched = true;
+        let numerator = i128::from(tokens)
+            .checked_mul(i128::from(delta))
+            .and_then(|value| value.checked_add(RATE_SCALE / 2))
+            .ok_or(StoreError::IntegerOutOfRange)?;
+        let savings = numerator
+            .checked_div(RATE_SCALE)
+            .and_then(|value| i64::try_from(value).ok())
+            .ok_or(StoreError::IntegerOutOfRange)?;
+        total = total
+            .checked_add(savings)
+            .ok_or(StoreError::IntegerOutOfRange)?;
+        let owner_total = results.entry(owner).or_default();
+        *owner_total = owner_total
+            .checked_add(savings)
+            .ok_or(StoreError::IntegerOutOfRange)?;
+    }
+    Ok((matched.then_some(total), results))
+}
 impl LocalStore {
+    pub fn budget_usage_by_tool(
+        &self,
+        owner_device_id: &str,
+        from_ms: i64,
+        to_ms: i64,
+    ) -> Result<Vec<BudgetUsageTotals>> {
+        if from_ms < 0 || to_ms <= from_ms {
+            return Err(StoreError::InvalidInput("budget time range"));
+        }
+        let rows = usage_rows(Source::Local, Some(from_ms), Some(to_ms));
+        let mut statement = self.conn.prepare(&format!(
+            "{rows} SELECT tool_id,COALESCE(SUM(cost),0),COALESCE(SUM(priced),0),
+                    COALESCE(SUM(records-priced),0)
+             FROM usage_rows WHERE owner_device_id=?1 AND scope='device_local'
+             GROUP BY tool_id ORDER BY tool_id"
+        ))?;
+        let values = statement.query_map([owner_device_id], |row| {
+            Ok((
+                row.get::<_, String>(0)?,
+                row.get::<_, i64>(1)?,
+                row.get::<_, i64>(2)?,
+                row.get::<_, i64>(3)?,
+            ))
+        })?;
+        values
+            .map(|row| {
+                let (tool_id, spent_microusd, priced_records, unpriced_records) = row?;
+                Ok(BudgetUsageTotals {
+                    tool_id,
+                    spent_microusd,
+                    priced_records: pos_u64(priced_records)?,
+                    unpriced_records: pos_u64(unpriced_records)?,
+                })
+            })
+            .collect()
+    }
+
     pub fn earliest_dashboard_event_ms(&self, owner_device_id: &str) -> Result<Option<i64>> {
         let (local, remote): (Option<i64>, Option<i64>) = self.conn.query_row(
             "SELECT
@@ -61,6 +158,7 @@ impl LocalStore {
                 reasoning_known_records: pos_u64(r.get(8)?)?,
                 record_count: pos_u64(r.get(9)?)?,
                 estimated_cost_microusd: if priced > 0 { Some(cost) } else { None },
+                estimated_cache_savings_microusd: None,
                 priced_records: pos_u64(priced)?,
                 unpriced_records: pos_u64(r.get(12)?)?,
                 exact_records: pos_u64(r.get(13)?)?,
@@ -75,6 +173,14 @@ impl LocalStore {
                 _ => {}
             }
         }
+        local.estimated_cache_savings_microusd = cache_savings_by_owner(
+            &self.conn,
+            Source::Local,
+            Some(owner_device_id),
+            from_ms,
+            to_ms,
+        )?
+        .0;
         Ok((local, unassigned, account_global))
     }
 

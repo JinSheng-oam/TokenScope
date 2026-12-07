@@ -110,6 +110,60 @@ fn remote_breakdowns_keep_device_tool_model_and_project_dimensions() {
 }
 
 #[test]
+fn remote_dashboard_estimates_cache_savings_for_remote_totals_and_devices() {
+    use tokenscope_core_domain::RevisionedRecord;
+    use tokenscope_local_store::{DashboardQuery, ModelPriceEntry, RemoteUsageChange};
+    let mut db = setup();
+    db.install_model_price_catalog(
+        &format!("models.dev:{}", "b".repeat(64)),
+        &[ModelPriceEntry {
+            provider_id: "openai".into(),
+            model_id: "gpt-6".into(),
+            input_rate_nanos: Some(1_000_000_000),
+            output_rate_nanos: Some(1_000_000_000),
+            cache_read_rate_nanos: Some(200_000_000),
+            cache_write_rate_nanos: Some(1_000_000_000),
+            reasoning_rate_nanos: None,
+        }],
+        None,
+        1_000,
+    )
+    .unwrap();
+    let mut remote = rec("remote-cache-savings", 0);
+    remote.owner_device_id = "remote-pc-001".into();
+    remote.usage.cache_read_tokens = 3;
+    let envelope = RevisionedRecord::from_store(remote, 1).unwrap();
+    db.apply_remote_changes(
+        &[RemoteUsageChange {
+            change_seq: 1,
+            owner_device_id: "remote-pc-001".into(),
+            envelope,
+        }],
+        1,
+    )
+    .unwrap();
+    let snapshot = db
+        .dashboard_snapshot(DashboardQuery {
+            range: "all",
+            from_ms: None,
+            to_ms: None,
+            daily_ranges: &[],
+            generated_at_ms: 2_000,
+            time_zone: "UTC".into(),
+            time_zone_valid: true,
+            session_offset: 0,
+        })
+        .unwrap();
+    assert_eq!(snapshot.remote.estimated_cache_savings_microusd, Some(2));
+    assert_eq!(
+        snapshot.remote_by_device[0]
+            .usage
+            .estimated_cache_savings_microusd,
+        Some(2)
+    );
+}
+
+#[test]
 fn invalid_remote_page_rolls_back_cache_and_cursor() {
     use tokenscope_core_domain::RevisionedRecord;
     use tokenscope_local_store::RemoteUsageChange;

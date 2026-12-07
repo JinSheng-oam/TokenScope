@@ -5,7 +5,7 @@ use crate::error::{Result, StoreError};
 use rusqlite::{params, OptionalExtension, Transaction, TransactionBehavior};
 use tokenscope_core_domain::payload_hash;
 
-const RATE_SCALE: i128 = 1_000_000_000;
+pub(super) const RATE_SCALE: i128 = 1_000_000_000;
 const BACKFILL_BATCH_SIZE: i64 = 256;
 
 impl LocalStore {

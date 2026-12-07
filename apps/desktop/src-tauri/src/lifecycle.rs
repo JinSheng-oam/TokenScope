@@ -1,11 +1,12 @@
 use crate::{dashboard::spawn_dashboard_warmup, native_splash, settings, state::AppLifecycle};
 use std::{sync::atomic::Ordering, thread, time::Duration};
 use tauri::{
-    menu::{Menu, MenuItem, PredefinedMenuItem},
-    tray::TrayIconBuilder,
     webview::{PageLoadEvent, WebviewWindowBuilder},
     AppHandle, Manager,
 };
+
+pub(crate) const TRAY_OPEN_MENU_ID: &str = "open";
+pub(crate) const TRAY_QUIT_MENU_ID: &str = "quit";
 
 pub(crate) fn reveal_window_now(app: &AppHandle) -> Result<(), String> {
     let lifecycle = app.state::<AppLifecycle>();
@@ -111,43 +112,5 @@ pub(crate) fn show_or_create_main_window(app: &AppHandle) -> Result<(), String> 
 }
 
 pub(crate) fn build_tray(app: &mut tauri::App) -> Result<(), Box<dyn std::error::Error>> {
-    let open = MenuItem::with_id(app, "open", "打开 TokenScope", true, None::<&str>)?;
-    let separator = PredefinedMenuItem::separator(app)?;
-    let quit = MenuItem::with_id(app, "quit", "退出 TokenScope", true, None::<&str>)?;
-    let menu = Menu::with_items(app, &[&open, &separator, &quit])?;
-    let icon = app
-        .default_window_icon()
-        .cloned()
-        .ok_or("missing default tray icon")?;
-    TrayIconBuilder::new()
-        .icon(icon)
-        .menu(&menu)
-        .show_menu_on_left_click(false)
-        .on_tray_icon_event(|tray, event| {
-            if let tauri::tray::TrayIconEvent::Click {
-                button: tauri::tray::MouseButton::Left,
-                button_state: tauri::tray::MouseButtonState::Up,
-                ..
-            } = event
-            {
-                let handle = tray.app_handle().clone();
-                let _ = show_or_create_main_window(&handle);
-            }
-        })
-        .on_menu_event(|app, event| match event.id().as_ref() {
-            "open" => {
-                let handle = app.clone();
-                let _ = show_or_create_main_window(&handle);
-            }
-            "quit" => {
-                native_splash::close();
-                app.state::<AppLifecycle>()
-                    .quit_requested
-                    .store(true, Ordering::SeqCst);
-                app.exit(0);
-            }
-            _ => {}
-        })
-        .build(app)?;
-    Ok(())
+    crate::tray::build_tray(app)
 }

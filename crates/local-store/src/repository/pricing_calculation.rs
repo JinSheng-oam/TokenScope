@@ -46,6 +46,51 @@ impl<'a> PriceBookCache<'a> {
         self.active_version.is_some() || !self.preferences.manual_entries.is_empty()
     }
 
+    /// Return the effective input minus cache-read rate for display-only
+    /// cache savings. Manual entries follow the same matching and fallback
+    /// rules as record pricing.
+    pub(in crate::repository) fn cache_read_savings_delta(
+        &mut self,
+        tool_id: &str,
+        model_id: &str,
+    ) -> Result<Option<i64>> {
+        let candidates = model_candidates(tool_id, model_id, self.preferences.keyword_matching);
+        let mut exact_manual = self
+            .preferences
+            .manual_entries
+            .iter()
+            .filter(|entry| entry.model_id == model_id);
+        let unique_exact = exact_manual
+            .next()
+            .filter(|_| exact_manual.next().is_none());
+        let manual = candidates
+            .iter()
+            .find_map(|(provider, model)| {
+                self.preferences
+                    .manual_entries
+                    .iter()
+                    .find(|entry| entry.provider_id == *provider && entry.model_id == *model)
+            })
+            .or(unique_exact);
+        if let Some(rate) = manual {
+            let cache = rate.cache_read_rate_nanos.or(rate.input_rate_nanos);
+            return Ok(valid_savings_delta(rate.input_rate_nanos, cache));
+        }
+        let Some(version) = self.active_version.clone() else {
+            return Ok(None);
+        };
+        for (provider, model) in candidates {
+            if let Some(rate) = self.rate_for(&version, provider, model)? {
+                if let Some(delta) =
+                    valid_savings_delta(rate.input_rate_nanos, rate.cache_read_rate_nanos)
+                {
+                    return Ok(Some(delta));
+                }
+            }
+        }
+        Ok(None)
+    }
+
     fn rate_for(
         &mut self,
         version: &str,
@@ -193,6 +238,16 @@ impl<'a> PriceBookCache<'a> {
         }
         Ok(None)
     }
+}
+
+fn valid_savings_delta(input: Option<i64>, cache: Option<i64>) -> Option<i64> {
+    let (Some(input), Some(cache)) = (input, cache) else {
+        return None;
+    };
+    if input < cache {
+        return None;
+    }
+    input.checked_sub(cache)
 }
 fn estimate_cost(record: &CanonicalRecord, entry: &ModelPriceEntry) -> Option<i64> {
     if record.scope != UsageScope::DeviceLocal || record.precision == Precision::Unknown {

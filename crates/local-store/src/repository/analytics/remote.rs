@@ -1,4 +1,5 @@
 use super::super::{
+    analytics::usage::cache_savings_by_owner,
     models::{tool_display_name, RemoteDeviceUsage, RemoteUsageBreakdown, RemoteUsageTotals},
     rollup::{usage_rows, Source, UNTIMED},
     sync::read_remote_totals,
@@ -53,6 +54,15 @@ fn add_usage(target: &mut RemoteUsageTotals, source: &RemoteUsageTotals) -> Resu
                 .estimated_cost_microusd
                 .unwrap_or_default()
                 .checked_add(cost)
+                .ok_or(StoreError::IntegerOutOfRange)?,
+        );
+    }
+    if let Some(savings) = source.estimated_cache_savings_microusd {
+        target.estimated_cache_savings_microusd = Some(
+            target
+                .estimated_cache_savings_microusd
+                .unwrap_or_default()
+                .checked_add(savings)
                 .ok_or(StoreError::IntegerOutOfRange)?,
         );
     }
@@ -111,6 +121,14 @@ impl LocalStore {
             add_group(&mut tools, &owner, tool, &usage, untimed)?;
             add_group(&mut models, &owner, model, &usage, untimed)?;
             add_group(&mut projects, &owner, project, &usage, untimed)?;
+        }
+        let (savings, savings_by_owner) =
+            cache_savings_by_owner(&self.conn, Source::Remote, None, from_ms, to_ms)?;
+        total.estimated_cache_savings_microusd = savings;
+        for (owner, savings) in savings_by_owner {
+            if let Some(device) = devices.get_mut(&owner) {
+                device.estimated_cache_savings_microusd = Some(savings);
+            }
         }
         let devices = devices
             .into_iter()

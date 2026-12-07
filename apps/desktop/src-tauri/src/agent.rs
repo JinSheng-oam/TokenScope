@@ -174,14 +174,14 @@ pub(crate) fn start_agent_inner(
 
 #[derive(serde::Serialize)]
 pub(crate) struct CodexQuotaRefreshResult {
-    snapshots: Vec<CodexQuota>,
-    persisted: bool,
-    warning: Option<String>,
+    pub(crate) snapshots: Vec<CodexQuota>,
+    pub(crate) persisted: bool,
+    pub(crate) warning: Option<String>,
 }
 
 #[derive(serde::Serialize)]
 pub(crate) struct AntigravityQuotaRefreshResult {
-    snapshots: Vec<AntigravityQuota>,
+    pub(crate) snapshots: Vec<AntigravityQuota>,
 }
 
 const QUOTA_QUERY_TIMEOUT: Duration = Duration::from_secs(20);
@@ -251,7 +251,9 @@ fn query_agent_quota<T: DeserializeOwned>(
     Ok(snapshots)
 }
 
-fn refresh_codex_quota_inner(app: &AppHandle) -> Result<CodexQuotaRefreshResult, String> {
+pub(crate) fn refresh_codex_quota_inner(
+    app: &AppHandle,
+) -> Result<CodexQuotaRefreshResult, String> {
     let snapshots = query_agent_quota(
         app,
         "--query-codex-quota-json",
@@ -274,7 +276,7 @@ pub(crate) async fn refresh_codex_quota_now(
         .map_err(|error| format!("Codex 额度刷新任务失败：{error}"))?
 }
 
-fn refresh_antigravity_quota_inner(
+pub(crate) fn refresh_antigravity_quota_inner(
     app: &AppHandle,
 ) -> Result<AntigravityQuotaRefreshResult, String> {
     let snapshots = query_agent_quota(

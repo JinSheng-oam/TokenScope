@@ -53,4 +53,20 @@ describe('project grouping', () => {
     expect(getByText('25')).toBeTruthy();
     expect(queryByText('802')).toBeNull();
   });
+
+  it('does not merge unrelated workspaces merely because both lack names', async () => {
+    const unnamed = (key: string) => ({
+      key, label: '项目名称未提供', total_tokens: 100, record_count: 1,
+      exact_records: 1, aggregate_records: 0, estimated_records: 0,
+      unknown_precision_records: 0, untimed_records: 0, estimated_cost_microusd: null,
+    }) as UsageBreakdown;
+    const projects = [unnamed('prj_aaaaaaaaaaaaaa'), unnamed('prj_bbbbbbbbbbbbbb')];
+    const snapshot = { by_project: projects, remote_by_project: [], unassigned: { total_tokens: 0 } } as unknown as DashboardSnapshot;
+    const { getByRole, getAllByText, queryByRole } = render(ProjectsPage, {
+      props: { snapshot, local: undefined, projects },
+    });
+    await fireEvent.click(getByRole('button', { name: '按名称归并' }));
+    expect(getAllByText('未命名 / 尚无项目名称')).toHaveLength(2);
+    expect(queryByRole('button', { name: /展开.*工作区/ })).toBeNull();
+  });
 });

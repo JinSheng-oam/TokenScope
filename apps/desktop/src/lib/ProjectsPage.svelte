@@ -97,7 +97,7 @@
     const byGroup = new Map<string, DisplayProject>();
     for (const p of workspaceProjects) {
       const anon = isUnnamedLabel(p.label, p.key);
-      const groupId = anon ? '__anonymous_group__' : `name:${p.label.trim().toLowerCase()}`;
+      const groupId = anon ? `unnamed:${p.key}` : `name:${p.label.trim().toLowerCase()}`;
       const existing = byGroup.get(groupId);
       const hasLocal = localProjectKeys.has(p.key);
       const hasRemote = remoteProjectKeys.has(p.key);

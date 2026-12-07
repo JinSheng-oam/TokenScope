@@ -13,8 +13,10 @@ use tokenscope_core_domain::session_key;
 const MAX_CODEX_INDEX_BYTES: u64 = 64 * 1024 * 1024;
 const MAX_CODEX_INDEX_LINE_BYTES: usize = 1024 * 1024;
 const MAX_CODEX_INDEX_ROWS: usize = 100_000;
+const MAX_CODEX_TURN_CACHE: usize = 128;
 
 static CODEX_THREAD_TITLES: OnceLock<Mutex<CodexThreadTitleCache>> = OnceLock::new();
+static CODEX_TURNS: OnceLock<Mutex<HashMap<PathBuf, CachedTurn>>> = OnceLock::new();
 
 #[derive(Default)]
 struct CodexThreadTitleCache {
@@ -111,10 +113,66 @@ fn codex_thread_titles(home: &Path) -> Arc<HashMap<String, String>> {
     Arc::clone(&cache.names)
 }
 
-#[derive(Default)]
+#[derive(Clone, Copy, Default)]
 struct TurnObservation {
     active: Option<bool>,
     output_speed: Option<OutputSpeed>,
+}
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+struct TailFingerprint {
+    file_len: u64,
+    modified: SystemTime,
+    tail_limit: u64,
+}
+
+#[derive(Clone, Copy)]
+struct CachedTurn {
+    fingerprint: TailFingerprint,
+    observation: TurnObservation,
+}
+
+fn observe_file_tail(path: &Path, fingerprint: TailFingerprint) -> Option<TurnObservation> {
+    let cache = CODEX_TURNS.get_or_init(|| Mutex::new(HashMap::new()));
+    if let Ok(mut cache) = cache.lock() {
+        if let Some(entry) = cache.get(path) {
+            if entry.fingerprint == fingerprint {
+                return Some(entry.observation);
+            }
+            cache.remove(path);
+        }
+    }
+
+    let mut file = File::open(path).ok()?;
+    let offset = fingerprint.file_len.saturating_sub(fingerprint.tail_limit);
+    file.seek(SeekFrom::Start(offset)).ok()?;
+    let mut tail = Vec::new();
+    file.take(fingerprint.tail_limit)
+        .read_to_end(&mut tail)
+        .ok()?;
+    let observation = observe_turns(&tail);
+
+    // Never cache a partial observation if the log changed while it was read.
+    let unchanged = fs::metadata(path).ok().is_some_and(|after| {
+        after.len() == fingerprint.file_len && after.modified().ok() == Some(fingerprint.modified)
+    });
+    if unchanged {
+        if let Ok(mut cache) = cache.lock() {
+            if cache.len() >= MAX_CODEX_TURN_CACHE && !cache.contains_key(path) {
+                if let Some(evicted) = cache.keys().next().cloned() {
+                    cache.remove(&evicted);
+                }
+            }
+            cache.insert(
+                path.to_path_buf(),
+                CachedTurn {
+                    fingerprint,
+                    observation,
+                },
+            );
+        }
+    }
+    Some(observation)
 }
 
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -320,13 +378,13 @@ pub(super) fn read_codex_activity(now: u64) -> Result<Vec<SessionActivity>, Stri
             Ok(m) if m.is_file() => m,
             _ => continue,
         };
-        let modified = match metadata
-            .modified()
-            .ok()
-            .and_then(|t| t.duration_since(UNIX_EPOCH).ok())
-        {
-            Some(t) => t.as_millis() as u64,
-            None => continue,
+        let modified_at = match metadata.modified() {
+            Ok(time) => time,
+            Err(_) => continue,
+        };
+        let modified = match modified_at.duration_since(UNIX_EPOCH) {
+            Ok(time) => time.as_millis() as u64,
+            Err(_) => continue,
         };
         let age = now.saturating_sub(modified);
         let remembered = remembered_active(&session_id, now);
@@ -336,24 +394,21 @@ pub(super) fn read_codex_activity(now: u64) -> Result<Vec<SessionActivity>, Stri
         {
             continue;
         }
-        let mut file = match fs::File::open(&path) {
-            Ok(f) => f,
-            Err(_) => continue,
-        };
         let tail_limit = if remembered || age <= 90_000 {
             65_536
         } else {
             2 * 1024 * 1024
         };
-        let offset = metadata.len().saturating_sub(tail_limit);
-        if file.seek(SeekFrom::Start(offset)).is_err() {
+        let Some(observation) = observe_file_tail(
+            &path,
+            TailFingerprint {
+                file_len: metadata.len(),
+                modified: modified_at,
+                tail_limit,
+            },
+        ) else {
             continue;
-        }
-        let mut tail = Vec::new();
-        if file.take(tail_limit).read_to_end(&mut tail).is_err() {
-            continue;
-        }
-        let observation = observe_turns(&tail);
+        };
         let generating = is_generating(&session_id, observation.active, modified, now);
         result.push(SessionActivity {
             tool_id: "codex",
@@ -374,7 +429,11 @@ pub(super) fn read_codex_activity(now: u64) -> Result<Vec<SessionActivity>, Stri
 
 #[cfg(test)]
 mod output_speed_tests {
-    use super::observe_turns;
+    use super::{observe_file_tail, observe_turns, TailFingerprint, CODEX_TURNS};
+    use std::{
+        fs,
+        time::{SystemTime, UNIX_EPOCH},
+    };
 
     const BASE: &str = r#"{"type":"event_msg","payload":{"type":"token_count","info":{"total_token_usage":{"input_tokens":300,"output_tokens":500}}}}"#;
     const START: &str = r#"{"type":"event_msg","payload":{"type":"task_started","turn_id":"t1"}}"#;
@@ -407,5 +466,55 @@ mod output_speed_tests {
                 .output_speed
                 .is_none());
         }
+    }
+
+    #[test]
+    fn unchanged_tail_is_cached_and_appends_invalidate_it() {
+        let unique = SystemTime::now()
+            .duration_since(UNIX_EPOCH)
+            .unwrap()
+            .as_nanos();
+        let path = std::env::temp_dir().join(format!(
+            "tokenscope-codex-turn-{}-{unique}.jsonl",
+            std::process::id()
+        ));
+        let started = b"{\"type\":\"event_msg\",\"payload\":{\"type\":\"task_started\"}}\n";
+        let completed = b"{\"type\":\"event_msg\",\"payload\":{\"type\":\"task_complete\"}}\n";
+        fs::write(&path, started).unwrap();
+        let meta = fs::metadata(&path).unwrap();
+        let first = TailFingerprint {
+            file_len: meta.len(),
+            modified: meta.modified().unwrap(),
+            tail_limit: 65_536,
+        };
+        assert_eq!(observe_file_tail(&path, first).unwrap().active, Some(true));
+        assert!(CODEX_TURNS
+            .get()
+            .unwrap()
+            .lock()
+            .unwrap()
+            .contains_key(&path));
+        assert_eq!(observe_file_tail(&path, first).unwrap().active, Some(true));
+
+        fs::write(&path, [started.as_slice(), completed.as_slice()].concat()).unwrap();
+        let meta = fs::metadata(&path).unwrap();
+        let changed = TailFingerprint {
+            file_len: meta.len(),
+            modified: meta.modified().unwrap(),
+            tail_limit: 65_536,
+        };
+        assert_eq!(
+            observe_file_tail(&path, changed).unwrap().active,
+            Some(false)
+        );
+        let wider = TailFingerprint {
+            tail_limit: 2 * 1024 * 1024,
+            ..changed
+        };
+        assert_eq!(observe_file_tail(&path, wider).unwrap().active, Some(false));
+        assert!(CODEX_TURNS.get().unwrap().lock().unwrap()[&path].fingerprint == wider);
+
+        CODEX_TURNS.get().unwrap().lock().unwrap().remove(&path);
+        fs::remove_file(path).unwrap();
     }
 }

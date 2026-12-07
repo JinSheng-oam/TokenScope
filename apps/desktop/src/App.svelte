@@ -85,6 +85,9 @@
   let todayIso = '';
 
   let snapshot: DashboardSnapshot | null = null;
+  // The projection uses usage and daily data only; quota/sync observations
+  // update snapshot without changing those aggregates.
+  let projectionSnapshot: DashboardSnapshot | null = null;
   let restoredDashboardSnapshot = false;
   let agent: AgentStatus | null = null;
   let loading = true;
@@ -129,7 +132,7 @@
     loadingChanged: (value) => { loading = value; },
     refreshingChanged: (value) => { refreshing = value; },
     errorChanged: (value) => { errorMessage = value; },
-    snapshotCleared: () => { snapshot = null; },
+    snapshotCleared: () => { snapshot = null; projectionSnapshot = null; },
     snapshotChanged: applySnapshot,
     cachedSnapshotChanged: (restored) => { restoredDashboardSnapshot = restored; },
     snapshotLoaded: (next) => {
@@ -225,10 +228,9 @@
 
   // All dashboard-specific projection rules live behind this pure view module.
   $: dashboardView = buildDashboardProjection({
-    snapshot,
+    snapshot: projectionSnapshot,
     heatmapSnapshot,
     todayIso,
-    hoveredCurveIndex,
     remoteSelectedDevice,
     deviceScope,
     modelSortBy,
@@ -237,6 +239,7 @@
     customEnd,
     heatmapConfig: $heatmapConfig,
   });
+  $: hoveredCurvePoint = hoveredCurveIndex === null ? null : dashboardView.chartPoints[hoveredCurveIndex] ?? null;
 
   $: sessionPage = $sessionState.analysis?.page;
   $: activeTabLabel = navItems.find((t) => t.id === displayedTab)?.label ?? '使用总览';
@@ -334,6 +337,7 @@
       next = { ...next, ...update };
     }
     snapshot = next;
+    projectionSnapshot = next;
     if (next.range === 'all') heatmapSnapshot = next;
     else if (trendViewMode === 'heatmap') void ensureHeatmapAllDaily();
     if (codexQuotaOverride && quotaCovers(next.codex_quota, codexQuotaOverride)) codexQuotaOverride = null;
@@ -811,7 +815,7 @@
             chartValues={dashboardView.chartValues}
             chartMax={dashboardView.chartMax}
             chartPoints={dashboardView.chartPoints}
-            hoveredCurvePoint={dashboardView.hoveredCurvePoint}
+            {hoveredCurvePoint}
             heatmapCalendar={dashboardView.heatmapCalendar}
             topToolTotal={dashboardView.topToolTotal}
             onSwitchTrendView={handleSwitchTrendView}

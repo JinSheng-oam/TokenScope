@@ -56,11 +56,11 @@ describe('dashboardView quota utilities', () => {
   it('uses the same device scope for cards, curves and heatmaps, with empty days', () => {
     const snapshot = devices();
     for (const [scope,total] of [['local',50],['all',1050],['A',100],['B',900]] as const) {
-      const view = buildDashboardProjection({snapshot,heatmapSnapshot:snapshot,deviceScope:scope,todayIso:'2026-11-05',hoveredCurveIndex:null,remoteSelectedDevice:'all',modelSortBy:'tokens',range:'all',customStart:'',customEnd:''});
+      const view = buildDashboardProjection({snapshot,heatmapSnapshot:snapshot,deviceScope:scope,todayIso:'2026-11-05',remoteSelectedDevice:'all',modelSortBy:'tokens',range:'all',customStart:'',customEnd:''});
       expect(view.local?.total_tokens).toBe(total);
       expect(view.chartValues.reduce((sum,d)=>sum+d.total_tokens,0)).toBe(total);
       expect(resolveScopedDaily(snapshot,scope)[1].total_tokens).toBe(0);
-      expect(view.heatmapCalendar).toEqual(buildDashboardProjection({snapshot,heatmapSnapshot:null,deviceScope:scope,todayIso:'2026-11-05',hoveredCurveIndex:null,remoteSelectedDevice:'all',modelSortBy:'tokens',range:'all',customStart:'',customEnd:''}).heatmapCalendar);
+      expect(view.heatmapCalendar).toEqual(buildDashboardProjection({snapshot,heatmapSnapshot:null,deviceScope:scope,todayIso:'2026-11-05',remoteSelectedDevice:'all',modelSortBy:'tokens',range:'all',customStart:'',customEnd:''}).heatmapCalendar);
     }
   });
 

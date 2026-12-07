@@ -21,7 +21,6 @@ export type DashboardProjectionOptions = {
   snapshot: DashboardSnapshot | null;
   heatmapSnapshot: DashboardSnapshot | null;
   todayIso: string;
-  hoveredCurveIndex: number | null;
   remoteSelectedDevice: string;
   deviceScope?: DeviceScope;
   modelSortBy: ModelSortBy;
@@ -235,10 +234,6 @@ export function buildDashboardProjection(options: DashboardProjectionOptions) {
     chartMax: Math.max(1, ...chartValues.map((item) => item.total_tokens)),
     chartPoints,
     chartPath: buildChartPath(chartPoints),
-    hoveredCurvePoint:
-      options.hoveredCurveIndex !== null && chartPoints[options.hoveredCurveIndex]
-        ? chartPoints[options.hoveredCurveIndex]
-        : null,
     heatmapCalendar: buildHeatmapCalendar(
       options.heatmapSnapshot ? resolveScopedDaily(options.heatmapSnapshot, scope) : chartValues,
       options.todayIso || chartValues[chartValues.length - 1]?.date || '',

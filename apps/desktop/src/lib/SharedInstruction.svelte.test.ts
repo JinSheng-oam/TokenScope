@@ -80,4 +80,35 @@ describe('SharedInstruction.svelte', () => {
     expect(await view.findByDisplayValue('原主稿')).toBeTruthy();
     expect(vi.mocked(invoke)).toHaveBeenCalledTimes(2);
   });
+
+  it('does not replay old results on load and shows feedback for each new action', async () => {
+    const previousResults = ['Codex：已应用', 'Claude Code：已应用'];
+    vi.mocked(invoke).mockResolvedValueOnce({ ...initialView, results: previousResults });
+    const view = render(SharedInstruction, { props: { standalone: true } });
+
+    await view.findByDisplayValue('原主稿');
+    expect(view.queryByText(/Codex：已应用/)).toBeNull();
+
+    const apply = view.getByRole('button', { name: '一键应用到本机' });
+    vi.mocked(invoke).mockResolvedValueOnce({ ...initialView, results: previousResults });
+    await fireEvent.click(apply);
+    expect(await view.findByText(/Codex：已应用/)).toBeTruthy();
+    await fireEvent.click(view.getByRole('button', { name: '关闭通知' }));
+
+    vi.mocked(invoke).mockResolvedValueOnce({ ...initialView, results: previousResults });
+    await fireEvent.click(apply);
+    expect(await view.findByText(/Codex：已应用/)).toBeTruthy();
+    await fireEvent.click(view.getByRole('button', { name: '关闭通知' }));
+
+    vi.mocked(invoke).mockResolvedValueOnce({ ...initialView, message: '本机设置已保存', results: [] });
+    await fireEvent.click(view.getByRole('checkbox', { name: /Claude Code/ }));
+    expect(await view.findByText('本机设置已保存')).toBeTruthy();
+    expect(view.queryByText(/Codex：已应用/)).toBeNull();
+
+    view.unmount();
+    vi.mocked(invoke).mockResolvedValueOnce({ ...initialView, results: previousResults });
+    const reopened = render(SharedInstruction, { props: { standalone: true } });
+    await reopened.findByDisplayValue('原主稿');
+    expect(reopened.queryByText(/Codex：已应用/)).toBeNull();
+  });
 });

@@ -508,7 +508,7 @@ fn run(app: &AppHandle, action: Action) -> Result<View, String> {
             })
             .collect(),
         changes,
-        results: state.last_results,
+        results,
         conflict,
         conflict_token,
         message,

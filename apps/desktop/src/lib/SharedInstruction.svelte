@@ -41,6 +41,8 @@
   let draft = $state('');
   let busy = $state(false);
   let error = $state('');
+  let notice = $state('');
+  let noticeRevision = $state(0);
   let conflict = $state<{ text: string; token: string } | null>(null);
   let dirty = $derived(normalizeLines(draft) !== normalizeLines(view?.draft));
   let draftLines = $derived(draft ? draft.split('\n').length : 0);
@@ -59,10 +61,15 @@
     if (busy) return;
     busy = true;
     error = '';
+    notice = '';
     try {
       const next = await invoke<View>('shared_instruction', { action: { kind, ...args } });
       const replaceDraft = updateDraft || (kind === 'configure' && !dirty);
       view = next;
+      if (kind !== 'load') {
+        notice = [next.message, ...next.results].filter(Boolean).join('\n');
+        noticeRevision += 1;
+      }
       if (replaceDraft) draft = normalizeLines(next.draft ?? '');
       if (kind === 'sync' || kind === 'save' || next.conflict !== null || !next.enabled) {
         conflict = next.conflict !== null && next.conflict_token
@@ -383,7 +390,8 @@
 </section>
 
 <OperationToast
-  message={busy || !view ? '' : [view.message, ...view.results].filter(Boolean).join('\n')}
+  message={notice}
+  revision={noticeRevision}
   {error}
   duration={8000}
   dismissible

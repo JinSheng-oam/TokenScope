@@ -23,7 +23,8 @@ pub(super) fn validate_catalog(
 ) -> Result<()> {
     validate_catalog_metadata(fetched_at_ms, etag)?;
     let valid_version = version
-        .strip_prefix("models.dev:base-v4:")
+        .strip_prefix("models.dev:base-v5:")
+        .or_else(|| version.strip_prefix("models.dev:base-v4:"))
         .or_else(|| version.strip_prefix("models.dev:base-v3:"))
         .or_else(|| version.strip_prefix("models.dev:base-v2:"))
         .or_else(|| version.strip_prefix("models.dev:"))

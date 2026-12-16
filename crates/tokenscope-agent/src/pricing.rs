@@ -14,7 +14,7 @@ use tokenscope_local_ipc::{PriceCatalogStatus, PRICE_CATALOG_STATUS_FILENAME};
 use tokenscope_local_store::{LocalStore, ModelPriceEntry};
 
 const CATALOG_URL: &str = "https://models.dev/api.json";
-const CATALOG_VERSION_PREFIX: &str = "models.dev:base-v4:";
+const CATALOG_VERSION_PREFIX: &str = "models.dev:base-v5:";
 const BUILTIN_FALLBACK_VERSION: &str = "builtin:fallback-v1";
 const MAX_RESPONSE_BYTES: u64 = 16 * 1024 * 1024;
 const SUCCESS_REFRESH_MS: i64 = 24 * 60 * 60 * 1000;
@@ -421,9 +421,22 @@ fn parse_catalog(root: &Value) -> Result<Vec<ModelPriceEntry>, String> {
 }
 
 fn has_unsupported_pricing(cost: &serde_json::Map<String, Value>, text_reference: bool) -> bool {
+    let equal_rate = |a: &str, b: &str| -> bool {
+        let Ok(Some(first)) = parse_rate(cost.get(a)) else {
+            return false;
+        };
+        let Ok(Some(second)) = parse_rate(cost.get(b)) else {
+            return false;
+        };
+        first == second
+    };
     cost.keys().any(|key| {
-        // The reference is explicitly a text rate; its separate audio rate does not apply.
-        if text_reference && key == "input_audio" {
+        // Ignore separate audio tariffs only for curated text references or when
+        // audio tokens are billed at the exact same rate as text tokens.
+        if key == "input_audio" && (text_reference || equal_rate("input_audio", "input")) {
+            return false;
+        }
+        if key == "output_audio" && equal_rate("output_audio", "output") {
             return false;
         }
         !matches!(
@@ -682,6 +695,7 @@ mod tests {
         let catalog = json!({
             "openai": {"id":"openai","models": {
                 "gpt-5.4": {"id":"gpt-5.4","cost":{"input":1.25,"output":10,"cache_read":0.125}},
+                "gpt-6.3-astra": {"id":"gpt-6.3-astra","cost":{"input":8,"output":40,"cache_read":0.4,"cache_write":10,"input_audio":8}},
                 "tiered": {"id":"tiered","cost":{"input":1,"output":2,"tiers":[{"input":3}]}},
                 "audio": {"id":"audio","cost":{"input":1,"output":2,"input_audio":3}}
             }},
@@ -690,11 +704,16 @@ mod tests {
             }}
         });
         let entries = parse_catalog(&catalog).unwrap();
-        assert_eq!(entries.len(), 3);
+        assert_eq!(entries.len(), 4);
         let openai = entries
             .iter()
-            .find(|entry| entry.provider_id == "openai")
+            .find(|entry| entry.provider_id == "openai" && entry.model_id == "gpt-5.4")
             .unwrap();
+        let astra = entries
+            .iter()
+            .find(|entry| entry.provider_id == "openai" && entry.model_id == "gpt-6.3-astra")
+            .unwrap();
+        assert_eq!(astra.input_rate_nanos, Some(8_000_000_000));
         let google = entries
             .iter()
             .find(|entry| entry.provider_id == "google")

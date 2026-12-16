@@ -108,6 +108,18 @@ export function resolveScopedTotals(
   return { ...devEntry.usage };
 }
 
+function mergeToolIds(existing?: string[], incoming?: string[]): string[] | undefined {
+  if (!existing?.length && !incoming?.length) return undefined;
+  const merged: string[] = [];
+  for (const id of existing ?? []) {
+    if (id && !merged.includes(id)) merged.push(id);
+  }
+  for (const id of incoming ?? []) {
+    if (id && !merged.includes(id)) merged.push(id);
+  }
+  return merged.length > 0 ? merged : undefined;
+}
+
 export function resolveScopedBreakdown(
   localRows: UsageBreakdown[],
   remoteRows: RemoteUsageBreakdown[],
@@ -121,7 +133,10 @@ export function resolveScopedBreakdown(
 
   if (deviceScope === 'all') {
     for (const row of localRows) {
-      map.set(row.key, { ...row });
+      map.set(row.key, {
+        ...row,
+        ...(row.tool_ids?.length ? { tool_ids: [...row.tool_ids] } : {}),
+      });
     }
     for (const r of remoteRows) {
       const existing = map.get(r.key);
@@ -137,6 +152,8 @@ export function resolveScopedBreakdown(
         existing.estimated_records += r.estimated_records;
         existing.unknown_precision_records += r.unknown_precision_records;
         existing.untimed_records += r.untimed_records;
+        const toolIds = mergeToolIds(existing.tool_ids, r.tool_ids);
+        if (toolIds) existing.tool_ids = toolIds;
       } else {
         map.set(r.key, {
           key: r.key,
@@ -149,6 +166,7 @@ export function resolveScopedBreakdown(
           estimated_records: r.estimated_records,
           unknown_precision_records: r.unknown_precision_records,
           untimed_records: r.untimed_records,
+          ...(r.tool_ids?.length ? { tool_ids: [...r.tool_ids] } : {}),
         });
       }
     }
@@ -168,6 +186,8 @@ export function resolveScopedBreakdown(
         existing.estimated_records += r.estimated_records;
         existing.unknown_precision_records += r.unknown_precision_records;
         existing.untimed_records += r.untimed_records;
+        const toolIds = mergeToolIds(existing.tool_ids, r.tool_ids);
+        if (toolIds) existing.tool_ids = toolIds;
       } else {
         map.set(r.key, {
           key: r.key,
@@ -180,6 +200,7 @@ export function resolveScopedBreakdown(
           estimated_records: r.estimated_records,
           unknown_precision_records: r.unknown_precision_records,
           untimed_records: r.untimed_records,
+          ...(r.tool_ids?.length ? { tool_ids: [...r.tool_ids] } : {}),
         });
       }
     }

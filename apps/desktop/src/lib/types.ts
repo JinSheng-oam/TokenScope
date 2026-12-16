@@ -29,6 +29,7 @@ export type UsageBreakdown = {
   estimated_records: number;
   unknown_precision_records: number;
   untimed_records: number;
+  tool_ids?: string[];
 };
 
 export type CodexQuota = {

@@ -5,6 +5,7 @@ use super::models::{
 use super::LocalStore;
 use crate::error::{db_int, pos_u64, Result, StoreError};
 use rusqlite::{params, OptionalExtension, TransactionBehavior};
+use std::collections::BTreeMap;
 
 // One aggregate definition is shared by all-remote and per-device totals.
 pub(super) const REMOTE_TOTAL_COLUMNS: &str = "
@@ -219,8 +220,22 @@ impl LocalStore {
             "project_id" => "$.project_id",
             _ => return Err(StoreError::InvalidInput("remote breakdown dimension")),
         };
+        let include_tools = dimension == "project_id";
+        let (tool_select, group_by, limit_clause) = if include_tools {
+            (
+                "json_extract(payload_json,'$.tool_id')",
+                "owner_device_id, json_extract(payload_json,'$.project_id'), json_extract(payload_json,'$.tool_id')",
+                "",
+            )
+        } else {
+            (
+                "''",
+                &*format!("owner_device_id, json_extract(payload_json,'{json_path}')"),
+                " LIMIT 1001",
+            )
+        };
         let sql = format!(
-            "SELECT owner_device_id, json_extract(payload_json,'{json_path}'), COUNT(*), \
+            "SELECT owner_device_id, json_extract(payload_json,'{json_path}'), {tool_select}, COUNT(*), \
              COALESCE(SUM(CAST(json_extract(payload_json,'$.usage.input_uncached_tokens') AS INTEGER)+CAST(json_extract(payload_json,'$.usage.cache_read_tokens') AS INTEGER)+CAST(json_extract(payload_json,'$.usage.cache_write_tokens') AS INTEGER)+CAST(json_extract(payload_json,'$.usage.output_tokens') AS INTEGER)+CAST(json_extract(payload_json,'$.usage.unclassified_tokens') AS INTEGER)),0), \
              SUM(json_extract(payload_json,'$.estimated_cost_microusd')), \
              SUM(json_extract(payload_json,'$.precision')='exact'), \
@@ -231,39 +246,84 @@ impl LocalStore {
              FROM remote_usage_cache WHERE is_deleted=0 AND json_extract(payload_json,'$.scope')='device_local' \
              AND (?1 IS NULL OR json_extract(payload_json,'$.event_at_ms')>=?1) \
              AND (?2 IS NULL OR json_extract(payload_json,'$.event_at_ms')<?2) \
-             GROUP BY owner_device_id, json_extract(payload_json,'{json_path}') ORDER BY 4 DESC LIMIT 1001"
+             GROUP BY {group_by} ORDER BY 5 DESC{limit_clause}"
         );
         let mut stmt = self.conn.prepare(&sql)?;
-        let rows = stmt
+        let raw_rows = stmt
             .query_map(params![start_ms, end_ms], |r| {
                 Ok((
                     r.get::<_, String>(0)?,
                     r.get::<_, Option<String>>(1)?,
-                    r.get::<_, i64>(2)?,
+                    r.get::<_, Option<String>>(2)?,
                     r.get::<_, i64>(3)?,
-                    r.get::<_, Option<i64>>(4)?,
-                    r.get::<_, i64>(5)?,
+                    r.get::<_, i64>(4)?,
+                    r.get::<_, Option<i64>>(5)?,
                     r.get::<_, i64>(6)?,
                     r.get::<_, i64>(7)?,
                     r.get::<_, i64>(8)?,
                     r.get::<_, i64>(9)?,
+                    r.get::<_, i64>(10)?,
                 ))
             })?
             .collect::<rusqlite::Result<Vec<_>>>()?;
-        if rows.len() > 1000 {
+        #[derive(Default)]
+        struct RemoteAccum {
+            count: i64,
+            total: i64,
+            cost: Option<i64>,
+            exact: i64,
+            aggregate: i64,
+            estimated: i64,
+            unknown: i64,
+            untimed: i64,
+            tool_tokens: BTreeMap<String, u64>,
+        }
+        let mut grouped = BTreeMap::<(String, Option<String>), RemoteAccum>::new();
+        for (
+            owner,
+            raw_key,
+            tool_id,
+            count,
+            total,
+            cost,
+            exact,
+            aggregate,
+            estimated,
+            unknown,
+            untimed,
+        ) in raw_rows
+        {
+            let entry = grouped.entry((owner, raw_key)).or_default();
+            entry.count += count;
+            entry.total += total;
+            if let Some(c) = cost {
+                entry.cost = Some(entry.cost.unwrap_or_default() + c);
+            }
+            entry.exact += exact;
+            entry.aggregate += aggregate;
+            entry.estimated += estimated;
+            entry.unknown += unknown;
+            entry.untimed += untimed;
+            if include_tools {
+                if let Some(tool) = tool_id.filter(|id| !id.is_empty()) {
+                    *entry.tool_tokens.entry(tool).or_default() += pos_u64(total)?;
+                }
+            }
+        }
+        if grouped.len() > 1000 {
             return Err(StoreError::InvalidInput(
                 "remote breakdown cardinality exceeds 1000",
             ));
         }
+        let mut rows: Vec<_> = grouped.into_iter().collect();
+        rows.sort_by_key(|b| std::cmp::Reverse(b.1.total));
         let project_names = if dimension == "project_id" && !rows.is_empty() {
             Some(self.project_display_names_map()?)
         } else {
             None
         };
         let mut out = Vec::with_capacity(rows.len());
-        for (owner, raw_key, count, total, cost, exact, aggregate, estimated, unknown, untimed) in
-            rows
-        {
+        for ((owner, raw_key), acc) in rows {
             let key = raw_key.unwrap_or_else(|| match dimension {
                 "tool_id" => "unknown-tool".into(),
                 "model_id" => "unknown-model".into(),
@@ -278,18 +338,26 @@ impl LocalStore {
                 "model_id" if key == "unknown-model" => "来源未提供模型".into(),
                 _ => key.clone(),
             };
+            let tool_ids = if include_tools {
+                let mut tools: Vec<(String, u64)> = acc.tool_tokens.into_iter().collect();
+                tools.sort_by(|a, b| b.1.cmp(&a.1).then_with(|| a.0.cmp(&b.0)));
+                tools.into_iter().map(|(id, _)| id).collect()
+            } else {
+                Vec::new()
+            };
             out.push(RemoteUsageBreakdown {
                 owner_device_id: owner,
                 key,
                 label,
-                total_tokens: pos_u64(total)?,
-                record_count: pos_u64(count)?,
-                estimated_cost_microusd: cost,
-                exact_records: pos_u64(exact)?,
-                aggregate_records: pos_u64(aggregate)?,
-                estimated_records: pos_u64(estimated)?,
-                unknown_precision_records: pos_u64(unknown)?,
-                untimed_records: pos_u64(untimed)?,
+                total_tokens: pos_u64(acc.total)?,
+                record_count: pos_u64(acc.count)?,
+                estimated_cost_microusd: acc.cost,
+                exact_records: pos_u64(acc.exact)?,
+                aggregate_records: pos_u64(acc.aggregate)?,
+                estimated_records: pos_u64(acc.estimated)?,
+                unknown_precision_records: pos_u64(acc.unknown)?,
+                untimed_records: pos_u64(acc.untimed)?,
+                tool_ids,
             });
         }
         Ok(out)

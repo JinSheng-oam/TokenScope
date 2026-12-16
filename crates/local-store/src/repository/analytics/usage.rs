@@ -7,7 +7,13 @@ use super::super::rollup::{usage_rows, Source, UNTIMED};
 use super::super::{LocalStore, PROJECT_LABEL_TOOL_ID};
 use crate::error::{pos_u64, Result, StoreError};
 use rusqlite::params;
-use std::collections::HashMap;
+use std::collections::{BTreeMap, HashMap};
+
+fn sorted_tool_ids(tool_tokens: BTreeMap<String, u64>) -> Vec<String> {
+    let mut entries: Vec<(String, u64)> = tool_tokens.into_iter().collect();
+    entries.sort_by(|a, b| b.1.cmp(&a.1).then_with(|| a.0.cmp(&b.0)));
+    entries.into_iter().map(|(tool_id, _)| tool_id).collect()
+}
 
 pub(super) fn cache_savings_by_owner(
     conn: &rusqlite::Connection,
@@ -291,20 +297,23 @@ impl LocalStore {
             "project_id" => "NULLIF(project_key,char(0))",
             _ => "tool_id",
         };
+        let include_tools = column == "project_id";
+        let group_by = if include_tools { "1, 2" } else { "1" };
+        let tool_expr = if include_tools { "tool_id" } else { "''" };
         let source = usage_rows(Source::Local, from_ms, to_ms);
         let sql = format!(
-            "{source} SELECT {dimension}, SUM(records), \
+            "{source} SELECT {dimension}, {tool_expr}, SUM(records), \
              COALESCE(SUM(input_uncached_tokens + cache_read_tokens + cache_write_tokens + output_tokens + unclassified_tokens),0), \
              SUM(cost), SUM(priced), SUM(exact), SUM(aggregate), SUM(estimated), SUM(unknown), \
              SUM(CASE WHEN hour={UNTIMED} THEN records ELSE 0 END) \
              FROM usage_rows WHERE owner_device_id=?1 AND scope=?2 \
-             GROUP BY 1 ORDER BY 3 DESC,1"
+             GROUP BY {group_by}"
         );
         let mut stmt = self.conn.prepare(&sql)?;
         let rows = stmt.query_map(params![owner_device_id, scope], |r| {
             Ok((
                 r.get::<_, Option<String>>(0)?,
-                r.get::<_, i64>(1)?,
+                r.get::<_, Option<String>>(1)?,
                 r.get::<_, i64>(2)?,
                 r.get::<_, i64>(3)?,
                 r.get::<_, i64>(4)?,
@@ -313,17 +322,27 @@ impl LocalStore {
                 r.get::<_, i64>(7)?,
                 r.get::<_, i64>(8)?,
                 r.get::<_, i64>(9)?,
+                r.get::<_, i64>(10)?,
             ))
         })?;
-        let project_names = if column == "project_id" {
-            Some(self.project_display_names_map()?)
-        } else {
-            None
-        };
-        let mut result = Vec::new();
+        #[derive(Default)]
+        struct BreakdownAccum {
+            count: i64,
+            total: i64,
+            cost: i64,
+            priced: i64,
+            exact: i64,
+            aggregate: i64,
+            estimated: i64,
+            unknown: i64,
+            untimed: i64,
+            tool_tokens: BTreeMap<String, u64>,
+        }
+        let mut grouped = BTreeMap::<Option<String>, BreakdownAccum>::new();
         for row in rows {
             let (
                 raw_key,
+                tool_id,
                 count,
                 total,
                 cost,
@@ -334,6 +353,32 @@ impl LocalStore {
                 unknown,
                 untimed,
             ) = row?;
+            let entry = grouped.entry(raw_key).or_default();
+            entry.count += count;
+            entry.total += total;
+            entry.cost += cost;
+            entry.priced += priced;
+            entry.exact += exact;
+            entry.aggregate += aggregate;
+            entry.estimated += estimated;
+            entry.unknown += unknown;
+            entry.untimed += untimed;
+            if include_tools {
+                if let Some(tool) = tool_id.filter(|id| !id.is_empty()) {
+                    let tokens = pos_u64(total)?;
+                    *entry.tool_tokens.entry(tool).or_default() += tokens;
+                }
+            }
+        }
+        let mut ordered: Vec<_> = grouped.into_iter().collect();
+        ordered.sort_by(|a, b| b.1.total.cmp(&a.1.total).then_with(|| a.0.cmp(&b.0)));
+        let project_names = if column == "project_id" {
+            Some(self.project_display_names_map()?)
+        } else {
+            None
+        };
+        let mut result = Vec::with_capacity(ordered.len());
+        for (raw_key, acc) in ordered {
             let (key, label) = match (column, raw_key) {
                 ("tool_id", Some(value)) => (value.clone(), tool_display_name(&value)),
                 ("model_id", Some(value)) => (value.clone(), value),
@@ -352,14 +397,19 @@ impl LocalStore {
             result.push(UsageBreakdown {
                 key,
                 label,
-                total_tokens: pos_u64(total)?,
-                record_count: pos_u64(count)?,
-                estimated_cost_microusd: if priced > 0 { Some(cost) } else { None },
-                exact_records: pos_u64(exact)?,
-                aggregate_records: pos_u64(aggregate)?,
-                estimated_records: pos_u64(estimated)?,
-                unknown_precision_records: pos_u64(unknown)?,
-                untimed_records: pos_u64(untimed)?,
+                total_tokens: pos_u64(acc.total)?,
+                record_count: pos_u64(acc.count)?,
+                estimated_cost_microusd: if acc.priced > 0 { Some(acc.cost) } else { None },
+                exact_records: pos_u64(acc.exact)?,
+                aggregate_records: pos_u64(acc.aggregate)?,
+                estimated_records: pos_u64(acc.estimated)?,
+                unknown_precision_records: pos_u64(acc.unknown)?,
+                untimed_records: pos_u64(acc.untimed)?,
+                tool_ids: if include_tools {
+                    sorted_tool_ids(acc.tool_tokens)
+                } else {
+                    Vec::new()
+                },
             });
         }
         Ok(result)

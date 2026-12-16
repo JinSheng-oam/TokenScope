@@ -20,6 +20,7 @@ pub(super) struct RemoteDashboard {
 struct Group {
     usage: RemoteUsageTotals,
     untimed: u64,
+    tool_tokens: BTreeMap<String, u64>,
 }
 
 type Groups = BTreeMap<(String, Option<String>), Group>;
@@ -73,6 +74,7 @@ fn add_group(
     groups: &mut Groups,
     owner: &str,
     key: Option<String>,
+    tool_id: Option<&str>,
     usage: &RemoteUsageTotals,
     untimed: u64,
 ) -> Result<()> {
@@ -82,6 +84,16 @@ fn add_group(
         .untimed
         .checked_add(untimed)
         .ok_or(StoreError::IntegerOutOfRange)?;
+    if let Some(tool) = tool_id.filter(|id| !id.is_empty()) {
+        let next = group
+            .tool_tokens
+            .get(tool)
+            .copied()
+            .unwrap_or_default()
+            .checked_add(usage.total_tokens)
+            .ok_or(StoreError::IntegerOutOfRange)?;
+        group.tool_tokens.insert(tool.to_owned(), next);
+    }
     Ok(())
 }
 
@@ -118,9 +130,16 @@ impl LocalStore {
             let untimed = pos_u64(row.get(18)?)?;
             add_usage(&mut total, &usage)?;
             add_usage(devices.entry(owner.clone()).or_default(), &usage)?;
-            add_group(&mut tools, &owner, tool, &usage, untimed)?;
-            add_group(&mut models, &owner, model, &usage, untimed)?;
-            add_group(&mut projects, &owner, project, &usage, untimed)?;
+            add_group(&mut tools, &owner, tool.clone(), None, &usage, untimed)?;
+            add_group(&mut models, &owner, model, None, &usage, untimed)?;
+            add_group(
+                &mut projects,
+                &owner,
+                project,
+                tool.as_deref(),
+                &usage,
+                untimed,
+            )?;
         }
         let (_, savings_by_owner) =
             cache_savings_by_owner(&self.conn, Source::Remote, None, from_ms, to_ms)?;
@@ -196,6 +215,13 @@ impl LocalStore {
                     estimated_records: group.usage.estimated_records,
                     unknown_precision_records: group.usage.unknown_precision_records,
                     untimed_records: group.untimed,
+                    tool_ids: if dimension == "project_id" {
+                        let mut tools: Vec<(String, u64)> = group.tool_tokens.into_iter().collect();
+                        tools.sort_by(|a, b| b.1.cmp(&a.1).then_with(|| a.0.cmp(&b.0)));
+                        tools.into_iter().map(|(id, _)| id).collect()
+                    } else {
+                        Vec::new()
+                    },
                 })
             })
             .collect()

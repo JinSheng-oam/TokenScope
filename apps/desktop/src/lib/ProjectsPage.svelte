@@ -4,14 +4,15 @@
   import ExportMenu from './ExportMenu.svelte';
   import { displayCurrency } from './displayCurrency';
   import { formatCompactTokens, type DeviceScope } from '../lib/dashboardView';
-  import { formatNumber, percentOf } from '../lib/format';
-  import { maskProjectName, privacyMode } from '../lib/privacyMode';
+  import { formatNumber, formatToolLabel, percentOf } from '../lib/format';
+  import { maskDeviceName, maskProjectName, privacyMode } from '../lib/privacyMode';
   import { buildProjectsReport } from '../lib/reportExport';
-  import type { DashboardRange, DashboardSnapshot, UsageBreakdown, UsageTotals } from '../lib/types';
+  import type { DashboardRange, DashboardSnapshot, RemoteDevice, UsageBreakdown, UsageTotals } from '../lib/types';
 
   export let snapshot: DashboardSnapshot;
   export let local: UsageTotals | undefined;
   export let projects: UsageBreakdown[] | undefined = undefined;
+  export let remoteDevices: RemoteDevice[] = [];
   export let deviceScope: DeviceScope = 'all';
   export let deviceScopeLabel: string = '全部设备';
   export let range: DashboardRange = 'all';
@@ -20,7 +21,7 @@
   const PAGE_SIZES = [12, 20, 30, 50] as const;
   const pageSizeOptions = PAGE_SIZES.map((n) => ({ key: String(n), label: `${n} 条 / 页` }));
 
-  let groupMode: 'merged' | 'raw' = 'raw';
+  let groupMode: 'merged' | 'raw' = 'merged';
   let expandedKey = '';
   let copiedKey = '';
   let copyTimer: ReturnType<typeof setTimeout> | undefined;
@@ -37,7 +38,18 @@
     .filter(isUnassignedProject)
     .reduce((sum, project) => sum + project.total_tokens, 0);
   $: localProjectKeys = new Set((deviceScope === 'all' || deviceScope === 'local' ? snapshot.by_project : []).map((p) => p.key));
-  $: remoteProjectKeys = new Set((deviceScope === 'local' ? [] : snapshot.remote_by_project.filter((p) => deviceScope === 'all' || p.owner_device_id === deviceScope)).map((p) => p.key));
+  $: remoteProjectRows = deviceScope === 'local'
+    ? []
+    : snapshot.remote_by_project.filter((p) => deviceScope === 'all' || p.owner_device_id === deviceScope);
+  $: remoteProjectKeys = new Set(remoteProjectRows.map((p) => p.key));
+  $: remoteDeviceMap = new Map(remoteDevices.map((d) => [d.device_id, d]));
+
+  interface DeviceChip {
+    id: string;
+    kind: 'local' | 'remote';
+    label: string;
+    title: string;
+  }
 
   interface DisplayProject extends UsageBreakdown {
     isAnonymous: boolean;
@@ -45,6 +57,60 @@
     workspaces: UsageBreakdown[];
     hasLocal: boolean;
     hasRemote: boolean;
+    devices: DeviceChip[];
+    toolIds: string[];
+  }
+
+  function resolveLocalDeviceChip(privacy: boolean): DeviceChip {
+    const rawName = snapshot.identity?.display_name?.trim();
+    if (!rawName) {
+      return { id: 'local', kind: 'local', label: '本机工作区', title: '本机工作区' };
+    }
+    const name = privacy ? maskDeviceName(rawName, snapshot.identity?.device_id, true) : rawName;
+    return { id: snapshot.identity?.device_id || 'local', kind: 'local', label: `本机 · ${name}`, title: `本机设备：${name}` };
+  }
+
+  function resolveRemoteDeviceChip(deviceId: string, privacy: boolean): DeviceChip {
+    const rawName = remoteDeviceMap.get(deviceId)?.display_name?.trim();
+    if (!rawName) {
+      return { id: deviceId, kind: 'remote', label: '远端设备', title: `远端设备：${deviceId}` };
+    }
+    const name = privacy ? maskDeviceName(rawName, deviceId, false) : rawName;
+    return { id: deviceId, kind: 'remote', label: `远端 · ${name}`, title: `远端设备：${name}` };
+  }
+
+  function resolveWorkspaceDevices(workspaceKey: string, privacy: boolean): DeviceChip[] {
+    const chips: DeviceChip[] = [];
+    const seen = new Set<string>();
+    if (localProjectKeys.has(workspaceKey)) {
+      const localChip = resolveLocalDeviceChip(privacy);
+      seen.add(`${localChip.kind}:${localChip.id}`);
+      chips.push(localChip);
+    }
+    for (const remote of remoteProjectRows) {
+      if (remote.key !== workspaceKey) continue;
+      const chip = resolveRemoteDeviceChip(remote.owner_device_id, privacy);
+      const dedupKey = `${chip.kind}:${chip.id}`;
+      if (!seen.has(dedupKey)) {
+        seen.add(dedupKey);
+        chips.push(chip);
+      }
+    }
+    return chips;
+  }
+
+  function mergeDevices(target: DeviceChip[], incoming: DeviceChip[]) {
+    for (const chip of incoming) {
+      if (!target.some((item) => item.kind === chip.kind && item.id === chip.id)) {
+        target.push(chip);
+      }
+    }
+  }
+
+  function mergeTools(target: string[], incoming?: string[]) {
+    for (const id of incoming ?? []) {
+      if (id && !target.includes(id)) target.push(id);
+    }
   }
 
   function isUnassignedProject(project: Pick<UsageBreakdown, 'key' | 'label'>): boolean {
@@ -86,6 +152,7 @@
   }
 
   $: displayProjects = ((): DisplayProject[] => {
+    const privacy = $privacyMode;
     if (groupMode === 'raw') {
       return workspaceProjects.map((p) => {
         const anon = isUnnamedLabel(p.label, p.key);
@@ -97,6 +164,8 @@
           workspaces: [p],
           hasLocal: localProjectKeys.has(p.key),
           hasRemote: remoteProjectKeys.has(p.key),
+          devices: resolveWorkspaceDevices(p.key, privacy),
+          toolIds: [...(p.tool_ids ?? [])],
         };
       });
     }
@@ -108,6 +177,7 @@
       const existing = byGroup.get(groupId);
       const hasLocal = localProjectKeys.has(p.key);
       const hasRemote = remoteProjectKeys.has(p.key);
+      const wsDevices = resolveWorkspaceDevices(p.key, privacy);
 
       if (existing) {
         existing.total_tokens += p.total_tokens;
@@ -127,6 +197,8 @@
         }
         existing.hasLocal = existing.hasLocal || hasLocal;
         existing.hasRemote = existing.hasRemote || hasRemote;
+        mergeDevices(existing.devices, wsDevices);
+        mergeTools(existing.toolIds, p.tool_ids);
       } else {
         byGroup.set(groupId, {
           ...p,
@@ -136,6 +208,8 @@
           workspaces: [p],
           hasLocal,
           hasRemote,
+          devices: [...wsDevices],
+          toolIds: [...(p.tool_ids ?? [])],
         });
       }
     }
@@ -245,7 +319,7 @@
           <tr>
             <th class="col-prj-rank">#</th>
             <th class="col-prj-name">项目名称 / 工作区标识</th>
-            <th class="col-prj-status">来源状态</th>
+            <th class="col-prj-status">所属设备 / 工具</th>
             <th class="col-prj-tokens tabular">Token 消耗量</th>
             <th class="col-prj-records tabular">记录数</th>
             <th class="col-prj-avg tabular">单笔均值</th>
@@ -256,6 +330,8 @@
           {#each visibleProjects as prj, idx}
             {@const avgTokens = prj.record_count > 0 ? Math.round(prj.total_tokens / prj.record_count) : 0}
             {@const visibleProjectLabel = $privacyMode ? maskProjectName(prj.label, prj.key) : prj.label}
+            {@const primaryDevice = prj.devices[0]}
+            {@const visibleTools = prj.toolIds.slice(0, 2)}
             <tr class:project-row-anon={prj.isAnonymous}>
               <td><span class="rank-num tabular">{String(offset + idx + 1).padStart(2, '0')}</span></td>
               <td>
@@ -291,7 +367,21 @@
               </td>
               <td>
                 <div class="project-status-cell">
-                  {#if prj.hasLocal && prj.hasRemote}
+                  {#if primaryDevice}
+                    <span
+                      class="precision-chip"
+                      class:exact={primaryDevice.kind === 'local'}
+                      class:muted={primaryDevice.kind === 'remote'}
+                      title={prj.devices.map((d) => d.title).join(' / ')}
+                    >
+                      {primaryDevice.label}
+                    </span>
+                    {#if prj.devices.length > 1}
+                      <span class="precision-chip quota" title={prj.devices.map((d) => d.label).join('、')}>
+                        +{prj.devices.length - 1} 台
+                      </span>
+                    {/if}
+                  {:else if prj.hasLocal && prj.hasRemote}
                     <span class="precision-chip quota">本机 + 远端</span>
                   {:else if prj.hasRemote && !prj.hasLocal}
                     <span class="precision-chip muted" title="项目用量来自另一台已配对设备">远端设备</span>
@@ -299,6 +389,12 @@
                     <span class="precision-chip muted" title="采集来源未提供可显示的项目名称">缺少项目名称</span>
                   {:else}
                     <span class="precision-chip exact">本机工作区</span>
+                  {/if}
+                  {#each visibleTools as toolId (toolId)}
+                    <span class="session-facet-chip" title={`使用工具：${formatToolLabel(toolId)}`}>{formatToolLabel(toolId)}</span>
+                  {/each}
+                  {#if prj.toolIds.length > 2}
+                    <span class="session-facet-chip" title={prj.toolIds.map(formatToolLabel).join('、')}>+{prj.toolIds.length - 2}</span>
                   {/if}
                 </div>
               </td>
@@ -321,12 +417,32 @@
                   <ul class="workspace-detail-list" aria-label={`${visibleGroupLabel} 的工作区明细`}>
                     {#each prj.workspaces as workspace (workspace.key)}
                       {@const wsLabel = $privacyMode ? maskProjectName(workspace.label, workspace.key) : (isUnnamedLabel(workspace.label, workspace.key) ? '未命名工作区' : workspace.label)}
+                      {@const wsDevices = resolveWorkspaceDevices(workspace.key, $privacyMode)}
+                      {@const wsTools = workspace.tool_ids ?? []}
                       <li>
                         <span class="workspace-detail-name">{wsLabel}</span>
                         {#if !$privacyMode}
-                          <button type="button" class="project-hash-pill" title="复制工作区标识" onclick={() => copyProjectKey(workspace.key)}>{copiedKey === workspace.key ? '已复制' : shortHash(workspace.key)}</button>
+                          <button type="button" class="project-hash-pill" title={`点击复制完整标识：${workspace.key}`} onclick={() => copyProjectKey(workspace.key)}>{copiedKey === workspace.key ? '已复制' : shortHash(workspace.key)}</button>
                         {/if}
-                        <span class="workspace-detail-source">{localProjectKeys.has(workspace.key) && remoteProjectKeys.has(workspace.key) ? '本机 + 远端' : remoteProjectKeys.has(workspace.key) ? '远端' : '本机'}</span>
+                        <span class="workspace-detail-meta">
+                          {#if wsDevices.length > 0}
+                            {#each wsDevices as device (`${device.kind}:${device.id}`)}
+                              <span
+                                class="precision-chip"
+                                class:exact={device.kind === 'local'}
+                                class:muted={device.kind === 'remote'}
+                                title={device.title}
+                              >
+                                {device.label}
+                              </span>
+                            {/each}
+                          {:else}
+                            <span class="precision-chip muted">{localProjectKeys.has(workspace.key) && remoteProjectKeys.has(workspace.key) ? '本机 + 远端' : remoteProjectKeys.has(workspace.key) ? '远端设备' : '本机'}</span>
+                          {/if}
+                          {#each wsTools as toolId (toolId)}
+                            <span class="session-facet-chip" title={`使用工具：${formatToolLabel(toolId)}`}>{formatToolLabel(toolId)}</span>
+                          {/each}
+                        </span>
                         <strong class="tabular">{formatNumber(workspace.total_tokens)} Token</strong>
                       </li>
                     {/each}
@@ -432,5 +548,11 @@
     font-size: 0.75rem;
   }
   .workspace-detail-name { color: var(--text-primary); min-width: 8rem; }
-  .workspace-detail-source { margin-inline-end: auto; }
+  .workspace-detail-meta {
+    display: inline-flex;
+    align-items: center;
+    flex-wrap: wrap;
+    gap: 5px;
+    margin-inline-end: auto;
+  }
 </style>

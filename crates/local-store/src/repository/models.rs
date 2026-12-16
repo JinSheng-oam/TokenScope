@@ -166,6 +166,8 @@ pub struct RemoteUsageBreakdown {
     pub estimated_records: u64,
     pub unknown_precision_records: u64,
     pub untimed_records: u64,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub tool_ids: Vec<String>,
 }
 
 /// A project display name shared between devices independently of usage records.
@@ -379,7 +381,7 @@ pub struct BudgetUsageTotals {
     pub unpriced_records: u64,
 }
 
-#[derive(Clone, Debug, Serialize, Deserialize)]
+#[derive(Clone, Debug, Default, Serialize, Deserialize)]
 pub struct UsageBreakdown {
     pub key: String,
     pub label: String,
@@ -391,6 +393,8 @@ pub struct UsageBreakdown {
     pub estimated_records: u64,
     pub unknown_precision_records: u64,
     pub untimed_records: u64,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub tool_ids: Vec<String>,
 }
 
 /// Lightweight local usage projection used by the diagnostics panel. It avoids

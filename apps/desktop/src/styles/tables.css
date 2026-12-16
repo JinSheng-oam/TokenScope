@@ -136,13 +136,13 @@ tbody tr:hover {
   padding-right: 12px;
 }
 
-.project-table .col-prj-rank { width: 5%; }
-.project-table .col-prj-name { width: 32%; }
-.project-table .col-prj-status { width: 13%; }
-.project-table .col-prj-tokens { width: 16%; }
-.project-table .col-prj-records { width: 9%; }
-.project-table .col-prj-avg { width: 11%; }
-.project-table .col-prj-share { width: 14%; }
+.project-table .col-prj-rank { width: 4%; }
+.project-table .col-prj-name { width: 26%; }
+.project-table .col-prj-status { width: 25%; }
+.project-table .col-prj-tokens { width: 15%; }
+.project-table .col-prj-records { width: 8%; }
+.project-table .col-prj-avg { width: 9%; }
+.project-table .col-prj-share { width: 13%; }
 
 .project-table .table-track-cell {
   display: flex;
@@ -226,7 +226,18 @@ tbody tr:hover {
 .project-status-cell {
   display: flex;
   align-items: center;
-  gap: 6px;
+  gap: 5px;
+  min-width: 0;
+  overflow: hidden;
+}
+
+.project-status-cell .precision-chip,
+.project-status-cell .session-facet-chip {
+  min-width: 0;
+  max-width: 100%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 
 .project-token-val {

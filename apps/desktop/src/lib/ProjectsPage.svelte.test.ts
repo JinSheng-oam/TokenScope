@@ -2,35 +2,60 @@
 import { describe, expect, it } from 'vitest';
 import { fireEvent, render, within } from '@testing-library/svelte';
 import ProjectsPage from './ProjectsPage.svelte';
-import type { DashboardSnapshot, UsageBreakdown } from './types';
+import type { DashboardSnapshot, RemoteDevice, UsageBreakdown } from './types';
 
 describe('project grouping', () => {
-  it('keeps same-name workspaces separate by default and exposes each grouped total', async () => {
-    const project = (key: string, total_tokens: number): UsageBreakdown => ({
+  it('merges same-name workspaces by default, allows expanding raw workspaces, and shows device and tool names', async () => {
+    const project = (key: string, total_tokens: number, tool_ids: string[]): UsageBreakdown => ({
       key, label: '同名项目', total_tokens, record_count: 1,
       exact_records: 1, aggregate_records: 0, estimated_records: 0,
       unknown_precision_records: 0, untimed_records: 0, estimated_cost_microusd: null,
+      tool_ids,
     });
-    const first = project('prj_aaaaaaaaaaaaaa', 100);
-    const second = project('prj_bbbbbbbbbbbbbb', 200);
+    const first = project('prj_aaaaaaaaaaaaaa', 100, ['codex']);
+    const second = project('prj_bbbbbbbbbbbbbb', 200, ['antigravity', 'claude']);
     const snapshot = {
-      by_project: [first], remote_by_project: [second], unassigned: { total_tokens: 0 },
+      identity: { device_id: 'dev-local', display_name: '台式工作站', time_zone: 'UTC' },
+      by_project: [first],
+      remote_by_project: [{ ...second, owner_device_id: 'dev-remote' }],
+      unassigned: { total_tokens: 0 },
     } as unknown as DashboardSnapshot;
+    const remoteDevices = [
+      {
+        device_id: 'dev-remote',
+        display_name: '笔记本 Mac',
+        os_name: 'macos',
+        app_version: '0.1.9',
+        time_zone: 'UTC',
+        created_at_ms: 0,
+        last_seen_ms: null,
+        revoked_at_ms: null,
+      },
+    ] as RemoteDevice[];
+
     const { getByRole, getAllByText, queryByRole } = render(ProjectsPage, {
-      props: { snapshot, local: undefined, projects: [first, second] },
+      props: { snapshot, local: undefined, projects: [first, second], remoteDevices },
     });
 
-    expect(getByRole('button', { name: /按工作区展开/ }).getAttribute('aria-pressed')).toBe('true');
-    expect(getAllByText('同名项目')).toHaveLength(2);
-    await fireEvent.click(getByRole('button', { name: '按名称归并' }));
+    expect(getByRole('button', { name: '按名称归并' }).getAttribute('aria-pressed')).toBe('true');
     const expand = getByRole('button', { name: '展开 同名项目 的 2 个工作区' });
     expect(expand.getAttribute('aria-expanded')).toBe('false');
     await fireEvent.click(expand);
+
     const details = getByRole('list', { name: '同名项目 的工作区明细' });
     expect(within(details).getByText('100 Token')).toBeTruthy();
     expect(within(details).getByText('200 Token')).toBeTruthy();
+    expect(within(details).getByText('本机 · 台式工作站')).toBeTruthy();
+    expect(within(details).getByText('远端 · 笔记本 Mac')).toBeTruthy();
+    expect(within(details).getByText('Codex')).toBeTruthy();
+    expect(within(details).getByText('Antigravity')).toBeTruthy();
+    expect(within(details).getByText('Claude')).toBeTruthy();
+
     await fireEvent.click(getByRole('button', { name: '收起 同名项目 的 2 个工作区' }));
     expect(queryByRole('list', { name: '同名项目 的工作区明细' })).toBeNull();
+
+    await fireEvent.click(getByRole('button', { name: /按工作区展开/ }));
+    expect(getAllByText('同名项目')).toHaveLength(2);
   });
 
   it('uses the selected device for project sources and excludes unknown-scope usage', () => {

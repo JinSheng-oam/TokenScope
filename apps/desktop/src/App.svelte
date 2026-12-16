@@ -27,6 +27,7 @@
   } from './lib/api';
   import { toIsoDate, type HeatmapCell } from './lib/heatmap';
   import { createHubController } from './lib/hubController';
+  import { createModelActivityCache } from './lib/modelActivityCache';
   import { createWebDavController } from './lib/webdavController';
   import appIcon from '../src-tauri/icons/tokenscope-v1/128x128.png';
   import { icons } from './lib/icons';
@@ -126,6 +127,7 @@
   }
   let remoteSelectedDevice = 'all';
   let deviceScope: DeviceScope = (typeof localStorage !== 'undefined' && localStorage.getItem('tokenscope.deviceScope')) || 'all';
+  const modelActivityCache = createModelActivityCache();
 
   const { load: loadDashboard, setRefreshInterval: applyRefreshInterval, resetForLocalDateChange: resetDashboardForLocalDateChange, acceptSnapshot, dispose: disposeDashboard } = createDashboardLoader({
     runtimeAvailable: () => runtimeAvailable,
@@ -966,6 +968,7 @@
             sortedModels={dashboardView.sortedModels}
             topModelTotal={dashboardView.topModelTotal}
             bind:modelSortBy
+            activityCache={modelActivityCache}
           />
         {:else if activeTab === 'sessions' && loadedPages.sessions}
           {@const SessionsView = loadedPages.sessions}

@@ -8,6 +8,7 @@
   import { formatCost, formatNumber, formatToolLabel, modelLabelTitle, percentOf, splitModelLabel } from '../lib/format';
   import { privacyMode } from '../lib/privacyMode';
   import { buildModelsReport } from '../lib/reportExport';
+  import { createModelActivityCache, type ModelActivityCache } from '../lib/modelActivityCache';
   import type { ModelSortBy } from '../lib/dashboardView';
   import type { DashboardRange, DashboardSnapshot, ModelActivityBreakdown, UsageBreakdown } from '../lib/types';
 
@@ -19,6 +20,7 @@
   export let sortedModels: UsageBreakdown[];
   export let topModelTotal: number;
   export let modelSortBy: ModelSortBy;
+  export let activityCache: ModelActivityCache = createModelActivityCache({ persist: false });
 
   const RANK_PAGE_SIZES = [4, 8, 15, 30] as const;
   const ACTIVITY_PAGE_SIZES = [4, 8, 15, 30] as const;
@@ -66,21 +68,49 @@
   let activityKey = '';
   let activitySelection = '';
 
-  function updateActivity(fromMs: number | null, toMs: number | null, revision: number, scope: string) {
+  function updateActivity(fromMs: number | null, toMs: number | null, revision: number, scope: string, force = false) {
     const selection = scope === 'all' || scope === 'local' ? `${fromMs}|${toMs}` : '';
     const key = selection ? `${selection}|${revision}` : '';
-    if (key === activityKey) return;
+    if (!force && key === activityKey) return;
     activityKey = key;
     const request = ++activityRequest;
-    if (selection !== activitySelection) modelActivity = [];
-    activitySelection = selection;
     activityError = '';
-    activityLoading = Boolean(key);
-    if (!key) return;
+    if (!key) {
+      if (selection !== activitySelection) modelActivity = [];
+      activitySelection = selection;
+      activityLoading = false;
+      return;
+    }
+
+    const cached = force ? undefined : activityCache.get(selection);
+    if (cached) {
+      modelActivity = cached.data;
+      activitySelection = selection;
+      if (cached.revision === revision && cached.verifiedInSession) {
+        activityLoading = false;
+        return;
+      }
+      // Show cached rows immediately without flashing the skeleton while verifying or refreshing.
+      activityLoading = cached.revision !== revision;
+    } else {
+      if (selection !== activitySelection) modelActivity = [];
+      activitySelection = selection;
+      activityLoading = true;
+    }
+
     void invoke<ModelActivityBreakdown[]>('get_model_activity', { fromMs, toMs })
-      .then((result) => { if (request === activityRequest) modelActivity = result; })
-      .catch((error) => { if (request === activityRequest) activityError = String(error); })
-      .finally(() => { if (request === activityRequest) activityLoading = false; });
+      .then((result) => {
+        activityCache.set(selection, revision, result);
+        if (request === activityRequest) modelActivity = result;
+      })
+      .catch((error) => {
+        if (request === activityRequest && (!cached || force)) {
+          activityError = String(error);
+        }
+      })
+      .finally(() => {
+        if (request === activityRequest) activityLoading = false;
+      });
   }
 
   $: updateActivity(snapshot.range_start_ms, snapshot.range_end_ms, snapshot.data_revision, deviceScope);
@@ -228,8 +258,7 @@
     {:else if activityError}
       <p class="empty-state" role="alert">{activityError}
         <button type="button" class="range-btn" onclick={() => {
-          activityKey = '';
-          updateActivity(snapshot.range_start_ms, snapshot.range_end_ms, snapshot.data_revision, deviceScope);
+          updateActivity(snapshot.range_start_ms, snapshot.range_end_ms, snapshot.data_revision, deviceScope, true);
         }}>重试</button>
       </p>
     {:else if filteredActivity.length > 0}

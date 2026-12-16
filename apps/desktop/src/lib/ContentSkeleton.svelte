@@ -13,17 +13,17 @@
       <div class="workbench-column">
         <span class="sk-bone heading"></span>
         <div class="document-surface">
-          {#each widths.slice(0, 6) as width}
-            <span class="sk-bone line" style:width={width}></span>
+          {#each widths.slice(0, 6) as width, index}
+            <span class="sk-bone line" style:width={width} style:--delay={`${index * 65}ms`}></span>
           {/each}
         </div>
       </div>
       <div class="workbench-column">
         <span class="sk-bone heading"></span>
-        {#each widths.slice(0, 4) as width}
+        {#each widths.slice(0, 4) as width, index}
           <div class="list-row">
-            <span class="sk-bone line" style:width={width}></span>
-            <span class="sk-bone subline"></span>
+            <span class="sk-bone line" style:width={width} style:--delay={`${index * 70}ms`}></span>
+            <span class="sk-bone subline" style:--delay={`${index * 70 + 35}ms`}></span>
           </div>
         {/each}
       </div>
@@ -32,15 +32,15 @@
     <div class="document" aria-hidden="true">
       <span class="sk-bone heading"></span>
       {#each widths as width, index}
-        <span class="sk-bone line" class:paragraph-start={index === 3 || index === 6} style:width={width}></span>
+        <span class="sk-bone line" class:paragraph-start={index === 3 || index === 6} style:width={width} style:--delay={`${index * 65}ms`}></span>
       {/each}
     </div>
   {:else if variant === 'form'}
     <div class="form" aria-hidden="true">
-      {#each [1, 2, 3] as _}
+      {#each [0, 1, 2] as index}
         <div class="form-field">
-          <span class="sk-bone heading"></span>
-          <span class="sk-bone field"></span>
+          <span class="sk-bone heading" style:--delay={`${index * 75}ms`}></span>
+          <span class="sk-bone field" style:--delay={`${index * 75 + 35}ms`}></span>
         </div>
       {/each}
     </div>
@@ -48,10 +48,10 @@
     <div class="table" aria-hidden="true">
       {#each Array(rowCount) as _, index}
         <div class="table-row">
-          <span class="sk-bone line" style:width="65%"></span>
-          <span class="sk-bone line" style:width={widths[index]}></span>
-          <span class="sk-bone line" style:width="48%"></span>
-          <span class="sk-bone line" style:width="68%"></span>
+          <span class="sk-bone line" style:width="65%" style:--delay={`${index * 70}ms`}></span>
+          <span class="sk-bone line" style:width={widths[index]} style:--delay={`${index * 70 + 25}ms`}></span>
+          <span class="sk-bone line" style:width="48%" style:--delay={`${index * 70 + 50}ms`}></span>
+          <span class="sk-bone line" style:width="68%" style:--delay={`${index * 70 + 75}ms`}></span>
         </div>
       {/each}
     </div>
@@ -59,8 +59,8 @@
     <div class="list" aria-hidden="true">
       {#each Array(rowCount) as _, index}
         <div class="list-row">
-          <span class="sk-bone line" style:width={widths[index]}></span>
-          <span class="sk-bone subline"></span>
+          <span class="sk-bone line" style:width={widths[index]} style:--delay={`${index * 70}ms`}></span>
+          <span class="sk-bone subline" style:--delay={`${index * 70 + 35}ms`}></span>
         </div>
       {/each}
     </div>
@@ -70,7 +70,7 @@
 <style>
   .content-skeleton { min-width: 0; width: 100%; }
   .content-skeleton.workbench { flex: 1 1 auto; }
-  .content-skeleton :global(.sk-bone) { background: var(--sk-base); animation: none; }
+  .content-skeleton :global(.sk-bone) { border-radius: 5px; }
   .workbench-grid { display: grid; grid-template-columns: minmax(0, 1.35fr) minmax(0, 1fr); gap: 20px; padding: 16px 18px; }
   .workbench-column, .document, .form-field { display: flex; flex-direction: column; min-width: 0; gap: 10px; }
   .document { padding: 20px; min-height: 220px; }
@@ -88,6 +88,9 @@
   @media (prefers-reduced-motion: no-preference) {
     .content-skeleton { animation: skeleton-breathe 1.6s ease-in-out infinite; }
   }
-  @keyframes skeleton-breathe { 50% { opacity: 0.8; } }
+  @keyframes skeleton-breathe {
+    0%, 100% { opacity: 1; }
+    50% { opacity: 0.48; }
+  }
   @media (max-width: 980px) { .workbench-grid { grid-template-columns: 1fr; } }
 </style>

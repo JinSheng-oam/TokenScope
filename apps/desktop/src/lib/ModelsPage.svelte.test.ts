@@ -2,6 +2,7 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { fireEvent, render, waitFor, within } from '@testing-library/svelte';
 import { invoke } from '@tauri-apps/api/core';
+import { createModelActivityCache } from './modelActivityCache';
 import ModelsPage from './ModelsPage.svelte';
 import type { DashboardSnapshot, UsageBreakdown } from './types';
 
@@ -80,5 +81,77 @@ describe('model search and preferences', () => {
     const second = render(ModelsPage, { props });
     expect(second.getByRole('combobox', { name: '设置模型消耗总榜每页数量' }).textContent).toContain('15 条 / 页');
     expect((await second.findByRole('combobox', { name: '设置模型调用量每页数量' })).textContent).toContain('8 条 / 页');
+  });
+
+  it('reuses cached activity across remounts without reloading or flashing a skeleton', async () => {
+    vi.mocked(invoke).mockClear();
+    vi.mocked(invoke).mockResolvedValueOnce([
+      { tool_id: 'codex', model_id: 'cached-model', response_count: 12, time_scope: 'selected_range' },
+    ]);
+    const activityCache = createModelActivityCache({ persist: false });
+    const props = {
+      snapshot: { range_start_ms: null, range_end_ms: null, data_revision: 5 } as DashboardSnapshot,
+      deviceScope: 'local',
+      sortedModels: [],
+      topModelTotal: 0,
+      modelSortBy: 'tokens' as const,
+      activityCache,
+    };
+
+    const first = render(ModelsPage, { props });
+    await first.findByText('cached-model');
+    expect(vi.mocked(invoke)).toHaveBeenCalledTimes(1);
+    first.unmount();
+
+    const second = render(ModelsPage, { props });
+    expect(second.getByText('cached-model')).toBeTruthy();
+    expect(second.queryByRole('status', { name: '正在加载模型活动' })).toBeNull();
+    expect(vi.mocked(invoke)).toHaveBeenCalledTimes(1);
+  });
+
+  it('restores persisted activity immediately while verifying once per session', async () => {
+    vi.mocked(invoke).mockClear();
+    const writer = createModelActivityCache({ persist: true });
+    writer.set('null|null', 7, [
+      { tool_id: 'codex', model_id: 'persisted-model', response_count: 9, time_scope: 'selected_range' },
+    ]);
+
+    let resolveVerify!: (value: unknown) => void;
+    vi.mocked(invoke).mockReturnValueOnce(new Promise((done) => { resolveVerify = done; }));
+
+    const restoredCache = createModelActivityCache({ persist: true });
+    const view = render(ModelsPage, {
+      props: {
+        snapshot: { range_start_ms: null, range_end_ms: null, data_revision: 7 } as DashboardSnapshot,
+        deviceScope: 'local',
+        sortedModels: [],
+        topModelTotal: 0,
+        modelSortBy: 'tokens' as const,
+        activityCache: restoredCache,
+      },
+    });
+
+    expect(view.getByText('persisted-model')).toBeTruthy();
+    expect(view.queryByRole('status', { name: '正在加载模型活动' })).toBeNull();
+    expect(vi.mocked(invoke)).toHaveBeenCalledTimes(1);
+
+    resolveVerify([
+      { tool_id: 'codex', model_id: 'persisted-model', response_count: 10, time_scope: 'selected_range' },
+    ]);
+    await view.findByText('10');
+    view.unmount();
+
+    const remounted = render(ModelsPage, {
+      props: {
+        snapshot: { range_start_ms: null, range_end_ms: null, data_revision: 7 } as DashboardSnapshot,
+        deviceScope: 'local',
+        sortedModels: [],
+        topModelTotal: 0,
+        modelSortBy: 'tokens' as const,
+        activityCache: restoredCache,
+      },
+    });
+    expect(remounted.getByText('persisted-model')).toBeTruthy();
+    expect(vi.mocked(invoke)).toHaveBeenCalledTimes(1);
   });
 });

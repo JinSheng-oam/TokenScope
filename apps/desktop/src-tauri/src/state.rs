@@ -9,7 +9,7 @@ use std::{
     time::Instant,
 };
 use tokenscope_local_ipc::{DashboardResponse, SessionAnalysisResponse};
-use tokenscope_local_store::SessionFilterOptions;
+use tokenscope_local_store::{ModelActivityBreakdown, SessionFilterOptions};
 
 #[derive(Clone, Debug, Serialize)]
 #[serde(rename_all = "camelCase")]
@@ -53,6 +53,7 @@ pub(crate) struct DashboardWatch {
     pub(crate) cache: Mutex<HashMap<String, (DashboardResponse, Instant)>>,
     pub(crate) session_filter_options: Mutex<HashMap<String, SessionFilterOptions>>,
     pub(crate) session_pages: Mutex<HashMap<String, SessionAnalysisResponse>>,
+    pub(crate) model_activity: Mutex<HashMap<String, Vec<ModelActivityBreakdown>>>,
     pub(crate) refreshing: Mutex<HashSet<String>>,
     pub(crate) queries: Mutex<HashMap<String, DashboardQueryInFlight>>,
 }

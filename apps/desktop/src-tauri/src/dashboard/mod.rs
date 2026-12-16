@@ -3,6 +3,7 @@ mod watch;
 
 use crate::state::DashboardWatch;
 use query::{query_agent, query_agent_session_analysis, request_agent_session_delete};
+use std::sync::atomic::Ordering;
 use tauri::{AppHandle, Manager};
 use tokenscope_local_ipc::{DashboardResponse, SessionAnalysisResponse, SessionDeleteResponse};
 use tokenscope_local_store::{LocalStore, ModelActivityBreakdown};
@@ -18,9 +19,36 @@ pub(crate) async fn get_model_activity(
 ) -> Result<Vec<ModelActivityBreakdown>, String> {
     tauri::async_runtime::spawn_blocking(move || {
         let db = crate::paths::database_path(&app)?;
-        LocalStore::open_readonly(&db)
-            .and_then(|store| store.model_activity_breakdown(from_ms, to_ms))
-            .map_err(|error| format!("查询模型活动失败：{error}"))
+        let store =
+            LocalStore::open_readonly(&db).map_err(|error| format!("查询模型活动失败：{error}"))?;
+        let (revision, _) = store
+            .dashboard_revisions()
+            .map_err(|error| format!("查询模型活动失败：{error}"))?;
+        let watch = app.state::<DashboardWatch>();
+        watch.revision.store(revision, Ordering::Release);
+        let cache_key = format!(
+            "{revision}|{}|{}",
+            from_ms.map(|value| value.to_string()).unwrap_or_default(),
+            to_ms.map(|value| value.to_string()).unwrap_or_default()
+        );
+        if let Some(cached) = watch
+            .model_activity
+            .lock()
+            .ok()
+            .and_then(|cache| cache.get(&cache_key).cloned())
+        {
+            return Ok(cached);
+        }
+        let result = store
+            .model_activity_breakdown(from_ms, to_ms)
+            .map_err(|error| format!("查询模型活动失败：{error}"))?;
+        if let Ok(mut cache) = watch.model_activity.lock() {
+            if cache.len() >= 24 && !cache.contains_key(&cache_key) {
+                cache.clear();
+            }
+            cache.insert(cache_key, result.clone());
+        }
+        Ok(result)
     })
     .await
     .map_err(|error| format!("模型活动查询任务失败：{error}"))?
@@ -40,6 +68,9 @@ pub(crate) async fn delete_session(
             cache.clear();
         }
         if let Ok(mut cache) = app.state::<DashboardWatch>().session_pages.lock() {
+            cache.clear();
+        }
+        if let Ok(mut cache) = app.state::<DashboardWatch>().model_activity.lock() {
             cache.clear();
         }
         Ok(response)

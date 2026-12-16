@@ -1,6 +1,6 @@
 <script lang="ts">
   import OperationToast from './OperationToast.svelte';
-  import { onMount } from 'svelte';
+  import { onDestroy, onMount } from 'svelte';
   import { getVersion } from '@tauri-apps/api/app';
   import { Channel, invoke } from '@tauri-apps/api/core';
   import { icons } from './icons';
@@ -16,13 +16,106 @@
   let version = '';
   let confirming = false;
   let linkError = '';
+  type UpdateProxyMode = 'system' | 'custom' | 'direct';
+  type UpdateNetworkConfig = { mode: UpdateProxyMode; url: string };
+  let proxyMode: UpdateProxyMode = 'system';
+  let proxyUrl = '';
+  let proxyEdited = false;
+  let proxyBusy = false;
+  let proxyTesting = false;
+  let proxyNotice = '';
+  let proxyError = '';
+  let proxyNoticeTimer: number | undefined;
   $: downloading = $installation.progress?.phase === 'downloading' ? $installation.progress : undefined;
   $: percent = downloading?.total ? Math.min(100, Math.floor(downloading.received / downloading.total * 100)) : undefined;
   $: busy = $check.pending || Boolean($installation.progress) || confirming;
 
   onMount(() => {
-    if (runtimeAvailable) void getVersion().then((value) => (version = value)).catch(() => {});
+    if (!runtimeAvailable) return;
+    void getVersion().then((value) => (version = value)).catch(() => {});
+    void loadNetworkConfig();
   });
+
+  onDestroy(() => {
+    if (proxyNoticeTimer) window.clearTimeout(proxyNoticeTimer);
+  });
+
+  function normalizeNetworkConfig(value: unknown): UpdateNetworkConfig | null {
+    if (!value || typeof value !== 'object') return null;
+    const raw = value as Record<string, unknown>;
+    const mode = raw.mode === 'custom' || raw.mode === 'direct' || raw.mode === 'system' ? raw.mode : 'system';
+    return { mode, url: typeof raw.url === 'string' ? raw.url : '' };
+  }
+
+  function showProxyNotice(message: string) {
+    proxyError = '';
+    proxyNotice = message;
+    if (proxyNoticeTimer) window.clearTimeout(proxyNoticeTimer);
+    proxyNoticeTimer = window.setTimeout(() => {
+      proxyNotice = '';
+      proxyNoticeTimer = undefined;
+    }, 2400);
+  }
+
+  function currentNetworkConfig(): UpdateNetworkConfig {
+    return { mode: proxyMode, url: proxyMode === 'custom' ? proxyUrl.trim() : '' };
+  }
+
+  function selectProxyMode(mode: UpdateProxyMode) {
+    proxyEdited = true;
+    proxyMode = mode;
+    proxyError = '';
+    proxyNotice = '';
+  }
+
+  async function loadNetworkConfig() {
+    if (!runtimeAvailable) return;
+    try {
+      const config = normalizeNetworkConfig(await invoke('get_update_network_config'));
+      if (!config || proxyEdited) return;
+      proxyMode = config.mode;
+      proxyUrl = config.url;
+    } catch {
+      // Keep the safe default (follow system proxy).
+    }
+  }
+
+  async function saveNetworkConfig() {
+    if (!runtimeAvailable || proxyBusy) return;
+    proxyBusy = true;
+    proxyError = '';
+    proxyNotice = '';
+    try {
+      const saved = normalizeNetworkConfig(
+        await invoke('save_update_network_config', { config: currentNetworkConfig() }),
+      );
+      if (saved) {
+        proxyMode = saved.mode;
+        proxyUrl = saved.url;
+      }
+      proxyEdited = false;
+      showProxyNotice('更新网络设置已保存');
+    } catch (error) {
+      proxyError = error instanceof Error ? error.message : String(error);
+    } finally {
+      proxyBusy = false;
+    }
+  }
+
+  async function testNetworkConfig() {
+    if (!runtimeAvailable || proxyTesting || proxyBusy) return;
+    proxyTesting = true;
+    proxyError = '';
+    proxyNotice = '';
+    try {
+      await invoke('test_update_network_config', { config: currentNetworkConfig() });
+      showProxyNotice('GitHub 连接正常');
+    } catch (error) {
+      proxyError = error instanceof Error ? error.message : String(error);
+    } finally {
+      proxyTesting = false;
+    }
+  }
 
   async function checkUpdates() {
     if (!runtimeAvailable || busy) return;
@@ -96,6 +189,44 @@
       onclick={() => setAutoCheckProjectUpdates(!$autoCheckProjectUpdates)}>
       <span></span>
     </button>
+  </div>
+  <div class="update-network-row">
+    <div class="update-network-copy">
+      <span class="update-network-label">更新下载网络</span>
+      <p id="update-proxy-detail">检查更新和下载安装包时使用。默认跟随系统代理。</p>
+    </div>
+    <div class="update-network-controls">
+      <div class="proxy-mode-options" role="group" aria-label="更新下载代理模式">
+        <button type="button" class="proxy-mode-button" class:selected={proxyMode === 'system'}
+          aria-pressed={proxyMode === 'system'} disabled={!runtimeAvailable || proxyBusy}
+          onclick={() => selectProxyMode('system')}>跟随系统</button>
+        <button type="button" class="proxy-mode-button" class:selected={proxyMode === 'custom'}
+          aria-pressed={proxyMode === 'custom'} disabled={!runtimeAvailable || proxyBusy}
+          onclick={() => selectProxyMode('custom')}>自定义</button>
+        <button type="button" class="proxy-mode-button" class:selected={proxyMode === 'direct'}
+          aria-pressed={proxyMode === 'direct'} disabled={!runtimeAvailable || proxyBusy}
+          onclick={() => selectProxyMode('direct')}>直连</button>
+      </div>
+      {#if proxyMode === 'custom'}
+        <div class="proxy-url-field">
+          <label for="update-proxy-url">代理地址</label>
+          <input id="update-proxy-url" type="url" inputmode="url" autocomplete="off" spellcheck="false"
+            placeholder="http://127.0.0.1:7897" bind:value={proxyUrl} oninput={() => (proxyEdited = true)}
+            disabled={!runtimeAvailable || proxyBusy} aria-describedby="update-proxy-url-hint" />
+        </div>
+        <p id="update-proxy-url-hint" class="proxy-hint">支持 HTTP / HTTPS 代理，例如 http://127.0.0.1:7897。暂不支持带账号密码的代理地址。</p>
+      {/if}
+      <div class="proxy-action-row">
+        <button type="button" class="btn-secondary" disabled={!runtimeAvailable || proxyBusy || proxyTesting} onclick={saveNetworkConfig}>
+          {proxyBusy ? '保存中…' : '保存'}
+        </button>
+        <button type="button" class="btn-secondary" disabled={!runtimeAvailable || proxyBusy || proxyTesting} onclick={testNetworkConfig}>
+          {proxyTesting ? '测试中…' : '测试连接'}
+        </button>
+      </div>
+      {#if proxyError}<p class="proxy-feedback failed" role="alert">{proxyError}</p>{/if}
+      {#if proxyNotice}<p class="proxy-feedback" role="status">{proxyNotice}</p>{/if}
+    </div>
   </div>
   <div class="release-row">
     <div class="release-status">
@@ -185,6 +316,54 @@
   }
   .auto-check-row label { font-size: 0.8125rem; font-weight: 600; }
   .auto-check-row p { margin: 3px 0 0; font-size: 0.75rem; color: var(--text-muted); }
+  .update-network-row {
+    margin-top: 12px;
+    padding-top: 12px;
+    border-top: 1px solid var(--border-subtle);
+    display: flex;
+    flex-direction: column;
+    gap: 10px;
+  }
+  .update-network-label { font-size: 0.8125rem; font-weight: 600; color: var(--text-primary); }
+  .update-network-copy p { margin: 3px 0 0; font-size: 0.75rem; color: var(--text-muted); }
+  .update-network-controls { display: flex; flex-direction: column; gap: 8px; }
+  .proxy-mode-options { display: flex; flex-wrap: wrap; gap: 6px; }
+  .proxy-mode-button {
+    min-height: 30px;
+    padding: 0 10px;
+    border: 1px solid var(--border-subtle);
+    border-radius: var(--radius-sm);
+    background: var(--bg-secondary);
+    color: var(--text-secondary);
+    font-size: 0.75rem;
+    cursor: pointer;
+  }
+  .proxy-mode-button:hover:not(:disabled) { border-color: var(--border-strong); }
+  .proxy-mode-button.selected {
+    border-color: var(--brand-border);
+    background: var(--brand-subtle);
+    color: var(--brand-primary);
+    font-weight: 600;
+  }
+  .proxy-mode-button:disabled { opacity: 0.5; cursor: default; }
+  .proxy-url-field { display: grid; gap: 4px; }
+  .proxy-url-field label { font-size: 0.75rem; color: var(--text-secondary); }
+  .proxy-url-field input {
+    width: 100%;
+    min-height: 32px;
+    padding: 0 9px;
+    border: 1px solid var(--border-input);
+    border-radius: var(--radius-sm);
+    background: var(--bg-input);
+    color: var(--text-primary);
+    font-family: var(--font-mono);
+    font-size: 0.75rem;
+  }
+  .proxy-url-field input:focus { outline: none; border-color: var(--brand-primary); }
+  .proxy-hint { margin: 0; font-size: 0.6875rem; line-height: 1.45; color: var(--text-muted); }
+  .proxy-action-row { display: flex; flex-wrap: wrap; gap: 8px; }
+  .proxy-feedback { margin: 0; font-size: 0.75rem; color: var(--color-exact); }
+  .proxy-feedback.failed { color: var(--color-danger); }
   .auto-check-switch {
     flex: none;
     display: flex;

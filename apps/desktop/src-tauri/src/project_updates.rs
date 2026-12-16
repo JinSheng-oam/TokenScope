@@ -17,7 +17,7 @@ use tauri_plugin_updater::UpdaterExt;
 
 const REPOSITORY: &str = "https://github.com/JinSheng-oam/TokenScope";
 const RELEASES: &str = "https://github.com/JinSheng-oam/TokenScope/releases";
-const API_REPOSITORY: &str = "https://api.github.com/repos/JinSheng-oam/TokenScope";
+pub(crate) const API_REPOSITORY: &str = "https://api.github.com/repos/JinSheng-oam/TokenScope";
 const TIMEOUT: Duration = Duration::from_secs(8);
 const DOWNLOAD_TIMEOUT: Duration = Duration::from_secs(300);
 const UPDATE_MANIFEST: &str = "latest.json";
@@ -94,16 +94,8 @@ fn update_target(app: &AppHandle) -> Option<(String, &'static str)> {
 
 #[tauri::command]
 pub(crate) async fn check_project_update(app: AppHandle) -> Result<Option<ProjectUpdate>, String> {
-    let client = reqwest::Client::builder()
-        .user_agent("TokenScope")
-        .default_headers(reqwest::header::HeaderMap::from_iter([(
-            reqwest::header::ACCEPT,
-            reqwest::header::HeaderValue::from_static("application/vnd.github+json"),
-        )]))
-        .redirect(reqwest::redirect::Policy::none())
-        .timeout(TIMEOUT)
-        .build()
-        .map_err(|_| "无法初始化更新检查")?;
+    let network = crate::update_network::load_config(&app);
+    let client = crate::update_network::build_update_check_client(&network)?;
     let response = client
         .get(format!("{API_REPOSITORY}/releases/latest"))
         .send()
@@ -166,13 +158,17 @@ pub(crate) async fn install_project_update(
     let endpoint = format!("https://github.com{release_path}{UPDATE_MANIFEST}")
         .parse()
         .map_err(|_| "更新清单地址无效")?;
-    let updater = app
+    let network = crate::update_network::load_config(&app);
+    let builder = app
         .updater_builder()
         .target(target)
         .timeout(TIMEOUT)
         .configure_client(|client| client.https_only(true))
         .endpoints(vec![endpoint])
-        .and_then(|builder| builder.build())
+        .map_err(|error| format!("无法初始化应用更新：{error}"))?;
+    let builder = crate::update_network::apply_updater_proxy(builder, &network)?;
+    let updater = builder
+        .build()
         .map_err(|error| format!("无法初始化应用更新：{error}"))?;
     let mut update = updater
         .check()

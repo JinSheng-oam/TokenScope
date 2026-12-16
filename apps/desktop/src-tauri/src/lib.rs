@@ -22,6 +22,7 @@ mod skill_sources;
 mod state;
 mod subscriptions;
 mod tray;
+mod update_network;
 mod webdav;
 
 use agent::{start_agent_inner, stop_agent_inner};
@@ -149,6 +150,9 @@ pub fn run() {
             project_updates::check_project_update,
             project_updates::install_project_update,
             project_updates::open_project_page,
+            update_network::get_update_network_config,
+            update_network::save_update_network_config,
+            update_network::test_update_network_config,
             settings::get_autostart_enabled,
             settings::set_autostart_enabled,
             settings::set_theme_preference,

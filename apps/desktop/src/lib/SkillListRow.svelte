@@ -300,8 +300,8 @@
     overflow: hidden;
     text-overflow: ellipsis;
     white-space: nowrap;
-    line-height: 1.48;
-    padding-block: 1px;
+    padding-block: 2px;
+    margin-block: -2px;
   }
 
   .update-badge-btn {
@@ -371,8 +371,8 @@
     overflow: hidden;
     text-overflow: ellipsis;
     white-space: nowrap;
-    line-height: 1.48;
-    padding-block: 1px;
+    padding-block: 2px;
+    margin-block: -2px;
   }
 
   .row-brief-text.is-ai {
@@ -448,8 +448,8 @@
     overflow: hidden;
     text-overflow: ellipsis;
     white-space: nowrap;
-    line-height: 1.45;
-    padding-bottom: 1px;
+    padding-block: 2px;
+    margin-block: -2px;
   }
 
   .row-ai-btn {

@@ -113,8 +113,8 @@
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
-  line-height: 1.48;
-  padding-block: 1px;
+  padding-block: 2px;
+  margin-block: -2px;
 }
 
 .device-rename-btn {
@@ -203,8 +203,8 @@
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
-  line-height: 1.45;
-  padding-bottom: 1px;
+  padding-block: 2px;
+  margin-block: -2px;
 }
 
 .device-drilldown {
@@ -271,8 +271,8 @@
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
-  line-height: 1.48;
-  padding-block: 1px;
+  padding-block: 2px;
+  margin-block: -2px;
 }
 
 .device-rank-col .rank-meta {

@@ -74,8 +74,8 @@
   display: flex;
   align-items: center;
   gap: 6px;
-  min-height: 30px;
-  padding: 2px 10px;
+  height: 30px;
+  padding: 0 10px;
   border-radius: var(--radius-pill);
   font-size: 0.71875rem;
   font-weight: 500;
@@ -90,8 +90,8 @@
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
-  line-height: 1.48;
-  padding-block: 1px;
+  padding-block: 2px;
+  margin-block: -2px;
 }
 
 .machine-capsule svg {

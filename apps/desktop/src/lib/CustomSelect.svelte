@@ -289,8 +289,8 @@
 
   .select-trigger {
     width: 100%;
-    min-height: 34px;
-    padding: 4px 10px;
+    height: 34px;
+    padding: 0 10px;
     display: flex;
     align-items: center;
     justify-content: space-between;
@@ -327,7 +327,8 @@
     overflow: hidden;
     text-overflow: ellipsis;
     white-space: nowrap;
-    line-height: 1.45;
+    padding-block: 2px;
+    margin-block: -2px;
     text-align: left;
     flex: 1;
     min-width: 0;

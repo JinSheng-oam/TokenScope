@@ -137,12 +137,12 @@
 .session-entry:is(:hover, .chosen) { background: var(--brand-subtle); }
 .session-entry-main, .session-entry-metric { display: grid; gap: 2px; min-width: 0; }
 .session-entry-title, .session-entry-meta, .session-entry-usage { display: flex; align-items: center; gap: 9px; min-width: 0; }
-.session-entry-title strong { font-size: 0.84375rem; line-height: 1.48; padding-block: 1px; font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.session-entry-meta { color: var(--text-secondary); font-size: 0.75rem; line-height: 1.48; white-space: nowrap; }
-.session-entry-meta > span { overflow: hidden; text-overflow: ellipsis; padding-bottom: 1px; }
+.session-entry-title strong { font-size: 0.84375rem; line-height: 1.35; padding-block: 2px; margin-block: -2px; font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.session-entry-meta { color: var(--text-secondary); font-size: 0.75rem; line-height: 1.35; white-space: nowrap; }
+.session-entry-meta > span { overflow: hidden; text-overflow: ellipsis; padding-block: 2px; margin-block: -2px; }
 .session-entry-meta > span + span { padding-inline-start: 9px; border-inline-start: 1px solid var(--border-subtle); }
 .session-entry-meta svg { vertical-align: -2px; margin-inline-end: 4px; width: 13px; height: 13px; }
-.session-entry-usage { margin-top: 1px; font-size: 0.6875rem; line-height: 1.42; color: var(--text-secondary); white-space: nowrap; }
+.session-entry-usage { margin-top: 1px; font-size: 0.6875rem; line-height: 1.3; color: var(--text-secondary); white-space: nowrap; }
 .session-entry-usage .session-usage-track { flex: 1; max-width: 440px; }
 .session-usage-track { display: block; height: 5px; background: var(--bg-secondary); border-radius: 99px; overflow: hidden; }
 .session-usage-track > span { display: block; height: 100%; border-radius: inherit; background: var(--brand-strong); }

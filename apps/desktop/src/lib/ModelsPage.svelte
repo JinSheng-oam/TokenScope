@@ -177,7 +177,7 @@
             <div class="rank-row">
               <span class="rank-title" style="min-width: 0;">
                 <span class="rank-num tabular">{String(modelRanks.get(item.key) ?? rankOffset + index + 1).padStart(2, '0')}</span>
-                <strong style="overflow: hidden; text-overflow: ellipsis; white-space: nowrap; line-height: 1.48; padding-block: 1px;" title={modelLabelTitle(item.label)} aria-label={info.provider ? `${info.name}，供应商：${info.provider}` : info.name}>
+                <strong style="overflow: hidden; text-overflow: ellipsis; white-space: nowrap; padding-block: 2px; margin-block: -2px;" title={modelLabelTitle(item.label)} aria-label={info.provider ? `${info.name}，供应商：${info.provider}` : info.name}>
                   {info.name}
                 </strong>
               </span>

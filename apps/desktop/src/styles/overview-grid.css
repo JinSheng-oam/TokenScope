@@ -171,7 +171,7 @@
 }
 
 .page-content.overview-page .overview-grid:not(.is-editing) .metric-val {
-  margin: 2px 0 3px;
+  margin: 0 0 1px;
   font-size: clamp(1.1875rem, 1.8vw, 1.375rem);
 }
 
@@ -315,8 +315,8 @@
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
-  line-height: 1.48;
-  padding-block: 1px;
+  padding-block: 2px;
+  margin-block: -2px;
 }
 
 .overview-card-wrapper.has-row-setting:not([data-card-id='quotas']) > .panel-card > .empty-box {
@@ -441,8 +441,8 @@
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
-  line-height: 1.45;
-  padding-block: 1px;
+  padding-block: 2px;
+  margin-block: -2px;
 }
 
 .card-size-group {
@@ -536,8 +536,8 @@
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
-  line-height: 1.48;
-  padding-block: 1px;
+  padding-block: 2px;
+  margin-block: -2px;
 }
 
 .model-usage-card .rank-value {
@@ -644,8 +644,8 @@
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
-  line-height: 1.45;
-  padding-bottom: 1px;
+  padding-block: 2px;
+  margin-block: -2px;
 }
 
 .mini-kpi-val {
@@ -655,8 +655,8 @@
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
-  line-height: 1.4;
-  padding-block: 1px;
+  padding-block: 2px;
+  margin-block: -2px;
 }
 
 /* Add Card Modal Dialog */

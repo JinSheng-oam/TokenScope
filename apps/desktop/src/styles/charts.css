@@ -145,6 +145,6 @@ button.panel-tag:hover {
 }
 
 .rank-title :is(strong, .rank-label) {
-  line-height: 1.48;
-  padding-block: 1px;
+  padding-block: 2px;
+  margin-block: -2px;
 }

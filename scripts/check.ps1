@@ -63,7 +63,7 @@ function Invoke-DesktopChecks {
         }
     }
 
-    $desktopTarget = Join-Path ([System.IO.Path]::GetTempPath()) 'tokenscope-desktop-check'
+    $desktopTarget = Join-Path $RepoRoot 'apps/desktop/src-tauri/target/check'
     Invoke-Step 'Tauri shell fmt check' {
         cargo fmt --manifest-path apps/desktop/src-tauri/Cargo.toml -- --check
     }

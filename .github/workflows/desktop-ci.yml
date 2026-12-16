@@ -42,7 +42,7 @@ jobs:
           - os: windows-2022
             bundles: msi,nsis
           - os: macos-15
-            bundles: dmg
+            bundles: app,dmg
     runs-on: ${{ matrix.os }}
     defaults:
       run:

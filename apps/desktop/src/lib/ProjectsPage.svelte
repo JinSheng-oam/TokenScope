@@ -3,6 +3,7 @@
   import CustomSelect from './CustomSelect.svelte';
   import ExportMenu from './ExportMenu.svelte';
   import { displayCurrency } from './displayCurrency';
+  import { icons } from './icons';
   import { formatCompactTokens, type DeviceScope } from '../lib/dashboardView';
   import { formatNumber, formatToolLabel, percentOf } from '../lib/format';
   import { maskDeviceName, maskProjectName, privacyMode } from '../lib/privacyMode';
@@ -233,7 +234,7 @@
 
 <div class="page-header">
   <h1>项目分析</h1>
-  <div style="display: flex; align-items: center; gap: 8px; flex-wrap: wrap;">
+  <div class="project-header-actions">
     {#if workspaceProjects.length > 0}
       <div class="range-capsule" role="group" aria-label="项目展示聚合方式">
         <button
@@ -306,9 +307,10 @@
   <div class="panel-head">
     <div>
       <h2>项目用量矩阵</h2>
+      <p>按名称归并同名工作区；点击工作区数量可展开来源设备与工具明细。</p>
     </div>
     <div class="panel-head-actions">
-      <span class="panel-tag">{displayProjects.length} 个项目条目</span>
+      <span class="panel-tag">共 {displayProjects.length} 个{groupMode === 'raw' ? '工作区' : '项目'}</span>
     </div>
   </div>
 
@@ -332,7 +334,7 @@
             {@const visibleProjectLabel = $privacyMode ? maskProjectName(prj.label, prj.key) : prj.label}
             {@const primaryDevice = prj.devices[0]}
             {@const visibleTools = prj.toolIds.slice(0, 2)}
-            <tr class:project-row-anon={prj.isAnonymous}>
+            <tr class:project-row-anon={prj.isAnonymous} class:project-row-expanded={expandedKey === prj.key && prj.workspaces.length > 1}>
               <td><span class="rank-num tabular">{String(offset + idx + 1).padStart(2, '0')}</span></td>
               <td>
                 <div class="project-identity-cell">
@@ -356,11 +358,13 @@
                     <button
                       type="button"
                       class="project-workspace-badge"
+                      class:expanded={expandedKey === prj.key}
                       aria-expanded={expandedKey === prj.key}
                       aria-label={`${expandedKey === prj.key ? '收起' : '展开'} ${visibleProjectLabel} 的 ${prj.workspaceKeys.length} 个工作区`}
                       onclick={() => (expandedKey = expandedKey === prj.key ? '' : prj.key)}
                     >
-                      {prj.workspaceKeys.length} 个工作区 {expandedKey === prj.key ? '−' : '+'}
+                      <span>{prj.workspaceKeys.length} 个工作区</span>
+                      <span class="badge-chevron" aria-hidden="true">{@html icons.chevronRight}</span>
                     </button>
                   {/if}
                 </div>
@@ -414,39 +418,48 @@
               {@const visibleGroupLabel = $privacyMode ? maskProjectName(prj.label, prj.key) : prj.label}
               <tr class="workspace-detail-row">
                 <td colspan="7">
-                  <ul class="workspace-detail-list" aria-label={`${visibleGroupLabel} 的工作区明细`}>
-                    {#each prj.workspaces as workspace (workspace.key)}
-                      {@const wsLabel = $privacyMode ? maskProjectName(workspace.label, workspace.key) : (isUnnamedLabel(workspace.label, workspace.key) ? '未命名工作区' : workspace.label)}
-                      {@const wsDevices = resolveWorkspaceDevices(workspace.key, $privacyMode)}
-                      {@const wsTools = workspace.tool_ids ?? []}
-                      <li>
-                        <span class="workspace-detail-name">{wsLabel}</span>
-                        {#if !$privacyMode}
-                          <button type="button" class="project-hash-pill" title={`点击复制完整标识：${workspace.key}`} onclick={() => copyProjectKey(workspace.key)}>{copiedKey === workspace.key ? '已复制' : shortHash(workspace.key)}</button>
-                        {/if}
-                        <span class="workspace-detail-meta">
-                          {#if wsDevices.length > 0}
-                            {#each wsDevices as device (`${device.kind}:${device.id}`)}
-                              <span
-                                class="precision-chip"
-                                class:exact={device.kind === 'local'}
-                                class:muted={device.kind === 'remote'}
-                                title={device.title}
-                              >
-                                {device.label}
-                              </span>
+                  <div class="workspace-detail-shell">
+                    <div class="workspace-detail-columns" aria-hidden="true">
+                      <span>工作区</span>
+                      <span>设备与工具</span>
+                      <span class="detail-col-tokens">Token 消耗量</span>
+                    </div>
+                    <ul class="workspace-detail-list" aria-label={`${visibleGroupLabel} 的工作区明细`}>
+                      {#each prj.workspaces as workspace (workspace.key)}
+                        {@const wsLabel = $privacyMode ? maskProjectName(workspace.label, workspace.key) : (isUnnamedLabel(workspace.label, workspace.key) ? '未命名工作区' : workspace.label)}
+                        {@const wsDevices = resolveWorkspaceDevices(workspace.key, $privacyMode)}
+                        {@const wsTools = workspace.tool_ids ?? []}
+                        <li>
+                          <span class="workspace-detail-ident">
+                            <span class="workspace-detail-name" title={wsLabel}>{wsLabel}</span>
+                            {#if !$privacyMode}
+                              <button type="button" class="project-hash-pill" title={`点击复制完整标识：${workspace.key}`} onclick={() => copyProjectKey(workspace.key)}>{copiedKey === workspace.key ? '已复制' : shortHash(workspace.key)}</button>
+                            {/if}
+                          </span>
+                          <span class="workspace-detail-meta">
+                            {#if wsDevices.length > 0}
+                              {#each wsDevices as device (`${device.kind}:${device.id}`)}
+                                <span
+                                  class="precision-chip"
+                                  class:exact={device.kind === 'local'}
+                                  class:muted={device.kind === 'remote'}
+                                  title={device.title}
+                                >
+                                  {device.label}
+                                </span>
+                              {/each}
+                            {:else}
+                              <span class="precision-chip muted">{localProjectKeys.has(workspace.key) && remoteProjectKeys.has(workspace.key) ? '本机 + 远端' : remoteProjectKeys.has(workspace.key) ? '远端设备' : '本机'}</span>
+                            {/if}
+                            {#each wsTools as toolId (toolId)}
+                              <span class="session-facet-chip" title={`使用工具：${formatToolLabel(toolId)}`}>{formatToolLabel(toolId)}</span>
                             {/each}
-                          {:else}
-                            <span class="precision-chip muted">{localProjectKeys.has(workspace.key) && remoteProjectKeys.has(workspace.key) ? '本机 + 远端' : remoteProjectKeys.has(workspace.key) ? '远端设备' : '本机'}</span>
-                          {/if}
-                          {#each wsTools as toolId (toolId)}
-                            <span class="session-facet-chip" title={`使用工具：${formatToolLabel(toolId)}`}>{formatToolLabel(toolId)}</span>
-                          {/each}
-                        </span>
-                        <strong class="tabular">{formatNumber(workspace.total_tokens)} Token</strong>
-                      </li>
-                    {/each}
-                  </ul>
+                          </span>
+                          <strong class="workspace-detail-tokens">{formatNumber(workspace.total_tokens)} Token</strong>
+                        </li>
+                      {/each}
+                    </ul>
+                  </div>
                 </td>
               </tr>
             {/if}
@@ -480,20 +493,34 @@
       </div>
     </div>
   {:else}
-    <div class="session-empty-state" style="min-height: 160px; padding: 32px 20px;">
+    <div class="project-empty-state">
+      <span class="project-empty-icon" aria-hidden="true">{@html icons.projects}</span>
       <strong>当前范围尚未解析出项目标识</strong>
+      <p>采集到带有工作区路径的用量后，会自动汇总在这里。</p>
     </div>
   {/if}
 </section>
 
 <style>
+  .project-header-actions {
+    display: flex;
+    align-items: center;
+    flex-wrap: wrap;
+    gap: 8px;
+  }
+
   .project-summary-strip {
     flex-shrink: 0;
-    margin-bottom: 10px;
+    margin-bottom: 12px;
   }
 
   .project-summary-strip :global(.summary-pill-card) {
-    padding: 10px 14px;
+    padding: 12px 15px;
+  }
+
+  .project-summary-strip :global(.summary-head-row) {
+    align-items: flex-start;
+    gap: 10px;
   }
 
   .project-matrix-panel {
@@ -505,6 +532,7 @@
 
   .project-matrix-panel .panel-head {
     flex-shrink: 0;
+    align-items: flex-start;
     margin-bottom: 10px;
   }
 
@@ -517,7 +545,7 @@
   .project-matrix-panel :global(.project-table thead th) {
     position: sticky;
     top: 0;
-    z-index: 1;
+    z-index: 2;
     background: var(--bg-card);
   }
 
@@ -531,28 +559,179 @@
     padding-bottom: 6px;
   }
 
-  .project-workspace-badge { cursor: pointer; }
+  .project-workspace-badge {
+    display: inline-flex;
+    align-items: center;
+    gap: 3px;
+    cursor: pointer;
+    transition: color var(--transition-fast), background-color var(--transition-fast), border-color var(--transition-fast);
+  }
+  .project-workspace-badge:hover {
+    color: var(--text-primary);
+    background: var(--bg-card-hover);
+    border-color: var(--border-default);
+  }
+  .project-workspace-badge.expanded {
+    color: var(--brand-primary);
+    background: var(--brand-subtle);
+    border-color: var(--brand-border);
+  }
+  .badge-chevron {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    line-height: 0;
+    transition: transform var(--transition-fast);
+  }
+  .badge-chevron :global(svg) {
+    display: block;
+    width: 11px;
+    height: 11px;
+  }
+  .project-workspace-badge.expanded .badge-chevron {
+    transform: rotate(90deg);
+  }
+
+  .project-row-expanded > td {
+    background: var(--bg-card-hover);
+  }
+
+  .project-table .workspace-detail-row > td {
+    padding: 0;
+    background: color-mix(in srgb, var(--bg-secondary) 55%, transparent);
+    white-space: normal;
+    overflow: visible;
+    text-overflow: clip;
+  }
+  .workspace-detail-shell {
+    --detail-cols: minmax(0, 0.9fr) minmax(0, 1.7fr) auto;
+    padding: 5px 0 6px;
+  }
+  .workspace-detail-columns,
+  .workspace-detail-list li {
+    display: grid;
+    grid-template-columns: var(--detail-cols);
+    align-items: center;
+    gap: 4px 14px;
+    padding: 4px 12px 4px 36px;
+  }
+  .workspace-detail-columns {
+    color: var(--text-muted);
+    font-size: 0.625rem;
+    font-weight: 600;
+    letter-spacing: 0.02em;
+  }
+  .workspace-detail-columns .detail-col-tokens {
+    text-align: right;
+  }
   .workspace-detail-list {
     list-style: none;
-    display: grid;
-    gap: 6px;
+    display: flex;
+    flex-direction: column;
     margin: 0;
-    padding: 5px 8px;
+    padding: 0;
   }
   .workspace-detail-list li {
-    display: flex;
-    align-items: center;
-    flex-wrap: wrap;
-    gap: 6px 10px;
+    padding-top: 5px;
+    padding-bottom: 5px;
     color: var(--text-secondary);
     font-size: 0.75rem;
+    line-height: 1.4;
   }
-  .workspace-detail-name { color: var(--text-primary); min-width: 8rem; }
+  .workspace-detail-list li:hover {
+    background: color-mix(in srgb, var(--bg-card-hover) 55%, transparent);
+  }
+  .workspace-detail-ident {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    min-width: 0;
+  }
+  .workspace-detail-name {
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+    color: var(--text-primary);
+    font-weight: 500;
+  }
+  .workspace-detail-row .project-hash-pill {
+    min-height: 18px;
+    padding: 0 6px;
+    font-size: 0.625rem;
+  }
   .workspace-detail-meta {
     display: inline-flex;
     align-items: center;
     flex-wrap: wrap;
-    gap: 5px;
-    margin-inline-end: auto;
+    gap: 4px;
+    min-width: 0;
+  }
+  .workspace-detail-tokens {
+    justify-self: end;
+    white-space: nowrap;
+    color: var(--text-primary);
+    font-family: var(--font-ui);
+    font-size: 0.75rem;
+    font-weight: 600;
+    font-variant-numeric: tabular-nums;
+    letter-spacing: -0.01em;
+  }
+
+  .project-empty-state {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    gap: 6px;
+    min-height: 160px;
+    padding: 32px 20px;
+    color: var(--text-muted);
+    text-align: center;
+  }
+  .project-empty-icon {
+    display: grid;
+    place-items: center;
+    width: 36px;
+    height: 36px;
+    margin-bottom: 4px;
+    border: 1px solid var(--border-subtle);
+    border-radius: var(--radius-md);
+    background: var(--bg-secondary);
+    color: var(--text-muted);
+  }
+  .project-empty-icon :global(svg) {
+    width: 18px;
+    height: 18px;
+  }
+  .project-empty-state strong {
+    color: var(--text-primary);
+    font-size: 0.8125rem;
+    font-weight: 600;
+  }
+  .project-empty-state p {
+    margin: 0;
+    font-size: 0.75rem;
+    line-height: 1.5;
+  }
+
+  @media (max-width: 760px) {
+    .workspace-detail-columns {
+      display: none;
+    }
+    .workspace-detail-list li {
+      grid-template-columns: minmax(0, 1fr) auto;
+      gap: 4px 10px;
+    }
+    .workspace-detail-meta {
+      grid-column: 1 / -1;
+      grid-row: 2;
+    }
+  }
+
+  @media (prefers-reduced-motion: reduce) {
+    .badge-chevron,
+    .project-workspace-badge {
+      transition: none;
+    }
   }
 </style>

@@ -143,3 +143,8 @@ button.panel-tag:hover {
   background-color: var(--brand-primary);
   transition: width var(--transition-base);
 }
+
+.rank-title :is(strong, .rank-label) {
+  line-height: 1.48;
+  padding-block: 1px;
+}

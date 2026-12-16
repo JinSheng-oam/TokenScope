@@ -974,7 +974,7 @@
     display: grid;
     gap: 1px;
     min-inline-size: max-content;
-    line-height: 1;
+    line-height: 1.35;
     white-space: nowrap;
   }
 
@@ -982,6 +982,8 @@
     contain: inline-size;
     overflow: hidden;
     text-overflow: ellipsis;
+    line-height: 1.4;
+    padding-bottom: 1px;
     color: var(--text-secondary);
     font-size: 0.625rem;
     font-variant-numeric: tabular-nums;
@@ -1254,6 +1256,8 @@
     overflow: hidden;
     text-overflow: ellipsis;
     white-space: nowrap;
+    line-height: 1.48;
+    padding-block: 1px;
     max-width: 100%;
   }
 
@@ -1302,8 +1306,8 @@
     display: inline-flex;
     align-items: center;
     max-width: 100%;
-    height: 22px;
-    padding: 0 8px;
+    min-height: 22px;
+    padding: 2px 8px;
     border: 1px solid var(--border-subtle);
     border-radius: 6px;
     background: var(--bg-secondary);
@@ -1333,6 +1337,7 @@
     overflow: hidden;
     text-overflow: ellipsis;
     white-space: nowrap;
+    line-height: 1.45;
     min-width: 0;
   }
 

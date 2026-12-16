@@ -121,6 +121,7 @@ tbody tr:hover {
 .project-table th,
 .project-table td {
   padding: 9px 8px;
+  line-height: 1.45;
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
@@ -176,6 +177,8 @@ tbody tr:hover {
   color: var(--text-primary);
   font-weight: 600;
   font-size: 0.8125rem;
+  line-height: 1.48;
+  padding-block: 1px;
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
@@ -191,10 +194,11 @@ tbody tr:hover {
   flex-shrink: 0;
   display: inline-flex;
   align-items: center;
-  height: 20px;
-  padding: 0 7px;
+  min-height: 20px;
+  padding: 1px 7px;
   font-family: var(--font-mono);
   font-size: 0.65625rem;
+  line-height: 1.35;
   color: var(--text-muted);
   background: var(--bg-secondary);
   border: 1px solid var(--border-subtle);
@@ -213,10 +217,11 @@ tbody tr:hover {
   flex-shrink: 0;
   display: inline-flex;
   align-items: center;
-  height: 20px;
-  padding: 0 7px;
+  min-height: 20px;
+  padding: 1px 7px;
   font-size: 0.65625rem;
   font-weight: 500;
+  line-height: 1.35;
   color: var(--text-secondary);
   background: var(--bg-secondary);
   border: 1px solid var(--border-subtle);

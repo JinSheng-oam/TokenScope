@@ -369,7 +369,8 @@
     overflow: hidden;
     text-overflow: ellipsis;
     white-space: nowrap;
-    line-height: 1.3;
+    line-height: 1.48;
+    padding-block: 1px;
   }
 
   .update-badge-btn {

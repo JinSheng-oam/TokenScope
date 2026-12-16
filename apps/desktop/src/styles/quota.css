@@ -101,6 +101,8 @@
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
+  line-height: 1.48;
+  padding-block: 1px;
   min-width: 0;
 }
 
@@ -117,6 +119,8 @@
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
+  line-height: 1.48;
+  padding-block: 1px;
   min-width: 0;
 }
 
@@ -151,7 +155,7 @@
 .quota-row-status {
   font-size: 0.65625rem;
   color: var(--color-estimated);
-  line-height: 1.25;
+  line-height: 1.4;
 }
 
 .quota-row-gauge {

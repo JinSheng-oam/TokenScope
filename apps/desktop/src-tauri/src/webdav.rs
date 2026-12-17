@@ -55,8 +55,8 @@ fn read_saved_config_optional(app: &AppHandle) -> Result<Option<WebDavConfigFile
 }
 
 fn require_saved_client(app: &AppHandle) -> Result<(WebDavConfigFile, WebDavClient), String> {
-    let config = read_saved_config_optional(app)?
-        .ok_or_else(|| "尚未配置 WebDAV 同步".to_string())?;
+    let config =
+        read_saved_config_optional(app)?.ok_or_else(|| "尚未配置 WebDAV 同步".to_string())?;
     let parsed_url = WebDavUrl::parse(&config.url).map_err(|e| e.to_string())?;
     let key = WebDavCredentialKey::for_endpoint(&config.url, &config.username);
     let password = KeyringWebDavStore

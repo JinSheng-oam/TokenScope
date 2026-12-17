@@ -12,8 +12,8 @@ use std::{
 use tokenscope_core_domain::RevisionedRecord;
 use tokenscope_local_store::LocalStore;
 use tokenscope_sync_client::webdav::{
-    migrate_webdav_server_data, sync_webdav_cycle, sync_webdav_pull, WebDavBatchFile,
-    WebDavClient, WebDavCredentials, WebDavDeviceInfo, WebDavUrl,
+    migrate_webdav_server_data, sync_webdav_cycle, sync_webdav_pull, WebDavBatchFile, WebDavClient,
+    WebDavCredentials, WebDavDeviceInfo, WebDavUrl,
 };
 use zeroize::Zeroizing;
 
@@ -613,7 +613,8 @@ fn migrate_webdav_server_data_copies_devices_batches_and_instructions() {
             time_zone: "UTC".into(),
         })
         .unwrap();
-    let (pulled, batches, devices) = sync_webdav_pull(&new_client, &mut store, "dev-local").unwrap();
+    let (pulled, batches, devices) =
+        sync_webdav_pull(&new_client, &mut store, "dev-local").unwrap();
     assert_eq!((pulled, batches, devices.len()), (1, 1, 1));
     assert_eq!(store.webdav_cursor("dev-remote").unwrap(), 1);
 

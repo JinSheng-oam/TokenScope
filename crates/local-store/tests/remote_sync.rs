@@ -543,13 +543,27 @@ fn prepare_webdav_resync_requeues_local_records_and_resets_cursors_preserving_ca
     );
 
     let before = db.webdav_local_sync_stats().unwrap();
-    assert_eq!((before.local_records, before.outbox_pending, before.remote_cursors), (1, 0, 1));
+    assert_eq!(
+        (
+            before.local_records,
+            before.outbox_pending,
+            before.remote_cursors
+        ),
+        (1, 0, 1)
+    );
 
     let (requeued, reset_cursors) = db.prepare_webdav_resync(true, true, 300).unwrap();
     assert_eq!((requeued, reset_cursors), (1, 1));
 
     let after = db.webdav_local_sync_stats().unwrap();
-    assert_eq!((after.local_records, after.outbox_pending, after.remote_cursors), (1, 1, 0));
+    assert_eq!(
+        (
+            after.local_records,
+            after.outbox_pending,
+            after.remote_cursors
+        ),
+        (1, 1, 0)
+    );
     assert_eq!(db.webdav_cursor("remote-mac").unwrap(), 0);
     // Remote cache remains preserved locally.
     assert_eq!(

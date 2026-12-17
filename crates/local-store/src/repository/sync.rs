@@ -756,12 +756,12 @@ impl LocalStore {
             )?,
             None => 0,
         };
-        let outbox_pending: i64 = self
-            .conn
-            .query_row("SELECT COUNT(*) FROM sync_outbox", [], |r| r.get(0))?;
-        let remote_cursors: i64 = self
-            .conn
-            .query_row("SELECT COUNT(*) FROM webdav_sync_cursors", [], |r| r.get(0))?;
+        let outbox_pending: i64 =
+            self.conn
+                .query_row("SELECT COUNT(*) FROM sync_outbox", [], |r| r.get(0))?;
+        let remote_cursors: i64 =
+            self.conn
+                .query_row("SELECT COUNT(*) FROM webdav_sync_cursors", [], |r| r.get(0))?;
         Ok(WebDavLocalSyncStats {
             local_records: pos_u64(local_records)?,
             outbox_pending: pos_u64(outbox_pending)?,

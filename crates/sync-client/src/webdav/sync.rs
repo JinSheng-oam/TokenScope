@@ -343,7 +343,8 @@ pub fn migrate_webdav_server_data(
         }
 
         let project_names_path = format!("{dev_data_dir}/project_names.json");
-        if let Some(old_names) = old_client.get_json::<WebDavProjectNamesFile>(&project_names_path)?
+        if let Some(old_names) =
+            old_client.get_json::<WebDavProjectNamesFile>(&project_names_path)?
         {
             if old_names.protocol_version != 1
                 || old_names.device_id != dev_id
@@ -371,8 +372,7 @@ pub fn migrate_webdav_server_data(
                 )));
             }
 
-            let new_manifest: Option<WebDavDeviceManifest> =
-                new_client.get_json(&manifest_path)?;
+            let new_manifest: Option<WebDavDeviceManifest> = new_client.get_json(&manifest_path)?;
             let existing_seq = if let Some(nm) = &new_manifest {
                 if nm.protocol_version != 1 || nm.device_id != dev_id {
                     return Err(WebDavClientError::Serialization(format!(
@@ -413,9 +413,8 @@ pub fn migrate_webdav_server_data(
 
             for entry in missing_batches {
                 let batch_path = format!("{dev_data_dir}/{}", entry.file_name);
-                let batch: WebDavBatchFile = old_client
-                    .get_json(&batch_path)?
-                    .ok_or_else(|| {
+                let batch: WebDavBatchFile =
+                    old_client.get_json(&batch_path)?.ok_or_else(|| {
                         WebDavClientError::Serialization(format!(
                             "原 WebDAV 缺少数据批次 {batch_path}，无法完整迁移"
                         ))
@@ -441,8 +440,8 @@ pub fn migrate_webdav_server_data(
         report.copied_devices += 1;
     }
 
-    if let Some((body, _)) =
-        old_client.read_versioned_document(SHARED_INSTRUCTIONS_FILE, SHARED_INSTRUCTIONS_BYTE_LIMIT)?
+    if let Some((body, _)) = old_client
+        .read_versioned_document(SHARED_INSTRUCTIONS_FILE, SHARED_INSTRUCTIONS_BYTE_LIMIT)?
     {
         if new_client
             .read_versioned_document(SHARED_INSTRUCTIONS_FILE, SHARED_INSTRUCTIONS_BYTE_LIMIT)?

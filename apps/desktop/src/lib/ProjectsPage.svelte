@@ -24,6 +24,7 @@
 
   let groupMode: 'merged' | 'raw' = 'merged';
   let expandedKey = '';
+  let expandedMetaKey = '';
   let copiedKey = '';
   let copyTimer: ReturnType<typeof setTimeout> | undefined;
 
@@ -243,7 +244,7 @@
           class:selected={groupMode === 'merged'}
           aria-pressed={groupMode === 'merged'}
           title="将名称相同的工作区合并统计"
-          onclick={() => { groupMode = 'merged'; expandedKey = ''; page = 1; }}
+          onclick={() => { groupMode = 'merged'; expandedKey = ''; expandedMetaKey = ''; page = 1; }}
         >
           按名称归并
         </button>
@@ -252,7 +253,7 @@
           class="range-btn"
           class:selected={groupMode === 'raw'}
           aria-pressed={groupMode === 'raw'}
-          onclick={() => { groupMode = 'raw'; expandedKey = ''; page = 1; }}
+          onclick={() => { groupMode = 'raw'; expandedKey = ''; expandedMetaKey = ''; page = 1; }}
         >
           按工作区展开 ({workspaceProjects.length})
         </button>
@@ -333,7 +334,13 @@
             {@const avgTokens = prj.record_count > 0 ? Math.round(prj.total_tokens / prj.record_count) : 0}
             {@const visibleProjectLabel = $privacyMode ? maskProjectName(prj.label, prj.key) : prj.label}
             {@const primaryDevice = prj.devices[0]}
-            {@const visibleTools = prj.toolIds.slice(0, 2)}
+            {@const isMetaExpanded = expandedMetaKey === prj.key}
+            {@const collapsedToolLimit = prj.devices.length > 1 || prj.toolIds.length > 2 ? 1 : 2}
+            {@const visibleDevices = isMetaExpanded ? prj.devices : (primaryDevice ? [primaryDevice] : [])}
+            {@const visibleTools = isMetaExpanded ? prj.toolIds : prj.toolIds.slice(0, collapsedToolLimit)}
+            {@const extraDeviceCount = Math.max(0, prj.devices.length - 1)}
+            {@const extraToolCount = Math.max(0, prj.toolIds.length - collapsedToolLimit)}
+            {@const hasExtraMeta = extraDeviceCount > 0 || extraToolCount > 0}
             <tr class:project-row-anon={prj.isAnonymous} class:project-row-expanded={expandedKey === prj.key && prj.workspaces.length > 1}>
               <td><span class="rank-num tabular">{String(offset + idx + 1).padStart(2, '0')}</span></td>
               <td>
@@ -370,20 +377,29 @@
                 </div>
               </td>
               <td class="project-status-td">
-                <div class="project-status-cell">
-                  {#if primaryDevice}
-                    <span
-                      class="precision-chip"
-                      class:exact={primaryDevice.kind === 'local'}
-                      class:muted={primaryDevice.kind === 'remote'}
-                      title={prj.devices.map((d) => d.title).join(' / ')}
-                    >
-                      {primaryDevice.label}
-                    </span>
-                    {#if prj.devices.length > 1}
-                      <span class="precision-chip quota" title={prj.devices.map((d) => d.label).join('、')}>
-                        +{prj.devices.length - 1} 台
+                <div class="project-status-cell" class:expanded={isMetaExpanded}>
+                  {#if visibleDevices.length > 0}
+                    {#each visibleDevices as device (`${device.kind}:${device.id}`)}
+                      <span
+                        class="precision-chip"
+                        class:exact={device.kind === 'local'}
+                        class:muted={device.kind === 'remote'}
+                        title={isMetaExpanded ? device.title : prj.devices.map((d) => d.title).join(' / ')}
+                      >
+                        {device.label}
                       </span>
+                    {/each}
+                    {#if !isMetaExpanded && extraDeviceCount > 0}
+                      <button
+                        type="button"
+                        class="precision-chip quota project-meta-toggle"
+                        aria-expanded="false"
+                        aria-label={`展开 ${visibleProjectLabel} 的全部 ${prj.devices.length} 台设备与 ${prj.toolIds.length} 个工具`}
+                        title={`点击展开全部设备：${prj.devices.map((d) => d.label).join('、')}`}
+                        onclick={() => (expandedMetaKey = prj.key)}
+                      >
+                        +{extraDeviceCount} 台
+                      </button>
                     {/if}
                   {:else if prj.hasLocal && prj.hasRemote}
                     <span class="precision-chip quota">本机 + 远端</span>
@@ -397,8 +413,27 @@
                   {#each visibleTools as toolId (toolId)}
                     <span class="session-facet-chip project-tool-chip" title={`使用工具：${formatToolLabel(toolId)}`}>{formatToolLabel(toolId)}</span>
                   {/each}
-                  {#if prj.toolIds.length > 2}
-                    <span class="session-facet-chip project-tool-chip" title={prj.toolIds.map(formatToolLabel).join('、')}>+{prj.toolIds.length - 2}</span>
+                  {#if !isMetaExpanded && extraToolCount > 0}
+                    <button
+                      type="button"
+                      class="session-facet-chip project-tool-chip project-meta-toggle"
+                      aria-expanded="false"
+                      aria-label={`展开 ${visibleProjectLabel} 的其余 ${extraToolCount} 个工具`}
+                      title={`点击展开全部工具：${prj.toolIds.map(formatToolLabel).join('、')}`}
+                      onclick={() => (expandedMetaKey = prj.key)}
+                    >
+                      +{extraToolCount}
+                    </button>
+                  {:else if isMetaExpanded && hasExtraMeta}
+                    <button
+                      type="button"
+                      class="session-facet-chip project-tool-chip project-meta-toggle active"
+                      aria-expanded="true"
+                      aria-label={`收起 ${visibleProjectLabel} 的设备与工具明细`}
+                      onclick={() => (expandedMetaKey = '')}
+                    >
+                      收起
+                    </button>
                   {/if}
                 </div>
               </td>
@@ -568,15 +603,25 @@
   }
 
   .project-table .project-status-td {
-    white-space: normal;
-    overflow: visible;
-    text-overflow: clip;
+    white-space: nowrap;
+    overflow: hidden;
   }
   .project-status-cell {
-    flex-wrap: wrap;
+    flex-wrap: nowrap;
     gap: 4px;
+    overflow: hidden;
+    white-space: nowrap;
+  }
+  .project-status-cell.expanded {
+    flex-wrap: wrap;
     overflow: visible;
     white-space: normal;
+  }
+  .project-status-cell:not(.expanded) > :global(.precision-chip:not(.project-meta-toggle)),
+  .project-status-cell:not(.expanded) > .project-tool-chip:not(.project-meta-toggle) {
+    display: inline-block;
+    flex: 0 1 auto;
+    min-width: 0;
   }
   .project-table :global(.precision-chip),
   .project-tool-chip {
@@ -597,6 +642,21 @@
     white-space: nowrap;
     overflow: hidden;
     text-overflow: ellipsis;
+  }
+  .project-meta-toggle {
+    flex-shrink: 0;
+    cursor: pointer;
+    transition: color var(--transition-fast), background-color var(--transition-fast), border-color var(--transition-fast);
+  }
+  .project-meta-toggle:hover {
+    color: var(--text-primary);
+    border-color: var(--border-default);
+    background: var(--bg-card-hover);
+  }
+  .project-meta-toggle.active {
+    color: var(--brand-primary);
+    background: var(--brand-subtle);
+    border-color: var(--brand-border);
   }
 
   .project-workspace-badge {

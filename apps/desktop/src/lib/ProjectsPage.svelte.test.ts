@@ -38,6 +38,17 @@ describe('project grouping', () => {
     });
 
     expect(getByRole('button', { name: '按名称归并' }).getAttribute('aria-pressed')).toBe('true');
+
+    // Merged summary row collapses extra devices/tools by default and allows toggling inline
+    expect(getByRole('button', { name: '展开 同名项目 的全部 2 台设备与 3 个工具' })).toBeTruthy();
+    const expandToolsBtn = getByRole('button', { name: '展开 同名项目 的其余 2 个工具' });
+    expect(expandToolsBtn.getAttribute('aria-expanded')).toBe('false');
+    await fireEvent.click(expandToolsBtn);
+    const collapseMetaBtn = getByRole('button', { name: '收起 同名项目 的设备与工具明细' });
+    expect(collapseMetaBtn.getAttribute('aria-expanded')).toBe('true');
+    await fireEvent.click(collapseMetaBtn);
+    expect(getByRole('button', { name: '展开 同名项目 的其余 2 个工具' })).toBeTruthy();
+
     const expand = getByRole('button', { name: '展开 同名项目 的 2 个工作区' });
     expect(expand.getAttribute('aria-expanded')).toBe('false');
     await fireEvent.click(expand);

@@ -413,14 +413,14 @@ fn missing_or_inconsistent_remote_batch_is_retried_without_skipping() {
 fn migrate_webdav_server_data_copies_devices_batches_and_instructions() {
     use std::collections::BTreeMap;
 
-    fn spawn_dav_store(
-        initial: BTreeMap<String, Vec<u8>>,
-    ) -> (
+    type MockDavStore = (
         u16,
         Arc<Mutex<BTreeMap<String, Vec<u8>>>>,
         Arc<AtomicBool>,
         thread::JoinHandle<()>,
-    ) {
+    );
+
+    fn spawn_dav_store(initial: BTreeMap<String, Vec<u8>>) -> MockDavStore {
         let listener = TcpListener::bind("127.0.0.1:0").unwrap();
         listener.set_nonblocking(true).unwrap();
         let port = listener.local_addr().unwrap().port();

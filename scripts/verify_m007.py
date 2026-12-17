@@ -26,7 +26,7 @@ def sql(prefix):
 put = sql('INSERT INTO usage_records(')
 source_put = sql('INSERT OR IGNORE INTO record_sources(')
 ck = sql('INSERT INTO source_checkpoints(')
-out = sql('INSERT INTO sync_outbox(')
+out = sql('INSERT INTO sync_outbox(record_id,record_revision,enqueued_at_ms) VALUES(')
 missing = sql('SELECT rs.rowid, rs.record_id FROM record_sources rs')
 ack = sql('DELETE FROM sync_outbox WHERE')
 seen = sql('INSERT OR IGNORE INTO temp.tokenscope_seen(')

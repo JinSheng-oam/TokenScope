@@ -59,10 +59,6 @@
   border-color: var(--border-strong);
 }
 
-.device-matrix-card.this-machine {
-  border-color: var(--brand-border);
-}
-
 .device-card-top {
   display: flex;
   align-items: center;
@@ -306,13 +302,26 @@
   display: flex;
   align-items: center;
   justify-content: space-between;
+  gap: 12px;
+  min-width: 0;
   font-size: 0.75rem;
+}
+
+.device-token-total > span {
+  color: var(--text-secondary);
+  font-weight: 500;
+  white-space: nowrap;
+  flex-shrink: 0;
 }
 
 .device-token-total strong {
   font-size: 0.90625rem;
   font-weight: 700;
   color: var(--text-primary);
+}
+
+.device-matrix-card .metric-foot {
+  margin-top: auto;
 }
 
 
@@ -349,7 +358,10 @@
 .device-token-val {
   display: inline-flex;
   align-items: baseline;
+  justify-content: flex-end;
   gap: 8px;
+  white-space: nowrap;
+  flex-shrink: 0;
 }
 
 

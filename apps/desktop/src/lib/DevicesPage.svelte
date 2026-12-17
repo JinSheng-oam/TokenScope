@@ -248,7 +248,7 @@
     <div class="device-token-total" use:adaptiveFitRow>
       <span>本机 Token 消耗</span>
       <div class="device-token-val">
-        <strong class="tabular" use:adaptiveFitText={{ candidates: buildTokenCandidates(local?.total_tokens) }}></strong>
+        <strong class="tabular" use:adaptiveFitText={{ candidates: buildTokenCandidates(local?.total_tokens), title: `${formatNumber(local?.total_tokens)} Token` }}></strong>
         <span class="rank-share tabular">{percentOf(local?.total_tokens ?? 0, allDeviceTotal).toFixed(1)}%</span>
       </div>
     </div>
@@ -285,7 +285,7 @@
       <div class="device-token-total" use:adaptiveFitRow>
         <span>远端 Token 缓存</span>
         <div class="device-token-val">
-          <strong class="tabular" use:adaptiveFitText={{ candidates: buildTokenCandidates(devTokens) }}></strong>
+          <strong class="tabular" use:adaptiveFitText={{ candidates: buildTokenCandidates(devTokens), title: `${formatNumber(devTokens)} Token` }}></strong>
           <span class="rank-share tabular">{percentOf(devTokens, allDeviceTotal).toFixed(1)}%</span>
         </div>
       </div>

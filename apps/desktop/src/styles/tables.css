@@ -114,7 +114,7 @@ tbody tr:hover {
    ========================================================================== */
 .project-table {
   width: 100%;
-  min-width: 520px;
+  min-width: 680px;
   table-layout: fixed;
 }
 
@@ -138,12 +138,12 @@ tbody tr:hover {
 }
 
 .project-table .col-prj-rank { width: 4%; }
-.project-table .col-prj-name { width: 26%; }
-.project-table .col-prj-status { width: 25%; }
-.project-table .col-prj-tokens { width: 15%; }
+.project-table .col-prj-name { width: 23%; }
+.project-table .col-prj-status { width: 30%; }
+.project-table .col-prj-tokens { width: 14%; }
 .project-table .col-prj-records { width: 8%; }
 .project-table .col-prj-avg { width: 9%; }
-.project-table .col-prj-share { width: 13%; }
+.project-table .col-prj-share { width: 12%; }
 
 .project-table .table-track-cell {
   display: flex;

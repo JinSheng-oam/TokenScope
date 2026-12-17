@@ -369,7 +369,7 @@
                   {/if}
                 </div>
               </td>
-              <td>
+              <td class="project-status-td">
                 <div class="project-status-cell">
                   {#if primaryDevice}
                     <span
@@ -395,10 +395,10 @@
                     <span class="precision-chip exact">本机工作区</span>
                   {/if}
                   {#each visibleTools as toolId (toolId)}
-                    <span class="session-facet-chip" title={`使用工具：${formatToolLabel(toolId)}`}>{formatToolLabel(toolId)}</span>
+                    <span class="session-facet-chip project-tool-chip" title={`使用工具：${formatToolLabel(toolId)}`}>{formatToolLabel(toolId)}</span>
                   {/each}
                   {#if prj.toolIds.length > 2}
-                    <span class="session-facet-chip" title={prj.toolIds.map(formatToolLabel).join('、')}>+{prj.toolIds.length - 2}</span>
+                    <span class="session-facet-chip project-tool-chip" title={prj.toolIds.map(formatToolLabel).join('、')}>+{prj.toolIds.length - 2}</span>
                   {/if}
                 </div>
               </td>
@@ -452,7 +452,7 @@
                               <span class="precision-chip muted">{localProjectKeys.has(workspace.key) && remoteProjectKeys.has(workspace.key) ? '本机 + 远端' : remoteProjectKeys.has(workspace.key) ? '远端设备' : '本机'}</span>
                             {/if}
                             {#each wsTools as toolId (toolId)}
-                              <span class="session-facet-chip" title={`使用工具：${formatToolLabel(toolId)}`}>{formatToolLabel(toolId)}</span>
+                              <span class="session-facet-chip project-tool-chip" title={`使用工具：${formatToolLabel(toolId)}`}>{formatToolLabel(toolId)}</span>
                             {/each}
                           </span>
                           <strong class="workspace-detail-tokens">{formatNumber(workspace.total_tokens)} Token</strong>
@@ -557,6 +557,35 @@
   .project-matrix-panel :global(.project-table td) {
     padding-top: 6px;
     padding-bottom: 6px;
+  }
+
+  .project-table .project-status-td {
+    white-space: normal;
+    overflow: visible;
+    text-overflow: clip;
+  }
+  .project-status-cell {
+    flex-wrap: wrap;
+    row-gap: 4px;
+    overflow: visible;
+    white-space: normal;
+  }
+  .project-tool-chip {
+    flex-shrink: 0;
+    display: inline-flex;
+    align-items: center;
+    max-width: 100%;
+    padding: 2px 7px;
+    border: 1px solid var(--border-subtle);
+    border-radius: var(--radius-pill);
+    background: var(--bg-secondary);
+    color: var(--text-secondary);
+    font-size: 0.6875rem;
+    font-weight: 500;
+    line-height: 1.35;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
   }
 
   .project-workspace-badge {

@@ -39,7 +39,7 @@ with tempfile.TemporaryDirectory(prefix='tokenscope-m03-') as td:
     db.commit()
     ck = sql('INSERT INTO source_checkpoints(')
     put = sql('INSERT INTO usage_records(')
-    out = sql('INSERT INTO sync_outbox(')
+    out = sql('INSERT INTO sync_outbox(record_id,record_revision,enqueued_at_ms) VALUES(')
     load = sql('SELECT record_id,owner_device_id,tool_id,scope,account_id,model_id,project_id,session_id,event_at_ms,')
     ack = sql('DELETE FROM sync_outbox WHERE')
     def sample(tokens=100, rev=1):

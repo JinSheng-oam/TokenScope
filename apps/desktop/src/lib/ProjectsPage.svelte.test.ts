@@ -43,8 +43,10 @@ describe('project grouping', () => {
     await fireEvent.click(expand);
 
     const details = getByRole('list', { name: '同名项目 的工作区明细' });
-    expect(within(details).getByText('100 Token')).toBeTruthy();
-    expect(within(details).getByText('200 Token')).toBeTruthy();
+    expect(within(details).getByLabelText('100 Token').textContent).toBe('100');
+    expect(within(details).getByLabelText('200 Token').textContent).toBe('200');
+    expect(within(details).getByText('33.3%')).toBeTruthy();
+    expect(within(details).getByText('66.7%')).toBeTruthy();
     expect(within(details).getByText('本机 · 台式工作站')).toBeTruthy();
     expect(within(details).getByText('远端 · 笔记本 Mac')).toBeTruthy();
     expect(within(details).getByText('Codex')).toBeTruthy();

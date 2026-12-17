@@ -419,17 +419,14 @@
               <tr class="workspace-detail-row">
                 <td colspan="7">
                   <div class="workspace-detail-shell">
-                    <div class="workspace-detail-columns" aria-hidden="true">
-                      <span>工作区</span>
-                      <span>设备与工具</span>
-                      <span class="detail-col-tokens">Token 消耗量</span>
-                    </div>
                     <ul class="workspace-detail-list" aria-label={`${visibleGroupLabel} 的工作区明细`}>
                       {#each prj.workspaces as workspace (workspace.key)}
                         {@const wsLabel = $privacyMode ? maskProjectName(workspace.label, workspace.key) : (isUnnamedLabel(workspace.label, workspace.key) ? '未命名工作区' : workspace.label)}
                         {@const wsDevices = resolveWorkspaceDevices(workspace.key, $privacyMode)}
                         {@const wsTools = workspace.tool_ids ?? []}
+                        {@const wsAvg = workspace.record_count > 0 ? Math.round(workspace.total_tokens / workspace.record_count) : 0}
                         <li>
+                          <span class="workspace-detail-branch" aria-hidden="true"></span>
                           <span class="workspace-detail-ident">
                             <span class="workspace-detail-name" title={wsLabel}>{wsLabel}</span>
                             {#if !$privacyMode}
@@ -455,7 +452,17 @@
                               <span class="session-facet-chip project-tool-chip" title={`使用工具：${formatToolLabel(toolId)}`}>{formatToolLabel(toolId)}</span>
                             {/each}
                           </span>
-                          <strong class="workspace-detail-tokens">{formatNumber(workspace.total_tokens)} Token</strong>
+                          <strong class="workspace-detail-tokens tabular" aria-label={`${formatNumber(workspace.total_tokens)} Token`}>{formatNumber(workspace.total_tokens)}</strong>
+                          <span class="workspace-detail-stat tabular">{formatNumber(workspace.record_count)}</span>
+                          <span class="workspace-detail-stat workspace-detail-avg tabular">{formatCompactTokens(wsAvg)}/笔</span>
+                          <span class="workspace-detail-share tabular">
+                            <span class="table-track-cell">
+                              <span class="rank-track">
+                                <span class="rank-fill" style={`width: ${percentOf(workspace.total_tokens, topProjectTokens)}%`}></span>
+                              </span>
+                              <span class="rank-share tabular">{percentOf(workspace.total_tokens, shareDenominator).toFixed(1)}%</span>
+                            </span>
+                          </span>
                         </li>
                       {/each}
                     </ul>
@@ -525,6 +532,7 @@
 
   .project-matrix-panel {
     flex: 1 1 0;
+    min-height: 0;
     padding: 12px 16px;
     display: flex;
     flex-direction: column;
@@ -566,23 +574,26 @@
   }
   .project-status-cell {
     flex-wrap: wrap;
-    row-gap: 4px;
+    gap: 4px;
     overflow: visible;
     white-space: normal;
+  }
+  .project-table :global(.precision-chip),
+  .project-tool-chip {
+    padding: 1px 6px;
+    font-size: 0.65625rem;
+    line-height: 1.35;
   }
   .project-tool-chip {
     flex-shrink: 0;
     display: inline-flex;
     align-items: center;
     max-width: 100%;
-    padding: 2px 7px;
     border: 1px solid var(--border-subtle);
     border-radius: var(--radius-pill);
     background: var(--bg-secondary);
     color: var(--text-secondary);
-    font-size: 0.6875rem;
     font-weight: 500;
-    line-height: 1.35;
     white-space: nowrap;
     overflow: hidden;
     text-overflow: ellipsis;
@@ -627,31 +638,14 @@
 
   .project-table .workspace-detail-row > td {
     padding: 0;
-    background: color-mix(in srgb, var(--bg-secondary) 55%, transparent);
+    background: color-mix(in srgb, var(--bg-secondary) 50%, transparent);
+    box-shadow: inset 2px 0 0 var(--brand-border);
     white-space: normal;
     overflow: visible;
     text-overflow: clip;
   }
   .workspace-detail-shell {
-    --detail-cols: minmax(0, 0.9fr) minmax(0, 1.7fr) auto;
-    padding: 5px 0 6px;
-  }
-  .workspace-detail-columns,
-  .workspace-detail-list li {
-    display: grid;
-    grid-template-columns: var(--detail-cols);
-    align-items: center;
-    gap: 4px 14px;
-    padding: 4px 12px 4px 36px;
-  }
-  .workspace-detail-columns {
-    color: var(--text-muted);
-    font-size: 0.625rem;
-    font-weight: 600;
-    letter-spacing: 0.02em;
-  }
-  .workspace-detail-columns .detail-col-tokens {
-    text-align: right;
+    padding: 2px 0;
   }
   .workspace-detail-list {
     list-style: none;
@@ -661,23 +655,74 @@
     padding: 0;
   }
   .workspace-detail-list li {
-    padding-top: 5px;
-    padding-bottom: 5px;
+    position: relative;
+    display: grid;
+    grid-template-columns:
+      var(--prj-col-rank, 40px)
+      minmax(0, 1fr)
+      minmax(0, 1fr)
+      var(--prj-col-tokens, 110px)
+      var(--prj-col-records, 62px)
+      var(--prj-col-avg, 82px)
+      var(--prj-col-share, 108px);
+    align-items: center;
+    gap: 0;
     color: var(--text-secondary);
     font-size: 0.75rem;
     line-height: 1.4;
   }
+  .workspace-detail-list li + li {
+    border-top: 1px dashed color-mix(in srgb, var(--border-subtle) 75%, transparent);
+  }
   .workspace-detail-list li:hover {
-    background: color-mix(in srgb, var(--bg-card-hover) 55%, transparent);
+    background: color-mix(in srgb, var(--bg-card-hover) 58%, transparent);
+  }
+  .workspace-detail-branch {
+    position: relative;
+    align-self: stretch;
+    display: block;
+    min-height: 28px;
+  }
+  .workspace-detail-branch::before {
+    content: '';
+    position: absolute;
+    left: 19px;
+    top: 0;
+    bottom: 0;
+    width: 1px;
+    background: var(--border-default);
+  }
+  .workspace-detail-list li + li .workspace-detail-branch::before {
+    top: -1px;
+  }
+  .workspace-detail-list li:last-child .workspace-detail-branch::before {
+    bottom: 50%;
+  }
+  .workspace-detail-branch::after {
+    content: '';
+    position: absolute;
+    left: 19px;
+    top: 50%;
+    width: 12px;
+    height: 1px;
+    background: var(--border-default);
+  }
+  .workspace-detail-ident,
+  .workspace-detail-meta,
+  .workspace-detail-tokens,
+  .workspace-detail-stat {
+    padding: 5px 8px;
+    min-width: 0;
   }
   .workspace-detail-ident {
     display: flex;
     align-items: center;
     gap: 6px;
-    min-width: 0;
   }
   .workspace-detail-name {
     min-width: 0;
+    padding-block: 2px;
+    margin-block: -2px;
     overflow: hidden;
     text-overflow: ellipsis;
     white-space: nowrap;
@@ -690,21 +735,40 @@
     font-size: 0.625rem;
   }
   .workspace-detail-meta {
-    display: inline-flex;
+    display: flex;
     align-items: center;
     flex-wrap: wrap;
     gap: 4px;
-    min-width: 0;
   }
   .workspace-detail-tokens {
-    justify-self: end;
+    text-align: right;
     white-space: nowrap;
     color: var(--text-primary);
     font-family: var(--font-ui);
     font-size: 0.75rem;
     font-weight: 600;
     font-variant-numeric: tabular-nums;
-    letter-spacing: -0.01em;
+  }
+  .workspace-detail-stat {
+    text-align: right;
+    white-space: nowrap;
+    color: var(--text-secondary);
+    font-size: 0.75rem;
+    font-variant-numeric: tabular-nums;
+  }
+  .workspace-detail-avg {
+    color: var(--text-muted);
+  }
+  .workspace-detail-share {
+    padding: 5px 12px 5px 8px;
+    min-width: 0;
+  }
+  .workspace-detail-share :global(.rank-track),
+  .workspace-detail-share :global(.rank-fill) {
+    display: block;
+  }
+  .workspace-detail-share :global(.rank-fill) {
+    opacity: 0.65;
   }
 
   .project-empty-state {
@@ -741,20 +805,6 @@
     margin: 0;
     font-size: 0.75rem;
     line-height: 1.5;
-  }
-
-  @media (max-width: 760px) {
-    .workspace-detail-columns {
-      display: none;
-    }
-    .workspace-detail-list li {
-      grid-template-columns: minmax(0, 1fr) auto;
-      gap: 4px 10px;
-    }
-    .workspace-detail-meta {
-      grid-column: 1 / -1;
-      grid-row: 2;
-    }
   }
 
   @media (prefers-reduced-motion: reduce) {

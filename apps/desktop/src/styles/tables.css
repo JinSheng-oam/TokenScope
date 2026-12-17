@@ -113,8 +113,13 @@ tbody tr:hover {
    Project Table Refinements
    ========================================================================== */
 .project-table {
+  --prj-col-rank: 40px;
+  --prj-col-tokens: 110px;
+  --prj-col-records: 62px;
+  --prj-col-avg: 82px;
+  --prj-col-share: 108px;
   width: 100%;
-  min-width: 680px;
+  min-width: 700px;
   table-layout: fixed;
 }
 
@@ -137,13 +142,13 @@ tbody tr:hover {
   padding-right: 12px;
 }
 
-.project-table .col-prj-rank { width: 4%; }
-.project-table .col-prj-name { width: 23%; }
-.project-table .col-prj-status { width: 30%; }
-.project-table .col-prj-tokens { width: 14%; }
-.project-table .col-prj-records { width: 8%; }
-.project-table .col-prj-avg { width: 9%; }
-.project-table .col-prj-share { width: 12%; }
+.project-table .col-prj-rank { width: var(--prj-col-rank); }
+.project-table .col-prj-name { width: auto; }
+.project-table .col-prj-status { width: auto; }
+.project-table .col-prj-tokens { width: var(--prj-col-tokens); }
+.project-table .col-prj-records { width: var(--prj-col-records); }
+.project-table .col-prj-avg { width: var(--prj-col-avg); }
+.project-table .col-prj-share { width: var(--prj-col-share); }
 
 .project-table .table-track-cell {
   display: flex;

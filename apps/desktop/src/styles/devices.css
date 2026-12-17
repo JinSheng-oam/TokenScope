@@ -97,7 +97,7 @@
 .device-name-row {
   display: flex;
   align-items: center;
-  gap: 6px;
+  gap: 4px;
   min-width: 0;
 }
 
@@ -117,27 +117,32 @@
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  width: 22px;
-  height: 22px;
+  width: 20px;
+  height: 20px;
   padding: 0;
   border-radius: var(--radius-xs);
   border: 1px solid transparent;
   background: transparent;
   color: var(--text-muted);
+  opacity: 0.75;
   cursor: pointer;
   flex-shrink: 0;
-  transition: color var(--transition-fast), background-color var(--transition-fast), border-color var(--transition-fast);
+  transition: color var(--transition-fast), background-color var(--transition-fast), border-color var(--transition-fast), opacity var(--transition-fast);
 }
 
-.device-rename-btn:hover {
+.device-rename-btn:hover,
+.device-rename-btn:focus-visible {
   color: var(--text-primary);
   background: var(--bg-secondary);
   border-color: var(--border-subtle);
+  opacity: 1;
 }
 
-.device-rename-btn :global(svg) {
+.device-rename-btn svg {
   width: 12px;
   height: 12px;
+  display: block;
+  flex-shrink: 0;
 }
 
 .device-rename-form {

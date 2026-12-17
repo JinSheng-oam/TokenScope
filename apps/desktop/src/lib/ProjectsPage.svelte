@@ -377,65 +377,105 @@
                 </div>
               </td>
               <td class="project-status-td">
-                <div class="project-status-cell" class:expanded={isMetaExpanded}>
-                  {#if visibleDevices.length > 0}
-                    {#each visibleDevices as device (`${device.kind}:${device.id}`)}
-                      <span
-                        class="precision-chip"
-                        class:exact={device.kind === 'local'}
-                        class:muted={device.kind === 'remote'}
-                        title={isMetaExpanded ? device.title : prj.devices.map((d) => d.title).join(' / ')}
-                      >
-                        {device.label}
-                      </span>
-                    {/each}
-                    {#if !isMetaExpanded && extraDeviceCount > 0}
+                {#if isMetaExpanded && hasExtraMeta}
+                  <div class="project-meta-stack">
+                    <div class="project-meta-row">
+                      <span class="project-meta-kicker">设备</span>
+                      <div class="project-meta-chips">
+                        {#if visibleDevices.length > 0}
+                          {#each visibleDevices as device (`${device.kind}:${device.id}`)}
+                            <span
+                              class="precision-chip"
+                              class:exact={device.kind === 'local'}
+                              class:muted={device.kind === 'remote'}
+                              title={device.title}
+                            >
+                              {device.label}
+                            </span>
+                          {/each}
+                        {:else if prj.hasLocal && prj.hasRemote}
+                          <span class="precision-chip quota">本机 + 远端</span>
+                        {:else if prj.hasRemote && !prj.hasLocal}
+                          <span class="precision-chip muted" title="项目用量来自另一台已配对设备">远端设备</span>
+                        {:else if prj.isAnonymous}
+                          <span class="precision-chip muted" title="采集来源未提供可显示的项目名称">缺少项目名称</span>
+                        {:else}
+                          <span class="precision-chip exact">本机工作区</span>
+                        {/if}
+                      </div>
                       <button
                         type="button"
-                        class="precision-chip quota project-meta-toggle"
+                        class="project-meta-collapse"
+                        aria-expanded="true"
+                        aria-label={`收起 ${visibleProjectLabel} 的设备与工具明细`}
+                        onclick={() => (expandedMetaKey = '')}
+                      >
+                        <span>收起</span>
+                        <span class="meta-collapse-chevron" aria-hidden="true">{@html icons.chevronRight}</span>
+                      </button>
+                    </div>
+                    {#if prj.toolIds.length > 0}
+                      <div class="project-meta-row">
+                        <span class="project-meta-kicker">工具</span>
+                        <div class="project-meta-chips">
+                          {#each visibleTools as toolId (toolId)}
+                            <span class="session-facet-chip project-tool-chip" title={`使用工具：${formatToolLabel(toolId)}`}>{formatToolLabel(toolId)}</span>
+                          {/each}
+                        </div>
+                      </div>
+                    {/if}
+                  </div>
+                {:else}
+                  <div class="project-status-cell">
+                    {#if visibleDevices.length > 0}
+                      {#each visibleDevices as device (`${device.kind}:${device.id}`)}
+                        <span
+                          class="precision-chip"
+                          class:exact={device.kind === 'local'}
+                          class:muted={device.kind === 'remote'}
+                          title={prj.devices.map((d) => d.title).join(' / ')}
+                        >
+                          {device.label}
+                        </span>
+                      {/each}
+                      {#if extraDeviceCount > 0}
+                        <button
+                          type="button"
+                          class="precision-chip quota project-meta-toggle"
+                          aria-expanded="false"
+                          aria-label={`展开 ${visibleProjectLabel} 的全部 ${prj.devices.length} 台设备与 ${prj.toolIds.length} 个工具`}
+                          title={`点击展开全部设备：${prj.devices.map((d) => d.label).join('、')}`}
+                          onclick={() => (expandedMetaKey = prj.key)}
+                        >
+                          +{extraDeviceCount} 台
+                        </button>
+                      {/if}
+                    {:else if prj.hasLocal && prj.hasRemote}
+                      <span class="precision-chip quota">本机 + 远端</span>
+                    {:else if prj.hasRemote && !prj.hasLocal}
+                      <span class="precision-chip muted" title="项目用量来自另一台已配对设备">远端设备</span>
+                    {:else if prj.isAnonymous}
+                      <span class="precision-chip muted" title="采集来源未提供可显示的项目名称">缺少项目名称</span>
+                    {:else}
+                      <span class="precision-chip exact">本机工作区</span>
+                    {/if}
+                    {#each visibleTools as toolId (toolId)}
+                      <span class="session-facet-chip project-tool-chip" title={`使用工具：${formatToolLabel(toolId)}`}>{formatToolLabel(toolId)}</span>
+                    {/each}
+                    {#if extraToolCount > 0}
+                      <button
+                        type="button"
+                        class="session-facet-chip project-tool-chip project-meta-toggle"
                         aria-expanded="false"
-                        aria-label={`展开 ${visibleProjectLabel} 的全部 ${prj.devices.length} 台设备与 ${prj.toolIds.length} 个工具`}
-                        title={`点击展开全部设备：${prj.devices.map((d) => d.label).join('、')}`}
+                        aria-label={`展开 ${visibleProjectLabel} 的其余 ${extraToolCount} 个工具`}
+                        title={`点击展开全部工具：${prj.toolIds.map(formatToolLabel).join('、')}`}
                         onclick={() => (expandedMetaKey = prj.key)}
                       >
-                        +{extraDeviceCount} 台
+                        +{extraToolCount}
                       </button>
                     {/if}
-                  {:else if prj.hasLocal && prj.hasRemote}
-                    <span class="precision-chip quota">本机 + 远端</span>
-                  {:else if prj.hasRemote && !prj.hasLocal}
-                    <span class="precision-chip muted" title="项目用量来自另一台已配对设备">远端设备</span>
-                  {:else if prj.isAnonymous}
-                    <span class="precision-chip muted" title="采集来源未提供可显示的项目名称">缺少项目名称</span>
-                  {:else}
-                    <span class="precision-chip exact">本机工作区</span>
-                  {/if}
-                  {#each visibleTools as toolId (toolId)}
-                    <span class="session-facet-chip project-tool-chip" title={`使用工具：${formatToolLabel(toolId)}`}>{formatToolLabel(toolId)}</span>
-                  {/each}
-                  {#if !isMetaExpanded && extraToolCount > 0}
-                    <button
-                      type="button"
-                      class="session-facet-chip project-tool-chip project-meta-toggle"
-                      aria-expanded="false"
-                      aria-label={`展开 ${visibleProjectLabel} 的其余 ${extraToolCount} 个工具`}
-                      title={`点击展开全部工具：${prj.toolIds.map(formatToolLabel).join('、')}`}
-                      onclick={() => (expandedMetaKey = prj.key)}
-                    >
-                      +{extraToolCount}
-                    </button>
-                  {:else if isMetaExpanded && hasExtraMeta}
-                    <button
-                      type="button"
-                      class="session-facet-chip project-tool-chip project-meta-toggle active"
-                      aria-expanded="true"
-                      aria-label={`收起 ${visibleProjectLabel} 的设备与工具明细`}
-                      onclick={() => (expandedMetaKey = '')}
-                    >
-                      收起
-                    </button>
-                  {/if}
-                </div>
+                  </div>
+                {/if}
               </td>
               <td class="tabular"><strong class="project-token-val">{formatNumber(prj.total_tokens)}</strong></td>
               <td class="tabular">{formatNumber(prj.record_count)}</td>
@@ -612,16 +652,45 @@
     overflow: hidden;
     white-space: nowrap;
   }
-  .project-status-cell.expanded {
-    flex-wrap: wrap;
-    overflow: visible;
-    white-space: normal;
-  }
-  .project-status-cell:not(.expanded) > :global(.precision-chip:not(.project-meta-toggle)),
-  .project-status-cell:not(.expanded) > .project-tool-chip:not(.project-meta-toggle) {
+  .project-status-cell > :global(.precision-chip:not(.project-meta-toggle)),
+  .project-status-cell > .project-tool-chip:not(.project-meta-toggle) {
     display: inline-block;
     flex: 0 1 auto;
     min-width: 0;
+  }
+  .project-meta-stack {
+    display: flex;
+    flex-direction: column;
+    gap: 5px;
+    width: 100%;
+    padding: 2px 0;
+  }
+  .project-meta-row {
+    display: flex;
+    align-items: flex-start;
+    gap: 6px;
+    min-width: 0;
+  }
+  .project-meta-kicker {
+    flex-shrink: 0;
+    min-width: 24px;
+    font-size: 0.65625rem;
+    font-weight: 500;
+    line-height: 20px;
+    color: var(--text-muted);
+    user-select: none;
+  }
+  .project-meta-chips {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 4px;
+    flex: 1 1 auto;
+    min-width: 0;
+  }
+  .project-meta-chips > :global(.precision-chip),
+  .project-meta-chips > .project-tool-chip {
+    max-width: 100%;
   }
   .project-table :global(.precision-chip),
   .project-tool-chip {
@@ -653,10 +722,38 @@
     border-color: var(--border-default);
     background: var(--bg-card-hover);
   }
-  .project-meta-toggle.active {
+  .project-meta-collapse {
+    flex-shrink: 0;
+    margin-left: auto;
+    display: inline-flex;
+    align-items: center;
+    gap: 2px;
+    min-height: 20px;
+    padding: 0 5px;
+    border: 1px solid transparent;
+    border-radius: var(--radius-xs);
+    background: transparent;
     color: var(--brand-primary);
+    font-size: 0.65625rem;
+    font-weight: 500;
+    cursor: pointer;
+    transition: background-color var(--transition-fast), border-color var(--transition-fast);
+  }
+  .project-meta-collapse:hover {
     background: var(--brand-subtle);
     border-color: var(--brand-border);
+  }
+  .meta-collapse-chevron {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    line-height: 0;
+    transform: rotate(-90deg);
+  }
+  .meta-collapse-chevron :global(svg) {
+    display: block;
+    width: 10px;
+    height: 10px;
   }
 
   .project-workspace-badge {

@@ -427,53 +427,57 @@
                   </div>
                 {:else}
                   <div class="project-status-cell">
-                    {#if visibleDevices.length > 0}
-                      {#each visibleDevices as device (`${device.kind}:${device.id}`)}
-                        <span
-                          class="precision-chip"
-                          class:exact={device.kind === 'local'}
-                          class:muted={device.kind === 'remote'}
-                          title={prj.devices.map((d) => d.title).join(' / ')}
-                        >
-                          {device.label}
-                        </span>
+                    <div class="project-device-slot">
+                      {#if visibleDevices.length > 0}
+                        {#each visibleDevices as device (`${device.kind}:${device.id}`)}
+                          <span
+                            class="precision-chip"
+                            class:exact={device.kind === 'local'}
+                            class:muted={device.kind === 'remote'}
+                            title={prj.devices.map((d) => d.title).join(' / ')}
+                          >
+                            {device.label}
+                          </span>
+                        {/each}
+                        {#if extraDeviceCount > 0}
+                          <button
+                            type="button"
+                            class="precision-chip quota project-meta-toggle"
+                            aria-expanded="false"
+                            aria-label={`展开 ${visibleProjectLabel} 的全部 ${prj.devices.length} 台设备与 ${prj.toolIds.length} 个工具`}
+                            title={`点击展开全部设备：${prj.devices.map((d) => d.label).join('、')}`}
+                            onclick={() => (expandedMetaKey = prj.key)}
+                          >
+                            +{extraDeviceCount} 台
+                          </button>
+                        {/if}
+                      {:else if prj.hasLocal && prj.hasRemote}
+                        <span class="precision-chip quota">本机 + 远端</span>
+                      {:else if prj.hasRemote && !prj.hasLocal}
+                        <span class="precision-chip muted" title="项目用量来自另一台已配对设备">远端设备</span>
+                      {:else if prj.isAnonymous}
+                        <span class="precision-chip muted" title="采集来源未提供可显示的项目名称">缺少项目名称</span>
+                      {:else}
+                        <span class="precision-chip exact">本机工作区</span>
+                      {/if}
+                    </div>
+                    <div class="project-tool-slot">
+                      {#each visibleTools as toolId (toolId)}
+                        <span class="session-facet-chip project-tool-chip" title={`使用工具：${formatToolLabel(toolId)}`}>{formatToolLabel(toolId)}</span>
                       {/each}
-                      {#if extraDeviceCount > 0}
+                      {#if extraToolCount > 0}
                         <button
                           type="button"
-                          class="precision-chip quota project-meta-toggle"
+                          class="session-facet-chip project-tool-chip project-meta-toggle"
                           aria-expanded="false"
-                          aria-label={`展开 ${visibleProjectLabel} 的全部 ${prj.devices.length} 台设备与 ${prj.toolIds.length} 个工具`}
-                          title={`点击展开全部设备：${prj.devices.map((d) => d.label).join('、')}`}
+                          aria-label={`展开 ${visibleProjectLabel} 的其余 ${extraToolCount} 个工具`}
+                          title={`点击展开全部工具：${prj.toolIds.map(formatToolLabel).join('、')}`}
                           onclick={() => (expandedMetaKey = prj.key)}
                         >
-                          +{extraDeviceCount} 台
+                          +{extraToolCount}
                         </button>
                       {/if}
-                    {:else if prj.hasLocal && prj.hasRemote}
-                      <span class="precision-chip quota">本机 + 远端</span>
-                    {:else if prj.hasRemote && !prj.hasLocal}
-                      <span class="precision-chip muted" title="项目用量来自另一台已配对设备">远端设备</span>
-                    {:else if prj.isAnonymous}
-                      <span class="precision-chip muted" title="采集来源未提供可显示的项目名称">缺少项目名称</span>
-                    {:else}
-                      <span class="precision-chip exact">本机工作区</span>
-                    {/if}
-                    {#each visibleTools as toolId (toolId)}
-                      <span class="session-facet-chip project-tool-chip" title={`使用工具：${formatToolLabel(toolId)}`}>{formatToolLabel(toolId)}</span>
-                    {/each}
-                    {#if extraToolCount > 0}
-                      <button
-                        type="button"
-                        class="session-facet-chip project-tool-chip project-meta-toggle"
-                        aria-expanded="false"
-                        aria-label={`展开 ${visibleProjectLabel} 的其余 ${extraToolCount} 个工具`}
-                        title={`点击展开全部工具：${prj.toolIds.map(formatToolLabel).join('、')}`}
-                        onclick={() => (expandedMetaKey = prj.key)}
-                      >
-                        +{extraToolCount}
-                      </button>
-                    {/if}
+                    </div>
                   </div>
                 {/if}
               </td>
@@ -509,23 +513,27 @@
                             {/if}
                           </span>
                           <span class="workspace-detail-meta">
-                            {#if wsDevices.length > 0}
-                              {#each wsDevices as device (`${device.kind}:${device.id}`)}
-                                <span
-                                  class="precision-chip"
-                                  class:exact={device.kind === 'local'}
-                                  class:muted={device.kind === 'remote'}
-                                  title={device.title}
-                                >
-                                  {device.label}
-                                </span>
+                            <span class="project-device-slot">
+                              {#if wsDevices.length > 0}
+                                {#each wsDevices as device (`${device.kind}:${device.id}`)}
+                                  <span
+                                    class="precision-chip"
+                                    class:exact={device.kind === 'local'}
+                                    class:muted={device.kind === 'remote'}
+                                    title={device.title}
+                                  >
+                                    {device.label}
+                                  </span>
+                                {/each}
+                              {:else}
+                                <span class="precision-chip muted">{localProjectKeys.has(workspace.key) && remoteProjectKeys.has(workspace.key) ? '本机 + 远端' : remoteProjectKeys.has(workspace.key) ? '远端设备' : '本机'}</span>
+                              {/if}
+                            </span>
+                            <span class="project-tool-slot">
+                              {#each wsTools as toolId (toolId)}
+                                <span class="session-facet-chip project-tool-chip" title={`使用工具：${formatToolLabel(toolId)}`}>{formatToolLabel(toolId)}</span>
                               {/each}
-                            {:else}
-                              <span class="precision-chip muted">{localProjectKeys.has(workspace.key) && remoteProjectKeys.has(workspace.key) ? '本机 + 远端' : remoteProjectKeys.has(workspace.key) ? '远端设备' : '本机'}</span>
-                            {/if}
-                            {#each wsTools as toolId (toolId)}
-                              <span class="session-facet-chip project-tool-chip" title={`使用工具：${formatToolLabel(toolId)}`}>{formatToolLabel(toolId)}</span>
-                            {/each}
+                            </span>
                           </span>
                           <strong class="workspace-detail-tokens tabular" aria-label={`${formatNumber(workspace.total_tokens)} Token`}>{formatNumber(workspace.total_tokens)}</strong>
                           <span class="workspace-detail-stat tabular">{formatNumber(workspace.record_count)}</span>
@@ -647,13 +655,20 @@
     overflow: hidden;
   }
   .project-status-cell {
-    flex-wrap: nowrap;
-    gap: 4px;
     overflow: hidden;
     white-space: nowrap;
   }
-  .project-status-cell > :global(.precision-chip:not(.project-meta-toggle)),
-  .project-status-cell > .project-tool-chip:not(.project-meta-toggle) {
+  .project-device-slot,
+  .project-tool-slot {
+    display: flex;
+    align-items: center;
+    gap: 4px;
+    min-width: 0;
+    overflow: hidden;
+    white-space: nowrap;
+  }
+  .project-device-slot > :global(.precision-chip:not(.project-meta-toggle)),
+  .project-tool-slot > .project-tool-chip:not(.project-meta-toggle) {
     display: inline-block;
     flex: 0 1 auto;
     min-width: 0;
@@ -815,13 +830,13 @@
     position: relative;
     display: grid;
     grid-template-columns:
-      var(--prj-col-rank, 40px)
+      var(--prj-col-rank, 38px)
       minmax(0, 1fr)
       minmax(0, 1fr)
-      var(--prj-col-tokens, 110px)
-      var(--prj-col-records, 62px)
-      var(--prj-col-avg, 82px)
-      var(--prj-col-share, 108px);
+      var(--prj-col-tokens, 102px)
+      var(--prj-col-records, 58px)
+      var(--prj-col-avg, 76px)
+      var(--prj-col-share, 104px);
     align-items: center;
     gap: 0;
     color: var(--text-secondary);
@@ -843,7 +858,7 @@
   .workspace-detail-branch::before {
     content: '';
     position: absolute;
-    left: 19px;
+    left: 18px;
     top: 0;
     bottom: 0;
     width: 1px;
@@ -858,7 +873,7 @@
   .workspace-detail-branch::after {
     content: '';
     position: absolute;
-    left: 19px;
+    left: 18px;
     top: 50%;
     width: 12px;
     height: 1px;
@@ -874,7 +889,8 @@
   .workspace-detail-ident {
     display: flex;
     align-items: center;
-    gap: 6px;
+    justify-content: space-between;
+    gap: 8px;
   }
   .workspace-detail-name {
     min-width: 0;
@@ -888,14 +904,19 @@
   }
   .workspace-detail-row .project-hash-pill {
     min-height: 18px;
-    padding: 0 6px;
+    padding: 0 5px;
     font-size: 0.625rem;
   }
   .workspace-detail-meta {
-    display: flex;
+    display: grid;
+    grid-template-columns: clamp(96px, 46%, 126px) minmax(0, 1fr);
     align-items: center;
+    gap: 8px;
+    min-width: 0;
+  }
+  .workspace-detail-meta .project-tool-slot {
     flex-wrap: wrap;
-    gap: 4px;
+    overflow: visible;
   }
   .workspace-detail-tokens {
     text-align: right;

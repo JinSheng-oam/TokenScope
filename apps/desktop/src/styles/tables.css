@@ -113,11 +113,11 @@ tbody tr:hover {
    Project Table Refinements
    ========================================================================== */
 .project-table {
-  --prj-col-rank: 40px;
-  --prj-col-tokens: 110px;
-  --prj-col-records: 62px;
-  --prj-col-avg: 82px;
-  --prj-col-share: 108px;
+  --prj-col-rank: 38px;
+  --prj-col-tokens: 102px;
+  --prj-col-records: 58px;
+  --prj-col-avg: 76px;
+  --prj-col-share: 104px;
   width: 100%;
   min-width: 700px;
   table-layout: fixed;
@@ -172,7 +172,8 @@ tbody tr:hover {
 .project-identity-cell {
   display: flex;
   align-items: center;
-  gap: 6px;
+  justify-content: space-between;
+  gap: 8px;
   min-width: 0;
   width: 100%;
   overflow: hidden;
@@ -200,13 +201,13 @@ tbody tr:hover {
   display: inline-flex;
   align-items: center;
   min-height: 20px;
-  padding: 1px 7px;
+  padding: 1px 5px;
   font-family: var(--font-mono);
   font-size: 0.65625rem;
   line-height: 1.35;
   color: var(--text-muted);
-  background: var(--bg-secondary);
-  border: 1px solid var(--border-subtle);
+  background: transparent;
+  border: 1px solid transparent;
   border-radius: 5px;
   cursor: pointer;
   transition: all 0.14s ease;
@@ -214,8 +215,8 @@ tbody tr:hover {
 
 .project-hash-pill:hover {
   color: var(--text-primary);
-  border-color: var(--border-default);
-  background: var(--bg-card-hover);
+  border-color: var(--border-subtle);
+  background: var(--bg-secondary);
 }
 
 .project-workspace-badge {
@@ -234,10 +235,12 @@ tbody tr:hover {
 }
 
 .project-status-cell {
-  display: flex;
+  display: grid;
+  grid-template-columns: clamp(96px, 46%, 126px) minmax(0, 1fr);
   align-items: center;
-  gap: 5px;
+  gap: 8px;
   min-width: 0;
+  width: 100%;
   overflow: hidden;
 }
 

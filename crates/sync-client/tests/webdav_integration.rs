@@ -12,8 +12,8 @@ use std::{
 use tokenscope_core_domain::RevisionedRecord;
 use tokenscope_local_store::LocalStore;
 use tokenscope_sync_client::webdav::{
-    sync_webdav_cycle, sync_webdav_pull, WebDavBatchFile, WebDavClient, WebDavCredentials,
-    WebDavDeviceInfo, WebDavUrl,
+    migrate_webdav_server_data, sync_webdav_cycle, sync_webdav_pull, WebDavBatchFile,
+    WebDavClient, WebDavCredentials, WebDavDeviceInfo, WebDavUrl,
 };
 use zeroize::Zeroizing;
 
@@ -407,4 +407,218 @@ fn missing_or_inconsistent_remote_batch_is_retried_without_skipping() {
 
     stop.store(true, Ordering::Release);
     worker.join().unwrap();
+}
+
+#[test]
+fn migrate_webdav_server_data_copies_devices_batches_and_instructions() {
+    use std::collections::BTreeMap;
+
+    fn spawn_dav_store(
+        initial: BTreeMap<String, Vec<u8>>,
+    ) -> (
+        u16,
+        Arc<Mutex<BTreeMap<String, Vec<u8>>>>,
+        Arc<AtomicBool>,
+        thread::JoinHandle<()>,
+    ) {
+        let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+        listener.set_nonblocking(true).unwrap();
+        let port = listener.local_addr().unwrap().port();
+        let files = Arc::new(Mutex::new(initial));
+        let stop = Arc::new(AtomicBool::new(false));
+        let worker_files = Arc::clone(&files);
+        let worker_stop = Arc::clone(&stop);
+        let handle = thread::spawn(move || {
+            while !worker_stop.load(Ordering::Acquire) {
+                let (mut stream, _) = match listener.accept() {
+                    Ok(conn) => conn,
+                    Err(e) if e.kind() == std::io::ErrorKind::WouldBlock => {
+                        thread::sleep(Duration::from_millis(5));
+                        continue;
+                    }
+                    Err(e) => panic!("mock dav accept error: {e}"),
+                };
+                stream.set_nonblocking(false).unwrap();
+                let mut req = Vec::new();
+                let mut buf = [0u8; 4096];
+                let header_end = loop {
+                    let n = stream.read(&mut buf).unwrap();
+                    assert_ne!(n, 0);
+                    req.extend_from_slice(&buf[..n]);
+                    if let Some(pos) = req.windows(4).position(|p| p == b"\r\n\r\n") {
+                        break pos + 4;
+                    }
+                };
+                let headers = String::from_utf8_lossy(&req[..header_end]).into_owned();
+                let content_len = headers
+                    .lines()
+                    .filter_map(|l| l.split_once(':'))
+                    .find(|(k, _)| k.eq_ignore_ascii_case("content-length"))
+                    .and_then(|(_, v)| v.trim().parse::<usize>().ok())
+                    .unwrap_or(0);
+                while req.len() < header_end + content_len {
+                    let n = stream.read(&mut buf).unwrap();
+                    assert_ne!(n, 0);
+                    req.extend_from_slice(&buf[..n]);
+                }
+                let body_bytes = req[header_end..header_end + content_len].to_vec();
+                let request_line = headers.lines().next().unwrap_or("");
+                let mut parts = request_line.split_whitespace();
+                let method = parts.next().unwrap_or("");
+                let path = parts.next().unwrap_or("/");
+
+                let (status, content_type, resp_body) = if method == "MKCOL" {
+                    ("201 Created", "text/plain", Vec::new())
+                } else if method == "PUT" {
+                    worker_files
+                        .lock()
+                        .unwrap()
+                        .insert(path.to_owned(), body_bytes);
+                    ("204 No Content", "text/plain", Vec::new())
+                } else if method == "GET" {
+                    if let Some(data) = worker_files.lock().unwrap().get(path).cloned() {
+                        ("200 OK", "application/json", data)
+                    } else {
+                        ("404 Not Found", "text/plain", Vec::new())
+                    }
+                } else if method == "PROPFIND" && path == "/dav/devices/" {
+                    let entries: String = worker_files
+                        .lock()
+                        .unwrap()
+                        .keys()
+                        .filter(|k| k.starts_with("/dav/devices/") && k.ends_with(".json"))
+                        .map(|k| format!("<D:response><D:href>{k}</D:href><D:propstat><D:prop><D:resourcetype/></D:prop></D:propstat></D:response>"))
+                        .collect();
+                    let xml = format!(
+                        r#"<?xml version="1.0" encoding="utf-8"?><D:multistatus xmlns:D="DAV:"><D:response><D:href>/dav/devices/</D:href><D:propstat><D:prop><D:resourcetype><D:collection/></D:resourcetype></D:prop></D:propstat></D:response>{entries}</D:multistatus>"#
+                    );
+                    ("207 Multi-Status", "application/xml", xml.into_bytes())
+                } else {
+                    ("404 Not Found", "text/plain", Vec::new())
+                };
+
+                let head = format!(
+                    "HTTP/1.1 {status}\r\nConnection: close\r\nContent-Type: {content_type}\r\nContent-Length: {}\r\n\r\n",
+                    resp_body.len()
+                );
+                let _ = stream.write_all(head.as_bytes());
+                let _ = stream.write_all(&resp_body);
+            }
+        });
+        (port, files, stop, handle)
+    }
+
+    let fixture = include_str!("../../../fixtures/domain/canonical-record-v1.json");
+    let mut record: RevisionedRecord = serde_json::from_str(fixture).unwrap();
+    record.record.owner_device_id = "dev-remote".into();
+    let rec_env = RevisionedRecord::from_store(record.record, 1).unwrap();
+    let batch = WebDavBatchFile {
+        protocol_version: 1,
+        batch_id: "b-1".into(),
+        device_id: "dev-remote".into(),
+        batch_seq: 1,
+        records: vec![rec_env],
+    };
+    let manifest = serde_json::json!({
+        "protocol_version": 1,
+        "device_id": "dev-remote",
+        "last_batch_seq": 1,
+        "updated_at_ms": 2000,
+        "batches": [{"batch_seq": 1, "batch_id": "b-1", "count": 1, "file_name": "batch_000001.json", "created_at_ms": 2000}]
+    });
+    let dev_info = serde_json::json!({
+        "device_id": "dev-remote",
+        "display_name": "MacBook",
+        "os_name": "macos",
+        "app_version": "0.1.0",
+        "time_zone": "Asia/Shanghai",
+        "created_at_ms": 1000,
+        "last_seen_ms": 2000
+    });
+    let project_names = serde_json::json!({
+        "protocol_version": 1,
+        "device_id": "dev-remote",
+        "updated_at_ms": 2000,
+        "project_names": []
+    });
+    let instructions = serde_json::json!({
+        "version": 1,
+        "markdown": "# Shared Rule"
+    });
+
+    let mut initial_old = BTreeMap::new();
+    initial_old.insert(
+        "/dav/devices/dev-remote.json".into(),
+        serde_json::to_vec(&dev_info).unwrap(),
+    );
+    initial_old.insert(
+        "/dav/data/dev-remote/project_names.json".into(),
+        serde_json::to_vec(&project_names).unwrap(),
+    );
+    initial_old.insert(
+        "/dav/data/dev-remote/manifest.json".into(),
+        serde_json::to_vec(&manifest).unwrap(),
+    );
+    initial_old.insert(
+        "/dav/data/dev-remote/batch_000001.json".into(),
+        serde_json::to_vec(&batch).unwrap(),
+    );
+    initial_old.insert(
+        "/dav/tokenscope-shared-instructions-v1.json".into(),
+        serde_json::to_vec(&instructions).unwrap(),
+    );
+
+    let (old_port, _, old_stop, old_handle) = spawn_dav_store(initial_old);
+    let (new_port, new_files, new_stop, new_handle) = spawn_dav_store(BTreeMap::new());
+
+    let old_client = WebDavClient::new(
+        WebDavUrl::parse(&format!("http://127.0.0.1:{old_port}/dav/")).unwrap(),
+        WebDavCredentials {
+            username: "old".into(),
+            password: Zeroizing::new("pass".into()),
+        },
+    )
+    .unwrap();
+    let new_client = WebDavClient::new(
+        WebDavUrl::parse(&format!("http://127.0.0.1:{new_port}/dav/")).unwrap(),
+        WebDavCredentials {
+            username: "new".into(),
+            password: Zeroizing::new("pass".into()),
+        },
+    )
+    .unwrap();
+
+    let report = migrate_webdav_server_data(&old_client, &new_client).unwrap();
+    assert_eq!(report.copied_devices, 1);
+    assert_eq!(report.copied_batches, 1);
+    assert_eq!(report.copied_records, 1);
+    assert!(report.copied_instructions);
+    assert_eq!(report.skipped_devices, 0);
+
+    {
+        let stored = new_files.lock().unwrap();
+        assert!(stored.contains_key("/dav/devices/dev-remote.json"));
+        assert!(stored.contains_key("/dav/data/dev-remote/manifest.json"));
+        assert!(stored.contains_key("/dav/data/dev-remote/batch_000001.json"));
+        assert!(stored.contains_key("/dav/data/dev-remote/project_names.json"));
+        assert!(stored.contains_key("/dav/tokenscope-shared-instructions-v1.json"));
+    }
+
+    // Another device can immediately pull from the new WebDAV server without cursor mismatch.
+    let mut store = LocalStore::open_in_memory().unwrap();
+    store
+        .init_identity(&tokenscope_local_store::LocalIdentity {
+            device_id: "dev-local".into(),
+            display_name: "WinPC".into(),
+            time_zone: "UTC".into(),
+        })
+        .unwrap();
+    let (pulled, batches, devices) = sync_webdav_pull(&new_client, &mut store, "dev-local").unwrap();
+    assert_eq!((pulled, batches, devices.len()), (1, 1, 1));
+    assert_eq!(store.webdav_cursor("dev-remote").unwrap(), 1);
+
+    old_stop.store(true, Ordering::Release);
+    new_stop.store(true, Ordering::Release);
+    old_handle.join().unwrap();
+    new_handle.join().unwrap();
 }

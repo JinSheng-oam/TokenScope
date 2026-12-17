@@ -1,6 +1,6 @@
 // @vitest-environment happy-dom
 import { describe, expect, it, vi } from 'vitest';
-import { render, within } from '@testing-library/svelte';
+import { fireEvent, render, within } from '@testing-library/svelte';
 import DevicesPage from './DevicesPage.svelte';
 import type { DashboardSnapshot, RemoteDevice, RemoteUsageBreakdown } from './types';
 
@@ -37,5 +37,44 @@ describe('remote device breakdown', () => {
     const shortLabel = within(panel).getByTitle('gpt-5.5');
     expect(shortLabel.textContent?.trim()).toBe('gpt-5.5');
     expect(shortLabel.closest('.rank-row')?.querySelector('.rank-value')?.textContent).toBe('1,234');
+  });
+
+  it('shows migration button on WebDAV endpoint edit and submits selected mode in modal', async () => {
+    const snapshot = {
+      identity: { device_id: 'local-1', display_name: '本机', time_zone: 'Asia/Shanghai' },
+      remote: { total_tokens: 0 }, remote_by_device: [], time_zone: 'Asia/Shanghai', schema_version: 1,
+    } as unknown as DashboardSnapshot;
+    const noop = vi.fn(async () => {});
+    const onConfirmWebDavMigration = vi.fn(async () => {});
+    const view = render(DevicesPage, { props: {
+      snapshot, local: undefined, remoteDevices: [], selectableRemoteDevices: [],
+      remoteSelectedDevice: 'all', remoteToolRows: [], remoteModelRows: [],
+      hubUrl: '', pairingCode: '', hubDisplayName: '', hubBusy: false, hubError: '', hubSuccess: '', hubPaired: false,
+      onPairWithHub: noop, onRefreshHubDevices: noop, onRenameHubDevice: noop, onRotateHubCredential: noop, onDisconnectHub: noop,
+      webdavEnabled: true,
+      webdavUrl: 'https://new.example.com/dav/TokenScope/',
+      webdavUsername: 'alice',
+      webdavPassword: 'pw',
+      webdavSavedUrl: 'https://old.example.com/dav/TokenScope/',
+      webdavSavedUsername: 'alice',
+      webdavError: 'WebDAV 同步失败：WebDAV 设备清单无效或已回退',
+      webdavMigrationPrompt: {
+        kind: 'switch_server',
+        url: 'https://new.example.com/dav/TokenScope/',
+        username: 'alice',
+        localRecords: 42,
+        untrackedLocalRecords: 40,
+        remoteCursors: 1,
+      },
+      onConfirmWebDavMigration,
+    } });
+
+    expect(view.getByRole('button', { name: /更换并迁移/ })).toBeTruthy();
+    expect(view.getByRole('button', { name: /重置拉取游标并同步/ })).toBeTruthy();
+
+    const modal = view.getByRole('dialog');
+    await fireEvent.click(within(modal).getByRole('radio', { name: /重新上传本机全部历史数据到新服务器/ }));
+    await fireEvent.click(within(modal).getByRole('button', { name: /确认执行/ }));
+    expect(onConfirmWebDavMigration).toHaveBeenCalledWith('republish_local', false);
   });
 });

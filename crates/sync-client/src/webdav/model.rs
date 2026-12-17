@@ -68,3 +68,12 @@ pub struct WebDavSyncReport {
     pub pulled_batches: usize,
     pub remaining_due: usize,
 }
+
+#[derive(Debug, Default, Clone, Copy, Serialize, Deserialize, PartialEq, Eq)]
+pub struct WebDavServerMigrationReport {
+    pub copied_devices: usize,
+    pub copied_batches: usize,
+    pub copied_records: usize,
+    pub copied_instructions: bool,
+    pub skipped_devices: usize,
+}

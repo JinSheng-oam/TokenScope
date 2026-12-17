@@ -111,4 +111,162 @@ describe('webdav controller', () => {
     expect(current.url).toBe('');
     expect(current.devices).toEqual([]);
   });
+
+  it('opens switch_server migration prompt when endpoint changes and executes copy_from_old', async () => {
+    const refreshDashboard = vi.fn(async () => {});
+    const api = {
+      testWebDavConnection: vi.fn().mockResolvedValue(true),
+      saveWebDavConfig: vi.fn().mockResolvedValue(true),
+      getWebDavConfig: vi.fn().mockResolvedValue({
+        enabled: true,
+        url: 'https://old.example.com/dav/TokenScope/',
+        username: 'old@example.com',
+      }),
+      disconnectWebDav: vi.fn(),
+      listWebDavDevices: vi.fn().mockResolvedValue({ protocol_version: 1, devices: [mockDevice('node-mac')] }),
+      syncWebDavNow: vi.fn(),
+      getWebDavLocalSyncStats: vi.fn().mockResolvedValue({
+        local_records: 120,
+        outbox_pending: 5,
+        remote_cursors: 2,
+      }),
+      migrateWebDavServer: vi.fn().mockResolvedValue({
+        url: 'https://new.example.com/dav/TokenScope/',
+        username: 'new@example.com',
+        migration: {
+          copied_devices: 2,
+          copied_batches: 4,
+          copied_records: 80,
+          copied_instructions: true,
+          skipped_devices: 0,
+        },
+        sync_report: {
+          uploaded_records: 5,
+          uploaded_batches: 1,
+          pulled_records: 0,
+          pulled_batches: 0,
+          remaining_due: 0,
+        },
+        requeued_records: 0,
+        reset_cursors: 0,
+      }),
+      resetWebDavCursorsAndSync: vi.fn(),
+    };
+
+    const controller = createWebDavController(() => true, {
+      api,
+      confirm: () => true,
+      refreshDashboard,
+    });
+
+    await controller.loadConfig();
+    controller.setUrl('https://new.example.com/dav/TokenScope/');
+    controller.setUsername('new@example.com');
+    controller.setPassword('new_pass_123');
+
+    await controller.saveConfig();
+    expect(api.saveWebDavConfig).not.toHaveBeenCalled();
+    expect(getState(controller).migrationPrompt).toEqual({
+      kind: 'switch_server',
+      url: 'https://new.example.com/dav/TokenScope/',
+      username: 'new@example.com',
+      localRecords: 120,
+      untrackedLocalRecords: 115,
+      remoteCursors: 2,
+    });
+
+    await controller.executeMigration('copy_from_old', false);
+    expect(api.migrateWebDavServer).toHaveBeenCalledWith(
+      'https://new.example.com/dav/TokenScope/',
+      'new@example.com',
+      'new_pass_123',
+      'copy_from_old',
+      false,
+    );
+    const updated = getState(controller);
+    expect(updated.migrationPrompt).toBeNull();
+    expect(updated.savedUrl).toBe('https://new.example.com/dav/TokenScope/');
+    expect(updated.savedUsername).toBe('new@example.com');
+    expect(updated.password).toBe('');
+    expect(updated.success).toContain('复制 2 台设备');
+    expect(refreshDashboard).toHaveBeenCalledTimes(1);
+  });
+
+  it('prompts enable_with_history when archived local records are not in outbox and supports republish/cursor reset', async () => {
+    const api = {
+      testWebDavConnection: vi.fn(),
+      saveWebDavConfig: vi.fn(),
+      getWebDavConfig: vi.fn(),
+      disconnectWebDav: vi.fn(),
+      listWebDavDevices: vi.fn().mockResolvedValue({ protocol_version: 1, devices: [] }),
+      syncWebDavNow: vi.fn(),
+      getWebDavLocalSyncStats: vi.fn().mockResolvedValue({
+        local_records: 50,
+        outbox_pending: 2,
+        remote_cursors: 1,
+      }),
+      migrateWebDavServer: vi.fn().mockResolvedValue({
+        url: 'https://dav.example.com/dav/TokenScope/',
+        username: 'alice',
+        migration: {
+          copied_devices: 0,
+          copied_batches: 0,
+          copied_records: 0,
+          copied_instructions: false,
+          skipped_devices: 0,
+        },
+        sync_report: {
+          uploaded_records: 50,
+          uploaded_batches: 1,
+          pulled_records: 3,
+          pulled_batches: 1,
+          remaining_due: 0,
+        },
+        requeued_records: 50,
+        reset_cursors: 1,
+      }),
+      resetWebDavCursorsAndSync: vi.fn().mockResolvedValue({
+        uploaded_records: 0,
+        uploaded_batches: 0,
+        pulled_records: 12,
+        pulled_batches: 1,
+        remaining_due: 0,
+      }),
+    };
+
+    const controller = createWebDavController(() => true, {
+      api,
+      confirm: () => true,
+      confirmRepublish: () => true,
+    });
+
+    controller.setUrl('https://dav.example.com/dav/TokenScope/');
+    controller.setUsername('alice');
+    controller.setPassword('secret');
+
+    await controller.saveConfig();
+    expect(getState(controller).migrationPrompt?.kind).toBe('enable_with_history');
+
+    await controller.executeMigration('republish_local', true);
+    expect(api.migrateWebDavServer).toHaveBeenCalledWith(
+      'https://dav.example.com/dav/TokenScope/',
+      'alice',
+      'secret',
+      'republish_local',
+      true,
+    );
+
+    await controller.republishCurrentHistory();
+    expect(api.migrateWebDavServer).toHaveBeenLastCalledWith(
+      'https://dav.example.com/dav/TokenScope/',
+      'alice',
+      '',
+      'republish_local',
+      true,
+    );
+
+    await controller.resetCursorsAndSync();
+    expect(api.resetWebDavCursorsAndSync).toHaveBeenCalledTimes(1);
+    expect(getState(controller).success).toContain('拉取 12 条远端记录');
+  });
 });

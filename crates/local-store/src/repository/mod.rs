@@ -28,5 +28,5 @@ pub use models::{
     RemoteDailyUsage, RemoteDeviceUsage, RemoteUsageBreakdown, RemoteUsageChange,
     RemoteUsageTotals, SessionAnalysisPage, SessionFilterOption, SessionFilterOptions,
     SessionUsage, SessionUsagePage, SourceCheckpoint, SourceHealth, SyncOutboxStatus,
-    ToolUsageOverview, UsageBreakdown, UsageOverview, UsageTotals,
+    ToolUsageOverview, UsageBreakdown, UsageOverview, UsageTotals, WebDavLocalSyncStats,
 };

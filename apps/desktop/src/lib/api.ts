@@ -140,6 +140,31 @@ export type WebDavSyncReport = {
   remaining_due: number;
 };
 
+export type WebDavLocalSyncStats = {
+  local_records: number;
+  outbox_pending: number;
+  remote_cursors: number;
+};
+
+export type WebDavServerMigrationReport = {
+  copied_devices: number;
+  copied_batches: number;
+  copied_records: number;
+  copied_instructions: boolean;
+  skipped_devices: number;
+};
+
+export type WebDavMigrationMode = 'copy_from_old' | 'republish_local' | 'switch_only';
+
+export type WebDavMigrationResult = {
+  url: string;
+  username: string;
+  migration: WebDavServerMigrationReport;
+  sync_report: WebDavSyncReport;
+  requeued_records: number;
+  reset_cursors: number;
+};
+
 export async function testWebDavConnection(url: string, username: string, password: string): Promise<boolean> {
   return invoke<boolean>('test_webdav_connection', { url, username, password });
 }
@@ -164,6 +189,30 @@ export async function listWebDavDevices(): Promise<RemoteDeviceList> {
 
 export async function syncWebDavNow(): Promise<WebDavSyncReport> {
   return invoke<WebDavSyncReport>('sync_webdav_now');
+}
+
+export async function getWebDavLocalSyncStats(): Promise<WebDavLocalSyncStats> {
+  return invoke<WebDavLocalSyncStats>('get_webdav_local_sync_stats');
+}
+
+export async function migrateWebDavServer(
+  url: string,
+  username: string,
+  password: string,
+  mode: WebDavMigrationMode,
+  resetCursors = false,
+): Promise<WebDavMigrationResult> {
+  return invoke<WebDavMigrationResult>('migrate_webdav_server', {
+    url,
+    username,
+    password,
+    mode,
+    resetCursors,
+  });
+}
+
+export async function resetWebDavCursorsAndSync(): Promise<WebDavSyncReport> {
+  return invoke<WebDavSyncReport>('reset_webdav_cursors_and_sync');
 }
 
 export async function disconnectHubDevice(hubUrl: string): Promise<boolean> {

@@ -175,7 +175,10 @@ pub fn run() {
             webdav::get_webdav_config,
             webdav::disconnect_webdav,
             webdav::list_webdav_devices,
-            webdav::sync_webdav_now
+            webdav::sync_webdav_now,
+            webdav::get_webdav_local_sync_stats,
+            webdav::migrate_webdav_server,
+            webdav::reset_webdav_cursors_and_sync
         ])
         .build(tauri::generate_context!())
         .expect("TokenScope desktop initialization failed");

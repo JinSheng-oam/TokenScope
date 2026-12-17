@@ -157,7 +157,9 @@
   const sessionState = sessionController.state;
   const hubController = createHubController(() => runtimeAvailable);
   const hubState = hubController.state;
-  const webdavController = createWebDavController(() => runtimeAvailable);
+  const webdavController = createWebDavController(() => runtimeAvailable, {
+    refreshDashboard: async () => { await loadDashboard(false); },
+  });
   const webdavState = webdavController.state;
   const settingsController = createSettingsController(() => runtimeAvailable);
   const settingsState = settingsController.state;
@@ -938,18 +940,26 @@
             bind:webdavUrl={$webdavState.url}
             bind:webdavUsername={$webdavState.username}
             bind:webdavPassword={$webdavState.password}
+            webdavSavedUrl={$webdavState.savedUrl}
+            webdavSavedUsername={$webdavState.savedUsername}
             webdavEnabled={$webdavState.enabled}
             webdavBusy={$webdavState.busy}
             webdavTesting={$webdavState.testing}
             webdavSyncing={$webdavState.syncing}
+            webdavMigrating={$webdavState.migrating}
             webdavError={$webdavState.error}
             webdavSuccess={$webdavState.success}
             webdavLastSyncAt={$webdavState.lastSyncAt}
+            webdavMigrationPrompt={$webdavState.migrationPrompt}
             onTestWebDav={webdavController.testConnection}
             onSaveWebDav={webdavController.saveConfig}
             onSyncWebDavNow={webdavController.syncNow}
             onRefreshWebDavDevices={webdavController.refreshDevices}
             onDisconnectWebDav={webdavController.disconnect}
+            onConfirmWebDavMigration={webdavController.executeMigration}
+            onCancelWebDavMigration={webdavController.dismissMigrationPrompt}
+            onRepublishWebDavHistory={webdavController.republishCurrentHistory}
+            onResetWebDavCursors={webdavController.resetCursorsAndSync}
             onRenameLocalDevice={handleRenameLocalDevice}
           />
         <!-- TAB 3: TOOLS ANALYSIS (工具分析) -->

@@ -6,6 +6,8 @@
   import { formatNumber, modelLabelTitle, percentOf, relativeTime, splitModelLabel } from '../lib/format';
   import { icons } from '../lib/icons';
   import { maskDeviceId, maskDeviceName, privacyMode } from '../lib/privacyMode';
+  import type { WebDavMigrationMode } from '../lib/api';
+  import type { WebDavMigrationPrompt } from '../lib/webdavController';
   import type { DashboardSnapshot, RemoteDevice, RemoteUsageBreakdown, UsageTotals } from '../lib/types';
 
   export let snapshot: DashboardSnapshot;
@@ -34,18 +36,26 @@
   export let webdavUrl = '';
   export let webdavUsername = '';
   export let webdavPassword = '';
+  export let webdavSavedUrl = '';
+  export let webdavSavedUsername = '';
   export let webdavEnabled = false;
   export let webdavBusy = false;
   export let webdavTesting = false;
   export let webdavSyncing = false;
+  export let webdavMigrating = false;
   export let webdavError = '';
   export let webdavSuccess = '';
   export let webdavLastSyncAt: number | null = null;
+  export let webdavMigrationPrompt: WebDavMigrationPrompt | null = null;
   export let onTestWebDav: () => Promise<boolean> = async () => false;
   export let onSaveWebDav: () => Promise<void> = async () => {};
   export let onSyncWebDavNow: () => Promise<void> = async () => {};
   export let onRefreshWebDavDevices: () => Promise<void> = async () => {};
   export let onDisconnectWebDav: () => Promise<void> = async () => {};
+  export let onConfirmWebDavMigration: (mode: WebDavMigrationMode, resetCursors?: boolean) => Promise<void> = async () => {};
+  export let onCancelWebDavMigration: () => void = () => {};
+  export let onRepublishWebDavHistory: () => Promise<void> = async () => {};
+  export let onResetWebDavCursors: () => Promise<void> = async () => {};
   export let onRenameLocalDevice: (displayName: string) => Promise<string> = async (name) => name;
 
   let syncTab: 'webdav' | 'hub' = 'webdav';
@@ -61,6 +71,26 @@
   let localNameDraft = '';
   let renamingLocal = false;
   let renameLocalError = '';
+  let selectedMigrationMode: WebDavMigrationMode = 'copy_from_old';
+  let switchResetCursors = false;
+  let lastMigrationPromptKind: WebDavMigrationPrompt['kind'] | null = null;
+
+  $: if (webdavMigrationPrompt && webdavMigrationPrompt.kind !== lastMigrationPromptKind) {
+    lastMigrationPromptKind = webdavMigrationPrompt.kind;
+    selectedMigrationMode =
+      webdavMigrationPrompt.kind === 'switch_server' ? 'copy_from_old' : 'republish_local';
+    switchResetCursors = false;
+  } else if (!webdavMigrationPrompt) {
+    lastMigrationPromptKind = null;
+  }
+
+  $: webdavEndpointChanged =
+    webdavEnabled &&
+    (webdavUrl.trim().replace(/\/+$/, '') !== webdavSavedUrl.trim().replace(/\/+$/, '') ||
+      webdavUsername.trim() !== webdavSavedUsername.trim());
+  $: webdavCursorError =
+    webdavEnabled &&
+    (webdavError.includes('已回退') || webdavError.includes('不连续'));
 
   function startEditLocalName() {
     localNameDraft = snapshot.identity?.display_name ?? '';
@@ -490,23 +520,23 @@
         <div class="sync-actions-left">
           {#if webdavEnabled}
             <button type="button"
-              class="btn-primary"
-              disabled={webdavBusy || webdavSyncing}
+              class={webdavEndpointChanged ? 'btn-secondary' : 'btn-primary'}
+              disabled={webdavBusy || webdavSyncing || webdavMigrating}
               onclick={() => void onSyncWebDavNow()}
             >
               <span class:spin={webdavSyncing}>{@html icons.refresh}</span> 立即同步
             </button>
             <button type="button"
-              class="btn-secondary"
-              disabled={webdavBusy || webdavTesting || webdavSyncing || !webdavUrl.trim() || !webdavUsername.trim()}
+              class={webdavEndpointChanged ? 'btn-primary' : 'btn-secondary'}
+              disabled={webdavBusy || webdavTesting || webdavSyncing || webdavMigrating || !webdavUrl.trim() || !webdavUsername.trim()}
               onclick={() => void onSaveWebDav()}
             >
-              {@html icons.shield} 保存配置
+              {@html icons.shield} {webdavEndpointChanged ? '更换并迁移' : '保存配置'}
             </button>
           {:else}
             <button type="button"
               class="btn-primary"
-              disabled={webdavBusy || webdavTesting || webdavSyncing || !webdavUrl.trim() || !webdavUsername.trim()}
+              disabled={webdavBusy || webdavTesting || webdavSyncing || webdavMigrating || !webdavUrl.trim() || !webdavUsername.trim()}
               onclick={() => void onSaveWebDav()}
             >
               {@html icons.shield} 保存并启用 WebDAV 同步
@@ -515,7 +545,7 @@
 
           <button type="button"
             class="btn-secondary"
-            disabled={webdavBusy || webdavTesting || !webdavUrl.trim() || !webdavUsername.trim() || (!webdavPassword.trim() && !webdavEnabled)}
+            disabled={webdavBusy || webdavTesting || webdavMigrating || !webdavUrl.trim() || !webdavUsername.trim() || (!webdavPassword.trim() && !webdavEnabled)}
             onclick={() => void onTestWebDav()}
             title={!webdavPassword.trim() && webdavEnabled ? "如需测试新密码请先在密码框输入" : "测试 WebDAV 服务器连通性"}
           >
@@ -525,10 +555,18 @@
           {#if webdavEnabled}
             <button type="button"
               class="btn-secondary"
-              disabled={webdavBusy}
+              disabled={webdavBusy || webdavMigrating}
               onclick={() => void onRefreshWebDavDevices()}
             >
               {@html icons.devices} 刷新设备列表
+            </button>
+            <button type="button"
+              class="btn-secondary"
+              disabled={webdavBusy || webdavSyncing || webdavMigrating || webdavEndpointChanged}
+              onclick={() => void onRepublishWebDavHistory()}
+              title={webdavEndpointChanged ? "请先点击「更换并迁移」完成服务器切换" : "将本机全部历史记录重新加入队列并上传到当前 WebDAV 服务器"}
+            >
+              {@html icons.upload} 重传历史
             </button>
           {/if}
         </div>
@@ -547,7 +585,7 @@
                 <span class="confirm-tip">确认断开？将清除安全密码库凭据</span>
                 <button type="button"
                   class="btn-danger"
-                  disabled={webdavBusy}
+                  disabled={webdavBusy || webdavMigrating}
                   onclick={() => {
                     confirmingDisconnectWebDav = false;
                     void onDisconnectWebDav();
@@ -565,7 +603,7 @@
             {:else}
               <button type="button"
                 class="btn-danger-ghost"
-                disabled={webdavBusy}
+                disabled={webdavBusy || webdavMigrating}
                 onclick={() => (confirmingDisconnectWebDav = true)}
                 title="断开 WebDAV 同步并清除本地保存的凭据"
               >
@@ -577,7 +615,148 @@
       </div>
 
       <OperationToast message={webdavSuccess} error={webdavError} />
+      {#if webdavCursorError}
+        <div class="webdav-recovery-bar">
+          <span>若远端服务器刚重建或更换，可重置本机拉取游标后重新全量对齐：</span>
+          <button
+            type="button"
+            class="btn-secondary"
+            disabled={webdavBusy || webdavSyncing || webdavMigrating}
+            onclick={() => void onResetWebDavCursors()}
+          >
+            {@html icons.refresh} 重置拉取游标并同步
+          </button>
+        </div>
+      {/if}
     </div>
+
+    {#if webdavMigrationPrompt}
+      <div
+        class="webdav-modal-backdrop"
+        role="presentation"
+        onclick={() => {
+          if (!webdavMigrating) onCancelWebDavMigration();
+        }}
+        onkeydown={(e) => {
+          if (e.key === 'Escape' && !webdavMigrating) {
+            e.preventDefault();
+            onCancelWebDavMigration();
+          }
+        }}
+      >
+        <div
+          class="webdav-modal-card"
+          role="dialog"
+          aria-modal="true"
+          aria-labelledby="webdav-migration-title"
+          tabindex="-1"
+          onclick={(e) => e.stopPropagation()}
+          onkeydown={(e) => {
+            if (e.key === 'Escape' && !webdavMigrating) {
+              e.preventDefault();
+              onCancelWebDavMigration();
+            }
+          }}
+        >
+          <div class="webdav-modal-head">
+            <div class="webdav-modal-title-wrap">
+              <span class="webdav-modal-icon">{@html icons.cloud}</span>
+              <h2 id="webdav-migration-title">
+                {webdavMigrationPrompt.kind === 'switch_server' ? '更换 WebDAV 服务器' : '同步本机历史数据到 WebDAV'}
+              </h2>
+            </div>
+            <button
+              type="button"
+              class="icon-btn"
+              aria-label="关闭弹窗"
+              disabled={webdavMigrating}
+              onclick={onCancelWebDavMigration}
+            >
+              {@html icons.close}
+            </button>
+          </div>
+
+          <form
+            class="webdav-modal-body"
+            onsubmit={(e) => {
+              e.preventDefault();
+              void onConfirmWebDavMigration(selectedMigrationMode, switchResetCursors);
+            }}
+          >
+            <div class="webdav-migration-endpoints">
+              {#if webdavMigrationPrompt.kind === 'switch_server'}
+                <div><span>原服务器</span><strong title={webdavSavedUrl}>{webdavSavedUrl}</strong></div>
+              {/if}
+              <div><span>目标服务器</span><strong title={webdavMigrationPrompt.url}>{webdavMigrationPrompt.url}</strong></div>
+            </div>
+
+            <div class="webdav-migration-options">
+              {#if webdavMigrationPrompt.kind === 'switch_server'}
+                <label class="webdav-mode-option" class:selected={selectedMigrationMode === 'copy_from_old'}>
+                  <input type="radio" name="webdav-migration-mode" value="copy_from_old" bind:group={selectedMigrationMode} disabled={webdavMigrating} />
+                  <div>
+                    <strong>从原服务器迁移全部云端数据（推荐）</strong>
+                    <p>将原服务器中的全部设备批次、项目名及统一指令复制到新服务器后切换，其他设备改用新地址即可无缝续传。</p>
+                  </div>
+                </label>
+              {/if}
+
+              <label class="webdav-mode-option" class:selected={selectedMigrationMode === 'republish_local'}>
+                <input type="radio" name="webdav-migration-mode" value="republish_local" bind:group={selectedMigrationMode} disabled={webdavMigrating} />
+                <div>
+                  <strong>
+                    {webdavMigrationPrompt.kind === 'switch_server'
+                      ? '重新上传本机全部历史数据到新服务器'
+                      : '携带本机全部历史数据启用（推荐）'}
+                  </strong>
+                  <p>
+                    无需连接原服务器。将本机已有 {formatNumber(webdavMigrationPrompt.localRecords)} 条用量记录重新入队并上传，同时重置本机远端拉取游标（保留本地已有远端缓存）。
+                  </p>
+                </div>
+              </label>
+
+              <div class="webdav-mode-option-card" class:selected={selectedMigrationMode === 'switch_only'}>
+                <label class="webdav-mode-main">
+                  <input type="radio" name="webdav-migration-mode" value="switch_only" bind:group={selectedMigrationMode} disabled={webdavMigrating} />
+                  <div>
+                    <strong>
+                      {webdavMigrationPrompt.kind === 'switch_server'
+                        ? '仅切换服务器配置'
+                        : '仅启用（从现在开始同步新增数据）'}
+                    </strong>
+                    <p>
+                      {webdavMigrationPrompt.kind === 'switch_server'
+                        ? '适合目标服务器已由其他设备完成搬迁，当前设备只需跟随切换。'
+                        : `跳过未在待同步队列中的 ${formatNumber(webdavMigrationPrompt.untrackedLocalRecords)} 条旧记录，仅同步当前队列及后续新产生的数据。`}
+                    </p>
+                  </div>
+                </label>
+                {#if selectedMigrationMode === 'switch_only' && (webdavMigrationPrompt.kind === 'switch_server' || webdavMigrationPrompt.remoteCursors > 0)}
+                  <label class="webdav-sub-check">
+                    <input type="checkbox" bind:checked={switchResetCursors} disabled={webdavMigrating} />
+                    <span>重置本机远端拉取游标（当目标服务器为重建而非完整复制时勾选）</span>
+                  </label>
+                {/if}
+              </div>
+            </div>
+
+            {#if webdavError}
+              <p class="webdav-modal-error" role="alert">{webdavError}</p>
+            {/if}
+
+            <div class="webdav-modal-foot">
+              <button type="button" class="btn-secondary" disabled={webdavMigrating} onclick={onCancelWebDavMigration}>
+                取消
+              </button>
+              <button type="submit" class="btn-primary" disabled={webdavMigrating}>
+                <span class:spin={webdavMigrating}>{@html webdavMigrating ? icons.refresh : icons.shield}</span>
+                {webdavMigrating ? '正在迁移并同步...' : '确认执行'}
+              </button>
+            </div>
+          </form>
+        </div>
+      </div>
+    {/if}
   {:else}
     <!-- Hub Pairing Management -->
     <div>

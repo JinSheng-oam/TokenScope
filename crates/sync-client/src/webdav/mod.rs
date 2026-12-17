@@ -12,7 +12,10 @@ pub use credentials::{
 };
 pub use model::{
     WebDavBatchEntry, WebDavBatchFile, WebDavDeviceInfo, WebDavDeviceManifest,
-    WebDavProjectNamesFile, WebDavSyncReport,
+    WebDavProjectNamesFile, WebDavServerMigrationReport, WebDavSyncReport,
 };
-pub use sync::{sync_webdav_cycle, sync_webdav_pull, sync_webdav_push};
+pub use sync::{
+    migrate_webdav_server_data, sync_webdav_cycle, sync_webdav_cycle_drain, sync_webdav_pull,
+    sync_webdav_push,
+};
 pub use url::{WebDavUrl, WebDavUrlError};

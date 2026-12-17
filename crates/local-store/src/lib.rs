@@ -17,6 +17,6 @@ pub use repository::{
     RemoteDeviceUsage, RemoteUsageBreakdown, RemoteUsageChange, RemoteUsageTotals,
     SessionAnalysisOptions, SessionAnalysisPage, SessionFilterOption, SessionFilterOptions,
     SessionUsage, SessionUsagePage, SourceCheckpoint, SourceHealth, SyncOutboxStatus,
-    ToolUsageOverview, UsageBreakdown, UsageOverview, UsageTotals,
+    ToolUsageOverview, UsageBreakdown, UsageOverview, UsageTotals, WebDavLocalSyncStats,
 };
 pub const MODULE_ID: &str = "local-store";

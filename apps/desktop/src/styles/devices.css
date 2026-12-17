@@ -919,3 +919,204 @@
   height: 14px;
   flex-shrink: 0;
 }
+
+.webdav-recovery-bar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 8px 12px;
+  margin-top: 8px;
+  padding: 8px 12px;
+  border-radius: var(--radius-sm);
+  background: var(--bg-secondary);
+  border: 1px solid var(--border-subtle);
+  font-size: 0.71875rem;
+  color: var(--text-secondary);
+}
+
+.webdav-modal-backdrop {
+  position: fixed;
+  inset: 0;
+  z-index: 1200;
+  background: rgba(0, 0, 0, 0.52);
+  backdrop-filter: blur(4px);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 20px;
+}
+
+.webdav-modal-card {
+  width: 100%;
+  max-width: 500px;
+  max-height: 100%;
+  overflow-y: auto;
+  background: var(--bg-card);
+  border: 1px solid var(--border-strong);
+  border-radius: var(--radius-lg);
+  box-shadow: var(--shadow-lg);
+  display: flex;
+  flex-direction: column;
+}
+
+.webdav-modal-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 14px 18px;
+  border-bottom: 1px solid var(--border-subtle);
+}
+
+.webdav-modal-title-wrap {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-width: 0;
+}
+
+.webdav-modal-icon {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 28px;
+  height: 28px;
+  border-radius: var(--radius-sm);
+  background: var(--brand-subtle);
+  color: var(--brand-primary);
+  flex-shrink: 0;
+}
+
+.webdav-modal-icon svg {
+  width: 15px;
+  height: 15px;
+}
+
+.webdav-modal-head h2 {
+  margin: 0;
+  font-size: 0.90625rem;
+  font-weight: 700;
+  color: var(--text-primary);
+}
+
+.webdav-modal-body {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  padding: 16px 18px 18px;
+}
+
+.webdav-migration-endpoints {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  padding: 9px 12px;
+  border-radius: var(--radius-sm);
+  background: var(--bg-secondary);
+  border: 1px solid var(--border-subtle);
+  font-size: 0.71875rem;
+}
+
+.webdav-migration-endpoints > div {
+  display: flex;
+  align-items: baseline;
+  gap: 8px;
+  min-width: 0;
+}
+
+.webdav-migration-endpoints span {
+  flex-shrink: 0;
+  color: var(--text-muted);
+}
+
+.webdav-migration-endpoints strong {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-family: var(--font-mono);
+  font-weight: 500;
+  color: var(--text-primary);
+}
+
+.webdav-migration-options {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.webdav-mode-option,
+.webdav-mode-option-card {
+  padding: 10px 12px;
+  border-radius: var(--radius-sm);
+  border: 1px solid var(--border-subtle);
+  background: var(--bg-secondary);
+  transition: border-color var(--transition-fast), background-color var(--transition-fast);
+}
+
+.webdav-mode-option,
+.webdav-mode-main {
+  display: flex;
+  align-items: flex-start;
+  gap: 10px;
+  cursor: pointer;
+}
+
+.webdav-mode-option.selected,
+.webdav-mode-option-card.selected {
+  border-color: var(--brand-primary);
+  background: var(--brand-subtle);
+}
+
+.webdav-mode-option input[type="radio"],
+.webdav-mode-main input[type="radio"] {
+  margin-top: 2px;
+  flex-shrink: 0;
+}
+
+.webdav-mode-option strong,
+.webdav-mode-main strong {
+  display: block;
+  font-size: 0.78125rem;
+  font-weight: 600;
+  color: var(--text-primary);
+  margin-bottom: 3px;
+}
+
+.webdav-mode-option p,
+.webdav-mode-main p {
+  margin: 0;
+  font-size: 0.71875rem;
+  line-height: 1.45;
+  color: var(--text-secondary);
+}
+
+.webdav-sub-check {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  margin-top: 8px;
+  margin-left: 22px;
+  font-size: 0.71875rem;
+  color: var(--text-primary);
+  cursor: pointer;
+}
+
+.webdav-modal-error {
+  margin: 0;
+  padding: 8px 10px;
+  border-radius: var(--radius-xs);
+  background: var(--color-danger-bg);
+  border: 1px solid var(--color-danger-border);
+  color: var(--color-danger);
+  font-size: 0.71875rem;
+  line-height: 1.45;
+}
+
+.webdav-modal-foot {
+  display: flex;
+  justify-content: flex-end;
+  gap: 8px;
+  margin-top: 2px;
+}

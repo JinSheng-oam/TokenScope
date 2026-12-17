@@ -518,6 +518,13 @@ pub struct SourceHealth {
     pub source_count: u64,
 }
 
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct WebDavLocalSyncStats {
+    pub local_records: u64,
+    pub outbox_pending: u64,
+    pub remote_cursors: u64,
+}
+
 #[derive(Clone, Debug, Serialize, Deserialize)]
 pub struct DashboardObservations {
     pub observed_at_ms: i64,

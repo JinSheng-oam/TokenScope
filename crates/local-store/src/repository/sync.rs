@@ -1,6 +1,6 @@
 use super::models::{
     tool_display_name, OutboxEntry, RemoteDeviceUsage, RemoteUsageBreakdown, RemoteUsageChange,
-    RemoteUsageTotals, SyncOutboxStatus,
+    RemoteUsageTotals, SyncOutboxStatus, WebDavLocalSyncStats,
 };
 use super::LocalStore;
 use crate::error::{db_int, pos_u64, Result, StoreError};
@@ -744,5 +744,78 @@ impl LocalStore {
         )?;
         tx.commit()?;
         Ok(applied)
+    }
+
+    pub fn webdav_local_sync_stats(&self) -> Result<WebDavLocalSyncStats> {
+        let local_device_id = self.identity()?.map(|i| i.device_id);
+        let local_records: i64 = match local_device_id {
+            Some(ref dev_id) => self.conn.query_row(
+                "SELECT COUNT(*) FROM usage_records WHERE owner_device_id = ?1",
+                [dev_id],
+                |r| r.get(0),
+            )?,
+            None => 0,
+        };
+        let outbox_pending: i64 = self
+            .conn
+            .query_row("SELECT COUNT(*) FROM sync_outbox", [], |r| r.get(0))?;
+        let remote_cursors: i64 = self
+            .conn
+            .query_row("SELECT COUNT(*) FROM webdav_sync_cursors", [], |r| r.get(0))?;
+        Ok(WebDavLocalSyncStats {
+            local_records: pos_u64(local_records)?,
+            outbox_pending: pos_u64(outbox_pending)?,
+            remote_cursors: pos_u64(remote_cursors)?,
+        })
+    }
+
+    /// Prepare local store for WebDAV server switching or rebuild:
+    /// optionally re-enqueues all locally owned `usage_records` into `sync_outbox`
+    /// and/or resets `webdav_sync_cursors` inside one atomic transaction.
+    pub fn prepare_webdav_resync(
+        &mut self,
+        requeue_local_records: bool,
+        reset_remote_cursors: bool,
+        now_ms: i64,
+    ) -> Result<(usize, usize)> {
+        if now_ms < 0 {
+            return Err(StoreError::InvalidInput("webdav resync timestamp"));
+        }
+        let tx = self
+            .conn
+            .transaction_with_behavior(TransactionBehavior::Immediate)?;
+        let mut requeued = 0usize;
+        if requeue_local_records {
+            let local_device_id: Option<String> = tx
+                .query_row(
+                    "SELECT device_id FROM local_identity WHERE singleton = 1",
+                    [],
+                    |r| r.get(0),
+                )
+                .optional()?;
+            if let Some(dev_id) = local_device_id {
+                requeued = tx.execute(
+                    "INSERT INTO sync_outbox(record_id, record_revision, enqueued_at_ms, attempts, last_error, next_attempt_at_ms, blocked_at_ms) \
+                     SELECT record_id, record_revision, ?1, 0, NULL, 0, NULL \
+                     FROM usage_records \
+                     WHERE owner_device_id = ?2 \
+                     ON CONFLICT(record_id) DO UPDATE SET \
+                       record_revision = excluded.record_revision, \
+                       enqueued_at_ms = excluded.enqueued_at_ms, \
+                       attempts = 0, \
+                       last_error = NULL, \
+                       next_attempt_at_ms = 0, \
+                       blocked_at_ms = NULL",
+                    params![now_ms, dev_id],
+                )?;
+            }
+        }
+        let reset_cursors = if reset_remote_cursors {
+            tx.execute("DELETE FROM webdav_sync_cursors", [])?
+        } else {
+            0
+        };
+        tx.commit()?;
+        Ok((requeued, reset_cursors))
     }
 }

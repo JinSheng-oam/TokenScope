@@ -510,3 +510,52 @@ fn remote_daily_estimates_keep_devices_dates_and_unknown_prices_separate() {
         (4, 1, Some(42))
     );
 }
+
+#[test]
+fn prepare_webdav_resync_requeues_local_records_and_resets_cursors_preserving_cache() {
+    use tokenscope_core_domain::RevisionedRecord;
+    let mut db = setup();
+    let local_record = rec("local-resync-1", 30);
+    let local_record_id = local_record.record_id.clone();
+    let checkpoint = tokenscope_local_store::SourceCheckpoint {
+        tool_id: "codex".into(),
+        source_key: "local".into(),
+        source_fingerprint: "fp-1".into(),
+        read_offset: 1,
+        parser_version: 1,
+        last_scan_ms: 100,
+        last_complete_scan_ms: Some(100),
+        last_status: "complete".into(),
+    };
+    db.apply_scan(None, &checkpoint, &[local_record], 100, false)
+        .unwrap();
+    // Simulate previously synced local outbox having been cleared.
+    assert!(db.ack_outbox_if_revision(&local_record_id, 1).unwrap());
+
+    // Apply one remote device batch so cursor + remote cache exist.
+    let mut remote_rec = rec("remote-resync-1", 50);
+    remote_rec.owner_device_id = "remote-mac".into();
+    let remote_env = RevisionedRecord::from_store(remote_rec, 1).unwrap();
+    assert_eq!(
+        db.apply_remote_device_records("remote-mac", 1, &[remote_env], 200)
+            .unwrap(),
+        1
+    );
+
+    let before = db.webdav_local_sync_stats().unwrap();
+    assert_eq!((before.local_records, before.outbox_pending, before.remote_cursors), (1, 0, 1));
+
+    let (requeued, reset_cursors) = db.prepare_webdav_resync(true, true, 300).unwrap();
+    assert_eq!((requeued, reset_cursors), (1, 1));
+
+    let after = db.webdav_local_sync_stats().unwrap();
+    assert_eq!((after.local_records, after.outbox_pending, after.remote_cursors), (1, 1, 0));
+    assert_eq!(db.webdav_cursor("remote-mac").unwrap(), 0);
+    // Remote cache remains preserved locally.
+    assert_eq!(
+        db.remote_usage_totals(Some("remote-mac"), None, None)
+            .unwrap()
+            .total_tokens,
+        52
+    );
+}

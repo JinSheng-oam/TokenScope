@@ -6,10 +6,15 @@ use super::{
     client::{WebDavClient, WebDavClientError},
     model::{
         WebDavBatchEntry, WebDavBatchFile, WebDavDeviceInfo, WebDavDeviceManifest,
-        WebDavProjectNamesFile, WebDavSyncReport,
+        WebDavProjectNamesFile, WebDavServerMigrationReport, WebDavSyncReport,
     },
 };
 use crate::sync::MAX_SYNC_BATCH;
+
+const DEFAULT_MAX_PUSH_BATCHES: usize = 150;
+const DRAIN_MAX_PUSH_BATCHES: usize = 5_000;
+const SHARED_INSTRUCTIONS_FILE: &str = "tokenscope-shared-instructions-v1.json";
+const SHARED_INSTRUCTIONS_BYTE_LIMIT: usize = 128 * 1024 * 6 + 100;
 
 fn now_ms() -> i64 {
     SystemTime::now()
@@ -18,11 +23,20 @@ fn now_ms() -> i64 {
         .unwrap_or(0)
 }
 
-/// Push local outbox records to WebDAV for this device.
+/// Push local outbox records to WebDAV for this device (bounded to 150 batches per cycle).
 pub fn sync_webdav_push(
     client: &WebDavClient,
     store: &mut LocalStore,
     device_info: &WebDavDeviceInfo,
+) -> Result<(usize, usize), WebDavClientError> {
+    sync_webdav_push_limited(client, store, device_info, DEFAULT_MAX_PUSH_BATCHES)
+}
+
+fn sync_webdav_push_limited(
+    client: &WebDavClient,
+    store: &mut LocalStore,
+    device_info: &WebDavDeviceInfo,
+    max_batches: usize,
 ) -> Result<(usize, usize), WebDavClientError> {
     let now = now_ms();
     let pending = store
@@ -65,8 +79,8 @@ pub fn sync_webdav_push(
     let mut total_acked = 0usize;
     let mut total_batches = 0usize;
 
-    // Drain pending outbox records in bounded batches (up to 150 batches = 30,000 records per push)
-    while !current_pending.is_empty() && total_batches < 150 {
+    // Drain pending outbox records in bounded batches
+    while !current_pending.is_empty() && total_batches < max_batches {
         let batch_now = now_ms();
         let records: Vec<_> = current_pending.iter().map(|e| e.envelope.clone()).collect();
         let next_seq = manifest.last_batch_seq + 1;
@@ -237,18 +251,37 @@ pub fn sync_webdav_cycle(
     store: &mut LocalStore,
     device_info: &WebDavDeviceInfo,
 ) -> Result<(WebDavSyncReport, Vec<WebDavDeviceInfo>), WebDavClientError> {
+    sync_webdav_cycle_with_limit(client, store, device_info, DEFAULT_MAX_PUSH_BATCHES)
+}
+
+/// Execute a WebDAV sync cycle with an expanded push cap for historical data migrations.
+pub fn sync_webdav_cycle_drain(
+    client: &WebDavClient,
+    store: &mut LocalStore,
+    device_info: &WebDavDeviceInfo,
+) -> Result<(WebDavSyncReport, Vec<WebDavDeviceInfo>), WebDavClientError> {
+    sync_webdav_cycle_with_limit(client, store, device_info, DRAIN_MAX_PUSH_BATCHES)
+}
+
+fn sync_webdav_cycle_with_limit(
+    client: &WebDavClient,
+    store: &mut LocalStore,
+    device_info: &WebDavDeviceInfo,
+    max_push_batches: usize,
+) -> Result<(WebDavSyncReport, Vec<WebDavDeviceInfo>), WebDavClientError> {
     let now = now_ms();
-    let (up_records, up_batches) = match sync_webdav_push(client, store, device_info) {
-        Ok(res) => res,
-        Err(err) => {
-            let status = match err {
-                WebDavClientError::Unauthorized => "auth_required",
-                _ => "error",
-            };
-            let _ = store.update_sync_state(now, status, Some("webdav_push_failed"));
-            return Err(err);
-        }
-    };
+    let (up_records, up_batches) =
+        match sync_webdav_push_limited(client, store, device_info, max_push_batches) {
+            Ok(res) => res,
+            Err(err) => {
+                let status = match err {
+                    WebDavClientError::Unauthorized => "auth_required",
+                    _ => "error",
+                };
+                let _ = store.update_sync_state(now, status, Some("webdav_push_failed"));
+                return Err(err);
+            }
+        };
 
     let (down_records, down_batches, devices) =
         match sync_webdav_pull(client, store, &device_info.device_id) {
@@ -279,4 +312,148 @@ pub fn sync_webdav_cycle(
     };
 
     Ok((report, devices))
+}
+
+/// Copy all device metadata, project names, usage batches/manifests, and shared instructions
+/// from an existing WebDAV server to a new WebDAV server without losing batch sequences.
+pub fn migrate_webdav_server_data(
+    old_client: &WebDavClient,
+    new_client: &WebDavClient,
+) -> Result<WebDavServerMigrationReport, WebDavClientError> {
+    let mut report = WebDavServerMigrationReport::default();
+    new_client.ensure_collection("devices")?;
+
+    let device_files = old_client.list_device_files()?;
+    for file in device_files {
+        let dev_id = file.trim_end_matches(".json");
+        let dev_path = format!("devices/{file}");
+        let Some(old_info) = old_client.get_json::<WebDavDeviceInfo>(&dev_path)? else {
+            continue;
+        };
+
+        let dev_data_dir = format!("data/{dev_id}");
+        new_client.ensure_collection(&dev_data_dir)?;
+
+        let new_info: Option<WebDavDeviceInfo> = new_client.get_json(&dev_path)?;
+        if new_info
+            .as_ref()
+            .is_none_or(|existing| old_info.last_seen_ms > existing.last_seen_ms)
+        {
+            new_client.put_json(&dev_path, &old_info)?;
+        }
+
+        let project_names_path = format!("{dev_data_dir}/project_names.json");
+        if let Some(old_names) = old_client.get_json::<WebDavProjectNamesFile>(&project_names_path)?
+        {
+            if old_names.protocol_version != 1
+                || old_names.device_id != dev_id
+                || old_names.updated_at_ms < 0
+            {
+                return Err(WebDavClientError::Serialization(format!(
+                    "原 WebDAV 设备 {dev_id} 的项目名称清单无效"
+                )));
+            }
+            let new_names: Option<WebDavProjectNamesFile> =
+                new_client.get_json(&project_names_path)?;
+            if new_names
+                .as_ref()
+                .is_none_or(|existing| old_names.updated_at_ms > existing.updated_at_ms)
+            {
+                new_client.put_json(&project_names_path, &old_names)?;
+            }
+        }
+
+        let manifest_path = format!("{dev_data_dir}/manifest.json");
+        if let Some(old_manifest) = old_client.get_json::<WebDavDeviceManifest>(&manifest_path)? {
+            if old_manifest.protocol_version != 1 || old_manifest.device_id != dev_id {
+                return Err(WebDavClientError::Serialization(format!(
+                    "原 WebDAV 设备 {dev_id} 的同步清单无效"
+                )));
+            }
+
+            let new_manifest: Option<WebDavDeviceManifest> =
+                new_client.get_json(&manifest_path)?;
+            let existing_seq = if let Some(nm) = &new_manifest {
+                if nm.protocol_version != 1 || nm.device_id != dev_id {
+                    return Err(WebDavClientError::Serialization(format!(
+                        "目标 WebDAV 设备 {dev_id} 的同步清单无效"
+                    )));
+                }
+                if nm.last_batch_seq >= old_manifest.last_batch_seq {
+                    report.skipped_devices += 1;
+                    continue;
+                }
+                let mut existing_batches = nm.batches.clone();
+                existing_batches.sort_by_key(|b| b.batch_seq);
+                let mut source_batches = old_manifest.batches.clone();
+                source_batches.sort_by_key(|b| b.batch_seq);
+                for existing_entry in &existing_batches {
+                    let matched = source_batches.iter().any(|src| {
+                        src.batch_seq == existing_entry.batch_seq
+                            && src.batch_id == existing_entry.batch_id
+                    });
+                    if !matched {
+                        return Err(WebDavClientError::Serialization(format!(
+                            "目标 WebDAV 中设备 {dev_id} 已存在不兼容的历史批次，请换用空目录或选择「仅切换配置」"
+                        )));
+                    }
+                }
+                nm.last_batch_seq
+            } else {
+                0
+            };
+
+            let mut missing_batches: Vec<_> = old_manifest
+                .batches
+                .iter()
+                .filter(|b| b.batch_seq > existing_seq)
+                .cloned()
+                .collect();
+            missing_batches.sort_by_key(|b| b.batch_seq);
+
+            for entry in missing_batches {
+                let batch_path = format!("{dev_data_dir}/{}", entry.file_name);
+                let batch: WebDavBatchFile = old_client
+                    .get_json(&batch_path)?
+                    .ok_or_else(|| {
+                        WebDavClientError::Serialization(format!(
+                            "原 WebDAV 缺少数据批次 {batch_path}，无法完整迁移"
+                        ))
+                    })?;
+                if batch.protocol_version != 1
+                    || batch.device_id != dev_id
+                    || batch.batch_seq != entry.batch_seq
+                    || batch.batch_id != entry.batch_id
+                    || batch.records.len() != entry.count
+                {
+                    return Err(WebDavClientError::Serialization(format!(
+                        "原 WebDAV 数据批次 {batch_path} 与设备清单不一致"
+                    )));
+                }
+                new_client.put_json(&batch_path, &batch)?;
+                report.copied_batches += 1;
+                report.copied_records += batch.records.len();
+            }
+
+            new_client.put_json(&manifest_path, &old_manifest)?;
+        }
+
+        report.copied_devices += 1;
+    }
+
+    if let Some((body, _)) =
+        old_client.read_versioned_document(SHARED_INSTRUCTIONS_FILE, SHARED_INSTRUCTIONS_BYTE_LIMIT)?
+    {
+        if new_client
+            .read_versioned_document(SHARED_INSTRUCTIONS_FILE, SHARED_INSTRUCTIONS_BYTE_LIMIT)?
+            .is_none()
+        {
+            let doc_value: serde_json::Value = serde_json::from_str(&body)
+                .map_err(|e| WebDavClientError::Serialization(e.to_string()))?;
+            new_client.put_json(SHARED_INSTRUCTIONS_FILE, &doc_value)?;
+            report.copied_instructions = true;
+        }
+    }
+
+    Ok(report)
 }

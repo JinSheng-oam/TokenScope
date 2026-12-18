@@ -74,7 +74,7 @@ pub(crate) fn decode_png_base64(raw: &str) -> Result<Vec<u8>, String> {
         .bytes()
         .filter(|b| !matches!(b, b'\r' | b'\n' | b' '))
         .collect();
-    if cleaned.is_empty() || cleaned.len() % 4 != 0 {
+    if cleaned.is_empty() || !cleaned.len().is_multiple_of(4) {
         return Err("图片 Base64 编码长度无效".into());
     }
     let padding = cleaned.iter().rev().take_while(|&&b| b == b'=').count();

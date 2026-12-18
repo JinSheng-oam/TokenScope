@@ -116,6 +116,7 @@
   export let rollingNumbersEnabled = true;
   export let isEditingLayout = false;
   export let onToggleEditLayout: () => void = () => {};
+  export let onOpenShare: (() => void) | undefined = undefined;
 
   let cards: DashboardCardConfig[] = loadDashboardLayout();
   let cardGap = loadDashboardCardGap();
@@ -347,6 +348,7 @@
       <h1>使用总览</h1>
     </div>
     <ExportMenu
+      onShare={onOpenShare}
       buildReport={() =>
         buildOverviewReport({
           range,

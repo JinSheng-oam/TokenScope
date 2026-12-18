@@ -29,6 +29,7 @@
   export let loadDashboard: () => Promise<boolean>;
   export let isEditingOverviewLayout: boolean = false;
   export let onToggleOverviewLayout: () => void = () => {};
+  export let onOpenShare: (() => void) | undefined = undefined;
 
   let customOpen = false;
   let deviceMenuOpen = false;
@@ -235,6 +236,18 @@
           {/if}
         </div>
       </div>
+
+      {#if snapshot && onOpenShare}
+        <button
+          type="button"
+          class="icon-btn"
+          aria-label="生成分享图"
+          title="分析指定数据并生成分享图"
+          onclick={onOpenShare}
+        >
+          {@html icons.share}
+        </button>
+      {/if}
 
       <button
         type="button"

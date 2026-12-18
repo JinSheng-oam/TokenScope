@@ -35,6 +35,7 @@
   export let range: DashboardRange;
   export let rangeLabel: string;
   export let deviceScopeLabel: string = '本机设备';
+  export let onOpenShare: (() => void) | undefined = undefined;
   export let timeZone: string;
   export let sessionSearch: string;
   export let sessionToolFilter: string;
@@ -237,6 +238,7 @@
     <div style="display: flex; align-items: center; gap: 8px; flex-wrap: wrap;">
       <span class="panel-tag">仅本机</span>
       <ExportMenu
+        onShare={onOpenShare}
         disabled={!sessionPage || sortedSessions.length === 0}
         buildReport={() =>
           buildSessionsReport({

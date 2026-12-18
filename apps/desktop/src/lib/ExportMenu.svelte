@@ -12,10 +12,12 @@
     buildReport,
     label = '导出',
     disabled = false,
+    onShare,
   }: {
     buildReport: () => StructuredReport;
     label?: string;
     disabled?: boolean;
+    onShare?: () => void;
   } = $props();
 
   let open = $state(false);
@@ -114,6 +116,21 @@
         <span>复制 Markdown</span>
         <small>写入剪贴板</small>
       </button>
+      {#if onShare}
+        <div class="export-divider" role="separator"></div>
+        <button
+          type="button"
+          class="export-option"
+          role="menuitem"
+          onclick={() => {
+            open = false;
+            onShare?.();
+          }}
+        >
+          <span>生成分享图</span>
+          <small>PNG 长图</small>
+        </button>
+      {/if}
     </div>
   {/if}
 </div>

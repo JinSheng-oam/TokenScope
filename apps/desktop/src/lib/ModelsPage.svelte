@@ -23,6 +23,7 @@
   export let topModelTotal: number;
   export let modelSortBy: ModelSortBy;
   export let activityCache: ModelActivityCache = createModelActivityCache({ persist: false });
+  export let onOpenShare: (() => void) | undefined = undefined;
 
   const RANK_PAGE_SIZES = [4, 8, 15, 30] as const;
   const ACTIVITY_PAGE_SIZES = [4, 8, 15, 30] as const;
@@ -163,6 +164,7 @@
     </button>
   </div>
   <ExportMenu
+    onShare={onOpenShare}
     buildReport={() =>
       buildModelsReport({
         range,

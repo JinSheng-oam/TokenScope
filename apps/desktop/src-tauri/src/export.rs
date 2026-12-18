@@ -7,6 +7,7 @@ use std::{
 use tauri::{AppHandle, Manager};
 
 const MAX_EXPORT_BYTES: usize = 20 * 1024 * 1024;
+const PNG_MAGIC: &[u8; 8] = b"\x89PNG\r\n\x1a\n";
 
 fn validate_content(content: &[u8]) -> Result<(), String> {
     if content.len() > MAX_EXPORT_BYTES {
@@ -22,7 +23,7 @@ pub(crate) struct ExportSaveResult {
     pub bytes: usize,
 }
 
-pub(crate) fn validate_filename(filename: &str) -> Result<(), String> {
+fn validate_plain_filename(filename: &str) -> Result<Option<&str>, String> {
     if filename.is_empty()
         || filename.contains("..")
         || filename.contains('/')
@@ -32,13 +33,96 @@ pub(crate) fn validate_filename(filename: &str) -> Result<(), String> {
     {
         return Err("导出文件名无效".into());
     }
-    let extension = Path::new(filename)
+    Ok(Path::new(filename)
         .extension()
-        .and_then(|value| value.to_str());
+        .and_then(|value| value.to_str()))
+}
+
+pub(crate) fn validate_filename(filename: &str) -> Result<(), String> {
+    let extension = validate_plain_filename(filename)?;
     if !matches!(extension, Some("csv" | "json" | "md")) {
         return Err("导出文件只支持 .csv、.json 和 .md".into());
     }
     Ok(())
+}
+
+pub(crate) fn validate_image_filename(filename: &str) -> Result<(), String> {
+    let extension = validate_plain_filename(filename)?;
+    if !matches!(extension, Some("png")) {
+        return Err("分享图片只支持 .png 格式".into());
+    }
+    Ok(())
+}
+
+fn decode_base64_byte(byte: u8) -> Result<u8, String> {
+    match byte {
+        b'A'..=b'Z' => Ok(byte - b'A'),
+        b'a'..=b'z' => Ok(byte - b'a' + 26),
+        b'0'..=b'9' => Ok(byte - b'0' + 52),
+        b'+' => Ok(62),
+        b'/' => Ok(63),
+        _ => Err("图片 Base64 数据包含无效字符".into()),
+    }
+}
+
+pub(crate) fn decode_png_base64(raw: &str) -> Result<Vec<u8>, String> {
+    let trimmed = raw
+        .trim()
+        .strip_prefix("data:image/png;base64,")
+        .unwrap_or(raw.trim());
+    let cleaned: Vec<u8> = trimmed
+        .bytes()
+        .filter(|b| !matches!(b, b'\r' | b'\n' | b' '))
+        .collect();
+    if cleaned.is_empty() || cleaned.len() % 4 != 0 {
+        return Err("图片 Base64 编码长度无效".into());
+    }
+    let padding = cleaned.iter().rev().take_while(|&&b| b == b'=').count();
+    if padding > 2 {
+        return Err("图片 Base64 填充格式无效".into());
+    }
+    let mut output = Vec::with_capacity((cleaned.len() / 4) * 3 - padding);
+    let chunks = cleaned.chunks_exact(4);
+    let last_index = chunks.len().saturating_sub(1);
+    for (idx, chunk) in chunks.enumerate() {
+        let is_last = idx == last_index;
+        let pad_in_chunk = if chunk[3] == b'=' {
+            if chunk[2] == b'=' {
+                2
+            } else {
+                1
+            }
+        } else {
+            0
+        };
+        if pad_in_chunk > 0 && !is_last {
+            return Err("图片 Base64 填充位置无效".into());
+        }
+        let a = decode_base64_byte(chunk[0])?;
+        let b = decode_base64_byte(chunk[1])?;
+        let c = if pad_in_chunk >= 2 {
+            0
+        } else {
+            decode_base64_byte(chunk[2])?
+        };
+        let d = if pad_in_chunk >= 1 {
+            0
+        } else {
+            decode_base64_byte(chunk[3])?
+        };
+        output.push((a << 2) | (b >> 4));
+        if pad_in_chunk < 2 {
+            output.push((b << 4) | (c >> 2));
+        }
+        if pad_in_chunk < 1 {
+            output.push((c << 6) | d);
+        }
+    }
+    validate_content(&output)?;
+    if output.len() < PNG_MAGIC.len() || &output[..PNG_MAGIC.len()] != PNG_MAGIC {
+        return Err("仅支持保存有效 PNG 图片数据".into());
+    }
+    Ok(output)
 }
 
 fn unique_path(dir: &Path, filename: &str) -> Result<(PathBuf, fs::File), String> {
@@ -124,6 +208,33 @@ pub(crate) async fn save_export_file(
     .map_err(|error| format!("导出任务失败：{error}"))?
 }
 
+#[tauri::command]
+pub(crate) async fn save_share_image(
+    app: AppHandle,
+    filename: String,
+    png_base64: String,
+) -> Result<ExportSaveResult, String> {
+    validate_image_filename(&filename)?;
+    let bytes = decode_png_base64(&png_base64)?;
+    tauri::async_runtime::spawn_blocking(move || {
+        save_with_fallback(
+            app.path()
+                .download_dir()
+                .map_err(|error| format!("无法获取下载目录：{error}")),
+            || {
+                app.path()
+                    .app_local_data_dir()
+                    .map(|dir| dir.join("exports"))
+                    .map_err(|error| format!("无法获取应用本地数据目录：{error}"))
+            },
+            &filename,
+            &bytes,
+        )
+    })
+    .await
+    .map_err(|error| format!("保存分享图片失败：{error}"))?
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -162,6 +273,23 @@ mod tests {
         for valid in ["report.csv", "report.json", "report.md"] {
             assert!(validate_filename(valid).is_ok(), "rejected {valid:?}");
         }
+        assert!(validate_image_filename("tokenscope-share.png").is_ok());
+        assert!(validate_image_filename("tokenscope-share.jpg").is_err());
+        assert!(validate_image_filename("../tokenscope-share.png").is_err());
+    }
+
+    #[test]
+    fn decode_png_base64_validates_payload_and_magic_header() {
+        // 8-byte PNG header + 1 dummy chunk byte -> "iVBORw0KGgoA"
+        let valid_b64 = "data:image/png;base64,iVBORw0KGgoAAQ==";
+        let decoded = decode_png_base64(valid_b64).unwrap();
+        assert_eq!(&decoded[..8], PNG_MAGIC);
+        assert_eq!(decoded.len(), 10);
+
+        // Non-PNG bytes ("hello!") -> "aGVsbG8h"
+        assert!(decode_png_base64("aGVsbG8h").is_err());
+        assert!(decode_png_base64("not-base64!").is_err());
+        assert!(decode_png_base64("").is_err());
     }
 
     #[test]

@@ -339,3 +339,28 @@ export async function saveExportFile(filename: string, content: string): Promise
   }
   return invoke<ExportSaveResult>('save_export_file', { filename, content });
 }
+
+export async function saveShareImage(filename: string, pngBase64: string): Promise<ExportSaveResult> {
+  const cleaned = pngBase64.replace(/^data:image\/png;base64,/, '');
+  if (!isTauriRuntime()) {
+    const binary = typeof atob === 'function' ? atob(cleaned) : '';
+    const bytes = new Uint8Array(binary.length);
+    for (let i = 0; i < binary.length; i += 1) {
+      bytes[i] = binary.charCodeAt(i);
+    }
+    if (typeof document !== 'undefined' && typeof URL !== 'undefined') {
+      const blob = new Blob([bytes], { type: 'image/png' });
+      const href = URL.createObjectURL(blob);
+      const anchor = document.createElement('a');
+      anchor.href = href;
+      anchor.download = filename;
+      anchor.style.display = 'none';
+      document.body.appendChild(anchor);
+      anchor.click();
+      anchor.remove();
+      setTimeout(() => URL.revokeObjectURL(href), 1000);
+    }
+    return { path: filename, bytes: bytes.byteLength };
+  }
+  return invoke<ExportSaveResult>('save_share_image', { filename, pngBase64: cleaned });
+}

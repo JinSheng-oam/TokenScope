@@ -18,6 +18,7 @@
   export let deviceScopeLabel: string = '全部设备';
   export let range: DashboardRange = 'all';
   export let rangeLabel: string = '全部';
+  export let onOpenShare: (() => void) | undefined = undefined;
 
   const PAGE_SIZES = [12, 20, 30, 50] as const;
   const pageSizeOptions = PAGE_SIZES.map((n) => ({ key: String(n), label: `${n} 条 / 页` }));
@@ -303,6 +304,7 @@
       </div>
     {/if}
     <ExportMenu
+      onShare={onOpenShare}
       buildReport={() =>
         buildProjectsReport({
           range,

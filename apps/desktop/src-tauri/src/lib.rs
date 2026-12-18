@@ -170,6 +170,7 @@ pub fn run() {
             subscriptions::get_subscription_plans,
             subscriptions::save_subscription_plans,
             export::save_export_file,
+            export::save_share_image,
             settings::rename_local_device,
             hub::pair_hub_device,
             hub::list_hub_devices,

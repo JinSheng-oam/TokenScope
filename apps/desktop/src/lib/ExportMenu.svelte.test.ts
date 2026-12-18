@@ -66,4 +66,15 @@ describe('ExportMenu.svelte', () => {
     );
     expect(getByText('已复制 Markdown 报表')).toBeTruthy();
   });
+
+  it('triggers optional share callback from export menu', async () => {
+    const onShare = vi.fn();
+    const { getByRole } = render(ExportMenu, {
+      props: { buildReport: sampleReport, onShare },
+    });
+
+    await fireEvent.click(getByRole('button', { name: '导出' }));
+    await fireEvent.click(getByRole('menuitem', { name: /生成分享图/ }));
+    expect(onShare).toHaveBeenCalledTimes(1);
+  });
 });

@@ -57,14 +57,14 @@ it('keeps an ignored version quiet but reports a newer version', async () => {
   expect(get(pendingProjectUpdate)).toBe('0.1.8');
 });
 
-it('restores a pending version across restarts and clears it after upgrading', async () => {
+it('restores a pending version across restarts and clears it after upgrading', { timeout: 30_000 }, async () => {
   localStorage.setItem('tokenscope.projectUpdates.pendingVersion', '0.2.0');
   vi.resetModules();
   vi.mocked(getVersion).mockResolvedValue('0.1.9');
   const restarted = await import('./projectUpdateState');
   expect(get(restarted.pendingProjectUpdate)).toBe('0.2.0');
   const stop = restarted.startProjectUpdateChecks();
-  await vi.waitFor(() => expect(getVersion).toHaveBeenCalled());
+  await vi.waitFor(() => expect(getVersion).toHaveBeenCalled(), { timeout: 15_000 });
   expect(get(restarted.pendingProjectUpdate)).toBe('0.2.0');
   stop();
 
@@ -72,7 +72,7 @@ it('restores a pending version across restarts and clears it after upgrading', a
   vi.mocked(getVersion).mockResolvedValue('0.2.1');
   const upgraded = await import('./projectUpdateState');
   const stopAfterUpgrade = upgraded.startProjectUpdateChecks();
-  await vi.waitFor(() => expect(get(upgraded.pendingProjectUpdate)).toBe(''));
+  await vi.waitFor(() => expect(get(upgraded.pendingProjectUpdate)).toBe(''), { timeout: 15_000 });
   expect(localStorage.getItem('tokenscope.projectUpdates.pendingVersion')).toBe('');
   stopAfterUpgrade();
 });

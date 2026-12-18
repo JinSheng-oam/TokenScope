@@ -165,9 +165,59 @@
   $: heatmapRangeLabel = `${heatmapCalendar.rangeStartDate} 至 ${heatmapCalendar.rangeEndDate}`;
 
   $: allModelTokens = sortedModels.reduce((sum, m) => sum + m.total_tokens, 0);
-  $: visibleProjects = scopedProjects.filter((p) => p.key !== 'no-project' && p.label !== '未关联项目');
+  $: rawOverviewProjects = scopedProjects.filter((p) => p.key !== 'no-project' && p.label !== '未关联项目');
+  // 项目用量分布默认按名称归并同名工作区，未命名工作区保持独立（与项目分析页的归并模式一致）。
+  $: overviewProjectGroups = (() => {
+    const byGroup = new Map<string, { project: UsageBreakdown; merged: boolean }>();
+    for (const row of rawOverviewProjects) {
+      const anonymous =
+        !row.label || row.label === '项目名称未提供' || (row.label === row.key && row.key.startsWith('prj_'));
+      const groupId = anonymous ? `unnamed:${row.key}` : `name:${row.label.trim().toLowerCase()}`;
+      const existing = byGroup.get(groupId);
+      if (existing) {
+        existing.project.total_tokens += row.total_tokens;
+        existing.project.record_count += row.record_count;
+        existing.project.exact_records += row.exact_records;
+        existing.project.aggregate_records += row.aggregate_records;
+        existing.project.estimated_records += row.estimated_records;
+        existing.project.unknown_precision_records += row.unknown_precision_records;
+        existing.project.untimed_records += row.untimed_records;
+        if (row.estimated_cost_microusd !== null) {
+          existing.project.estimated_cost_microusd =
+            (existing.project.estimated_cost_microusd ?? 0) + row.estimated_cost_microusd;
+        }
+        if (row.tool_ids?.length) {
+          existing.project.tool_ids = [
+            ...new Set([...(existing.project.tool_ids ?? []), ...row.tool_ids]),
+          ];
+        }
+        existing.merged = true;
+      } else {
+        byGroup.set(groupId, {
+          project: { ...row, ...(row.tool_ids?.length ? { tool_ids: [...row.tool_ids] } : {}) },
+          merged: false,
+        });
+      }
+    }
+    return Array.from(byGroup.values()).sort(
+      (a, b) => b.project.total_tokens - a.project.total_tokens,
+    );
+  })();
+  $: visibleProjects = overviewProjectGroups.map((group) => group.project);
+  $: mergedProjectKeys = new Set(
+    overviewProjectGroups.filter((group) => group.merged).map((group) => group.project.key),
+  );
   $: allProjectTokens = visibleProjects.reduce((sum, p) => sum + p.total_tokens, 0);
   $: topProjectTotal = Math.max(1, ...visibleProjects.map((p) => p.total_tokens));
+
+  function inspectOverviewProject(projectId: string) {
+    // 归并后的项目包含多个工作区，会话筛选只支持单个工作区，跳转到项目分析页查看明细。
+    if (mergedProjectKeys.has(projectId)) {
+      onNavigateProjects();
+      return;
+    }
+    onInspectProject?.(projectId);
+  }
 
   function handleDragStart(e: DragEvent, index: number) {
     draggedIndex = index;
@@ -724,7 +774,7 @@
             {onSelectBillingCycle}
             {onInspectTool}
             {onInspectModel}
-            {onInspectProject}
+            onInspectProject={inspectOverviewProject}
             {onInspectSession}
             {onInspectActivity}
           />

@@ -261,4 +261,82 @@ describe('overview card rows', () => {
     expect(onToggleEditLayout).toHaveBeenCalledTimes(1);
     expect(sessions.style.getPropertyValue('--overview-card-rows')).toBe('5');
   });
+
+  it('merges same-name projects in the overview card and keeps unnamed workspaces separate', async () => {
+    saveDashboardLayout(DEFAULT_DASHBOARD_CARDS.map((card) => ({ ...card, visible: card.id === 'projects' })));
+    const workspace = (key: string, label: string, total_tokens: number): UsageBreakdown => ({
+      key,
+      label,
+      total_tokens,
+      record_count: 1,
+      exact_records: 1,
+      aggregate_records: 0,
+      estimated_records: 0,
+      unknown_precision_records: 0,
+      untimed_records: 0,
+      estimated_cost_microusd: null,
+    });
+    const snapshot = {
+      session_usage: { sessions: [] },
+      by_tool: [],
+      source_health: [],
+    } as unknown as DashboardSnapshot;
+    const onNavigateProjects = vi.fn();
+    const onInspectProject = vi.fn();
+    const { container, rerender } = render(OverviewPage, {
+      props: {
+        snapshot,
+        local: undefined,
+        scopedProjects: [
+          workspace('prj_aaaa', 'TokenScope', 200),
+          workspace('prj_bbbb', 'tokenscope ', 100),
+          workspace('prj_cccc', '项目名称未提供', 50),
+          workspace('prj_dddd', '项目名称未提供', 40),
+        ],
+        exactRatio: '—',
+        cacheHitRate: '0',
+        inputShareRate: '0',
+        outputShareRate: '0',
+        reasoningShareRate: '0',
+        cacheShareRate: '0',
+        cacheTokens: 0,
+        trendViewMode: 'curve',
+        hoveredCurveIndex: null,
+        hoveredHeatmapCell: null,
+        chartValues: [],
+        chartMax: 1,
+        chartPoints: [],
+        hoveredCurvePoint: null,
+        heatmapCalendar: buildHeatmapCalendar([], '2026-12-07'),
+        topToolTotal: 1,
+        onSwitchTrendView: vi.fn(),
+        onNavigateTools: vi.fn(),
+        onNavigateSessions: vi.fn(),
+        onNavigateProjects,
+        onInspectProject,
+      },
+    });
+
+    const projects = container.querySelector<HTMLElement>('[data-card-id="projects"]')!;
+    const rows = projects.querySelectorAll('.rank-item');
+    expect(rows).toHaveLength(3);
+    expect(within(projects).getAllByText('TokenScope')).toHaveLength(1);
+    expect(within(projects).getAllByText('项目名称未提供')).toHaveLength(2);
+    expect(within(projects).getByText('300')).toBeTruthy();
+
+    await fireEvent.click(within(projects).getByText('TokenScope'));
+    expect(onNavigateProjects).toHaveBeenCalledTimes(1);
+    expect(onInspectProject).not.toHaveBeenCalled();
+
+    const unnamedRows = [...projects.querySelectorAll('.rank-item')].filter((row) =>
+      row.textContent?.includes('项目名称未提供'));
+    await fireEvent.click(unnamedRows[0]);
+    expect(onInspectProject).toHaveBeenCalledWith('prj_cccc');
+    expect(onNavigateProjects).toHaveBeenCalledTimes(1);
+
+    await rerender({ scopedProjects: [workspace('prj_aaaa', 'TokenScope', 200)] });
+    await fireEvent.click(within(projects).getByText('TokenScope'));
+    expect(onInspectProject).toHaveBeenCalledWith('prj_aaaa');
+    expect(onNavigateProjects).toHaveBeenCalledTimes(1);
+  });
 });

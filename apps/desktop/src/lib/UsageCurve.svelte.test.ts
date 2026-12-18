@@ -84,6 +84,54 @@ it('drills down when clicking an active day point and ignores zero-usage points'
   expect(onSelectDate).toHaveBeenCalledWith('2026-12-02');
 });
 
+it('keeps a uniform cursor on the stage instead of flickering between crosshair and pointer', async () => {
+  const chartValues: DailyUsage[] = [
+    {
+      date: '2026-12-01',
+      total_tokens: 0,
+      input_tokens: 0,
+      output_tokens: 0,
+      cache_read_tokens: 0,
+      cache_write_tokens: 0,
+      unclassified_tokens: 0,
+      record_count: 0,
+    },
+    {
+      date: '2026-12-02',
+      total_tokens: 1500,
+      input_tokens: 1000,
+      output_tokens: 500,
+      cache_read_tokens: 0,
+      cache_write_tokens: 0,
+      unclassified_tokens: 0,
+      record_count: 3,
+    },
+  ];
+  const { container } = render(UsageCurve, {
+    props: {
+      inputShareRate: '66.7',
+      outputShareRate: '33.3',
+      cacheShareRate: '0.0',
+      hoveredCurveIndex: null,
+      chartValues,
+      chartMax: 1500,
+      chartPoints: buildChartPoints(chartValues),
+      hoveredCurvePoint: null,
+      onSelectDate: vi.fn(),
+    },
+  });
+
+  await Promise.resolve();
+  await tick();
+
+  const stage = container.querySelector('.chart-stage') as HTMLElement;
+  const hitRects = container.querySelectorAll('.chart-hit-rect');
+  expect(stage.classList.contains('is-interactive')).toBe(true);
+  for (const rect of hitRects) {
+    expect(getComputedStyle(rect).cursor).not.toBe('crosshair');
+  }
+});
+
 it('tracks pointer move monotonically across dense data without rect overlap jitter', async () => {
   const chartValues: DailyUsage[] = Array.from({ length: 240 }, (_, i) => ({
     date: `2026-01-${String((i % 28) + 1).padStart(2, '0')}`,

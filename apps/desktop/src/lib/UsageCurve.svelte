@@ -59,6 +59,7 @@
     onSelectDate(point.date);
   }
   $: showCurveDots = plotted.length <= CURVE_DOT_LIMIT;
+  $: hasInteractivePoints = Boolean(onSelectDate) && plotted.some(isPointActionable);
   $: hitBands = buildCurveHitBands(
     plotted.map((point) => point.px),
     plotLeft,
@@ -86,6 +87,7 @@
   <div class="chart-wrap">
     <div
       class="chart-stage"
+      class:is-interactive={hasInteractivePoints}
       role="region"
       aria-label="Token 趋势交互区；按方向键、Home 或 End 浏览每日数据"
       bind:clientWidth={stageWidth}
@@ -287,6 +289,11 @@
     position: relative;
     width: 100%;
     height: 180px;
+    cursor: default;
+  }
+
+  .chart-stage.is-interactive {
+    cursor: pointer;
   }
 
   .trend-svg {
@@ -298,12 +305,8 @@
 
   .chart-hit-rect {
     fill: transparent;
-    cursor: crosshair;
+    cursor: inherit;
     outline: none;
-  }
-
-  .chart-hit-rect.clickable {
-    cursor: pointer;
   }
 
   .chart-hit-rect:focus-visible {

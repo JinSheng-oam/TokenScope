@@ -12,6 +12,8 @@ pub(crate) struct SubscriptionPlan {
     pub tool_id: Option<String>,
     pub plan_name: String,
     pub monthly_price_microusd: i64,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub billing_day: Option<u8>,
     pub enabled: bool,
 }
 
@@ -25,6 +27,7 @@ pub(crate) fn validate_plans(plans: &[SubscriptionPlan]) -> Result<(), String> {
         if !valid_text(&plan.id)
             || !valid_text(&plan.plan_name)
             || plan.monthly_price_microusd < 0
+            || plan.billing_day.is_some_and(|day| !(1..=31).contains(&day))
             || !ids.insert(&plan.id)
             || plan
                 .tool_id
@@ -94,9 +97,13 @@ mod tests {
             tool_id: Some("claude".into()),
             plan_name: "Pro".into(),
             monthly_price_microusd: 20_000_000,
+            billing_day: Some(15),
             enabled: true,
         };
         assert!(validate_plans(std::slice::from_ref(&valid)).is_ok());
+        let mut invalid = valid.clone();
+        invalid.billing_day = Some(32);
+        assert!(validate_plans(&[invalid]).is_err());
         let mut invalid = valid.clone();
         invalid.monthly_price_microusd = -1;
         assert!(validate_plans(&[invalid]).is_err());

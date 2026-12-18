@@ -55,7 +55,9 @@ describe('BudgetCard.svelte', () => {
           label: '月度总预算',
           toolId: null,
           period: 'monthly',
-          periodKey: '2026-12',
+          periodKey: '2026-12-15',
+          periodStartDate: '2026-12-15',
+          periodEndDate: '2027-01-14',
           limitMicrousd: 50_000_000,
           spentMicrousd: 60_000_000,
           pricedRecords: 20,
@@ -74,6 +76,7 @@ describe('BudgetCard.svelte', () => {
     const items = Array.from(container.querySelectorAll('.budget-item'));
     expect(items).toHaveLength(3);
     expect(items[0].textContent).toContain('月度总预算');
+    expect(items[0].textContent).toContain('12-15~01-14');
     expect(items[0].querySelector('.budget-fill.tier-exceeded')).toBeTruthy();
     expect(items[1].textContent).toContain('每周预警');
     expect(items[1].querySelector('.budget-fill.tier-warning')).toBeTruthy();

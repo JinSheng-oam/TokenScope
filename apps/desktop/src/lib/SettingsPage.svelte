@@ -17,6 +17,7 @@
     loadBudgetAlertConfigAndStatus,
     updateBudgetAlertConfig,
   } from '../lib/budgetStore';
+  import { normalizeBillingDay, resolveBillingCycle } from '../lib/billingCycle';
   import type {
     AgentStatus,
     BudgetAlertConfig,
@@ -61,6 +62,18 @@
     { key: 'weekly', label: '每周' },
     { key: 'monthly', label: '每月' },
   ];
+  const BILLING_DAY_OPTIONS = Array.from({ length: 31 }, (_, idx) => {
+    const day = idx + 1;
+    return {
+      key: String(day),
+      label: day === 1 ? '每月 1 日（自然月）' : day === 31 ? '每月 31 日（月末对齐）' : `每月 ${day} 日`,
+    };
+  });
+
+  function localTodayIso(): string {
+    const now = new Date();
+    return `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}-${String(now.getDate()).padStart(2, '0')}`;
+  }
 
   let budgetLoading = false;
   let budgetSaving = false;
@@ -69,6 +82,8 @@
   let budgetToastRev = 0;
   let budgetError = '';
   let budgetConfig: BudgetAlertConfig = $budgetConfigStore;
+  $: activeBillingDay = normalizeBillingDay(budgetConfig.billingCycleDay);
+  $: activeBillingCycle = resolveBillingCycle(localTodayIso(), activeBillingDay);
 
   let ruleFormOpen = false;
   let editingRuleId: string | null = null;
@@ -524,6 +539,27 @@
           onclick={() => void persistBudgetConfig({ ...budgetConfig, budgetAlertsEnabled: !budgetConfig.budgetAlertsEnabled }, '已更新预算超额通知开关')}
         ><span></span></button>
       </div>
+
+      <div class="budget-notify-item">
+        <div>
+          <strong>账单周期起始日</strong>
+          <p class="tabular">当前周期 {activeBillingCycle.startDate.slice(5)} ~ {activeBillingCycle.endDate.slice(5)} · 余 {activeBillingCycle.remainingDays} 天</p>
+        </div>
+        <div class="billing-day-select-wrap">
+          <CustomSelect
+            value={String(activeBillingDay)}
+            options={BILLING_DAY_OPTIONS}
+            align="right"
+            ariaLabel="账单周期起始日"
+            disabled={budgetSaving}
+            onChange={(val) =>
+              void persistBudgetConfig(
+                { ...budgetConfig, billingCycleDay: normalizeBillingDay(val) },
+                '已更新账单周期起始日',
+              )}
+          />
+        </div>
+      </div>
     </div>
 
     {#if ruleFormOpen}
@@ -604,7 +640,7 @@
               </div>
               {#if status}
                 <div class="budget-rule-status tabular">
-                  已用 {formatCost(status.spentMicrousd, $displayCurrency)}（{status.percentUsed.toFixed(1)}%）
+                  已用 {formatCost(status.spentMicrousd, $displayCurrency)}（{status.percentUsed.toFixed(1)}%）{#if status.periodStartDate && status.periodEndDate && rule.period !== 'daily'} · 周期 {status.periodStartDate.slice(5)} ~ {status.periodEndDate.slice(5)}{/if}
                 </div>
               {/if}
             </div>
@@ -1324,5 +1360,10 @@
 
   .budget-empty-box {
     padding: 18px 12px;
+  }
+
+  .billing-day-select-wrap {
+    min-width: 158px;
+    flex-shrink: 0;
   }
 </style>

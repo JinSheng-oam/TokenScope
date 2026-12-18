@@ -36,6 +36,7 @@
   import { createSettingsController } from './lib/settingsController';
   import { privacyMode, maskDeviceName } from './lib/privacyMode';
   import { budgetStatusStore, loadBudgetAlertConfigAndStatus, refreshBudgetStatus } from './lib/budgetStore';
+  import { billingCycleDayStore, resolveBillingCycle } from './lib/billingCycle';
   import { subscriptionPlansStore, loadSubscriptionPlans } from './lib/subscriptionStore';
   import type { AgentStatus, AntigravityQuota, CodexQuota, DashboardObservations, DashboardRange, DashboardSnapshot, RemoteDevice, SessionActivity, SessionUsage } from './lib/types';
   import OverviewPage from './lib/OverviewPage.svelte';
@@ -527,6 +528,15 @@
     void handleSelectTab('sessions');
   }
 
+  function handleSelectCurrentBillingCycle() {
+    const today = todayIso || toIsoDate(new Date());
+    const cycle = resolveBillingCycle(today, $billingCycleDayStore);
+    applyCustomRange({
+      start: cycle.startDate,
+      end: today < cycle.endDate ? today : cycle.endDate,
+    });
+  }
+
   function runTabEnterEffects(nextTab: Tab) {
     if (nextTab === 'overview') void pollSessionActivity();
     if (nextTab === 'quota') pollVisibleCodexQuota();
@@ -871,7 +881,7 @@
   <main class="main-area">
     <!-- Topbar -->
     <DashboardTopbar {activeTabLabel} {deviceScope} {deviceScopeLabel} {selectableRemoteDevices} {snapshot}
-      {range} {todayIso} {customStart} {customEnd}
+      {range} {todayIso} {customStart} {customEnd} billingCycleDay={$billingCycleDayStore}
       {refreshing} restoredSnapshot={restoredDashboardSnapshot} rangeLoading={rangeSwitching || refreshing} {selectDeviceScope} {handleSelectRange} {applyCustomRange} {loadDashboard} showControls={!isLocalConfigTab}
       {isEditingOverviewLayout}
       onToggleOverviewLayout={() => (isEditingOverviewLayout = !isEditingOverviewLayout)}
@@ -952,6 +962,10 @@
             {deviceScopeLabel}
             {range}
             rangeLabel={dashboardView.rangeLabel}
+            {customStart}
+            {customEnd}
+            {todayIso}
+            billingCycleDay={$billingCycleDayStore}
             budgetStatus={$budgetStatusStore}
             subscriptionPlans={$subscriptionPlansStore}
             {sessionActivity}
@@ -996,6 +1010,7 @@
                 setTimeout(() => document.getElementById('budget-settings')?.scrollIntoView({ behavior: 'smooth', block: 'start' }), 60);
               });
             }}
+            onSelectBillingCycle={handleSelectCurrentBillingCycle}
             onSelectDate={handleDrillDownDate}
             onInspectTool={handleInspectTool}
             onInspectModel={handleInspectModel}

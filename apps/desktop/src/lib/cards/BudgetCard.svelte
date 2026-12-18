@@ -66,6 +66,9 @@
               <strong>{rule.label}</strong>
               <span class="budget-scope-chip">{rule.toolId ? formatToolLabel(rule.toolId) : '全局'}</span>
               <span class="budget-period-chip">{PERIOD_LABELS[rule.period]}</span>
+              {#if rule.periodStartDate && rule.periodEndDate && rule.period === 'monthly'}
+                <span class="budget-period-chip tabular">{rule.periodStartDate.slice(5)}~{rule.periodEndDate.slice(5)}</span>
+              {/if}
             </span>
             <span class={`budget-pct tabular tier-${tier}`}>{rule.percentUsed.toFixed(1)}%</span>
           </div>

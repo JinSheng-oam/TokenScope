@@ -12,6 +12,7 @@
   import ManualModelPrice from './ManualModelPrice.svelte';
   import { filterPrices, indexPrices, priceKey, rateColumns as columns, sortPrices, type Catalog, type PriceEntry, type PriceSortField, type PricingPreferences } from './modelPricing';
   import { SUBSCRIPTION_PRESETS, type SubscriptionPreset } from './subscriptionRoi';
+  import { billingCycleDayStore, normalizeBillingDay, resolveBillingCycle } from './billingCycle';
   import { loadSubscriptionPlans, subscriptionPlansStore, updateSubscriptionPlans } from './subscriptionStore';
   import type { SubscriptionPlan } from './types';
 
@@ -66,10 +67,26 @@
   let subName = '';
   let subToolId = '';
   let subPriceInput = '';
+  let subBillingDay = '';
   let subEnabled = true;
   let subError = '';
   let subNotice = '';
   let subNoticeRev = 0;
+
+  $: globalBillingDay = normalizeBillingDay($billingCycleDayStore);
+  $: subscriptionBillingDayOptions = [
+    { key: '', label: `跟随全局（每月 ${globalBillingDay} 日）` },
+    ...Array.from({ length: 31 }, (_, idx) => ({
+      key: String(idx + 1),
+      label: `每月 ${idx + 1} 日`,
+    })),
+  ];
+  function currentCycleHint(billingDay?: number | null): string {
+    const now = new Date();
+    const todayIso = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}-${String(now.getDate()).padStart(2, '0')}`;
+    const cycle = resolveBillingCycle(todayIso, billingDay ?? globalBillingDay);
+    return `${cycle.startDate.slice(5)} ~ ${cycle.endDate.slice(5)}（余 ${cycle.remainingDays} 天）`;
+  }
 
   function toggleSort(field: PriceSortField) {
     if (sortBy === field) {
@@ -244,6 +261,7 @@
     subName = '';
     subToolId = '';
     subPriceInput = $displayCurrency.code === 'CNY' ? '145' : '20';
+    subBillingDay = '';
     subEnabled = true;
     subFormOpen = true;
     subError = '';
@@ -254,6 +272,7 @@
     subName = preset.planName;
     subToolId = preset.toolId ?? '';
     subPriceInput = formatSubInputPrice(preset.monthlyPriceMicrousd);
+    subBillingDay = '';
     subEnabled = true;
     subFormOpen = true;
     subError = '';
@@ -264,6 +283,7 @@
     subName = plan.planName;
     subToolId = plan.toolId ?? '';
     subPriceInput = formatSubInputPrice(plan.monthlyPriceMicrousd);
+    subBillingDay = plan.billingDay ? String(plan.billingDay) : '';
     subEnabled = plan.enabled;
     subFormOpen = true;
     subError = '';
@@ -296,11 +316,13 @@
       return;
     }
     const monthlyPriceMicrousd = Math.max(1, Math.round((parsedPrice / $displayCurrency.multiplier) * 1_000_000));
+    const parsedBillingDay = subBillingDay ? normalizeBillingDay(subBillingDay) : null;
     const nextPlan: SubscriptionPlan = {
       id: subEditingId ?? `sub_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`,
       toolId: subToolId || null,
       planName: name,
       monthlyPriceMicrousd,
+      billingDay: parsedBillingDay,
       enabled: subEnabled,
     };
     const nextList = subEditingId
@@ -698,7 +720,7 @@
     <div class="panel-head subscription-head">
       <div>
         <h2>订阅月费与 ROI</h2>
-        <p>设置包月订阅费用，在总览卡片中对比等效 API 消耗与回本倍率。</p>
+        <p class="tabular">设置包月订阅费用与账单周期，对比等效 API 消耗与回本倍率；当前全局周期 {currentCycleHint(globalBillingDay)}。</p>
       </div>
       <div class="subscription-head-actions">
         <div class="subscription-presets" role="group" aria-label="快捷订阅预设">
@@ -750,6 +772,15 @@
             <span>月费金额 ({shownCurrency})</span>
             <input type="number" class="field-input tabular" min="0.01" step="any" bind:value={subPriceInput} placeholder="20" />
           </label>
+          <div class="field-label">
+            <span>账单扣费日</span>
+            <CustomSelect
+              value={subBillingDay}
+              options={subscriptionBillingDayOptions}
+              ariaLabel="订阅账单扣费日"
+              onChange={(val) => (subBillingDay = val)}
+            />
+          </div>
         </div>
         <div class="subscription-form-foot">
           <label class="matching-pill">
@@ -774,6 +805,9 @@
               <strong>{plan.planName}</strong>
               <span class="sub-tool-chip">{plan.toolId ? formatToolLabel(plan.toolId) : '通用'}</span>
               <span class="sub-price tabular">{formatCost(plan.monthlyPriceMicrousd, $displayCurrency)} / 月</span>
+              <span class="sub-tool-chip tabular" title={`当前周期：${currentCycleHint(plan.billingDay)}`}>
+                {plan.billingDay ? `每月 ${plan.billingDay} 日续费` : `随全局 ${globalBillingDay} 日`}
+              </span>
             </div>
             <div class="subscription-row-actions">
               <button

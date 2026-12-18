@@ -1,5 +1,6 @@
 import { writable } from 'svelte/store';
 import { getBudgetAlertConfig, getBudgetStatus, saveBudgetAlertConfig } from './api';
+import { setBillingCycleDay } from './billingCycle';
 import type { BudgetAlertConfig, BudgetStatusSnapshot } from './types';
 
 export const EMPTY_BUDGET_CONFIG: BudgetAlertConfig = {
@@ -7,6 +8,7 @@ export const EMPTY_BUDGET_CONFIG: BudgetAlertConfig = {
   quotaWarningPercent: 20,
   quotaResetNotifyEnabled: true,
   budgetAlertsEnabled: true,
+  billingCycleDay: 1,
   rules: [],
 };
 
@@ -29,6 +31,7 @@ export async function loadBudgetAlertConfigAndStatus(): Promise<{
 }> {
   const config = await getBudgetAlertConfig();
   budgetConfigStore.set(config);
+  setBillingCycleDay(config.billingCycleDay ?? 1);
   const status = await refreshBudgetStatus();
   return { config, status };
 }
@@ -38,6 +41,7 @@ export async function updateBudgetAlertConfig(
 ): Promise<{ config: BudgetAlertConfig; status: BudgetStatusSnapshot | null }> {
   const saved = await saveBudgetAlertConfig(next);
   budgetConfigStore.set(saved);
+  setBillingCycleDay(saved.billingCycleDay ?? 1);
   const status = await refreshBudgetStatus();
   return { config: saved, status };
 }

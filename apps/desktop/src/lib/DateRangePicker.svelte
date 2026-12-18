@@ -1,9 +1,11 @@
 <script lang="ts">
   import { onMount } from 'svelte';
+  import { normalizeBillingDay, resolveBillingCycle, resolvePreviousBillingCycle } from './billingCycle';
 
   export let startDate: string = '';
   export let endDate: string = '';
   export let maxDate: string = '';
+  export let billingCycleDay: number = 1;
   export let onApply: (range: { start: string; end: string }) => void;
   export let onClose: () => void;
 
@@ -53,7 +55,8 @@
 
   // Presets definition
   type Preset = { label: string; getRange: () => { start: string; end: string } };
-  const presets: Preset[] = [
+  $: effectiveBillingDay = normalizeBillingDay(billingCycleDay);
+  $: presets = [
     {
       label: '今天',
       getRange: () => {
@@ -98,28 +101,22 @@
       },
     },
     {
-      label: '本月至今',
+      label: effectiveBillingDay > 1 ? '本账单周期' : '本月至今',
       getRange: () => {
         const end = maxDate || toIsoDate(new Date());
-        const d = parseIsoDate(end);
-        const start = `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-01`;
-        return { start, end };
+        const cycle = resolveBillingCycle(end, effectiveBillingDay);
+        return { start: cycle.startDate, end: end < cycle.endDate ? end : cycle.endDate };
       },
     },
     {
-      label: '上个月',
+      label: effectiveBillingDay > 1 ? '上个账单周期' : '上个月',
       getRange: () => {
         const end = maxDate || toIsoDate(new Date());
-        const d = parseIsoDate(end);
-        const prevMonthDate = new Date(d.getFullYear(), d.getMonth() - 1, 1);
-        const lastDayOfPrevMonth = new Date(d.getFullYear(), d.getMonth(), 0);
-        return {
-          start: toIsoDate(prevMonthDate),
-          end: toIsoDate(lastDayOfPrevMonth),
-        };
+        const prev = resolvePreviousBillingCycle(end, effectiveBillingDay);
+        return { start: prev.startDate, end: prev.endDate };
       },
     },
-  ];
+  ] as Preset[];
 
   function applyPreset(p: Preset) {
     const range = p.getRange();

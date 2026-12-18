@@ -63,6 +63,10 @@
   export let deviceScopeLabel: string = '本机设备';
   export let range: DashboardRange = 'all';
   export let rangeLabel: string = '全部';
+  export let customStart: string = '';
+  export let customEnd: string = '';
+  export let todayIso: string = '';
+  export let billingCycleDay: number = 1;
   export let budgetStatus: BudgetStatusSnapshot | null = null;
   export let subscriptionPlans: SubscriptionPlan[] = [];
   export let sessionActivity: SessionActivity[] = [];
@@ -102,6 +106,7 @@
   export let onNavigateDevices: () => void = () => {};
   export let onNavigatePricing: () => void = () => {};
   export let onNavigateBudgetSettings: () => void = () => {};
+  export let onSelectBillingCycle: (() => void) | undefined = undefined;
   export let onSelectDate: ((date: string) => void) | undefined = undefined;
   export let onInspectTool: ((toolId: string) => void) | undefined = undefined;
   export let onInspectModel: ((modelId: string) => void) | undefined = undefined;
@@ -702,6 +707,10 @@
             {reasoningShareRate}
             {cacheTokens}
             {range}
+            {customStart}
+            {customEnd}
+            {todayIso}
+            {billingCycleDay}
             {budgetStatus}
             {subscriptionPlans}
             {onNavigateTools}
@@ -712,6 +721,7 @@
             {onNavigateDevices}
             {onNavigatePricing}
             {onNavigateBudgetSettings}
+            {onSelectBillingCycle}
             {onInspectTool}
             {onInspectModel}
             {onInspectProject}

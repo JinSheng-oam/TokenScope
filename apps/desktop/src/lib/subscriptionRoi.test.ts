@@ -113,4 +113,23 @@ describe('subscriptionRoi', () => {
     expect(result.toolBreakdowns[0].roiMultiple).toBeCloseTo(3.0, 3);
     expect(SUBSCRIPTION_PRESETS.length).toBe(4);
   });
+
+  it('compares active billing cycle ranges directly against full monthly subscription fee', () => {
+    const result = calculateSubscriptionRoi({
+      apiCostMicrousd: 30_000_000,
+      plans: [makePlan({ monthlyPriceMicrousd: 20_000_000 })],
+      range: 'custom',
+      customStart: '2026-12-15',
+      customEnd: '2026-12-18',
+      todayIso: '2026-12-18',
+      billingCycleDay: 15,
+    });
+    expect(result.isMonthlyDirect).toBe(true);
+    expect(result.billingCycleMatch?.kind).toBe('current');
+    expect(result.billingCycleMatch?.elapsedDays).toBe(4);
+    expect(result.billingCycleMatch?.remainingDays).toBe(27);
+    expect(result.proratedSubscriptionMicrousd).toBe(20_000_000);
+    expect(result.roiMultiple).toBeCloseTo(1.5, 3);
+    expect(result.basisNote).toContain('本账单周期');
+  });
 });

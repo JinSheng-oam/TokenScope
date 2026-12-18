@@ -11,8 +11,13 @@
     range = 'all',
     rangeStartMs = null,
     rangeEndMs = null,
+    customStart = '',
+    customEnd = '',
+    todayIso = '',
+    billingCycleDay = 1,
     dailyCount = 0,
     onNavigatePricing = () => {},
+    onSelectBillingCycle = undefined,
   }: {
     local?: UsageTotals;
     tools?: UsageBreakdown[];
@@ -20,8 +25,13 @@
     range?: DashboardRange;
     rangeStartMs?: number | null;
     rangeEndMs?: number | null;
+    customStart?: string;
+    customEnd?: string;
+    todayIso?: string;
+    billingCycleDay?: number;
     dailyCount?: number;
     onNavigatePricing?: () => void;
+    onSelectBillingCycle?: () => void;
   } = $props();
 
   let roi = $derived(
@@ -31,6 +41,10 @@
       range,
       rangeStartMs,
       rangeEndMs,
+      customStart,
+      customEnd,
+      todayIso,
+      billingCycleDay,
       dailyCount,
       byTool: tools,
     }),
@@ -42,7 +56,14 @@
     <div>
       <h2>订阅月费 ROI</h2>
     </div>
-    <button type="button" class="panel-tag" onclick={onNavigatePricing}>订阅配置 →</button>
+    <div style="display: inline-flex; align-items: center; gap: 6px;">
+      {#if onSelectBillingCycle && roi.billingCycleMatch?.kind !== 'current'}
+        <button type="button" class="panel-tag" onclick={onSelectBillingCycle} title={`按每月 ${billingCycleDay} 日账单周期查看`}>
+          本账单周期
+        </button>
+      {/if}
+      <button type="button" class="panel-tag" onclick={onNavigatePricing}>订阅配置 →</button>
+    </div>
   </div>
 
   {#if roi.status === 'no-plans'}
@@ -55,7 +76,15 @@
   {:else}
     <div class="roi-hero">
       <div class="roi-hero-main">
-        <span class="roi-label">{roi.isMonthlyDirect ? '30 天回本倍率' : `${roi.periodDays} 天折算倍率`}</span>
+        <span class="roi-label">
+          {roi.billingCycleMatch
+            ? roi.billingCycleMatch.kind === 'current'
+              ? '本账单周期回本倍率'
+              : '上个账单周期倍率'
+            : roi.isMonthlyDirect
+              ? '30 天回本倍率'
+              : `${roi.periodDays} 天折算倍率`}
+        </span>
         {#if roi.roiMultiple !== null}
           <strong class="roi-value tabular" class:surplus={roi.paidBack} class:under={!roi.paidBack}>
             {roi.roiMultiple.toFixed(2)}x

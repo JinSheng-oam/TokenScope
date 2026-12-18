@@ -1,5 +1,6 @@
 <script lang="ts">
   import { onDestroy } from "svelte";
+  import { resolveBillingCycleWindowForRange } from "./billingCycle";
   import DateRangePicker from "./DateRangePicker.svelte";
   import { formatCompactTokens, type DeviceScope } from "./dashboardView";
   import { relativeTime } from "./format";
@@ -18,6 +19,7 @@
   export let customStart: string;
   export let customEnd: string;
   export let todayIso: string;
+  export let billingCycleDay: number = 1;
   export let refreshing: boolean;
   export let rangeLoading = false;
   export let restoredSnapshot = false;
@@ -64,6 +66,14 @@
     }
   }
 
+  $: customCycleMatch = range === 'custom' && customStart && customEnd
+    ? resolveBillingCycleWindowForRange(customStart, customEnd, todayIso, billingCycleDay)
+    : null;
+  $: customRangeTitle = customCycleMatch
+    ? `${customCycleMatch.kind === 'current' ? '本账单周期' : '上个账单周期'}：${customStart} 至 ${customEnd}`
+    : range === 'custom' && customStart && customEnd
+      ? `${customStart} 至 ${customEnd}`
+      : '选择自定义日期或账单周期';
   $: refreshTooltip = refreshing
     ? '正在刷新统计数据…'
     : snapshot?.generated_at_ms
@@ -200,6 +210,7 @@
             class="range-btn"
             class:selected={range === 'custom'}
             aria-pressed={range === 'custom'}
+            title={customRangeTitle}
             onclick={() => (customOpen = !customOpen)}
           >
             {#if range === 'custom' && customStart && customEnd}
@@ -214,6 +225,7 @@
               startDate={customStart}
               endDate={customEnd}
               maxDate={todayIso}
+              {billingCycleDay}
               onApply={({ start, end }) => {
                 customOpen = false;
                 applyCustomRange({ start, end });

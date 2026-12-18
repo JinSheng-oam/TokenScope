@@ -87,5 +87,15 @@ describe('SettingsPage.svelte', () => {
         }),
       ),
     );
+
+    await fireEvent.click(getByRole('combobox', { name: '账单周期起始日' }));
+    await fireEvent.click(getByRole('option', { name: '每月 15 日' }));
+    await waitFor(() =>
+      expect(saveBudgetAlertConfig).toHaveBeenLastCalledWith(
+        expect.objectContaining({
+          billingCycleDay: 15,
+        }),
+      ),
+    );
   });
 });

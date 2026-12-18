@@ -215,6 +215,7 @@ fn summaries(app: &AppHandle) -> (String, String, String) {
     };
     let budget_summary = budget_config
         .and_then(|config| {
+            let billing_day = config.billing_cycle_day;
             let monthly = config
                 .rules
                 .into_iter()
@@ -224,7 +225,8 @@ fn summaries(app: &AppHandle) -> (String, String, String) {
                     BudgetPeriod::Weekly => 1,
                     BudgetPeriod::Daily => 2,
                 })?;
-            let snapshot = match budgets::compute_budget_status_for_rule(app, &monthly) {
+            let snapshot =
+                match budgets::compute_budget_status_for_rule_with_day(app, &monthly, billing_day) {
                 Ok(snapshot) => snapshot,
                 Err(error) => {
                     eprintln!("TokenScope tray budget summary warning: {error}");
@@ -935,6 +937,8 @@ mod tests {
             tool_id: None,
             period: BudgetPeriod::Monthly,
             period_key: "2026-12".into(),
+            period_start_date: None,
+            period_end_date: None,
             limit_microusd: 100,
             spent_microusd: 85,
             priced_records: 1,
@@ -1069,6 +1073,8 @@ mod tests {
             tool_id: None,
             period: BudgetPeriod::Monthly,
             period_key: "2026-12".into(),
+            period_start_date: None,
+            period_end_date: None,
             limit_microusd: 100,
             spent_microusd: 85,
             priced_records: 1,

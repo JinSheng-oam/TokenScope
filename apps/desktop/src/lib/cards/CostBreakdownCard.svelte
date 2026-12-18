@@ -22,6 +22,10 @@
     range = 'all',
     rangeStartMs = null,
     rangeEndMs = null,
+    customStart = '',
+    customEnd = '',
+    todayIso = '',
+    billingCycleDay = 1,
     dailyCount = 0,
     onNavigatePricing = () => {},
     onNavigateBudgetSettings = () => {},
@@ -34,6 +38,10 @@
     range?: DashboardRange;
     rangeStartMs?: number | null;
     rangeEndMs?: number | null;
+    customStart?: string;
+    customEnd?: string;
+    todayIso?: string;
+    billingCycleDay?: number;
     dailyCount?: number;
     onNavigatePricing?: () => void;
     onNavigateBudgetSettings?: () => void;
@@ -76,6 +84,10 @@
       range,
       rangeStartMs,
       rangeEndMs,
+      customStart,
+      customEnd,
+      todayIso,
+      billingCycleDay,
       dailyCount,
     }),
   );

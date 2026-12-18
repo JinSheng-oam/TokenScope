@@ -48,6 +48,8 @@ pub(crate) struct BudgetAlertConfig {
     pub quota_reset_notify_enabled: bool,
     #[serde(default = "default_true")]
     pub budget_alerts_enabled: bool,
+    #[serde(default = "default_billing_day")]
+    pub billing_cycle_day: u8,
     #[serde(default)]
     pub rules: Vec<BudgetRule>,
 }
@@ -59,6 +61,7 @@ impl Default for BudgetAlertConfig {
             quota_warning_percent: default_warning_percent(),
             quota_reset_notify_enabled: true,
             budget_alerts_enabled: true,
+            billing_cycle_day: default_billing_day(),
             rules: Vec::new(),
         }
     }
@@ -121,6 +124,10 @@ pub(crate) struct BudgetRuleStatus {
     pub tool_id: Option<String>,
     pub period: BudgetPeriod,
     pub period_key: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub period_start_date: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub period_end_date: Option<String>,
     pub limit_microusd: i64,
     pub spent_microusd: i64,
     pub priced_records: u64,
@@ -144,13 +151,19 @@ fn default_true() -> bool {
 fn default_warning_percent() -> u8 {
     20
 }
+fn default_billing_day() -> u8 {
+    1
+}
 
 fn validate_text(value: &str) -> bool {
     (1..=64).contains(&value.chars().count()) && !value.chars().any(char::is_control)
 }
 
 pub(crate) fn validate_config(config: &BudgetAlertConfig) -> Result<(), String> {
-    if !(5..=50).contains(&config.quota_warning_percent) || config.rules.len() > 32 {
+    if !(5..=50).contains(&config.quota_warning_percent)
+        || !(1..=31).contains(&config.billing_cycle_day)
+        || config.rules.len() > 32
+    {
         return Err("预算告警配置范围无效".into());
     }
     let mut ids = std::collections::HashSet::new();
@@ -294,24 +307,86 @@ fn resolve_timezone(
     Ok((name, zone))
 }
 
-fn period_start(period: BudgetPeriod, today: chrono::NaiveDate) -> (chrono::NaiveDate, String) {
+fn days_in_month(year: i32, month: u32) -> u32 {
+    let (next_year, next_month) = if month == 12 {
+        (year + 1, 1)
+    } else {
+        (year, month + 1)
+    };
+    let first_of_next =
+        chrono::NaiveDate::from_ymd_opt(next_year, next_month, 1).expect("valid month");
+    (first_of_next - Duration::days(1)).day()
+}
+
+fn shift_month_anchor(
+    year: i32,
+    month: u32,
+    delta_months: i32,
+    billing_day: u8,
+) -> chrono::NaiveDate {
+    let total_months = year * 12 + (month as i32 - 1) + delta_months;
+    let target_year = total_months.div_euclid(12);
+    let target_month = (total_months.rem_euclid(12) + 1) as u32;
+    let clamped_day =
+        u32::from(billing_day.clamp(1, 31)).min(days_in_month(target_year, target_month));
+    chrono::NaiveDate::from_ymd_opt(target_year, target_month, clamped_day)
+        .expect("valid clamped anchor date")
+}
+
+pub(crate) fn billing_cycle_bounds(
+    today: chrono::NaiveDate,
+    billing_day: u8,
+) -> (chrono::NaiveDate, chrono::NaiveDate) {
+    let day = billing_day.clamp(1, 31);
+    let anchor = shift_month_anchor(today.year(), today.month(), 0, day);
+    if today >= anchor {
+        let next_anchor = shift_month_anchor(today.year(), today.month(), 1, day);
+        (anchor, next_anchor - Duration::days(1))
+    } else {
+        let prev_anchor = shift_month_anchor(today.year(), today.month(), -1, day);
+        (prev_anchor, anchor - Duration::days(1))
+    }
+}
+
+fn period_bounds(
+    period: BudgetPeriod,
+    today: chrono::NaiveDate,
+    billing_cycle_day: u8,
+) -> (chrono::NaiveDate, chrono::NaiveDate, String) {
     match period {
-        BudgetPeriod::Daily => (today, today.format("%Y-%m-%d").to_string()),
+        BudgetPeriod::Daily => (today, today, today.format("%Y-%m-%d").to_string()),
         BudgetPeriod::Weekly => {
             let start = today - Duration::days(i64::from(today.weekday().num_days_from_monday()));
             let iso = today.iso_week();
-            (start, format!("{:04}-W{:02}", iso.year(), iso.week()))
+            (
+                start,
+                start + Duration::days(6),
+                format!("{:04}-W{:02}", iso.year(), iso.week()),
+            )
         }
         BudgetPeriod::Monthly => {
-            let start = today.with_day(1).unwrap_or(today);
-            (start, today.format("%Y-%m").to_string())
+            let day = billing_cycle_day.clamp(1, 31);
+            let (start, end) = billing_cycle_bounds(today, day);
+            let period_key = if day == 1 {
+                today.format("%Y-%m").to_string()
+            } else {
+                start.format("%Y-%m-%d").to_string()
+            };
+            (start, end, period_key)
         }
     }
 }
 
-pub(crate) fn compute_budget_status_for_rule(
+#[cfg(test)]
+fn period_start(period: BudgetPeriod, today: chrono::NaiveDate) -> (chrono::NaiveDate, String) {
+    let (start, _, key) = period_bounds(period, today, 1);
+    (start, key)
+}
+
+pub(crate) fn compute_budget_status_for_rule_with_day(
     app: &AppHandle,
     rule: &BudgetRule,
+    billing_cycle_day: u8,
 ) -> Result<BudgetRuleStatus, String> {
     let database = crate::paths::database_path(app)?;
     let store = LocalStore::open_readonly(&database).map_err(|error| error.to_string())?;
@@ -327,7 +402,7 @@ pub(crate) fn compute_budget_status_for_rule(
     let generated = Utc::now();
     let generated_at_ms = generated.timestamp_millis();
     let today = generated.with_timezone(&zone).date_naive();
-    let (start, period_key) = period_start(rule.period, today);
+    let (start, end, period_key) = period_bounds(rule.period, today, billing_cycle_day);
     let from_ms = local_midnight(start, zone)?;
     let to_ms =
         local_midnight(today + Duration::days(1), zone)?.min(generated_at_ms.saturating_add(1));
@@ -367,6 +442,8 @@ pub(crate) fn compute_budget_status_for_rule(
         tool_id: rule.tool_id.clone(),
         period: rule.period,
         period_key,
+        period_start_date: Some(start.format("%Y-%m-%d").to_string()),
+        period_end_date: Some(end.format("%Y-%m-%d").to_string()),
         limit_microusd: rule.limit_microusd,
         spent_microusd,
         priced_records,
@@ -399,7 +476,7 @@ pub(crate) async fn get_budget_status(app: AppHandle) -> Result<BudgetStatusSnap
         let results = config
             .rules
             .iter()
-            .map(|rule| compute_budget_status_for_rule(&app, rule))
+            .map(|rule| compute_budget_status_for_rule_with_day(&app, rule, config.billing_cycle_day))
             .collect::<Result<Vec<_>, _>>()?;
         Ok(BudgetStatusSnapshot {
             generated_at_ms,
@@ -483,7 +560,7 @@ pub(crate) fn evaluate_budget_alerts(app: &AppHandle) -> bool {
     let mut statuses = Vec::new();
     let mut retry_pending = false;
     for rule in config.rules.iter().filter(|rule| rule.enabled) {
-        match compute_budget_status_for_rule(app, rule) {
+        match compute_budget_status_for_rule_with_day(app, rule, config.billing_cycle_day) {
             Ok(status) => statuses.push(status),
             Err(error) => {
                 retry_pending = true;
@@ -592,6 +669,8 @@ mod tests {
             tool_id: None,
             period: BudgetPeriod::Monthly,
             period_key: period_key.into(),
+            period_start_date: None,
+            period_end_date: None,
             limit_microusd: 100,
             spent_microusd: percent_used as i64,
             priced_records: 1,
@@ -706,6 +785,22 @@ mod tests {
             period_start(BudgetPeriod::Monthly, year_boundary).0,
             year_boundary
         );
+
+        let mid = chrono::NaiveDate::from_ymd_opt(2026, 12, 18).unwrap();
+        let (s15, e15, k15) = period_bounds(BudgetPeriod::Monthly, mid, 15);
+        assert_eq!(s15, chrono::NaiveDate::from_ymd_opt(2026, 12, 15).unwrap());
+        assert_eq!(e15, chrono::NaiveDate::from_ymd_opt(2027, 1, 14).unwrap());
+        assert_eq!(k15, "2026-12-15");
+
+        let (s25, e25, k25) = period_bounds(BudgetPeriod::Monthly, mid, 25);
+        assert_eq!(s25, chrono::NaiveDate::from_ymd_opt(2026, 11, 25).unwrap());
+        assert_eq!(e25, chrono::NaiveDate::from_ymd_opt(2026, 12, 24).unwrap());
+        assert_eq!(k25, "2026-11-25");
+
+        let mar10 = chrono::NaiveDate::from_ymd_opt(2026, 3, 10).unwrap();
+        let (s31, e31, _) = period_bounds(BudgetPeriod::Monthly, mar10, 31);
+        assert_eq!(s31, chrono::NaiveDate::from_ymd_opt(2026, 2, 28).unwrap());
+        assert_eq!(e31, chrono::NaiveDate::from_ymd_opt(2026, 3, 30).unwrap());
     }
 
     #[test]

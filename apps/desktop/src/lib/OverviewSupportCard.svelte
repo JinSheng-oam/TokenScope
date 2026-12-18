@@ -52,6 +52,10 @@
     reasoningShareRate = '0',
     cacheTokens = 0,
     range = 'all',
+    customStart = '',
+    customEnd = '',
+    todayIso = '',
+    billingCycleDay = 1,
     budgetStatus = null,
     subscriptionPlans = [],
     onNavigateTools = () => {},
@@ -62,6 +66,7 @@
     onNavigateDevices = () => {},
     onNavigatePricing = () => {},
     onNavigateBudgetSettings = () => {},
+    onSelectBillingCycle = undefined,
     onInspectTool = undefined,
     onInspectModel = undefined,
     onInspectProject = undefined,
@@ -99,6 +104,10 @@
     reasoningShareRate?: string;
     cacheTokens?: number;
     range?: DashboardRange;
+    customStart?: string;
+    customEnd?: string;
+    todayIso?: string;
+    billingCycleDay?: number;
     budgetStatus?: BudgetStatusSnapshot | null;
     subscriptionPlans?: SubscriptionPlan[];
     onNavigateTools?: () => void;
@@ -109,6 +118,7 @@
     onNavigateDevices?: () => void;
     onNavigatePricing?: () => void;
     onNavigateBudgetSettings?: () => void;
+    onSelectBillingCycle?: () => void;
     onInspectTool?: (toolId: string) => void;
     onInspectModel?: (modelId: string) => void;
     onInspectProject?: (projectId: string) => void;
@@ -423,6 +433,10 @@
     {range}
     rangeStartMs={snapshot.range_start_ms}
     rangeEndMs={snapshot.range_end_ms}
+    {customStart}
+    {customEnd}
+    {todayIso}
+    {billingCycleDay}
     dailyCount={chartValues.length}
     {onNavigatePricing}
     {onNavigateBudgetSettings}
@@ -439,8 +453,13 @@
     {range}
     rangeStartMs={snapshot.range_start_ms}
     rangeEndMs={snapshot.range_end_ms}
+    {customStart}
+    {customEnd}
+    {todayIso}
+    {billingCycleDay}
     dailyCount={chartValues.length}
     {onNavigatePricing}
+    {onSelectBillingCycle}
   />
 
 {:else if cardId === 'efficiency'}

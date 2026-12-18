@@ -332,6 +332,7 @@ export type BudgetAlertConfig = {
   quotaWarningPercent: number;
   quotaResetNotifyEnabled: boolean;
   budgetAlertsEnabled: boolean;
+  billingCycleDay?: number;
   rules: BudgetRule[];
 };
 
@@ -341,6 +342,8 @@ export type BudgetRuleStatus = {
   toolId: string | null;
   period: BudgetPeriod;
   periodKey: string;
+  periodStartDate?: string;
+  periodEndDate?: string;
   limitMicrousd: number;
   spentMicrousd: number;
   pricedRecords: number;
@@ -361,6 +364,7 @@ export type SubscriptionPlan = {
   toolId: string | null;
   planName: string;
   monthlyPriceMicrousd: number;
+  billingDay?: number | null;
   enabled: boolean;
 };
 

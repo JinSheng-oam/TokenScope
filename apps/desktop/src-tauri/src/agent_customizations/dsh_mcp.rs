@@ -54,15 +54,72 @@ fn valid_name(name: &str) -> bool {
             .all(|b| b.is_ascii_alphanumeric() || b == b'_' || b == b'-')
 }
 
+fn yaml_to_json(node: &Yaml) -> Result<Value, String> {
+    match node {
+        Yaml::Null => Ok(Value::Null),
+        Yaml::Boolean(b) => Ok(Value::Bool(*b)),
+        Yaml::Integer(i) => Ok(Value::Number((*i).into())),
+        Yaml::Real(s) => s
+            .parse::<f64>()
+            .ok()
+            .and_then(serde_json::Number::from_f64)
+            .map(Value::Number)
+            .ok_or_else(|| "无法解析 DeepSeek MCP 管理区中的数值".into()),
+        Yaml::String(s) => Ok(Value::String(s.clone())),
+        Yaml::Array(items) => items
+            .iter()
+            .map(yaml_to_json)
+            .collect::<Result<Vec<_>, _>>()
+            .map(Value::Array),
+        Yaml::Hash(map) => {
+            let mut obj = Map::new();
+            for (k, v) in map {
+                let Some(key) = k.as_str() else {
+                    return Err("DeepSeek MCP 管理区键名必须是字符串".into());
+                };
+                obj.insert(key.to_owned(), yaml_to_json(v)?);
+            }
+            Ok(Value::Object(obj))
+        }
+        Yaml::Alias(_) | Yaml::BadValue => Err("无法识别 DeepSeek MCP 管理区".into()),
+    }
+}
+
+fn parse_managed_rows(body: &str) -> Result<Vec<Value>, String> {
+    let trimmed = body.trim();
+    if trimmed.is_empty() {
+        return Ok(Vec::new());
+    }
+    if let Some(json_text) = trimmed.strip_prefix("- insert: ") {
+        if let Ok(Value::Array(rows)) = parse_json(json_text) {
+            return Ok(rows);
+        }
+    }
+    let docs =
+        YamlLoader::load_from_str(trimmed).map_err(|_| "无法识别 DeepSeek MCP 管理区")?;
+    if docs.is_empty() {
+        return Ok(Vec::new());
+    }
+    if docs.len() != 1 {
+        return Err("无法识别 DeepSeek MCP 管理区".into());
+    }
+    let Some(seq) = docs[0].as_vec() else {
+        return Err("DeepSeek MCP 管理区不是列表".into());
+    };
+    if seq.len() != 1 {
+        return Err("无法识别 DeepSeek MCP 管理区".into());
+    }
+    let Some(rows_yaml) = seq[0]["insert"].as_vec() else {
+        return Err("DeepSeek MCP 管理区不是列表".into());
+    };
+    rows_yaml.iter().map(yaml_to_json).collect()
+}
+
 fn read_managed(raw: &str) -> Result<Map<String, Value>, String> {
     let mut result = Map::new();
     if let Some(body) = parts(raw)?.1 {
-        let rows = parse_json(
-            body.trim()
-                .strip_prefix("- insert: ")
-                .ok_or("无法识别 DeepSeek MCP 管理区")?,
-        )?;
-        for row in rows.as_array().ok_or("DeepSeek MCP 管理区不是列表")? {
+        let rows = parse_managed_rows(body)?;
+        for row in rows {
             let mut config = row["config"]
                 .as_object()
                 .cloned()
@@ -236,5 +293,45 @@ mod tests {
             input
         )
         .is_err());
+    }
+
+    #[test]
+    fn reads_yaml_reformatted_and_folded_managed_section() {
+        let reformatted = concat!(
+            "- insert:\n",
+            "    - id: external-mcp\n",
+            "      name: \"@deepseek-ai/dsh-mcp-client\"\n",
+            "      config:\n",
+            "        serverName: \"magpie-memory\"\n",
+            "        transport: \"stdio\"\n",
+            "        command: \"magpie.exe\"\n",
+            "# tokenscope:mcp:start\n",
+            "- insert:\n",
+            "    [\n",
+            "      {\n",
+            "          \"config\":\n",
+            "            {\n",
+            "              \"args\": [ \"--mcp\" ],\n",
+            "              \"command\": \"D:\\\\desktop\\\\projects\\\\target\\\\deb\\\n",
+            "                ug\\\\desktop-assistant.exe\",\n",
+            "              \"serverName\": \"desktop-assistant\",\n",
+            "              \"transport\": \"stdio\"\n",
+            "            },\n",
+            "          \"id\": \"tokenscope-mcp-desktop-assistant\",\n",
+            "          \"name\": \"@deepseek-ai/dsh-mcp-client\"\n",
+            "        }\n",
+            "    ]\n\n",
+            "# tokenscope:mcp:end\n",
+        );
+
+        let extracted = draft(reformatted).unwrap();
+        let parsed = parse_json(&extracted).unwrap();
+        let server = &parsed["mcpServers"]["desktop-assistant"];
+        assert_eq!(server["transport"], "stdio");
+        assert_eq!(
+            server["command"],
+            r"D:\desktop\projects\target\debug\desktop-assistant.exe"
+        );
+        assert_eq!(server["args"], serde_json::json!(["--mcp"]));
     }
 }

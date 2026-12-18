@@ -409,17 +409,16 @@
             {@const pInfo = PROVIDER_BADGE_MAP[pid]}
             {@const dep = getMcpDeployment(editingItem, pid)}
             {@const isOn = Boolean(providerEnabledStates[pid])}
-            <div class="provider-state-chip">
+            <div class="provider-state-chip" class:on={isOn}>
               <button
                 type="button"
                 class="state-toggle-btn"
-                class:on={isOn}
                 disabled={busy}
                 onclick={() => toggleProviderState(pid)}
                 title={`切换 ${pInfo.label} 启用状态`}
               >
                 <span class="pf-icon" style={`--p-color: ${pInfo.color}`}>{@html pInfo.icon}</span>
-                <span>{pInfo.shortLabel}</span>
+                <span class="state-provider-name">{pInfo.shortLabel}</span>
                 <span class="state-badge" class:on={isOn}>{isOn ? '启用' : '停用'}</span>
               </button>
               {#if dep?.differsFromCanonical}
@@ -430,7 +429,7 @@
                   onclick={() => loadVariantFromProvider(pid)}
                   title={`将表单填充为 ${pInfo.label} 当前独立配置`}
                 >
-                  载入差异配置
+                  载入差异
                 </button>
               {/if}
             </div>
@@ -919,8 +918,8 @@
     display: inline-flex;
     align-items: center;
     gap: 5px;
-    height: 28px;
-    padding: 0 10px;
+    min-height: 28px;
+    padding: 3px 10px;
     border: 1px solid var(--border-subtle);
     border-radius: 999px;
     background: var(--bg-card);
@@ -928,6 +927,7 @@
     font: inherit;
     font-size: 0.71875rem;
     font-weight: 500;
+    line-height: 1.2;
     cursor: pointer;
     transition: all var(--transition-fast);
   }
@@ -965,7 +965,10 @@
   }
 
   .pill-note {
+    display: inline-flex;
+    align-items: center;
     font-size: 0.625rem;
+    line-height: 1.2;
     color: var(--text-muted);
   }
 
@@ -976,7 +979,7 @@
 
   .per-provider-states {
     display: grid;
-    gap: 6px;
+    gap: 8px;
     padding-top: 8px;
     border-top: 1px solid var(--border-subtle);
   }
@@ -984,39 +987,57 @@
   .states-row {
     display: flex;
     flex-wrap: wrap;
-    gap: 6px;
+    gap: 8px;
   }
 
   .provider-state-chip {
     display: inline-flex;
-    align-items: center;
-    gap: 4px;
+    align-items: stretch;
+    border: 1px solid var(--border-subtle);
+    border-radius: var(--radius-sm);
+    background: var(--bg-card);
+    overflow: hidden;
+    transition: border-color var(--transition-fast), background-color var(--transition-fast);
+  }
+
+  .provider-state-chip.on {
+    border-color: var(--color-exact-border);
   }
 
   .state-toggle-btn {
     display: inline-flex;
     align-items: center;
-    gap: 5px;
-    height: 26px;
-    padding: 0 8px;
-    border: 1px solid var(--border-subtle);
-    border-radius: var(--radius-xs);
-    background: var(--bg-card);
-    color: var(--text-secondary);
+    gap: 6px;
+    min-height: 28px;
+    padding: 4px 8px;
+    border: none;
+    background: transparent;
+    color: var(--text-primary);
     font: inherit;
     font-size: 0.71875rem;
+    font-weight: 500;
+    line-height: 1.2;
     cursor: pointer;
   }
 
-  .state-toggle-btn.on {
-    border-color: var(--color-exact-border);
-    color: var(--text-primary);
+  .state-toggle-btn:hover:not(:disabled) {
+    background: var(--bg-card-hover);
+  }
+
+  .state-provider-name {
+    line-height: 1.2;
   }
 
   .state-badge {
-    padding: 0 5px;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    min-height: 18px;
+    padding: 2px 6px;
     border-radius: 999px;
-    font-size: 0.625rem;
+    font-size: 0.65625rem;
+    font-weight: 500;
+    line-height: 1;
     background: var(--bg-secondary);
     color: var(--text-muted);
   }
@@ -1028,15 +1049,24 @@
   }
 
   .load-variant-btn {
-    height: 26px;
-    padding: 0 7px;
-    border: 1px solid var(--color-estimated-border);
-    border-radius: var(--radius-xs);
+    display: inline-flex;
+    align-items: center;
+    min-height: 28px;
+    padding: 4px 8px;
+    border: none;
+    border-left: 1px solid var(--color-estimated-border);
     background: var(--color-estimated-bg);
     color: var(--color-estimated);
     font: inherit;
-    font-size: 0.65625rem;
+    font-size: 0.6875rem;
+    font-weight: 500;
+    line-height: 1.2;
     cursor: pointer;
+    transition: filter var(--transition-fast);
+  }
+
+  .load-variant-btn:hover:not(:disabled) {
+    filter: brightness(0.96);
   }
 
   .snippet-notice {

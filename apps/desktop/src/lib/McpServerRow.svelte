@@ -233,10 +233,13 @@
   }
 
   .transport-badge {
-    padding: 1px 5px;
+    display: inline-flex;
+    align-items: center;
+    padding: 2px 6px;
     border-radius: var(--radius-xs);
     font-size: 0.625rem;
     font-weight: 600;
+    line-height: 1.1;
     color: var(--brand-text, var(--brand-primary));
     background: var(--brand-subtle);
     border: 1px solid var(--brand-border);
@@ -244,10 +247,13 @@
   }
 
   .divergence-badge {
-    padding: 1px 5px;
+    display: inline-flex;
+    align-items: center;
+    padding: 2px 6px;
     border-radius: var(--radius-xs);
     font-size: 0.625rem;
     font-weight: 600;
+    line-height: 1.1;
     color: var(--color-estimated);
     background: var(--color-estimated-bg);
     border: 1px solid var(--color-estimated-border);

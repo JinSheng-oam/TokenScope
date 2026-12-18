@@ -1,6 +1,7 @@
 <script lang="ts">
   import OperationToast from './OperationToast.svelte';
-  import { onMount } from 'svelte';
+  import { onDestroy, onMount } from 'svelte';
+  import { createCopyState } from './clipboardCopy';
   import { formatNumber, formatToolLabel, percentOf, relativeTime } from './format';
   import { icons } from './icons';
   import { maskSessionId, maskSessionTitle, privacyMode } from './privacyMode';
@@ -27,6 +28,9 @@
   let closeButton: HTMLButtonElement;
   let deleteButton: HTMLButtonElement;
   let backdropPressed = false;
+  let copiedSessionId = '';
+  const copyState = createCopyState((id) => (copiedSessionId = id));
+  onDestroy(() => copyState.dispose());
   onMount(() => {
     const element = dialog;
     element.showModal();
@@ -62,7 +66,16 @@
             <span class="session-drawer-meta-item" title={projects.join(' · ')}>{@html icons.projects}{projects.join(' · ')}</span>
           {/if}
           <span class="session-drawer-meta-item">{@html icons.tools}{formatToolLabel(session.tool_id)}</span>
-          <code class="session-drawer-id" title={$privacyMode ? maskSessionId(session.session_id) : session.session_id}>{$privacyMode ? maskSessionId(session.session_id) : `…${session.session_id.slice(-8)}`}</code>
+          <button
+            type="button"
+            class="session-drawer-id session-drawer-id-btn"
+            class:copied={copiedSessionId === session.session_id}
+            aria-label="复制会话 ID"
+            title={$privacyMode ? '点击复制完整会话 ID' : `点击复制完整会话 ID：${session.session_id}`}
+            onclick={() => void copyState.copy(session.session_id)}
+          >
+            {copiedSessionId === session.session_id ? '已复制' : ($privacyMode ? maskSessionId(session.session_id) : `…${session.session_id.slice(-8)}`)}
+          </button>
         </div>
       </div>
       <button type="button" class="session-icon-button" bind:this={closeButton} onclick={onClose} aria-label="关闭会话详情">

@@ -209,4 +209,56 @@ describe('overview card rows', () => {
     });
     expect(getByText('$1.25')).toBeTruthy();
   });
+
+  it('reverts layout edits back to pre-edit snapshot when clicking cancel edit', async () => {
+    saveDashboardCardRows(5);
+    saveDashboardLayout(DEFAULT_DASHBOARD_CARDS.map((card) => ({
+      ...card,
+      visible: card.id === 'models' || card.id === 'sessions',
+    })));
+    const snapshot = {
+      daily: [],
+      session_usage: { sessions: [] },
+      by_tool: [],
+      source_health: [],
+    } as unknown as DashboardSnapshot;
+    const onToggleEditLayout = vi.fn();
+    const { container, rerender } = render(OverviewPage, {
+      props: {
+        snapshot,
+        local: undefined,
+        exactRatio: '—',
+        cacheHitRate: '0',
+        inputShareRate: '0',
+        outputShareRate: '0',
+        cacheShareRate: '0',
+        reasoningShareRate: '0',
+        cacheTokens: 0,
+        trendViewMode: 'curve',
+        hoveredCurveIndex: null,
+        hoveredHeatmapCell: null,
+        chartValues: [],
+        chartMax: 1,
+        chartPoints: [],
+        hoveredCurvePoint: null,
+        heatmapCalendar: buildHeatmapCalendar([], '2026-12-07'),
+        topToolTotal: 1,
+        onSwitchTrendView: vi.fn(),
+        onNavigateTools: vi.fn(),
+        onNavigateSessions: vi.fn(),
+        isEditingLayout: false,
+        onToggleEditLayout,
+      },
+    });
+
+    await rerender({ isEditingLayout: true });
+    const toolbar = container.querySelector<HTMLElement>('.layout-edit-banner')!;
+    await fireEvent.click(within(toolbar).getByRole('button', { name: '10 行' }));
+    const sessions = container.querySelector<HTMLElement>('[data-card-id="sessions"]')!;
+    expect(sessions.style.getPropertyValue('--overview-card-rows')).toBe('10');
+
+    await fireEvent.click(within(toolbar).getByRole('button', { name: '取消修改' }));
+    expect(onToggleEditLayout).toHaveBeenCalledTimes(1);
+    expect(sessions.style.getPropertyValue('--overview-card-rows')).toBe('5');
+  });
 });

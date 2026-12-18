@@ -114,6 +114,12 @@ export function updateHeatmapConfig(patch: Partial<HeatmapConfig>) {
   });
 }
 
+export function restoreHeatmapConfig(config: HeatmapConfig) {
+  const next = normalizeHeatmapConfig(config);
+  heatmapConfig.set(next);
+  persistHeatmapConfig(next);
+}
+
 export function resetHeatmapConfig() {
   const next = normalizeHeatmapConfig(null);
   heatmapConfig.set(next);

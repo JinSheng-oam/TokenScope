@@ -297,6 +297,20 @@
   border: 1px solid var(--border-subtle);
   color: var(--text-muted);
 }
+.session-drawer-id-btn {
+  cursor: pointer;
+  transition: color var(--transition-fast), border-color var(--transition-fast), background-color var(--transition-fast);
+}
+.session-drawer-id-btn:hover {
+  color: var(--brand-primary);
+  border-color: var(--brand-border);
+  background: var(--brand-subtle);
+}
+.session-drawer-id-btn.copied {
+  color: var(--color-exact);
+  border-color: var(--color-exact-border);
+  background: var(--color-exact-bg);
+}
 .session-icon-button { display: grid; place-items: center; flex: 0 0 30px; height: 30px; border: 0; border-radius: 7px; background: transparent; color: var(--text-muted); cursor: pointer; transition: all var(--transition-fast); }
 .session-icon-button:hover { background: var(--bg-secondary); color: var(--text-primary); }
 .session-drawer-body { padding: 14px 18px; overflow: auto; overscroll-behavior: contain; display: flex; flex-direction: column; gap: 12px; }

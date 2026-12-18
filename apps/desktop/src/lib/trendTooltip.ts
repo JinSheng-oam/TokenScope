@@ -42,6 +42,12 @@ export function setTrendTooltipField(field: TrendTooltipField, enabled: boolean)
   try { localStorage.setItem(STORAGE_KEY, JSON.stringify(next)); } catch { /* Optional preference. */ }
 }
 
+export function replaceTrendTooltipFields(fields: readonly TrendTooltipField[]) {
+  const next = normalizeTrendTooltipFields(fields);
+  trendTooltipFields.set(next);
+  try { localStorage.setItem(STORAGE_KEY, JSON.stringify(next)); } catch { /* Optional preference. */ }
+}
+
 type TooltipRow = { id: TrendTooltipField; label: string; value: string };
 
 export function trendTooltipRows(day: DailyUsage, fields: readonly TrendTooltipField[], currency: DisplayCurrency): TooltipRow[] {

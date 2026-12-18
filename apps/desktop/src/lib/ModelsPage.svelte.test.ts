@@ -109,6 +109,40 @@ describe('model search and preferences', () => {
     expect(vi.mocked(invoke)).toHaveBeenCalledTimes(1);
   });
 
+  it('copies raw model id with inline confirmation feedback', async () => {
+    vi.mocked(invoke).mockResolvedValue([]);
+    const writeText = vi.fn().mockResolvedValue(undefined);
+    Object.defineProperty(navigator, 'clipboard', {
+      configurable: true,
+      value: { writeText },
+    });
+    const model = {
+      key: 'provider-a/gpt-6.1',
+      label: 'provider-a/gpt-6.1',
+      total_tokens: 420,
+      record_count: 1,
+      exact_records: 1,
+      aggregate_records: 0,
+      estimated_records: 0,
+      unknown_precision_records: 0,
+      untimed_records: 0,
+      estimated_cost_microusd: null,
+    } as UsageBreakdown;
+    const { getByRole } = render(ModelsPage, {
+      props: {
+        snapshot: { range_start_ms: null, range_end_ms: null, data_revision: 1 } as DashboardSnapshot,
+        deviceScope: 'local',
+        sortedModels: [model],
+        topModelTotal: 420,
+        modelSortBy: 'tokens',
+      },
+    });
+    const copyBtn = getByRole('button', { name: '复制模型 ID provider-a/gpt-6.1' });
+    await fireEvent.click(copyBtn);
+    await waitFor(() => expect(writeText).toHaveBeenCalledWith('provider-a/gpt-6.1'));
+    expect(copyBtn.classList.contains('copied')).toBe(true);
+  });
+
   it('restores persisted activity immediately while verifying once per session', async () => {
     vi.mocked(invoke).mockClear();
     const writer = createModelActivityCache({ persist: true });

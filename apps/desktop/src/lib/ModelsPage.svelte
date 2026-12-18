@@ -1,5 +1,7 @@
 <script lang="ts">
+  import { onDestroy } from 'svelte';
   import { invoke } from '@tauri-apps/api/core';
+  import { createCopyState } from './clipboardCopy';
   import CustomSelect from './CustomSelect.svelte';
   import ContentSkeleton from './ContentSkeleton.svelte';
   import { displayCurrency } from './displayCurrency';
@@ -28,6 +30,9 @@
   const activityPageSizeOptions = ACTIVITY_PAGE_SIZES.map((n) => ({ key: String(n), label: `${n} 条 / 页` }));
   const RANK_SIZE_KEY = 'tokenscope.models.rankPageSize';
   const ACTIVITY_SIZE_KEY = 'tokenscope.models.activityPageSize';
+  let copiedModelKey = '';
+  const modelCopyState = createCopyState((id) => (copiedModelKey = id));
+  onDestroy(() => modelCopyState.dispose());
 
   function readPageSize(key: string): number {
     try {
@@ -191,6 +196,16 @@
                 <strong style="overflow: hidden; text-overflow: ellipsis; white-space: nowrap; padding-block: 2px; margin-block: -2px;" title={modelLabelTitle(item.label)} aria-label={info.provider ? `${info.name}，供应商：${info.provider}` : info.name}>
                   {info.name}
                 </strong>
+                <button
+                  type="button"
+                  class="model-copy-btn"
+                  class:copied={copiedModelKey === item.key}
+                  aria-label={`复制模型 ID ${item.key}`}
+                  title={copiedModelKey === item.key ? '已复制模型 ID' : `复制模型 ID：${item.key}`}
+                  onclick={() => void modelCopyState.copy(item.key)}
+                >
+                  {@html copiedModelKey === item.key ? icons.check : icons.copy}
+                </button>
               </span>
               <span class="rank-meta">
                 <span class="rank-value tabular">{formatNumber(item.total_tokens)}</span>
@@ -430,6 +445,35 @@
   .models-rank-item {
     padding-bottom: 8px;
     border-bottom: 1px solid var(--border-subtle);
+  }
+  .model-copy-btn {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    width: 18px;
+    height: 18px;
+    padding: 0;
+    border-radius: var(--radius-xs);
+    color: var(--text-muted);
+    opacity: 0.45;
+    flex-shrink: 0;
+    transition: opacity var(--transition-fast), color var(--transition-fast), background-color var(--transition-fast);
+  }
+  .models-rank-item:hover .model-copy-btn,
+  .model-copy-btn:focus-visible,
+  .model-copy-btn.copied {
+    opacity: 1;
+  }
+  .model-copy-btn:hover {
+    color: var(--brand-primary);
+    background-color: var(--bg-hover);
+  }
+  .model-copy-btn.copied {
+    color: var(--color-exact);
+  }
+  .model-copy-btn :global(svg) {
+    width: 12px;
+    height: 12px;
   }
 
   .models-rank-item:last-child {

@@ -1,10 +1,12 @@
 <script lang="ts">
+  import { get } from 'svelte/store';
   import { displayCurrency } from './displayCurrency';
   import { findActivityForSession, type DeviceScope, type TrendViewMode } from '../lib/dashboardView';
   import UsageCurve from './UsageCurve.svelte';
   import UsageHeatmap from './UsageHeatmap.svelte';
   import HeatmapSettingsPanel from './HeatmapSettingsPanel.svelte';
-  import { describeHeatmapRangeMode, heatmapConfig } from './heatmapConfig';
+  import { describeHeatmapRangeMode, heatmapConfig, normalizeHeatmapConfig, restoreHeatmapConfig, type HeatmapConfig } from './heatmapConfig';
+  import { replaceTrendTooltipFields, trendTooltipFields, type TrendTooltipField } from './trendTooltip';
   import { adaptiveFitRow, adaptiveFitText } from './adaptiveFit';
   import { buildCostCandidates, buildTokenCandidates } from './adaptiveFormat';
   import { formatCost, formatNumber, percentOf } from '../lib/format';
@@ -116,6 +118,30 @@
   let showAddCardModal = false;
   let draggedIndex: number | null = null;
   let dragOverIndex: number | null = null;
+
+  interface EditSnapshot {
+    cards: DashboardCardConfig[];
+    cardGap: CardGap;
+    cardRows: CardRows;
+    heatmap: HeatmapConfig;
+    tooltipFields: TrendTooltipField[];
+  }
+  let wasEditingLayout = false;
+  let editSnapshot: EditSnapshot | null = null;
+
+  $: if (isEditingLayout && !wasEditingLayout) {
+    wasEditingLayout = true;
+    editSnapshot = {
+      cards: cards.map((card) => ({ ...card })),
+      cardGap,
+      cardRows,
+      heatmap: normalizeHeatmapConfig(get(heatmapConfig)),
+      tooltipFields: [...get(trendTooltipFields)],
+    };
+  } else if (!isEditingLayout && wasEditingLayout) {
+    wasEditingLayout = false;
+    editSnapshot = null;
+  }
 
   $: visibleCards = cards.filter((c) => c.visible);
 
@@ -230,6 +256,20 @@
     cardRows = DEFAULT_CARD_ROWS;
   }
 
+  function handleCancelEditLayout() {
+    if (editSnapshot) {
+      cards = editSnapshot.cards.map((card) => ({ ...card }));
+      saveDashboardLayout(cards);
+      cardGap = editSnapshot.cardGap;
+      saveDashboardCardGap(cardGap);
+      cardRows = editSnapshot.cardRows;
+      saveDashboardCardRows(cardRows);
+      restoreHeatmapConfig(editSnapshot.heatmap);
+      replaceTrendTooltipFields(editSnapshot.tooltipFields);
+    }
+    onToggleEditLayout();
+  }
+
   function handleSetCardGap(gap: CardGap) {
     cardGap = gap;
     saveDashboardCardGap(gap);
@@ -305,6 +345,9 @@
         </button>
         <button type="button" class="btn-banner-action" onclick={handleResetDefaultLayout}>
           {@html icons.undo} 恢复默认
+        </button>
+        <button type="button" class="btn-banner-action" onclick={handleCancelEditLayout}>
+          {@html icons.close} 取消修改
         </button>
         <button type="button" class="btn-banner-primary" onclick={onToggleEditLayout}>
           {@html icons.check} 完成编辑

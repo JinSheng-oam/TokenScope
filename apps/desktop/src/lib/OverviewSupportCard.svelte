@@ -62,6 +62,11 @@
     onNavigateDevices = () => {},
     onNavigatePricing = () => {},
     onNavigateBudgetSettings = () => {},
+    onInspectTool = undefined,
+    onInspectModel = undefined,
+    onInspectProject = undefined,
+    onInspectSession = undefined,
+    onInspectActivity = undefined,
   }: {
     cardId: CardId;
     cardRows?: number;
@@ -104,9 +109,135 @@
     onNavigateDevices?: () => void;
     onNavigatePricing?: () => void;
     onNavigateBudgetSettings?: () => void;
+    onInspectTool?: (toolId: string) => void;
+    onInspectModel?: (modelId: string) => void;
+    onInspectProject?: (projectId: string) => void;
+    onInspectSession?: (session: SessionUsage) => void;
+    onInspectActivity?: (activity: SessionActivity) => void;
   } = $props();
 
 </script>
+
+{#snippet toolRowBody(tool: UsageBreakdown, idx: number)}
+  <div class="rank-row" use:adaptiveFitRow={{ minTitleWidth: 96 }}>
+    <span class="rank-title">
+      <span class="rank-num tabular">{String(idx + 1).padStart(2, '0')}</span>
+      <span class="rank-label" title={tool.label}>{tool.label}</span>
+    </span>
+    <span class="rank-meta">
+      <span class="rank-value tabular" use:adaptiveFitText={{ candidates: buildTokenCandidates(tool.total_tokens) }}></span>
+      <span class="rank-share tabular">{percentOf(tool.total_tokens, local?.total_tokens ?? topToolTotal).toFixed(1)}%</span>
+    </span>
+  </div>
+  <div class="rank-track">
+    <div class="rank-fill" style={`width: ${percentOf(tool.total_tokens, topToolTotal)}%`}></div>
+  </div>
+{/snippet}
+
+{#snippet modelRowBody(model: UsageBreakdown, idx: number)}
+  {@const info = splitModelLabel(model.label)}
+  <div class="rank-row" use:adaptiveFitRow={{ minTitleWidth: 112 }}>
+    <span class="rank-title">
+      <span class="rank-num tabular">{String(idx + 1).padStart(2, '0')}</span>
+      <strong title={modelLabelTitle(model.label)} aria-label={info.provider ? `${info.name}，供应商：${info.provider}` : info.name}>{info.name}</strong>
+    </span>
+    <span class="rank-meta">
+      <span
+        class="rank-value tabular"
+        use:adaptiveFitText={{ candidates: buildTokenCandidates(model.total_tokens), priority: 0, title: `${formatNumber(model.total_tokens)} Token` }}
+      ></span>
+      {#if model.estimated_cost_microusd != null}
+        {@const cost = formatCost(model.estimated_cost_microusd, $displayCurrency)}
+        <span
+          class="panel-tag small-cost-tag tabular"
+          use:adaptiveFitText={{ candidates: buildCostCandidates(model.estimated_cost_microusd, $displayCurrency), priority: 1, title: `预估费用：${cost}` }}
+        ></span>
+      {/if}
+      <span class="rank-share tabular">{percentOf(model.total_tokens, allModelTokens).toFixed(1)}%</span>
+    </span>
+  </div>
+  <div class="rank-track">
+    <div class="rank-fill model-fill" style={`width: ${percentOf(model.total_tokens, topModelTotal)}%`}></div>
+  </div>
+{/snippet}
+
+{#snippet projectRowBody(project: UsageBreakdown, idx: number)}
+  {@const projectTitle = $privacyMode ? maskProjectName(project.label, project.key) : project.label}
+  <div class="rank-row" use:adaptiveFitRow={{ minTitleWidth: 112 }}>
+    <span class="rank-title">
+      <span class="rank-num tabular">{String(idx + 1).padStart(2, '0')}</span>
+      <strong title={projectTitle}>{projectTitle}</strong>
+    </span>
+    <span class="rank-meta">
+      <span class="rank-value tabular" use:adaptiveFitText={{ candidates: buildTokenCandidates(project.total_tokens) }}></span>
+      <span class="rank-share tabular">{percentOf(project.total_tokens, allProjectTokens).toFixed(1)}%</span>
+    </span>
+  </div>
+  <div class="rank-track">
+    <div class="rank-fill project-fill" style={`width: ${percentOf(project.total_tokens, topProjectTotal)}%`}></div>
+  </div>
+{/snippet}
+
+{#snippet activityRowBody(activity: SessionActivity, index: number)}
+  {@const rate = sessionRateLabel(sessionRates, activity, $liveMinute)}
+  {@const actTitle = $privacyMode ? maskSessionTitle(activity.display_name, activity.session_id) : (activity.display_name || '未命名会话')}
+  <span class="recent-session-rank tabular">{String(index + 1).padStart(2, '0')}</span>
+  <span class="recent-session-main">
+    <strong title={actTitle}>{actTitle}</strong>
+    <small>{[formatToolLabel(activity.tool_id), activity.model_id, relativeTime(activity.observed_at_ms, $liveMinute)].filter(Boolean).join(' · ')}</small>
+  </span>
+  <span class="recent-session-right">
+    {#if activity.state === 'generating'}
+      <span class="recent-session-status generating" title="任务日志仍在更新，等待结束事件">
+        <span class="recent-session-spinner" aria-hidden="true"></span>进行中
+      </span>
+    {:else}
+      <span class="recent-session-status recent" title="最近检测到会话活动">
+        <span class="recent-session-live-dot" aria-hidden="true"></span>近期活跃
+      </span>
+    {/if}
+    <span class="recent-session-pending-value">
+      用量待更新
+      {#if rate}<small class="session-token-rate" title={sessionRateTitle}>{rate}</small>{/if}
+    </span>
+  </span>
+{/snippet}
+
+{#snippet sessionRowBody(session: SessionUsage, index: number)}
+  {@const actState = resolveSessionActivityState(session, sessionActivity, $liveMinute)}
+  {@const rate = sessionRateLabel(sessionRates, session, $liveMinute)}
+  {@const sessTitle = $privacyMode ? maskSessionTitle(session.display_name, session.session_id) : (session.display_name ?? '未命名会话')}
+  <span class="recent-session-rank tabular">{String(index + pendingActivity.length + 1).padStart(2, '0')}</span>
+  <span class="recent-session-main">
+    <strong title={$privacyMode ? sessTitle : (session.display_name ?? session.session_id)}>
+      {sessTitle}
+    </strong>
+    <small>
+      {[
+        formatToolLabel(session.tool_id),
+        session.models[0]?.model_id,
+        relativeTime(session.last_event_at_ms ?? session.activity_observed_at_ms, $liveMinute),
+      ]
+        .filter(Boolean)
+        .join(' · ')}
+    </small>
+  </span>
+  <span class="recent-session-right">
+    {#if actState === 'generating'}
+      <span class="recent-session-status generating" title="任务日志仍在更新，等待结束事件">
+        <span class="recent-session-spinner" aria-hidden="true"></span>进行中
+      </span>
+    {:else if actState === 'recent'}
+      <span class="recent-session-status recent" title="最近检测到会话活动">
+        <span class="recent-session-live-dot" aria-hidden="true"></span>近期活跃
+      </span>
+    {/if}
+    <span class="recent-session-value tabular">
+      <span use:adaptiveFitText={{ candidates: buildTokenCandidates(session.total_tokens) }}></span>
+      {#if rate}<small class="session-token-rate" title={sessionRateTitle}>{rate}</small>{/if}
+    </span>
+  </span>
+{/snippet}
 
 {#if cardId === 'tools'}
   <section class="panel-card">
@@ -120,21 +251,15 @@
     {#if activeTools.length > 0}
       <div class="rank-list">
         {#each activeTools.slice(0, cardRows) as tool, idx}
-          <div class="rank-item">
-            <div class="rank-row" use:adaptiveFitRow={{ minTitleWidth: 96 }}>
-              <span class="rank-title">
-                <span class="rank-num tabular">{String(idx + 1).padStart(2, '0')}</span>
-                <span class="rank-label" title={tool.label}>{tool.label}</span>
-              </span>
-              <span class="rank-meta">
-                <span class="rank-value tabular" use:adaptiveFitText={{ candidates: buildTokenCandidates(tool.total_tokens) }}></span>
-                <span class="rank-share tabular">{percentOf(tool.total_tokens, local?.total_tokens ?? topToolTotal).toFixed(1)}%</span>
-              </span>
+          {#if onInspectTool}
+            <button type="button" class="rank-item rank-item-btn" onclick={() => onInspectTool(tool.key)}>
+              {@render toolRowBody(tool, idx)}
+            </button>
+          {:else}
+            <div class="rank-item">
+              {@render toolRowBody(tool, idx)}
             </div>
-            <div class="rank-track">
-              <div class="rank-fill" style={`width: ${percentOf(tool.total_tokens, topToolTotal)}%`}></div>
-            </div>
-          </div>
+          {/if}
         {/each}
       </div>
     {:else}
@@ -154,32 +279,15 @@
     {#if sortedModels.length > 0}
       <div class="rank-list">
         {#each sortedModels.slice(0, cardRows) as model, idx}
-          {@const info = splitModelLabel(model.label)}
-          <div class="rank-item">
-            <div class="rank-row" use:adaptiveFitRow={{ minTitleWidth: 112 }}>
-              <span class="rank-title">
-                <span class="rank-num tabular">{String(idx + 1).padStart(2, '0')}</span>
-                <strong title={modelLabelTitle(model.label)} aria-label={info.provider ? `${info.name}，供应商：${info.provider}` : info.name}>{info.name}</strong>
-              </span>
-              <span class="rank-meta">
-                <span
-                  class="rank-value tabular"
-                  use:adaptiveFitText={{ candidates: buildTokenCandidates(model.total_tokens), priority: 0, title: `${formatNumber(model.total_tokens)} Token` }}
-                ></span>
-                {#if model.estimated_cost_microusd != null}
-                  {@const cost = formatCost(model.estimated_cost_microusd, $displayCurrency)}
-                  <span
-                    class="panel-tag small-cost-tag tabular"
-                    use:adaptiveFitText={{ candidates: buildCostCandidates(model.estimated_cost_microusd, $displayCurrency), priority: 1, title: `预估费用：${cost}` }}
-                  ></span>
-                {/if}
-                <span class="rank-share tabular">{percentOf(model.total_tokens, allModelTokens).toFixed(1)}%</span>
-              </span>
+          {#if onInspectModel}
+            <button type="button" class="rank-item rank-item-btn" onclick={() => onInspectModel(model.key)}>
+              {@render modelRowBody(model, idx)}
+            </button>
+          {:else}
+            <div class="rank-item">
+              {@render modelRowBody(model, idx)}
             </div>
-            <div class="rank-track">
-              <div class="rank-fill model-fill" style={`width: ${percentOf(model.total_tokens, topModelTotal)}%`}></div>
-            </div>
-          </div>
+          {/if}
         {/each}
       </div>
     {:else}
@@ -201,67 +309,26 @@
     {:else if pendingActivity.length > 0 || visibleRecentSessions.length > 0}
       <div class="recent-session-list">
         {#each pendingActivity as activity, index (`${activity.tool_id}:${activity.session_id}`)}
-          {@const rate = sessionRateLabel(sessionRates, activity, $liveMinute)}
-          {@const actTitle = $privacyMode ? maskSessionTitle(activity.display_name, activity.session_id) : (activity.display_name || '未命名会话')}
-          <div class="recent-session-row">
-            <span class="recent-session-rank tabular">{String(index + 1).padStart(2, '0')}</span>
-            <span class="recent-session-main">
-              <strong title={actTitle}>{actTitle}</strong>
-              <small>{[formatToolLabel(activity.tool_id), activity.model_id, relativeTime(activity.observed_at_ms, $liveMinute)].filter(Boolean).join(' · ')}</small>
-            </span>
-            <span class="recent-session-right">
-              {#if activity.state === 'generating'}
-                <span class="recent-session-status generating" title="任务日志仍在更新，等待结束事件">
-                  <span class="recent-session-spinner" aria-hidden="true"></span>进行中
-                </span>
-              {:else}
-                <span class="recent-session-status recent" title="最近检测到会话活动">
-                  <span class="recent-session-live-dot" aria-hidden="true"></span>近期活跃
-                </span>
-              {/if}
-              <span class="recent-session-pending-value">
-                用量待更新
-                {#if rate}<small class="session-token-rate" title={sessionRateTitle}>{rate}</small>{/if}
-              </span>
-            </span>
-          </div>
+          {#if onInspectActivity}
+            <button type="button" class="recent-session-row recent-session-row-btn" onclick={() => onInspectActivity(activity)}>
+              {@render activityRowBody(activity, index)}
+            </button>
+          {:else}
+            <div class="recent-session-row">
+              {@render activityRowBody(activity, index)}
+            </div>
+          {/if}
         {/each}
         {#each visibleRecentSessions as session, index}
-          {@const actState = resolveSessionActivityState(session, sessionActivity, $liveMinute)}
-          {@const rate = sessionRateLabel(sessionRates, session, $liveMinute)}
-          {@const sessTitle = $privacyMode ? maskSessionTitle(session.display_name, session.session_id) : (session.display_name ?? '未命名会话')}
-          <div class="recent-session-row" use:adaptiveFitRow={{ minTitleWidth: 120 }}>
-            <span class="recent-session-rank tabular">{String(index + pendingActivity.length + 1).padStart(2, '0')}</span>
-            <span class="recent-session-main">
-              <strong title={$privacyMode ? sessTitle : (session.display_name ?? session.session_id)}>
-                {sessTitle}
-              </strong>
-              <small>
-                {[
-                  formatToolLabel(session.tool_id),
-                  session.models[0]?.model_id,
-                  relativeTime(session.last_event_at_ms ?? session.activity_observed_at_ms, $liveMinute),
-                ]
-                  .filter(Boolean)
-                  .join(' · ')}
-              </small>
-            </span>
-            <span class="recent-session-right">
-              {#if actState === 'generating'}
-                <span class="recent-session-status generating" title="任务日志仍在更新，等待结束事件">
-                  <span class="recent-session-spinner" aria-hidden="true"></span>进行中
-                </span>
-              {:else if actState === 'recent'}
-                <span class="recent-session-status recent" title="最近检测到会话活动">
-                  <span class="recent-session-live-dot" aria-hidden="true"></span>近期活跃
-                </span>
-              {/if}
-              <span class="recent-session-value tabular">
-                <span use:adaptiveFitText={{ candidates: buildTokenCandidates(session.total_tokens) }}></span>
-                {#if rate}<small class="session-token-rate" title={sessionRateTitle}>{rate}</small>{/if}
-              </span>
-            </span>
-          </div>
+          {#if onInspectSession}
+            <button type="button" class="recent-session-row recent-session-row-btn" use:adaptiveFitRow={{ minTitleWidth: 120 }} onclick={() => onInspectSession(session)}>
+              {@render sessionRowBody(session, index)}
+            </button>
+          {:else}
+            <div class="recent-session-row" use:adaptiveFitRow={{ minTitleWidth: 120 }}>
+              {@render sessionRowBody(session, index)}
+            </div>
+          {/if}
         {/each}
       </div>
     {:else}
@@ -320,22 +387,15 @@
     {#if visibleProjects.length > 0}
       <div class="rank-list">
         {#each visibleProjects.slice(0, cardRows) as project, idx}
-          {@const projectTitle = $privacyMode ? maskProjectName(project.label, project.key) : project.label}
-          <div class="rank-item">
-            <div class="rank-row" use:adaptiveFitRow={{ minTitleWidth: 112 }}>
-              <span class="rank-title">
-                <span class="rank-num tabular">{String(idx + 1).padStart(2, '0')}</span>
-                <strong title={projectTitle}>{projectTitle}</strong>
-              </span>
-              <span class="rank-meta">
-                <span class="rank-value tabular" use:adaptiveFitText={{ candidates: buildTokenCandidates(project.total_tokens) }}></span>
-                <span class="rank-share tabular">{percentOf(project.total_tokens, allProjectTokens).toFixed(1)}%</span>
-              </span>
+          {#if onInspectProject}
+            <button type="button" class="rank-item rank-item-btn" onclick={() => onInspectProject(project.key)}>
+              {@render projectRowBody(project, idx)}
+            </button>
+          {:else}
+            <div class="rank-item">
+              {@render projectRowBody(project, idx)}
             </div>
-            <div class="rank-track">
-              <div class="rank-fill project-fill" style={`width: ${percentOf(project.total_tokens, topProjectTotal)}%`}></div>
-            </div>
-          </div>
+          {/if}
         {/each}
       </div>
     {:else}

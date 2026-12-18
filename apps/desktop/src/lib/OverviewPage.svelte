@@ -24,6 +24,7 @@
     DashboardSnapshot,
     RemoteDevice,
     SessionActivity,
+    SessionUsage,
     SubscriptionPlan,
     UsageBreakdown,
     UsageTotals,
@@ -99,6 +100,12 @@
   export let onNavigateDevices: () => void = () => {};
   export let onNavigatePricing: () => void = () => {};
   export let onNavigateBudgetSettings: () => void = () => {};
+  export let onSelectDate: ((date: string) => void) | undefined = undefined;
+  export let onInspectTool: ((toolId: string) => void) | undefined = undefined;
+  export let onInspectModel: ((modelId: string) => void) | undefined = undefined;
+  export let onInspectProject: ((projectId: string) => void) | undefined = undefined;
+  export let onInspectSession: ((session: SessionUsage) => void) | undefined = undefined;
+  export let onInspectActivity: ((activity: SessionActivity) => void) | undefined = undefined;
   export let rollingNumbersEnabled = true;
   export let isEditingLayout = false;
   export let onToggleEditLayout: () => void = () => {};
@@ -613,9 +620,9 @@
             </div>
 
             {#if trendViewMode === 'curve'}
-              <UsageCurve bind:hoveredCurveIndex {hoveredCurvePoint} {chartValues} {chartMax} {chartPoints} {inputShareRate} {outputShareRate} {cacheShareRate} />
+              <UsageCurve bind:hoveredCurveIndex {hoveredCurvePoint} {chartValues} {chartMax} {chartPoints} {inputShareRate} {outputShareRate} {cacheShareRate} {onSelectDate} />
             {:else}
-              <UsageHeatmap {heatmapCalendar} bind:hoveredHeatmapCell />
+              <UsageHeatmap {heatmapCalendar} bind:hoveredHeatmapCell {onSelectDate} />
             {/if}
           </section>
 
@@ -662,6 +669,11 @@
             {onNavigateDevices}
             {onNavigatePricing}
             {onNavigateBudgetSettings}
+            {onInspectTool}
+            {onInspectModel}
+            {onInspectProject}
+            {onInspectSession}
+            {onInspectActivity}
           />
         {/if}
       </div>

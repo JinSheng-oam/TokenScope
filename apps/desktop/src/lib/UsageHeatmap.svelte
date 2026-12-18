@@ -9,6 +9,7 @@
 
   export let heatmapCalendar: HeatmapCalendar;
   export let hoveredHeatmapCell: HeatmapCell | null;
+  export let onSelectDate: ((date: string) => void) | undefined = undefined;
 
   $: paletteStyle = resolveHeatmapPaletteStyle($heatmapConfig);
   $: [t2, t3, t4] = heatmapCalendar.thresholds;
@@ -54,6 +55,10 @@
     };
   }
 
+  function isCellActionable(cell: HeatmapCell): boolean {
+    return !cell.isFuture && (cell.total_tokens > 0 || (cell.record_count ?? 0) > 0);
+  }
+
   function showCell(cell: HeatmapCell, element: HTMLElement) {
     if (cell.isFuture) return;
     hoveredElement = element;
@@ -65,6 +70,10 @@
     if ((event.key === 'Enter' || event.key === ' ') && !cell.isFuture) {
       event.preventDefault();
       hoveredHeatmapCell = cell;
+      if (onSelectDate && isCellActionable(cell)) {
+        hoveredHeatmapCell = null;
+        onSelectDate(cell.date);
+      }
       return;
     }
     const delta = event.key === 'ArrowLeft' ? -7 : event.key === 'ArrowRight' ? 7
@@ -125,6 +134,7 @@
                   class={`heatmap-cell level-${cell.level}`}
                   class:is-today={cell.isToday}
                   class:is-future={cell.isFuture}
+                  class:is-actionable={Boolean(onSelectDate) && isCellActionable(cell)}
                   role="button"
                   aria-disabled={cell.isFuture}
                   tabindex={!cell.isFuture && cell.date === focusableDate ? 0 : -1}
@@ -136,7 +146,13 @@
                   }}
                   onblur={() => (hoveredHeatmapCell = null)}
                   onkeydown={(event) => navigateCell(event, cell)}
-                  onclick={(event) => showCell(cell, event.currentTarget)}
+                  onclick={(event) => {
+                    showCell(cell, event.currentTarget);
+                    if (onSelectDate && isCellActionable(cell)) {
+                      hoveredHeatmapCell = null;
+                      onSelectDate(cell.date);
+                    }
+                  }}
                 ></div>
               {/if}
             {/each}
@@ -248,8 +264,12 @@
     border-radius: 2px;
     background-color: var(--heatmap-0);
     border: 1px solid rgba(128, 128, 128, 0.08);
-    cursor: pointer;
+    cursor: default;
     transition: transform 100ms ease, border-color 100ms ease;
+  }
+
+  .heatmap-cell.is-actionable {
+    cursor: pointer;
   }
 
   .heatmap-cell.level-0 { background-color: var(--heatmap-0); }

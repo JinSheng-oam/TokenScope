@@ -70,6 +70,8 @@
 
   export let sessionActivity: SessionActivity[] = [];
   export let sessionRates: SessionRates | null = null;
+  export let pendingOpenSessionKey: string = '';
+  export let onClearPendingOpenSession: () => void = () => {};
   let historySession: SessionUsage | null = null;
   let SessionHistoryDialogComponent: typeof import('./SessionHistoryDialog.svelte').default | null = null;
   let historyOpening = false;
@@ -172,6 +174,11 @@
   $: detailSession = selectedKey === null ? null
     : sessionPage?.sessions.find((session) => sessionActionKey(session) === selectedKey) ?? null;
   $: if (selectedKey && !detailSession && !sessionLoading) void closeDetails();
+  $: if (pendingOpenSessionKey && !sessionLoading && sessionPage) {
+    const matched = sessionPage.sessions.find((session) => sessionActionKey(session) === pendingOpenSessionKey);
+    if (matched) selectedKey = pendingOpenSessionKey;
+    onClearPendingOpenSession();
+  }
   $: cleanProjectOptions = [
     { key: '', label: '全部项目' },
     ...sessionFilterOptions.projects

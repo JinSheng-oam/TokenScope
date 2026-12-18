@@ -175,4 +175,32 @@ describe('session controller', () => {
     expect(getState(sessions).analysis?.page.total).toBe(12);
     expect(loadPage).toHaveBeenCalledTimes(2);
   });
+
+  it('applies drill-down filters immediately and tracks pendingOpenKey', async () => {
+    const loadPage = vi.fn<MockSessionLoader>().mockResolvedValue(analysis(4));
+    const sessions = controller(loadPage);
+    sessions.state.update((value) => ({ ...value, search: 'stale', offset: 14 }));
+
+    sessions.applyFilters({ modelFilter: 'gpt-6.1', openSessionKey: 'codex\u001fsess-1' });
+    await Promise.resolve();
+
+    expect(getState(sessions)).toMatchObject({
+      search: '',
+      toolFilter: '',
+      modelFilter: 'gpt-6.1',
+      projectFilter: '',
+      offset: 0,
+      pendingOpenKey: 'codex\u001fsess-1',
+    });
+    expect(loadPage).toHaveBeenCalledWith(
+      '7d',
+      0,
+      { search: '', toolId: '', modelId: 'gpt-6.1', projectId: '', pageSize: 14 },
+      undefined,
+      undefined,
+    );
+
+    sessions.clearPendingOpenKey();
+    expect(getState(sessions).pendingOpenKey).toBe('');
+  });
 });

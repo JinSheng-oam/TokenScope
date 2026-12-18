@@ -36,7 +36,7 @@
   import { privacyMode, maskDeviceName } from './lib/privacyMode';
   import { budgetStatusStore, loadBudgetAlertConfigAndStatus, refreshBudgetStatus } from './lib/budgetStore';
   import { subscriptionPlansStore, loadSubscriptionPlans } from './lib/subscriptionStore';
-  import type { AgentStatus, AntigravityQuota, CodexQuota, DashboardObservations, DashboardRange, DashboardSnapshot, RemoteDevice, SessionActivity } from './lib/types';
+  import type { AgentStatus, AntigravityQuota, CodexQuota, DashboardObservations, DashboardRange, DashboardSnapshot, RemoteDevice, SessionActivity, SessionUsage } from './lib/types';
   import OverviewPage from './lib/OverviewPage.svelte';
   import DashboardLoading from './lib/DashboardLoading.svelte';
   import AppDialogHost from './lib/AppDialogHost.svelte';
@@ -476,6 +476,56 @@
     void loadDashboard();
   }
 
+  function handleDrillDownDate(date: string) {
+    if (!date) return;
+    applyCustomRange({ start: date, end: date });
+    if (deviceScope === 'all' || deviceScope === 'local') {
+      sessionController.applyFilters({});
+      void handleSelectTab('sessions');
+    }
+  }
+
+  function handleInspectTool(toolId: string) {
+    if ((deviceScope === 'all' || deviceScope === 'local') && snapshot?.by_tool.some((item) => item.key === toolId)) {
+      sessionController.applyFilters({ toolFilter: toolId });
+      void handleSelectTab('sessions');
+      return;
+    }
+    void handleSelectTab('tools');
+  }
+
+  function handleInspectModel(modelId: string) {
+    if ((deviceScope === 'all' || deviceScope === 'local') && snapshot?.by_model.some((item) => item.key === modelId)) {
+      sessionController.applyFilters({ modelFilter: modelId });
+      void handleSelectTab('sessions');
+      return;
+    }
+    void handleSelectTab('models');
+  }
+
+  function handleInspectProject(projectId: string) {
+    const projectMatch = snapshot?.by_project.find((item) => item.key === projectId);
+    const hasFilterOption = Boolean(
+      projectMatch && projectMatch.label !== '项目名称未提供' && !projectMatch.label.startsWith('prj_'),
+    );
+    if ((deviceScope === 'all' || deviceScope === 'local') && hasFilterOption) {
+      sessionController.applyFilters({ projectFilter: projectId });
+      void handleSelectTab('sessions');
+      return;
+    }
+    void handleSelectTab('projects');
+  }
+
+  function handleInspectSession(session: SessionUsage) {
+    sessionController.applyFilters({ openSessionKey: sessionController.actionKey(session) });
+    void handleSelectTab('sessions');
+  }
+
+  function handleInspectActivity(activity: SessionActivity) {
+    sessionController.applyFilters({ toolFilter: activity.tool_id });
+    void handleSelectTab('sessions');
+  }
+
   function runTabEnterEffects(nextTab: Tab) {
     if (nextTab === 'overview') void pollSessionActivity();
     if (nextTab === 'quota') pollVisibleCodexQuota();
@@ -911,6 +961,12 @@
                 setTimeout(() => document.getElementById('budget-settings')?.scrollIntoView({ behavior: 'smooth', block: 'start' }), 60);
               });
             }}
+            onSelectDate={handleDrillDownDate}
+            onInspectTool={handleInspectTool}
+            onInspectModel={handleInspectModel}
+            onInspectProject={handleInspectProject}
+            onInspectSession={handleInspectSession}
+            onInspectActivity={handleInspectActivity}
             isEditingLayout={isEditingOverviewLayout}
             onToggleEditLayout={() => (isEditingOverviewLayout = !isEditingOverviewLayout)}
           />
@@ -993,6 +1049,8 @@
             timeZone={snapshot?.time_zone ?? 'UTC'}
             {sessionActivity}
             {sessionRates}
+            pendingOpenSessionKey={$sessionState.pendingOpenKey}
+            onClearPendingOpenSession={sessionController.clearPendingOpenKey}
             {sessionPage}
             {sessionPageStart}
             {sessionPageEnd}

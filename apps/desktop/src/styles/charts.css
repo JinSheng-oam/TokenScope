@@ -82,6 +82,23 @@ button.panel-tag:hover {
   gap: 5px;
 }
 
+.rank-item-btn {
+  width: calc(100% + 12px);
+  margin: -4px -6px;
+  padding: 4px 6px;
+  border-radius: var(--radius-sm);
+  text-align: left;
+  transition: background-color var(--transition-fast);
+}
+
+.rank-item-btn:hover {
+  background-color: var(--bg-hover);
+}
+
+.rank-item-btn:hover .rank-title :is(strong, .rank-label) {
+  color: var(--brand-primary);
+}
+
 .rank-row {
   display: flex;
   align-items: center;

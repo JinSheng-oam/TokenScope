@@ -27,6 +27,23 @@
   border-top: 0;
 }
 
+.recent-session-row-btn {
+  width: calc(100% + 12px);
+  margin-inline: -6px;
+  padding-inline: 6px;
+  border-radius: var(--radius-sm);
+  text-align: left;
+  transition: background-color var(--transition-fast);
+}
+
+.recent-session-row-btn:hover {
+  background-color: var(--bg-hover);
+}
+
+.recent-session-row-btn:hover .recent-session-main strong {
+  color: var(--brand-primary);
+}
+
 .recent-session-rank {
   color: var(--text-muted);
   font-size: 0.6875rem;

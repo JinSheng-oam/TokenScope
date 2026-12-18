@@ -18,6 +18,7 @@ export type SessionControllerState = {
   loading: boolean;
   error: string;
   offset: number;
+  pendingOpenKey: string;
   pendingDeleteKey: string;
   deletingKey: string;
   actionMessage: string;
@@ -61,6 +62,7 @@ const INITIAL_STATE: SessionControllerState = {
   loading: false,
   error: '',
   offset: 0,
+  pendingOpenKey: '',
   pendingDeleteKey: '',
   deletingKey: '',
   actionMessage: '',
@@ -129,13 +131,13 @@ export function createSessionController(dependencies: SessionControllerDependenc
     loadedKey = undefined;
     if (clearCachedPages) pages.clear();
     clearDebounce();
-    update({ offset: 0, loading: false });
+    update({ offset: 0, loading: false, pendingOpenKey: '' });
   }
 
   function schedule() {
     requestSequence += 1;
     pendingKey = undefined;
-    update({ offset: 0, loading: false });
+    update({ offset: 0, loading: false, pendingOpenKey: '' });
     clearDebounce();
     debounceTimer = setTimeout(() => {
       debounceTimer = undefined;
@@ -143,8 +145,53 @@ export function createSessionController(dependencies: SessionControllerDependenc
     }, 220);
   }
 
+  function applyFilters(next: {
+    search?: string;
+    toolFilter?: string;
+    modelFilter?: string;
+    projectFilter?: string;
+    openSessionKey?: string;
+  }) {
+    clearDebounce();
+    requestSequence += 1;
+    pendingKey = undefined;
+    const current = get(state);
+    const updated: SessionControllerState = {
+      ...current,
+      search: next.search ?? '',
+      toolFilter: next.toolFilter ?? '',
+      modelFilter: next.modelFilter ?? '',
+      projectFilter: next.projectFilter ?? '',
+      offset: 0,
+      error: '',
+      pendingOpenKey: next.openSessionKey ?? '',
+    };
+    const range = dependencies.range();
+    const key = requestKey(updated, range);
+    const cached = pages.get(key);
+    if (cached && cached.expires > Date.now()) {
+      loadedKey = key;
+      update({ ...updated, analysis: cached.result, loading: false });
+    } else if (key !== loadedKey) {
+      loadedKey = undefined;
+      const persisted = isDefaultUnfilteredPage(updated)
+        ? readSessionSnapshot(range, snapshotKey(updated, range))
+        : null;
+      update({ ...updated, analysis: persisted ?? null, loading: true });
+    } else {
+      update(updated);
+    }
+    if (dependencies.isActive()) {
+      void load();
+    }
+  }
+
+  function clearPendingOpenKey() {
+    if (get(state).pendingOpenKey) update({ pendingOpenKey: '' });
+  }
+
   function clearFilters() {
-    update({ search: '', toolFilter: '', modelFilter: '', projectFilter: '' });
+    update({ search: '', toolFilter: '', modelFilter: '', projectFilter: '', pendingOpenKey: '' });
     schedule();
   }
 
@@ -322,6 +369,8 @@ export function createSessionController(dependencies: SessionControllerDependenc
     state,
     resetForRangeChange,
     schedule,
+    applyFilters,
+    clearPendingOpenKey,
     clearFilters,
     setPage,
     setPageSize,

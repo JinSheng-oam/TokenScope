@@ -1,5 +1,5 @@
 <script lang="ts">
-  import { nextChartIndex, positionChartTooltip } from "./chartInteraction";
+  import { nextChartIndex, positionHeatmapTooltip } from "./chartInteraction";
   import { formatCompactTokens, type ChartPoint } from "./dashboardView";
   import { displayCurrency } from './displayCurrency';
   import TrendTooltipContent from './TrendTooltipContent.svelte';
@@ -14,6 +14,7 @@
   export let chartMax: number;
   export let chartPoints: ChartPoint[];
   export let hoveredCurvePoint: ChartPoint | null;
+  export let onSelectDate: ((date: string) => void) | undefined = undefined;
 
   // 趋势图按舞台实际像素尺寸绘制，避免 viewBox 等比缩放导致曲线压扁、文字过小。
   // dashboardView 输出的坐标基于 800×176 归一化空间（x: 64→772，y: 156→32）。
@@ -40,8 +41,18 @@
     .join(' ');
   $: hoveredPlotted = hoveredCurveIndex !== null ? plotted[hoveredCurveIndex] ?? null : null;
   $: tooltipPosition = hoveredPlotted
-    ? positionChartTooltip(hoveredPlotted.px, hoveredPlotted.py, stageWidth, stageHeight, tooltipWidth, tooltipHeight)
+    ? positionHeatmapTooltip(hoveredPlotted.px, hoveredPlotted.py, stageWidth, stageHeight, tooltipWidth, tooltipHeight, 8, 8)
     : { left: 0, top: 0 };
+
+  function isPointActionable(point: ChartPoint): boolean {
+    return Boolean(onSelectDate) && (point.total_tokens > 0 || (point.record_count ?? 0) > 0);
+  }
+
+  function selectDatePoint(point: ChartPoint) {
+    if (!onSelectDate || !isPointActionable(point)) return;
+    hoveredCurveIndex = null;
+    onSelectDate(point.date);
+  }
   $: showCurveDots = plotted.length <= CURVE_DOT_LIMIT;
   $: hitWidth = Math.max(4, plotWidth / Math.max(1, plotted.length));
   $: gridFractions = [1, 0.75, 0.5, 0.25, 0];
@@ -149,6 +160,7 @@
               {/if}
               <rect
                 class="chart-hit-rect"
+                class:clickable={isPointActionable(point)}
                 tabindex="0"
                 role="button"
                 aria-label={trendTooltipAriaLabel(point, point.weekdayLabel, $trendTooltipFields, $displayCurrency)}
@@ -160,7 +172,13 @@
                 onmouseenter={() => (hoveredCurveIndex = idx)}
                 onfocus={() => (hoveredCurveIndex = idx)}
                 onblur={() => (hoveredCurveIndex = null)}
+                onclick={() => selectDatePoint(point)}
                 onkeydown={(event) => {
+                  if ((event.key === 'Enter' || event.key === ' ') && isPointActionable(point)) {
+                    event.preventDefault();
+                    selectDatePoint(point);
+                    return;
+                  }
                   if (['ArrowLeft', 'ArrowRight', 'Home', 'End'].includes(event.key)) {
                     event.preventDefault();
                     hoveredCurveIndex = nextChartIndex(
@@ -206,6 +224,7 @@
             />
             <rect
               class="chart-hit-rect"
+              class:clickable={isPointActionable(plotted[0])}
               tabindex="0"
               role="button"
               aria-label={trendTooltipAriaLabel(plotted[0], plotted[0].weekdayLabel, $trendTooltipFields, $displayCurrency)}
@@ -217,6 +236,13 @@
               onmouseenter={() => (hoveredCurveIndex = 0)}
               onfocus={() => (hoveredCurveIndex = 0)}
               onblur={() => (hoveredCurveIndex = null)}
+              onclick={() => selectDatePoint(plotted[0])}
+              onkeydown={(event) => {
+                if ((event.key === 'Enter' || event.key === ' ') && isPointActionable(plotted[0])) {
+                  event.preventDefault();
+                  selectDatePoint(plotted[0]);
+                }
+              }}
             />
           {/if}
         </svg>
@@ -266,6 +292,10 @@
     fill: transparent;
     cursor: crosshair;
     outline: none;
+  }
+
+  .chart-hit-rect.clickable {
+    cursor: pointer;
   }
 
   .chart-hit-rect:focus-visible {

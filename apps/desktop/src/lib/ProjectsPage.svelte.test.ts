@@ -1,10 +1,14 @@
 // @vitest-environment happy-dom
-import { describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it } from 'vitest';
 import { fireEvent, render, within } from '@testing-library/svelte';
 import ProjectsPage from './ProjectsPage.svelte';
 import type { DashboardSnapshot, RemoteDevice, UsageBreakdown } from './types';
 
 describe('project grouping', () => {
+  afterEach(() => {
+    sessionStorage.clear();
+    localStorage.clear();
+  });
   it('merges same-name workspaces by default, allows expanding raw workspaces, and shows device and tool names', async () => {
     const project = (key: string, total_tokens: number, tool_ids: string[]): UsageBreakdown => ({
       key, label: '同名项目', total_tokens, record_count: 1,
@@ -106,5 +110,21 @@ describe('project grouping', () => {
     await fireEvent.click(getByRole('button', { name: '按名称归并' }));
     expect(getAllByText('未命名 / 尚无项目名称')).toHaveLength(2);
     expect(queryByRole('button', { name: /展开.*工作区/ })).toBeNull();
+  });
+
+  it('preserves group mode across remounts', async () => {
+    const project = {
+      key: 'prj_aaaaaaaaaaaaaa', label: '项目A', total_tokens: 100, record_count: 1,
+      exact_records: 1, aggregate_records: 0, estimated_records: 0,
+      unknown_precision_records: 0, untimed_records: 0, estimated_cost_microusd: null,
+    } as UsageBreakdown;
+    const snapshot = { by_project: [project], remote_by_project: [], unassigned: { total_tokens: 0 } } as unknown as DashboardSnapshot;
+    const first = render(ProjectsPage, { props: { snapshot, local: undefined, projects: [project] } });
+    await fireEvent.click(first.getByRole('button', { name: /按工作区展开/ }));
+    expect(first.getByRole('button', { name: /按工作区展开/ }).getAttribute('aria-pressed')).toBe('true');
+    first.unmount();
+
+    const second = render(ProjectsPage, { props: { snapshot, local: undefined, projects: [project] } });
+    expect(second.getByRole('button', { name: /按工作区展开/ }).getAttribute('aria-pressed')).toBe('true');
   });
 });

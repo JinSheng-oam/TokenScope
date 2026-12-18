@@ -451,6 +451,7 @@
         </svg>
         <input
           type="search"
+          data-page-search
           class:has-query={Boolean(search)}
           bind:value={search}
           oninput={() => (page = 1)}

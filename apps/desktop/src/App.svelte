@@ -3,7 +3,8 @@
   import { buildSessionRates, type SessionRates } from './lib/sessionRates';
   import { dashboardRequestKey } from './lib/dashboardRequests';
   import { createDashboardLoader } from './lib/dashboardLoader';
-  import { onMount } from 'svelte';
+  import { onMount, tick } from 'svelte';
+  import { findVisiblePageSearchInput, hasOpenModal, matchGlobalShortcut } from './lib/keyboardShortcuts';
   import { startOnlineExchangeRateRefresh } from './lib/displayCurrency';
   import { listen } from '@tauri-apps/api/event';
   import {
@@ -703,11 +704,45 @@
       stopProjectUpdateChecks?.();
     };
   });
+
+  async function handleGlobalKeydown(event: KeyboardEvent) {
+    const pageSearch = findVisiblePageSearchInput();
+    const action = matchGlobalShortcut(event, {
+      modalOpen: hasOpenModal(),
+      hasPageSearch: Boolean(pageSearch),
+    });
+    if (!action) return;
+    event.preventDefault();
+    if (action === 'focus-search') {
+      pageSearch?.focus();
+      pageSearch?.select();
+      return;
+    }
+    if (action === 'open-sessions-search') {
+      const targetTab: Tab = (deviceScope === 'all' || deviceScope === 'local') ? 'sessions' : 'models';
+      await handleSelectTab(targetTab);
+      await tick();
+      const targetInput = findVisiblePageSearchInput();
+      targetInput?.focus();
+      targetInput?.select();
+      return;
+    }
+    if (action === 'refresh') {
+      const refreshBtn = document.querySelector<HTMLButtonElement>('.topbar .refresh-btn');
+      if (refreshBtn && !refreshBtn.disabled) {
+        refreshBtn.click();
+      } else if (!isLocalConfigTab) {
+        void loadDashboard();
+      }
+    }
+  }
 </script>
 
 <svelte:head>
   <title>TokenScope · 跨设备 AI Token 监控</title>
 </svelte:head>
+
+<svelte:window onkeydown={handleGlobalKeydown} />
 
 <div id="operation-toast-stack"></div>
 <OperationToast message={$projectUpdateNotice} duration={8_000} />

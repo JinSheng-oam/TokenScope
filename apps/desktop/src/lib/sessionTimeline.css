@@ -39,7 +39,7 @@
 .session-filter-field input {
   width: 100%;
   height: 32px;
-  padding: 0 10px 0 32px;
+  padding: 0 28px 0 32px;
   border: 1px solid var(--border-input);
   border-radius: var(--radius-sm);
   background: var(--bg-input);
@@ -47,6 +47,78 @@
   font: inherit;
   font-size: 0.75rem;
   transition: border-color var(--transition-fast), background-color var(--transition-fast);
+}
+.session-filter-field input[type='search']::-webkit-search-cancel-button {
+  -webkit-appearance: none;
+  appearance: none;
+}
+.session-search-clear {
+  position: absolute;
+  inset-inline-end: 6px;
+  top: 50%;
+  transform: translateY(-50%);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 18px;
+  height: 18px;
+  padding: 0;
+  border: 0;
+  border-radius: 50%;
+  background: transparent;
+  color: var(--text-muted);
+  cursor: pointer;
+  transition: color var(--transition-fast), background-color var(--transition-fast);
+}
+.session-search-clear:hover {
+  color: var(--text-primary);
+  background: var(--bg-hover);
+}
+.session-search-clear svg {
+  width: 12px;
+  height: 12px;
+}
+.session-active-filters {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+  margin-top: 7px;
+  padding-top: 7px;
+  border-top: 1px solid var(--border-subtle);
+}
+.session-filter-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  max-width: 240px;
+  padding: 2px 8px;
+  border: 1px solid var(--brand-border);
+  border-radius: 999px;
+  background: var(--brand-subtle);
+  color: var(--brand-primary);
+  font-size: 0.6875rem;
+  font-weight: 500;
+  line-height: 1.4;
+  cursor: pointer;
+  transition: background-color var(--transition-fast), border-color var(--transition-fast);
+}
+.session-filter-pill:hover {
+  background: color-mix(in srgb, var(--brand-primary) 16%, transparent);
+}
+.session-filter-pill > span:first-child {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.session-filter-pill .pill-close {
+  display: inline-flex;
+  align-items: center;
+  flex-shrink: 0;
+}
+.session-filter-pill .pill-close svg {
+  width: 11px;
+  height: 11px;
 }
 .session-filter-field input:focus {
   border-color: var(--brand-primary);

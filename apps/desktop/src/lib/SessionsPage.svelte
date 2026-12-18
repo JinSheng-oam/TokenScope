@@ -80,8 +80,30 @@
   const historyTools = new Set(['codex', 'claude', 'deepseek-harness', 'antigravity', 'pi']);
   const readOnlyHistoryTools = new Set(['antigravity', 'pi']);
 
-  let sortBy: SessionSortField = 'time';
-  let sortDir: SessionSortDirection = 'desc';
+  const SORT_BY_STORAGE_KEY = 'tokenscope.sessions.sortBy.v1';
+  const SORT_DIR_STORAGE_KEY = 'tokenscope.sessions.sortDir.v1';
+  const VALID_SORT_FIELDS: SessionSortField[] = ['time', 'status', 'tokens', 'responses', 'records'];
+
+  function restoreSortBy(): SessionSortField {
+    try {
+      const raw = typeof sessionStorage !== 'undefined' ? sessionStorage.getItem(SORT_BY_STORAGE_KEY) : null;
+      return raw && VALID_SORT_FIELDS.includes(raw as SessionSortField) ? (raw as SessionSortField) : 'time';
+    } catch {
+      return 'time';
+    }
+  }
+
+  function restoreSortDir(): SessionSortDirection {
+    try {
+      const raw = typeof sessionStorage !== 'undefined' ? sessionStorage.getItem(SORT_DIR_STORAGE_KEY) : null;
+      return raw === 'asc' || raw === 'desc' ? raw : 'desc';
+    } catch {
+      return 'desc';
+    }
+  }
+
+  let sortBy: SessionSortField = restoreSortBy();
+  let sortDir: SessionSortDirection = restoreSortDir();
 
   let isPaginating = false;
   let timelineStart: HTMLDivElement;
@@ -160,6 +182,14 @@
       sortBy = field;
       sortDir = 'desc';
     }
+    try {
+      if (typeof sessionStorage !== 'undefined') {
+        sessionStorage.setItem(SORT_BY_STORAGE_KEY, sortBy);
+        sessionStorage.setItem(SORT_DIR_STORAGE_KEY, sortDir);
+      }
+    } catch {
+      // Persisting view sort preference is best-effort.
+    }
   }
 
   $: sortClock = sortBy === 'status' ? $liveMinute : 0;
@@ -179,6 +209,15 @@
     if (matched) selectedKey = pendingOpenSessionKey;
     onClearPendingOpenSession();
   }
+  $: selectedToolLabel = sessionToolFilter
+    ? (sessionFilterOptions.tools.find((o) => o.key === sessionToolFilter)?.label ?? formatToolLabel(sessionToolFilter))
+    : '';
+  $: selectedModelLabel = sessionModelFilter
+    ? (sessionFilterOptions.models.find((o) => o.key === sessionModelFilter)?.label ?? sessionModelFilter)
+    : '';
+  $: selectedProjectLabel = sessionProjectFilter
+    ? (cleanProjectOptions.find((o) => o.key === sessionProjectFilter)?.label ?? (getSessionProjectLabel(sessionProjectFilter) || sessionProjectFilter))
+    : '';
   $: cleanProjectOptions = [
     { key: '', label: '全部项目' },
     ...sessionFilterOptions.projects
@@ -220,12 +259,28 @@
         <span class="session-search-icon" aria-hidden="true">{@html icons.search}</span>
         <input
           type="search"
+          data-page-search
           bind:this={searchInput}
           bind:value={sessionSearch}
           oninput={onScheduleSessionAnalysis}
           placeholder="名称、会话 ID、模型或项目"
           aria-label="搜索会话名称、会话 ID、模型或项目"
         />
+        {#if sessionSearch.length > 0}
+          <button
+            type="button"
+            class="session-search-clear"
+            aria-label="清空搜索"
+            title="清空搜索"
+            onclick={() => {
+              sessionSearch = '';
+              onScheduleSessionAnalysis();
+              searchInput?.focus();
+            }}
+          >
+            {@html icons.close}
+          </button>
+        {/if}
       </label>
       <div class="session-filter-field">
         <span>工具</span>
@@ -262,6 +317,54 @@
       </div>
       <button type="button" class="btn-secondary session-clear-btn" disabled={!hasSessionFilters} onclick={onClearSessionFilters}>清除筛选</button>
     </div>
+    {#if hasSessionFilters}
+      <div class="session-active-filters" role="region" aria-label="当前筛选条件">
+        {#if sessionSearch.trim()}
+          <button
+            type="button"
+            class="session-filter-pill"
+            title="移除关键词筛选"
+            onclick={() => { sessionSearch = ''; onScheduleSessionAnalysis(); }}
+          >
+            <span>关键词：{sessionSearch.trim()}</span>
+            <span class="pill-close" aria-hidden="true">{@html icons.close}</span>
+          </button>
+        {/if}
+        {#if sessionToolFilter}
+          <button
+            type="button"
+            class="session-filter-pill"
+            title="移除工具筛选"
+            onclick={() => { sessionToolFilter = ''; onScheduleSessionAnalysis(); }}
+          >
+            <span>工具：{selectedToolLabel}</span>
+            <span class="pill-close" aria-hidden="true">{@html icons.close}</span>
+          </button>
+        {/if}
+        {#if sessionModelFilter}
+          <button
+            type="button"
+            class="session-filter-pill"
+            title="移除模型筛选"
+            onclick={() => { sessionModelFilter = ''; onScheduleSessionAnalysis(); }}
+          >
+            <span>模型：{selectedModelLabel}</span>
+            <span class="pill-close" aria-hidden="true">{@html icons.close}</span>
+          </button>
+        {/if}
+        {#if sessionProjectFilter}
+          <button
+            type="button"
+            class="session-filter-pill"
+            title="移除项目筛选"
+            onclick={() => { sessionProjectFilter = ''; onScheduleSessionAnalysis(); }}
+          >
+            <span>项目：{selectedProjectLabel}</span>
+            <span class="pill-close" aria-hidden="true">{@html icons.close}</span>
+          </button>
+        {/if}
+      </div>
+    {/if}
   </div>
 
   <OperationToast message={sessionActionError ? '' : sessionActionMessage} error={detailSession ? '' : sessionActionError} />

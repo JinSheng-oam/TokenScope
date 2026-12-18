@@ -964,6 +964,7 @@
           <span class="search-icon" aria-hidden="true">{@html icons.search}</span>
           <input
             type="search"
+            data-page-search
             class="search-input"
             bind:value={filter.query}
             placeholder="搜索名称、AI 简介或来源"

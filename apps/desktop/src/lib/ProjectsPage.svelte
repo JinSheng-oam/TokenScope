@@ -21,8 +21,51 @@
 
   const PAGE_SIZES = [12, 20, 30, 50] as const;
   const pageSizeOptions = PAGE_SIZES.map((n) => ({ key: String(n), label: `${n} 条 / 页` }));
+  const GROUP_MODE_STORAGE_KEY = 'tokenscope.projects.groupMode.v1';
+  const PAGE_SIZE_STORAGE_KEY = 'tokenscope.projects.pageSize.v1';
 
-  let groupMode: 'merged' | 'raw' = 'merged';
+  function restoreGroupMode(): 'merged' | 'raw' {
+    try {
+      const raw = typeof sessionStorage !== 'undefined' ? sessionStorage.getItem(GROUP_MODE_STORAGE_KEY) : null;
+      return raw === 'raw' || raw === 'merged' ? raw : 'merged';
+    } catch {
+      return 'merged';
+    }
+  }
+
+  function restorePageSize(): number {
+    try {
+      const raw = typeof localStorage !== 'undefined' ? Number(localStorage.getItem(PAGE_SIZE_STORAGE_KEY)) : NaN;
+      return (PAGE_SIZES as readonly number[]).includes(raw) ? raw : 12;
+    } catch {
+      return 12;
+    }
+  }
+
+  function selectGroupMode(next: 'merged' | 'raw') {
+    groupMode = next;
+    expandedKey = '';
+    expandedMetaKey = '';
+    page = 1;
+    try {
+      if (typeof sessionStorage !== 'undefined') sessionStorage.setItem(GROUP_MODE_STORAGE_KEY, next);
+    } catch {
+      // Best-effort persistence.
+    }
+  }
+
+  function selectPageSize(next: number) {
+    if (!(PAGE_SIZES as readonly number[]).includes(next)) return;
+    pageSize = next;
+    page = 1;
+    try {
+      if (typeof localStorage !== 'undefined') localStorage.setItem(PAGE_SIZE_STORAGE_KEY, String(next));
+    } catch {
+      // Best-effort persistence.
+    }
+  }
+
+  let groupMode: 'merged' | 'raw' = restoreGroupMode();
   let expandedKey = '';
   let expandedMetaKey = '';
   let copiedKey = '';
@@ -31,7 +74,7 @@
   onDestroy(() => {
     if (copyTimer !== undefined) clearTimeout(copyTimer);
   });
-  let pageSize = 12;
+  let pageSize = restorePageSize();
   let page = 1;
 
   $: rawProjects = projects ?? snapshot.by_project;
@@ -244,7 +287,7 @@
           class:selected={groupMode === 'merged'}
           aria-pressed={groupMode === 'merged'}
           title="将名称相同的工作区合并统计"
-          onclick={() => { groupMode = 'merged'; expandedKey = ''; expandedMetaKey = ''; page = 1; }}
+          onclick={() => selectGroupMode('merged')}
         >
           按名称归并
         </button>
@@ -253,7 +296,7 @@
           class="range-btn"
           class:selected={groupMode === 'raw'}
           aria-pressed={groupMode === 'raw'}
-          onclick={() => { groupMode = 'raw'; expandedKey = ''; expandedMetaKey = ''; page = 1; }}
+          onclick={() => selectGroupMode('raw')}
         >
           按工作区展开 ({workspaceProjects.length})
         </button>
@@ -570,7 +613,7 @@
             options={pageSizeOptions}
             align="right"
             ariaLabel="设置项目每页显示数量"
-            onChange={(val) => { pageSize = Number(val); page = 1; }}
+            onChange={(val) => selectPageSize(Number(val))}
           />
         </div>
         <div class="data-page-nav" role="group" aria-label="项目分页">

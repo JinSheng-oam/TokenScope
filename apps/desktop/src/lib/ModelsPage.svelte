@@ -126,7 +126,18 @@
   <div class="models-toolbar">
   <label class="models-search">
     <span aria-hidden="true">{@html icons.search}</span>
-    <input type="search" bind:value={modelSearch} oninput={() => { rankPage = 1; activityPage = 1; }} placeholder="搜索模型" aria-label="搜索模型" />
+    <input type="search" data-page-search bind:value={modelSearch} oninput={() => { rankPage = 1; activityPage = 1; }} placeholder="搜索模型" aria-label="搜索模型" />
+    {#if modelSearch}
+      <button
+        type="button"
+        class="models-search-clear"
+        aria-label="清空搜索"
+        title="清空搜索"
+        onclick={() => { modelSearch = ''; rankPage = 1; activityPage = 1; }}
+      >
+        {@html icons.close}
+      </button>
+    {/if}
   </label>
   <div class="range-capsule" role="group" aria-label="模型列表排序模式">
     <button type="button"
@@ -373,6 +384,30 @@
     color: var(--text-primary);
     font: inherit;
     font-size: 0.75rem;
+  }
+  .models-search input::-webkit-search-cancel-button {
+    -webkit-appearance: none;
+    appearance: none;
+  }
+  .models-search-clear {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    width: 16px;
+    height: 16px;
+    padding: 0;
+    border-radius: 50%;
+    color: var(--text-muted);
+    flex-shrink: 0;
+    transition: color var(--transition-fast), background-color var(--transition-fast);
+  }
+  .models-search-clear:hover {
+    color: var(--text-primary);
+    background-color: var(--bg-hover);
+  }
+  .models-search-clear :global(svg) {
+    width: 12px;
+    height: 12px;
   }
   .models-stack {
     display: flex;

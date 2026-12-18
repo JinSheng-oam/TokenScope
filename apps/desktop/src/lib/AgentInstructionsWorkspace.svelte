@@ -454,6 +454,7 @@
           <span class="search-icon" aria-hidden="true">{@html icons.search}</span>
           <input
             type="search"
+            data-page-search
             class="catalog-search-input"
             bind:value={filterQuery}
             placeholder="搜索指令文件..."

@@ -1858,6 +1858,9 @@ mod tests {
                 .unwrap()
                 .as_nanos()
         ));
+        // macOS 的临时目录位于符号链接（/var → /private/var）之下，先规范成真实路径。
+        std::fs::create_dir_all(&root).unwrap();
+        let root = std::fs::canonicalize(&root).unwrap();
         let homes = McpHomes::from_root(&root);
         std::fs::create_dir_all(&homes.codex).unwrap();
         std::fs::create_dir_all(&homes.claude).unwrap();
@@ -2036,6 +2039,9 @@ mod tests {
                 .unwrap()
                 .as_nanos()
         ));
+        // macOS 的临时目录位于符号链接（/var → /private/var）之下，先规范成真实路径。
+        std::fs::create_dir_all(&root).unwrap();
+        let root = std::fs::canonicalize(&root).unwrap();
         let codex_home = root.join(".codex");
         let claude_home = root.join("claude-home");
         let antigravity_home = root.join(".gemini");

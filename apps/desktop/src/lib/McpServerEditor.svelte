@@ -1,6 +1,7 @@
 <script lang="ts">
   import { ALL_PROVIDERS, PROVIDER_BADGE_MAP } from './providerBadges';
   import type { Provider } from './agentCustomizationEntries';
+  import { confirmDialog } from './dialogStore';
   import { icons } from './icons';
   import {
     createEmptyFormDraft,
@@ -21,8 +22,10 @@
   export let mode: 'create' | 'edit' | 'batch-import';
   export let editingItem: McpLibraryItem | null = null;
   export let existingNames: string[] = [];
+  export let allItems: readonly McpLibraryItem[] = [];
   export let providerStatuses: readonly McpProviderStatus[] = [];
   export let defaultTargetProviders: Provider[] = [];
+  export let initialEditScope: 'unified' | Provider = 'unified';
   export let busy = false;
   export let dirty = false;
   export let error = '';
@@ -34,17 +37,27 @@
     providerStates: Record<string, boolean>;
     saveToCentral: boolean;
   }) => Promise<void>;
+  export let onSaveProvider:
+    | ((payload: {
+        targetProvider: Provider;
+        originalName: string | null;
+        entry: McpServerEntry;
+      }) => Promise<void>)
+    | undefined = undefined;
   export let onImportBatch: (payload: {
     entries: McpServerEntry[];
     targetProviders: Provider[];
     saveToCentral: boolean;
     overwriteExisting: boolean;
   }) => Promise<void>;
-  export let onDeleteSingle: ((item: McpLibraryItem) => Promise<void>) | undefined = undefined;
+  export let onDeleteSingle:
+    | ((item: McpLibraryItem, targetProvider?: Provider) => Promise<void>)
+    | undefined = undefined;
   export let onCancel: () => void = () => {};
 
   $: readyProviders = providerStatuses.filter((s) => s.ready).map((s) => s.provider);
 
+  let editScope: 'unified' | Provider = 'unified';
   let form: McpFormDraft = createEmptyFormDraft('stdio');
   let selectedProviders = new Set<Provider>();
   let providerEnabledStates: Record<string, boolean> = {};
@@ -63,8 +76,62 @@
   $: parsedBatchItems = parsedBatch && 'items' in parsedBatch ? parsedBatch.items : [];
   $: parsedBatchError = parsedBatch && 'error' in parsedBatch ? parsedBatch.error : '';
 
+  function buildScopeSnapshot(
+    scope: 'unified' | Provider,
+    draft: McpFormDraft,
+    targets: Set<Provider>,
+    states: Record<string, boolean>,
+    central: boolean,
+  ): string {
+    if (scope !== 'unified') {
+      return JSON.stringify({ scope, form: draft });
+    }
+    return JSON.stringify({
+      scope,
+      form: draft,
+      selectedProviders: [...targets].sort(),
+      providerEnabledStates: states,
+      saveToCentral: central,
+    });
+  }
+
+  function applyUnifiedStateFromItem(item: McpLibraryItem) {
+    form = entryToFormDraft(item.canonical);
+    const deployed = item.deployments.map((d) => d.provider);
+    selectedProviders = new Set(deployed);
+    const states: Record<string, boolean> = {};
+    for (const p of readyProviders) {
+      const dep = getMcpDeployment(item, p);
+      states[p] = dep ? dep.enabled : form.enabled;
+    }
+    providerEnabledStates = states;
+    saveToCentral = item.inCentral || deployed.length === 0;
+  }
+
+  function applyScopeState(scope: 'unified' | Provider, item: McpLibraryItem) {
+    editScope = scope;
+    snippetNotice = '';
+    error = '';
+    if (scope === 'unified') {
+      applyUnifiedStateFromItem(item);
+    } else {
+      const dep = getMcpDeployment(item, scope);
+      form = dep
+        ? entryToFormDraft(dep.entry)
+        : { ...entryToFormDraft(item.canonical), enabled: true };
+    }
+    initialSnapshot = buildScopeSnapshot(
+      editScope,
+      form,
+      selectedProviders,
+      providerEnabledStates,
+      saveToCentral,
+    );
+  }
+
   function syncFromProps() {
-    const nextKey = `${mode}:${editingItem?.key ?? 'new'}:${defaultTargetProviders.join(',')}`;
+    const scopeKey = mode === 'edit' ? initialEditScope : defaultTargetProviders.join(',');
+    const nextKey = `${mode}:${editingItem?.key ?? 'new'}:${scopeKey}`;
     if (nextKey === initializedKey) return;
     initializedKey = nextKey;
     snippetNotice = '';
@@ -73,54 +140,58 @@
     batchRawJson = '';
 
     if (mode === 'edit' && editingItem) {
-      form = entryToFormDraft(editingItem.canonical);
-      const deployed = editingItem.deployments.map((d) => d.provider);
-      selectedProviders = new Set(deployed);
-      const states: Record<string, boolean> = {};
-      for (const p of readyProviders) {
-        const dep = getMcpDeployment(editingItem, p);
-        states[p] = dep ? dep.enabled : form.enabled;
-      }
-      providerEnabledStates = states;
-      saveToCentral = editingItem.inCentral || deployed.length === 0;
-    } else {
-      form = createEmptyFormDraft('stdio');
-      const initial =
-        defaultTargetProviders.length > 0
-          ? defaultTargetProviders.filter((p) => readyProviders.includes(p))
-          : readyProviders;
-      selectedProviders = new Set(initial);
-      const states: Record<string, boolean> = {};
-      for (const p of readyProviders) {
-        states[p] = true;
-      }
-      providerEnabledStates = states;
-      saveToCentral = true;
+      const resolvedScope: 'unified' | Provider =
+        initialEditScope !== 'unified' && readyProviders.includes(initialEditScope)
+          ? initialEditScope
+          : 'unified';
+      applyScopeState(resolvedScope, editingItem);
+      return;
     }
 
-    initialSnapshot = JSON.stringify({
+    editScope = 'unified';
+    form = createEmptyFormDraft('stdio');
+    const initial =
+      defaultTargetProviders.length > 0
+        ? defaultTargetProviders.filter((p) => readyProviders.includes(p))
+        : readyProviders;
+    selectedProviders = new Set(initial);
+    const states: Record<string, boolean> = {};
+    for (const p of readyProviders) {
+      states[p] = true;
+    }
+    providerEnabledStates = states;
+    saveToCentral = true;
+
+    initialSnapshot = buildScopeSnapshot(
+      editScope,
       form,
-      selectedProviders: [...selectedProviders].sort(),
+      selectedProviders,
       providerEnabledStates,
       saveToCentral,
-    });
+    );
   }
 
-  $: mode, editingItem, readyProviders, syncFromProps();
+  $: mode, editingItem, readyProviders, initialEditScope, syncFromProps();
 
+  $: editingProvider =
+    mode === 'edit' && editScope !== 'unified' ? (editScope as Provider) : null;
+  $: activeProviderDeployment =
+    editingItem && editingProvider ? getMcpDeployment(editingItem, editingProvider) : undefined;
   $: activeTargetProviders = readyProviders.filter((p) => selectedProviders.has(p));
+  $: effectiveTargetProviders = editingProvider ? [editingProvider] : activeTargetProviders;
   $: allTargetsSelected =
     readyProviders.length > 0 && activeTargetProviders.length === readyProviders.length;
 
   $: dirty =
     mode === 'batch-import'
       ? batchRawJson.trim().length > 0
-      : JSON.stringify({
+      : buildScopeSnapshot(
+          editScope,
           form,
-          selectedProviders: [...selectedProviders].sort(),
+          selectedProviders,
           providerEnabledStates,
           saveToCentral,
-        }) !== initialSnapshot;
+        ) !== initialSnapshot;
 
   function statusFor(provider: Provider): McpProviderStatus | undefined {
     return providerStatuses.find((s) => s.provider === provider);
@@ -215,16 +286,62 @@
         : '已解析并填充表单，请核对后保存。';
   }
 
-  function loadVariantFromProvider(provider: Provider) {
-    if (!editingItem) return;
-    const dep = getMcpDeployment(editingItem, provider);
-    if (!dep) return;
-    form = { ...entryToFormDraft(dep.entry), name: editingItem.name };
-    snippetNotice = `已载入 ${PROVIDER_BADGE_MAP[provider].label} 的当前配置，点击保存即可同步到所选工具。`;
+  async function switchEditScope(nextScope: 'unified' | Provider) {
+    if (mode !== 'edit' || !editingItem || nextScope === editScope || busy) return;
+    if (nextScope !== 'unified' && !readyProviders.includes(nextScope)) return;
+    if (dirty) {
+      const ok = await confirmDialog({
+        title: '切换编辑范围',
+        message: '当前表单有未保存修改，切换范围将丢弃未保存修改并载入目标配置，确定继续？',
+        confirmText: '切换范围',
+      });
+      if (!ok) return;
+    }
+    applyScopeState(nextScope, editingItem);
+  }
+
+  function applyCurrentAsUnifiedTemplate() {
+    if (!editingItem || !editingProvider || busy) return;
+    const promotedForm: McpFormDraft = {
+      ...form,
+      args: [...form.args],
+      env: form.env.map((row) => ({ ...row })),
+      headers: form.headers.map((row) => ({ ...row })),
+    };
+    const sourceLabel = PROVIDER_BADGE_MAP[editingProvider].label;
+    applyScopeState('unified', editingItem);
+    form = { ...promotedForm, name: editingItem.name };
+    snippetNotice = `已将 ${sourceLabel} 的配置填入统一表单，确认同步目标后点击「保存并同步」即可统一覆盖。`;
   }
 
   async function handleSubmitSingle() {
     error = '';
+    if (mode === 'edit' && editingItem && editingProvider && onSaveProvider) {
+      const scopedExisting =
+        allItems.length > 0
+          ? allItems
+              .filter((item) => getMcpDeployment(item, editingProvider) !== undefined)
+              .map((item) => item.name)
+          : [];
+      const validationError = validateUnifiedFormDraft(
+        form,
+        [editingProvider],
+        scopedExisting,
+        activeProviderDeployment?.name ?? null,
+      );
+      if (validationError) {
+        error = validationError;
+        return;
+      }
+      const entry = formDraftToEntry(form, editingProvider);
+      await onSaveProvider({
+        targetProvider: editingProvider,
+        originalName: activeProviderDeployment?.name ?? null,
+        entry,
+      });
+      return;
+    }
+
     if (!saveToCentral && activeTargetProviders.length === 0) {
       error = '请至少选择一个目标工具，或勾选「保存到统一库」。';
       return;
@@ -335,107 +452,204 @@
         </button>
       {/if}
       {#if mode === 'edit' && editingItem && onDeleteSingle}
+        {@const canRemoveSingleOnly =
+          Boolean(editingProvider && activeProviderDeployment) &&
+          (editingItem.inCentral || editingItem.deployments.length > 1)}
         <button
           type="button"
           class="btn-danger-ghost"
           disabled={busy}
-          onclick={() => editingItem && void onDeleteSingle?.(editingItem)}
+          onclick={() => {
+            if (!editingItem) return;
+            void onDeleteSingle?.(editingItem, canRemoveSingleOnly && editingProvider ? editingProvider : undefined);
+          }}
         >
           {@html icons.trash}
-          <span>删除</span>
+          <span>
+            {canRemoveSingleOnly && editingProvider
+              ? `从 ${PROVIDER_BADGE_MAP[editingProvider].shortLabel} 移除`
+              : '删除'}
+          </span>
         </button>
       {/if}
     </div>
   </div>
 
-  <!-- Target Agent Deployment Selector -->
+  <!-- Target Agent Deployment Selector / Edit Scope Switcher -->
   <div class="target-panel">
-    <div class="target-panel-head">
-      <span class="target-label">同步部署到 Agent</span>
-      <label class="central-check">
-        <input type="checkbox" bind:checked={saveToCentral} disabled={busy} />
-        <span>保存到统一库（停用或取消部署后保留模板）</span>
-      </label>
-    </div>
-
-    <div class="target-pills">
-      {#if readyProviders.length > 1}
-        <button
-          type="button"
-          class="target-pill all-pill"
-          class:selected={allTargetsSelected}
-          aria-pressed={allTargetsSelected}
-          disabled={busy}
-          onclick={toggleAllTargets}
-        >
-          {allTargetsSelected ? '取消全选' : `全部选择 (${readyProviders.length})`}
-        </button>
-      {/if}
-      {#each ALL_PROVIDERS as p (p.id)}
-        {@const st = statusFor(p.id)}
-        {@const ready = Boolean(st?.ready)}
-        {@const selected = selectedProviders.has(p.id)}
-        {@const existingDep = editingItem ? getMcpDeployment(editingItem, p.id) : undefined}
-        <button
-          type="button"
-          class="target-pill"
-          class:selected={ready && selected}
-          style={`--p-color: ${p.color}; --p-bg: ${p.bg}`}
-          disabled={busy || !ready}
-          aria-pressed={ready && selected}
-          title={!ready
-            ? `${p.label}：${st?.error || (st?.installed ? '未初始化' : '未安装')}`
-            : selected
-              ? `已选择同步到 ${p.label}（点击取消部署）`
-              : `点击部署到 ${p.label}`}
-          onclick={() => toggleTargetProvider(p.id)}
-        >
-          <span class="pf-icon">{@html p.icon}</span>
-          <span>{p.label}</span>
-          {#if !ready}
-            <span class="pill-note">{st?.installed ? '未初始化' : '未安装'}</span>
-          {:else if existingDep?.differsFromCanonical}
-            <span class="pill-note warn">有差异</span>
-          {/if}
-        </button>
-      {/each}
-    </div>
-
-    {#if mode === 'edit' && editingItem && activeTargetProviders.length > 0}
-      <div class="per-provider-states">
-        <span class="states-label">各工具独立开关：</span>
-        <div class="states-row">
-          {#each activeTargetProviders as pid (pid)}
-            {@const pInfo = PROVIDER_BADGE_MAP[pid]}
-            {@const dep = getMcpDeployment(editingItem, pid)}
-            {@const isOn = Boolean(providerEnabledStates[pid])}
-            <div class="provider-state-chip" class:on={isOn}>
+    {#if mode === 'edit' && editingItem}
+      <div class="scope-switcher-row">
+        <span class="target-label">编辑范围</span>
+        <div class="scope-pills" role="tablist" aria-label="选择编辑范围">
+          <button
+            type="button"
+            role="tab"
+            aria-selected={editScope === 'unified'}
+            class="target-pill scope-pill all-pill"
+            class:selected={editScope === 'unified'}
+            disabled={busy}
+            onclick={() => void switchEditScope('unified')}
+          >
+            <span>统一同步</span>
+            {#if editingItem.hasDivergence}
+              <span class="pill-note warn">含差异</span>
+            {/if}
+          </button>
+          {#each ALL_PROVIDERS as p (p.id)}
+            {@const st = statusFor(p.id)}
+            {@const ready = Boolean(st?.ready)}
+            {@const dep = getMcpDeployment(editingItem, p.id)}
+            {#if ready}
               <button
                 type="button"
-                class="state-toggle-btn"
+                role="tab"
+                aria-selected={editScope === p.id}
+                class="target-pill scope-pill"
+                class:selected={editScope === p.id}
+                style={`--p-color: ${p.color}; --p-bg: ${p.bg}`}
                 disabled={busy}
-                onclick={() => toggleProviderState(pid)}
-                title={`切换 ${pInfo.label} 启用状态`}
+                title={dep?.differsFromCanonical
+                  ? `单独修改 ${p.label} 的差异配置`
+                  : dep
+                    ? `单独修改 ${p.label} 的独立配置`
+                    : `为 ${p.label} 单独部署独立配置`}
+                onclick={() => void switchEditScope(p.id)}
               >
-                <span class="pf-icon" style={`--p-color: ${pInfo.color}`}>{@html pInfo.icon}</span>
-                <span class="state-provider-name">{pInfo.shortLabel}</span>
-                <span class="state-badge" class:on={isOn}>{isOn ? '启用' : '停用'}</span>
+                <span class="pf-icon">{@html p.icon}</span>
+                <span>{p.shortLabel}</span>
+                {#if dep?.differsFromCanonical}
+                  <span class="pill-note warn">有差异</span>
+                {:else if !dep}
+                  <span class="pill-note">未部署</span>
+                {/if}
               </button>
-              {#if dep?.differsFromCanonical}
-                <button
-                  type="button"
-                  class="load-variant-btn"
-                  disabled={busy}
-                  onclick={() => loadVariantFromProvider(pid)}
-                  title={`将表单填充为 ${pInfo.label} 当前独立配置`}
-                >
-                  载入差异
-                </button>
-              {/if}
-            </div>
+            {/if}
           {/each}
         </div>
       </div>
+    {/if}
+
+    {#if editingProvider && editingItem}
+      {@const activeInfo = PROVIDER_BADGE_MAP[editingProvider]}
+      <div class="single-scope-banner">
+        <div class="single-scope-info">
+          <span class="pf-icon" style={`--p-color: ${activeInfo.color}`}>{@html activeInfo.icon}</span>
+          <span>
+            {#if activeProviderDeployment}
+              <strong>仅修改 {activeInfo.label}</strong>（独立更新，不影响其他工具或统一库）
+            {:else}
+              <strong>为 {activeInfo.label} 单独配置</strong>（保存后仅部署到此工具）
+            {/if}
+          </span>
+          {#if activeProviderDeployment?.entry.hasExtraFields}
+            <span class="pill-note">将保留特有字段</span>
+          {/if}
+        </div>
+
+        <div class="single-scope-controls">
+          <label class="central-check">
+            <input type="checkbox" bind:checked={form.enabled} disabled={busy} />
+            <span>在 {activeInfo.shortLabel} 中启用</span>
+          </label>
+          <button
+            type="button"
+            class="btn-link"
+            disabled={busy}
+            onclick={applyCurrentAsUnifiedTemplate}
+            title="将此配置填入统一同步表单，随后可同步至多个工具"
+          >
+            设为统一配置
+          </button>
+        </div>
+      </div>
+    {:else}
+      <div class="target-panel-head">
+        <span class="target-label">同步部署到 Agent</span>
+        <label class="central-check">
+          <input type="checkbox" bind:checked={saveToCentral} disabled={busy} />
+          <span>保存到统一库（停用或取消部署后保留模板）</span>
+        </label>
+      </div>
+
+      <div class="target-pills">
+        {#if readyProviders.length > 1}
+          <button
+            type="button"
+            class="target-pill all-pill"
+            class:selected={allTargetsSelected}
+            aria-pressed={allTargetsSelected}
+            disabled={busy}
+            onclick={toggleAllTargets}
+          >
+            {allTargetsSelected ? '取消全选' : `全部选择 (${readyProviders.length})`}
+          </button>
+        {/if}
+        {#each ALL_PROVIDERS as p (p.id)}
+          {@const st = statusFor(p.id)}
+          {@const ready = Boolean(st?.ready)}
+          {@const selected = selectedProviders.has(p.id)}
+          {@const existingDep = editingItem ? getMcpDeployment(editingItem, p.id) : undefined}
+          <button
+            type="button"
+            class="target-pill"
+            class:selected={ready && selected}
+            style={`--p-color: ${p.color}; --p-bg: ${p.bg}`}
+            disabled={busy || !ready}
+            aria-pressed={ready && selected}
+            title={!ready
+              ? `${p.label}：${st?.error || (st?.installed ? '未初始化' : '未安装')}`
+              : selected
+                ? `已选择同步到 ${p.label}（点击取消部署）`
+                : `点击部署到 ${p.label}`}
+            onclick={() => toggleTargetProvider(p.id)}
+          >
+            <span class="pf-icon">{@html p.icon}</span>
+            <span>{p.label}</span>
+            {#if !ready}
+              <span class="pill-note">{st?.installed ? '未初始化' : '未安装'}</span>
+            {:else if existingDep?.differsFromCanonical}
+              <span class="pill-note warn">有差异</span>
+            {/if}
+          </button>
+        {/each}
+      </div>
+
+      {#if mode === 'edit' && editingItem && activeTargetProviders.length > 0}
+        <div class="per-provider-states">
+          <span class="states-label">各工具独立开关：</span>
+          <div class="states-row">
+            {#each activeTargetProviders as pid (pid)}
+              {@const pInfo = PROVIDER_BADGE_MAP[pid]}
+              {@const dep = getMcpDeployment(editingItem, pid)}
+              {@const isOn = Boolean(providerEnabledStates[pid])}
+              <div class="provider-state-chip" class:on={isOn}>
+                <button
+                  type="button"
+                  class="state-toggle-btn"
+                  disabled={busy}
+                  onclick={() => toggleProviderState(pid)}
+                  title={`切换 ${pInfo.label} 启用状态`}
+                >
+                  <span class="pf-icon" style={`--p-color: ${pInfo.color}`}>{@html pInfo.icon}</span>
+                  <span class="state-provider-name">{pInfo.shortLabel}</span>
+                  <span class="state-badge" class:on={isOn}>{isOn ? '启用' : '停用'}</span>
+                </button>
+                {#if dep?.differsFromCanonical}
+                  <button
+                    type="button"
+                    class="load-variant-btn"
+                    disabled={busy}
+                    onclick={() => void switchEditScope(pid)}
+                    title={`单独编辑 ${pInfo.label} 的差异配置，不覆盖其他工具`}
+                  >
+                    单独修改
+                  </button>
+                {/if}
+              </div>
+            {/each}
+          </div>
+        </div>
+      {/if}
     {/if}
   </div>
 
@@ -536,7 +750,7 @@
             type="text"
             bind:value={form.name}
             disabled={busy}
-            placeholder={activeTargetProviders.includes('deepseek')
+            placeholder={effectiveTargetProviders.includes('deepseek')
               ? '仅限字母、数字、_ 或 -'
               : '例如 filesystem、context7、github'}
             autocomplete="off"
@@ -569,8 +783,8 @@
               type="button"
               class="mcp-transport-btn"
               class:active={form.transport === 'sse'}
-              disabled={busy || activeTargetProviders.includes('deepseek')}
-              title={activeTargetProviders.includes('deepseek')
+              disabled={busy || effectiveTargetProviders.includes('deepseek')}
+              title={effectiveTargetProviders.includes('deepseek')
                 ? '已选择 DeepSeek，DeepSeek 仅支持 STDIO 或 HTTP'
                 : undefined}
               onclick={() => (form = { ...form, transport: 'sse' })}
@@ -792,6 +1006,8 @@
             <input type="checkbox" bind:checked={form.enabled} disabled={busy} />
             <span>创建后默认启用</span>
           </label>
+        {:else if editingProvider}
+          <span class="footer-note">仅更新 {PROVIDER_BADGE_MAP[editingProvider].label} 配置文件，统一库与其余工具保持不变</span>
         {:else}
           <span class="footer-note">保存后会同步更新勾选工具与统一库</span>
         {/if}
@@ -799,7 +1015,15 @@
         <div class="editor-actions">
           <button type="button" class="btn-secondary" disabled={busy} onclick={onCancel}>取消</button>
           <button type="submit" class="btn-primary" disabled={busy}>
-            {busy ? '保存中…' : mode === 'edit' ? '保存并同步' : '保存并部署'}
+            {#if busy}
+              保存中…
+            {:else if mode === 'edit' && editingProvider}
+              仅保存 {PROVIDER_BADGE_MAP[editingProvider].shortLabel}
+            {:else if mode === 'edit'}
+              保存并同步
+            {:else}
+              保存并部署
+            {/if}
           </button>
         </div>
       </div>
@@ -889,6 +1113,42 @@
     border: 1px solid var(--border-subtle);
     border-radius: var(--radius-sm);
     background: var(--bg-canvas);
+  }
+
+  .scope-switcher-row,
+  .single-scope-banner,
+  .single-scope-info,
+  .single-scope-controls {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    flex-wrap: wrap;
+  }
+
+  .scope-switcher-row {
+    padding-bottom: 8px;
+    border-bottom: 1px solid var(--border-subtle);
+  }
+
+  .scope-pills {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 6px;
+  }
+
+  .single-scope-banner {
+    justify-content: space-between;
+    padding: 6px 10px;
+    border-radius: var(--radius-sm);
+    background: var(--bg-card);
+    border: 1px solid var(--border-subtle);
+    font-size: 0.71875rem;
+    color: var(--text-secondary);
+  }
+
+  .single-scope-info strong {
+    color: var(--text-primary);
+    font-weight: 600;
   }
 
   .target-label,

@@ -1488,6 +1488,20 @@ fn save_mcp_library_server_with_homes(
     build_mcp_library_with_homes(homes, profile, check_system)
 }
 
+fn save_mcp_provider_server_with_homes(
+    homes: &McpHomes,
+    target_provider: &str,
+    original_name: Option<&str>,
+    mut entry: McpServerEntry,
+    profile: Option<&str>,
+    check_system: bool,
+) -> Result<McpLibrary, String> {
+    let target = Target::for_provider_with_homes(homes, target_provider, profile)?;
+    validate_entry(target.format, &mut entry)?;
+    upsert_target_server(&target, original_name, entry)?;
+    build_mcp_library_with_homes(homes, profile, check_system)
+}
+
 fn import_mcp_library_batch_with_homes(
     homes: &McpHomes,
     entries: Vec<McpServerEntry>,
@@ -1661,6 +1675,28 @@ pub(crate) async fn save_mcp_library_server(
     })
     .await
     .map_err(|_| "保存统一 MCP 服务器失败")?
+}
+
+#[tauri::command]
+pub(crate) async fn save_mcp_provider_server(
+    target_provider: String,
+    original_name: Option<String>,
+    entry: McpServerEntry,
+    profile: Option<String>,
+) -> Result<McpLibrary, String> {
+    tauri::async_runtime::spawn_blocking(move || {
+        let homes = McpHomes::from_env()?;
+        save_mcp_provider_server_with_homes(
+            &homes,
+            &target_provider,
+            original_name.as_deref(),
+            entry,
+            profile.as_deref(),
+            true,
+        )
+    })
+    .await
+    .map_err(|_| "保存工具独立 MCP 配置失败")?
 }
 
 #[tauri::command]
@@ -1988,6 +2024,101 @@ mod tests {
         )
         .unwrap();
         assert!(after_del.items.iter().all(|i| i.name != "context7"));
+
+        let _ = std::fs::remove_dir_all(root);
+    }
+
+    #[test]
+    fn save_mcp_provider_server_updates_only_target_provider() {
+        let root = std::env::temp_dir().join(format!(
+            "tokenscope-mcp-provider-save-{}",
+            std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .unwrap()
+                .as_nanos()
+        ));
+        let codex_home = root.join(".codex");
+        let claude_home = root.join("claude-home");
+        let antigravity_home = root.join(".gemini");
+        let pi_home = root.join(".pi");
+        let deepseek_home = root.join(".dsh");
+        let central_home = root.join(".tokenscope");
+        std::fs::create_dir_all(&codex_home).unwrap();
+        std::fs::create_dir_all(&claude_home).unwrap();
+        std::fs::create_dir_all(&central_home).unwrap();
+
+        std::fs::write(
+            codex_home.join("config.toml"),
+            "[mcp_servers.magpie]\nurl = \"http://127.0.0.1:3425/mcp/run/magpie\"\n",
+        )
+        .unwrap();
+        std::fs::write(
+            claude_home.join(".claude.json"),
+            r#"{"mcpServers":{"magpie":{"type":"stdio","command":"magpie.exe","args":["mcp","memory"]}}}"#,
+        )
+        .unwrap();
+        std::fs::write(
+            central_home.join("mcp.json"),
+            r#"{"mcpServers":{"magpie":{"command":"npx","args":["magpie"]}}}"#,
+        )
+        .unwrap();
+
+        let homes = McpHomes {
+            codex: codex_home,
+            claude: claude_home.clone(),
+            gemini: antigravity_home,
+            pi: pi_home,
+            dsh: deepseek_home,
+            tokenscope: central_home.clone(),
+        };
+
+        let updated_claude = McpServerEntry {
+            name: "magpie".into(),
+            transport: "stdio".into(),
+            command: Some("magpie.exe".into()),
+            args: vec!["mcp".into(), "memory".into(), "--verbose".into()],
+            url: None,
+            env: BTreeMap::from([("LOG".into(), "debug".into())]),
+            headers: BTreeMap::new(),
+            cwd: None,
+            enabled: false,
+            has_extra_fields: false,
+        };
+
+        let lib = save_mcp_provider_server_with_homes(
+            &homes,
+            "claude",
+            Some("magpie"),
+            updated_claude,
+            Some("desktop"),
+            false,
+        )
+        .unwrap();
+
+        let item = lib.items.iter().find(|i| i.name == "magpie").unwrap();
+        // Central and Codex remain untouched while Claude receives the new config
+        assert_eq!(item.canonical.command.as_deref(), Some("npx"));
+        assert_eq!(item.canonical.args, vec!["magpie"]);
+        let codex_dep = item.deployments.iter().find(|d| d.provider == "codex").unwrap();
+        assert_eq!(
+            codex_dep.entry.url.as_deref(),
+            Some("http://127.0.0.1:3425/mcp/run/magpie")
+        );
+        let claude_dep = item
+            .deployments
+            .iter()
+            .find(|d| d.provider == "claude")
+            .unwrap();
+        assert_eq!(
+            claude_dep.entry.args,
+            vec!["mcp", "memory", "--verbose"]
+        );
+        assert_eq!(
+            claude_dep.entry.env.get("LOG").map(String::as_str),
+            Some("debug")
+        );
+        assert!(!claude_dep.enabled);
+        assert!(claude_dep.differs_from_canonical);
 
         let _ = std::fs::remove_dir_all(root);
     }

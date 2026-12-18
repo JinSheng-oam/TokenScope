@@ -263,4 +263,113 @@ describe('McpConfigPage unified management', () => {
     });
     expect(await view.findByText('context7')).toBeTruthy();
   });
+
+  it('edits a divergent provider independently without overwriting other tools', async () => {
+    const lib = makeLibrary();
+    lib.items.push({
+      key: 'mcp:magpie-memory',
+      name: 'magpie-memory',
+      inCentral: false,
+      enabled: true,
+      hasDivergence: true,
+      canonical: {
+        name: 'magpie-memory',
+        transport: 'http',
+        command: null,
+        args: [],
+        url: 'http://127.0.0.1:3425/mcp/run/magpie-memory',
+        env: {},
+        headers: {},
+        cwd: null,
+        enabled: true,
+      },
+      deployments: [
+        {
+          provider: 'codex',
+          name: 'magpie-memory',
+          enabled: true,
+          transport: 'http',
+          differsFromCanonical: false,
+          entry: {
+            name: 'magpie-memory',
+            transport: 'http',
+            command: null,
+            args: [],
+            url: 'http://127.0.0.1:3425/mcp/run/magpie-memory',
+            env: {},
+            headers: {},
+            cwd: null,
+            enabled: true,
+          },
+        },
+        {
+          provider: 'claude',
+          name: 'magpie-memory',
+          enabled: true,
+          transport: 'stdio',
+          differsFromCanonical: true,
+          entry: {
+            name: 'magpie-memory',
+            transport: 'stdio',
+            command: 'magpie.exe',
+            args: ['mcp', 'memory'],
+            url: null,
+            env: {},
+            headers: {},
+            cwd: null,
+            enabled: true,
+          },
+        },
+      ],
+    });
+
+    const afterSingleSave = makeLibrary();
+    afterSingleSave.items.push({
+      ...lib.items[1],
+      deployments: [
+        lib.items[1].deployments[0],
+        {
+          ...lib.items[1].deployments[1],
+          entry: {
+            ...lib.items[1].deployments[1].entry,
+            command: 'magpie-custom.exe',
+          },
+        },
+      ],
+    });
+
+    vi.mocked(invoke).mockResolvedValueOnce(lib).mockResolvedValueOnce(afterSingleSave);
+
+    const view = render(McpConfigPage, { props: { runtimeAvailable: true } });
+    expect(await view.findByText('magpie-memory')).toBeTruthy();
+
+    // Open edit dialog for divergent server
+    await fireEvent.click(view.getByText('magpie-memory'));
+    expect(await view.findByText('编辑 MCP：magpie-memory')).toBeTruthy();
+
+    // Click 单独修改 on Claude's divergent chip
+    await fireEvent.click(view.getByRole('button', { name: '单独修改' }));
+    const cmdInput = (await view.findByLabelText('启动命令')) as HTMLInputElement;
+    expect(cmdInput.value).toBe('magpie.exe');
+
+    await fireEvent.input(cmdInput, { target: { value: 'magpie-custom.exe' } });
+    await fireEvent.click(view.getByRole('button', { name: '仅保存 Claude' }));
+
+    await waitFor(() => {
+      expect(invoke).toHaveBeenCalledWith(
+        'save_mcp_provider_server',
+        expect.objectContaining({
+          targetProvider: 'claude',
+          originalName: 'magpie-memory',
+          entry: expect.objectContaining({
+            name: 'magpie-memory',
+            transport: 'stdio',
+            command: 'magpie-custom.exe',
+            args: ['mcp', 'memory'],
+          }),
+        }),
+      );
+    });
+    expect(invoke).not.toHaveBeenCalledWith('save_mcp_library_server', expect.anything());
+  });
 });

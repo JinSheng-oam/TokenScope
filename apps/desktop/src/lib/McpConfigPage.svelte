@@ -14,6 +14,7 @@
   import type { Provider } from './agentCustomizationEntries';
   import {
     filterMcpItems,
+    getMcpDeployment,
     isMcpEnabledInScope,
     isMcpManaged,
     isMcpProviderDeployed,
@@ -75,6 +76,7 @@
   // Sub-views & overlays
   let panelMode = $state<'none' | 'create' | 'edit' | 'batch-import'>('none');
   let editingItemKey = $state<string | null>(null);
+  let initialEditScope = $state<'unified' | Provider>('unified');
   let editorDirty = $state(false);
 
   let rawMode = $state(false);
@@ -375,6 +377,37 @@
     }
   }
 
+  async function handleSaveProvider(payload: {
+    targetProvider: Provider;
+    originalName: string | null;
+    entry: McpServerEntry;
+  }) {
+    if (busy) return;
+    busy = true;
+    error = '';
+    notice = '';
+    try {
+      library = await invoke<McpLibrary>('save_mcp_provider_server', {
+        targetProvider: payload.targetProvider,
+        originalName: payload.originalName,
+        entry: payload.entry,
+        profile: deepseekProfile,
+      });
+      const key = `mcp:${payload.entry.name.toLowerCase()}`;
+      updateManagement([key], true);
+      editorDirty = false;
+      panelMode = 'none';
+      editingItemKey = null;
+      initialEditScope = 'unified';
+      managementView = 'managed';
+      notice = `已保存「${payload.entry.name}」在 ${PROVIDER_BADGE_MAP[payload.targetProvider].label} 的独立配置。`;
+    } catch (e) {
+      error = String(e);
+    } finally {
+      busy = false;
+    }
+  }
+
   async function handleImportBatch(payload: {
     entries: McpServerEntry[];
     targetProviders: Provider[];
@@ -413,18 +446,21 @@
     }
   }
 
-  async function deleteServer(item: McpLibraryItem) {
+  async function deleteServer(item: McpLibraryItem, explicitTargetProvider?: Provider) {
     if (busy) return;
-    const scopeTarget = filter.provider !== 'all' ? [filter.provider] : readyProviders;
+    const scopedProvider =
+      explicitTargetProvider ?? (filter.provider !== 'all' ? filter.provider : null);
+    const scopeTarget = scopedProvider ? [scopedProvider] : readyProviders;
     const isSingleProviderOnly =
-      filter.provider !== 'all' &&
-      (item.inCentral || item.deployments.some((d) => d.provider !== filter.provider));
+      scopedProvider !== null &&
+      (item.inCentral || item.deployments.some((d) => d.provider !== scopedProvider));
+    const scopedLabel = scopedProvider ? PROVIDER_BADGE_MAP[scopedProvider].label : '';
     const confirmed = await confirmDialog({
       title: isSingleProviderOnly
-        ? `从 ${activeProviderLabel} 移除「${item.name}」？`
+        ? `从 ${scopedLabel} 移除「${item.name}」？`
         : `删除 MCP「${item.name}」？`,
       message: isSingleProviderOnly
-        ? `仅从 ${activeProviderLabel} 的配置中移除「${item.name}」，统一库和其他工具的部署会保留。`
+        ? `仅从 ${scopedLabel} 的配置中移除「${item.name}」，统一库和其他工具的部署会保留。`
         : `将从本机统一库及已部署的工具配置中彻底移除「${item.name}」。`,
       confirmText: isSingleProviderOnly ? '仅移除部署' : '删除服务器',
       tone: 'danger',
@@ -450,10 +486,11 @@
       if (editingItemKey === item.key) {
         editorDirty = false;
         editingItemKey = null;
+        initialEditScope = 'unified';
         panelMode = 'none';
       }
       notice = isSingleProviderOnly
-        ? `已从 ${activeProviderLabel} 移除「${item.name}」。`
+        ? `已从 ${scopedLabel} 移除「${item.name}」。`
         : `已删除「${item.name}」。`;
     } catch (e) {
       error = String(e);
@@ -560,13 +597,22 @@
     error = '';
     notice = '';
     editingItemKey = null;
+    initialEditScope = 'unified';
     panelMode = 'create';
   }
 
-  function openEditEditor(item: McpLibraryItem) {
+  function openEditEditor(item: McpLibraryItem, scope?: 'unified' | Provider) {
     error = '';
     notice = '';
     editingItemKey = item.key;
+    if (scope) {
+      initialEditScope = scope;
+    } else if (filter.provider !== 'all' && readyProviders.includes(filter.provider)) {
+      const filteredDep = getMcpDeployment(item, filter.provider);
+      initialEditScope = filteredDep?.differsFromCanonical ? filter.provider : 'unified';
+    } else {
+      initialEditScope = 'unified';
+    }
     panelMode = 'edit';
   }
 
@@ -574,6 +620,7 @@
     error = '';
     notice = '';
     editingItemKey = null;
+    initialEditScope = 'unified';
     panelMode = 'batch-import';
   }
 
@@ -582,6 +629,7 @@
     editorDirty = false;
     panelMode = 'none';
     editingItemKey = null;
+    initialEditScope = 'unified';
     error = '';
   }
 
@@ -736,12 +784,15 @@
           mode={panelMode}
           editingItem={panelMode === 'edit' ? editingItem : null}
           existingNames={allItems.map((i) => i.name)}
+          {allItems}
           {providerStatuses}
           defaultTargetProviders={filter.provider !== 'all' ? [filter.provider] : readyProviders}
+          {initialEditScope}
           {busy}
           bind:dirty={editorDirty}
           bind:error
           onSaveSingle={handleSaveSingle}
+          onSaveProvider={handleSaveProvider}
           onImportBatch={handleImportBatch}
           onDeleteSingle={deleteServer}
           onCancel={() => void closeEditor()}

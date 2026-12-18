@@ -123,6 +123,7 @@ pub fn run() {
             agent_customizations::mcp::set_mcp_provider_enabled,
             agent_customizations::mcp::set_mcp_all_enabled,
             agent_customizations::mcp::save_mcp_library_server,
+            agent_customizations::mcp::save_mcp_provider_server,
             agent_customizations::mcp::import_mcp_library_batch,
             agent_customizations::mcp::delete_mcp_library_server,
             agent_customizations::read_customization,

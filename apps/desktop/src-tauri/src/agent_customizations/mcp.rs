@@ -8,6 +8,55 @@ use std::{
 };
 use toml_edit::{Array, DocumentMut, Item, Table, Value as TomlValue};
 
+const PROVIDERS: &[&str] = &["codex", "claude", "antigravity", "pi", "deepseek"];
+
+#[derive(Clone, Debug)]
+struct McpHomes {
+    codex: PathBuf,
+    claude: PathBuf,
+    gemini: PathBuf,
+    pi: PathBuf,
+    dsh: PathBuf,
+    tokenscope: PathBuf,
+}
+
+impl McpHomes {
+    fn from_env() -> Result<Self, String> {
+        use super::paths::{configured, home};
+        let home = home()?;
+        Ok(Self {
+            codex: configured("CODEX_HOME", home.join(".codex")),
+            claude: configured("CLAUDE_CONFIG_DIR", home.clone()),
+            gemini: configured("TOKENSCOPE_GEMINI_HOME", home.join(".gemini")),
+            pi: configured("PI_CODING_AGENT_DIR", home.join(".pi/agent")),
+            dsh: configured("DSH_HOME", home.join(".dsh")),
+            tokenscope: configured("TOKENSCOPE_HOME", home.join(".tokenscope")),
+        })
+    }
+
+    #[cfg(test)]
+    fn from_root(root: &Path) -> Self {
+        Self {
+            codex: root.join(".codex"),
+            claude: root.join(".claude_home"),
+            gemini: root.join(".gemini"),
+            pi: root.join(".pi/agent"),
+            dsh: root.join(".dsh"),
+            tokenscope: root.join(".tokenscope"),
+        }
+    }
+
+    fn provider_installed(&self, provider: &str, check_system: bool) -> bool {
+        if check_system && super::paths::skill_provider_installed(provider) {
+            return true;
+        }
+        let Ok(target) = Target::for_provider_with_homes(self, provider, Some("desktop")) else {
+            return provider == "deepseek" && self.dsh.join("settings.yaml").exists();
+        };
+        target.path.is_file()
+    }
+}
+
 #[derive(Clone, Copy, PartialEq, Eq)]
 enum Format {
     Toml,
@@ -55,40 +104,124 @@ pub(crate) struct McpView {
     servers: Vec<McpServerEntry>,
 }
 
+#[derive(Clone, Debug, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub(crate) struct McpProviderStatus {
+    pub(crate) provider: String,
+    pub(crate) installed: bool,
+    pub(crate) ready: bool,
+    pub(crate) path: String,
+    pub(crate) format: String,
+    pub(crate) revision: Option<String>,
+    pub(crate) error: Option<String>,
+}
+
+#[derive(Clone, Debug, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub(crate) struct McpDeployment {
+    pub(crate) provider: String,
+    pub(crate) name: String,
+    pub(crate) enabled: bool,
+    pub(crate) transport: String,
+    pub(crate) entry: McpServerEntry,
+    pub(crate) differs_from_canonical: bool,
+}
+
+#[derive(Clone, Debug, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub(crate) struct McpLibraryItem {
+    pub(crate) key: String,
+    pub(crate) name: String,
+    pub(crate) canonical: McpServerEntry,
+    pub(crate) in_central: bool,
+    pub(crate) enabled: bool,
+    pub(crate) has_divergence: bool,
+    pub(crate) deployments: Vec<McpDeployment>,
+}
+
+#[derive(Clone, Debug, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub(crate) struct McpLibrary {
+    pub(crate) central_path: String,
+    pub(crate) items: Vec<McpLibraryItem>,
+    pub(crate) providers: Vec<McpProviderStatus>,
+}
+
+#[derive(Clone, Debug, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub(crate) struct McpBatchImportResult {
+    pub(crate) library: McpLibrary,
+    pub(crate) imported_names: Vec<String>,
+    pub(crate) skipped_names: Vec<String>,
+}
+
 impl Target {
     fn for_provider(provider: &str, profile: Option<&str>) -> Result<Self, String> {
-        use super::paths::{configured, home};
-        let home = home()?;
+        let homes = McpHomes::from_env()?;
+        Self::for_provider_with_homes(&homes, provider, profile)
+    }
+
+    fn central_with_homes(homes: &McpHomes) -> Result<Self, String> {
+        let path = homes.tokenscope.join("mcp.json");
+        if !path.is_absolute() || path.ancestors().any(is_link) {
+            return Err("统一 MCP 库路径必须是本机绝对路径，且不能包含符号链接".into());
+        }
+        Ok(Self {
+            provider: "library".into(),
+            path,
+            format: Format::Json,
+            overlay: None,
+        })
+    }
+
+    fn expected_path_for_display(
+        homes: &McpHomes,
+        provider: &str,
+        profile: Option<&str>,
+    ) -> (String, &'static str) {
+        match provider {
+            "codex" => (display_path(&homes.codex.join("config.toml")), "TOML"),
+            "claude" => (display_path(&homes.claude.join(".claude.json")), "JSON"),
+            "antigravity" => (
+                display_path(&homes.gemini.join("config/mcp_config.json")),
+                "JSON",
+            ),
+            "pi" => (display_path(&homes.pi.join("mcp.json")), "JSON"),
+            "deepseek" => {
+                let p = match profile {
+                    Some(v @ ("desktop" | "web")) => v,
+                    _ => "desktop",
+                };
+                (
+                    display_path(&homes.dsh.join("profiles").join(p).join("cordis.patch.yml")),
+                    "JSON",
+                )
+            }
+            _ => (String::new(), "JSON"),
+        }
+    }
+
+    fn for_provider_with_homes(
+        homes: &McpHomes,
+        provider: &str,
+        profile: Option<&str>,
+    ) -> Result<Self, String> {
         let mut overlay = None;
         let (path, format) = match provider {
-            "codex" => (
-                configured("CODEX_HOME", home.join(".codex")).join("config.toml"),
-                Format::Toml,
-            ),
-            "claude" => (
-                configured("CLAUDE_CONFIG_DIR", home).join(".claude.json"),
-                Format::Json,
-            ),
-            "antigravity" => (
-                configured("TOKENSCOPE_GEMINI_HOME", home.join(".gemini"))
-                    .join("config/mcp_config.json"),
-                Format::Json,
-            ),
-            "pi" => (
-                configured("PI_CODING_AGENT_DIR", home.join(".pi/agent")).join("mcp.json"),
-                Format::Json,
-            ),
+            "codex" => (homes.codex.join("config.toml"), Format::Toml),
+            "claude" => (homes.claude.join(".claude.json"), Format::Json),
+            "antigravity" => (homes.gemini.join("config/mcp_config.json"), Format::Json),
+            "pi" => (homes.pi.join("mcp.json"), Format::Json),
             "deepseek" => {
                 let profile = match profile {
                     Some(value @ ("desktop" | "web")) => value,
                     _ => return Err("请选择 DeepSeek Desktop 或 Web 配置档案".into()),
                 };
-                let dsh = configured("DSH_HOME", home.join(".dsh"));
-                let directory = dsh.join("profiles").join(profile);
+                let directory = homes.dsh.join("profiles").join(profile);
                 if !directory.join("package.json").is_file() {
                     return Err("尚未初始化该 DeepSeek 配置档案，请先在原应用中打开一次".into());
                 }
-                overlay = Some(dsh.join("cordis.patch.yml"));
+                overlay = Some(homes.dsh.join("cordis.patch.yml"));
                 (directory.join("cordis.patch.yml"), Format::Deepseek)
             }
             _ => return Err("不支持此 Agent 的 MCP 配置".into()),
@@ -957,6 +1090,626 @@ pub(crate) async fn delete_mcp_server(
     .map_err(|_| "删除 MCP 服务器失败")?
 }
 
+fn canonical_transport_key(transport: &str) -> &str {
+    match transport.trim() {
+        "streamable-http" | "streamableHttp" | "http" => "http",
+        other => other,
+    }
+}
+
+fn entries_semantically_equal(a: &McpServerEntry, b: &McpServerEntry) -> bool {
+    canonical_transport_key(&a.transport) == canonical_transport_key(&b.transport)
+        && a.command == b.command
+        && a.args == b.args
+        && a.url == b.url
+        && a.env == b.env
+        && a.headers == b.headers
+        && a.cwd == b.cwd
+}
+
+fn find_matching_server<'a>(servers: &'a [McpServerEntry], name: &str) -> Option<&'a McpServerEntry> {
+    servers
+        .iter()
+        .find(|entry| entry.name == name)
+        .or_else(|| {
+            servers
+                .iter()
+                .find(|entry| entry.name.eq_ignore_ascii_case(name))
+        })
+}
+
+fn upsert_target_server(
+    target: &Target,
+    original_name: Option<&str>,
+    entry: McpServerEntry,
+) -> Result<(), String> {
+    let root = target.root()?;
+    let raw = read_path(&root, &target.path)?;
+    let current = target.view(raw.as_deref())?;
+    let resolved_original = original_name
+        .and_then(|orig| find_matching_server(&current.servers, orig).map(|s| s.name.as_str()))
+        .or_else(|| find_matching_server(&current.servers, &entry.name).map(|s| s.name.as_str()));
+    let updated_draft = upsert_server_in_draft(
+        target.format,
+        &target.provider,
+        &current.draft,
+        resolved_original,
+        entry,
+    )?;
+    let next = apply_draft(target, &root, raw.as_deref(), &updated_draft)?;
+    target.view(Some(&next))?;
+    save_path(&root, &target.path, raw, next)?;
+    Ok(())
+}
+
+fn delete_target_server(target: &Target, name: &str) -> Result<bool, String> {
+    let root = target.root()?;
+    let raw = read_path(&root, &target.path)?;
+    let current = target.view(raw.as_deref())?;
+    let Some(existing) = find_matching_server(&current.servers, name) else {
+        return Ok(false);
+    };
+    let matched_name = existing.name.clone();
+    let updated_draft = delete_server_in_draft(target.format, &current.draft, &matched_name)?;
+    let next = apply_draft(target, &root, raw.as_deref(), &updated_draft)?;
+    target.view(Some(&next))?;
+    save_path(&root, &target.path, raw, next)?;
+    Ok(true)
+}
+
+fn build_mcp_library_with_homes(
+    homes: &McpHomes,
+    profile: Option<&str>,
+    check_system: bool,
+) -> Result<McpLibrary, String> {
+    let resolved_profile = match profile {
+        Some(value @ ("desktop" | "web")) => Some(value),
+        None => Some("desktop"),
+        Some(other) => Some(other),
+    };
+
+    let central_target = Target::central_with_homes(homes)?;
+    let central_root = central_target.root()?;
+    let central_raw = read_path(&central_root, &central_target.path)?;
+    let central_view = central_target.view(central_raw.as_deref())?;
+    let central_path = central_view.path.clone();
+
+    struct GroupAccum {
+        name: String,
+        central: Option<McpServerEntry>,
+        deployments: Vec<(String, McpServerEntry)>,
+    }
+
+    let mut groups: BTreeMap<String, GroupAccum> = BTreeMap::new();
+    for entry in central_view.servers {
+        let key = format!("mcp:{}", entry.name.to_ascii_lowercase());
+        groups.entry(key).or_insert_with(|| GroupAccum {
+            name: entry.name.clone(),
+            central: Some(entry),
+            deployments: Vec::new(),
+        });
+    }
+
+    let mut providers = Vec::with_capacity(PROVIDERS.len());
+    for &provider in PROVIDERS {
+        let base_installed = homes.provider_installed(provider, check_system);
+        match Target::for_provider_with_homes(homes, provider, resolved_profile) {
+            Err(err) => {
+                let (path, format) =
+                    Target::expected_path_for_display(homes, provider, resolved_profile);
+                providers.push(McpProviderStatus {
+                    provider: provider.to_owned(),
+                    installed: base_installed,
+                    ready: false,
+                    path,
+                    format: format.to_owned(),
+                    revision: None,
+                    error: Some(err),
+                });
+            }
+            Ok(target) => {
+                let file_exists = target.path.is_file();
+                let read_result = target
+                    .root()
+                    .and_then(|root| read_path(&root, &target.path))
+                    .and_then(|raw| target.view(raw.as_deref()));
+                match read_result {
+                    Err(err) => {
+                        let (_, format) =
+                            Target::expected_path_for_display(homes, provider, resolved_profile);
+                        providers.push(McpProviderStatus {
+                            provider: provider.to_owned(),
+                            installed: base_installed || file_exists,
+                            ready: false,
+                            path: display_path(&target.path),
+                            format: format.to_owned(),
+                            revision: None,
+                            error: Some(err),
+                        });
+                    }
+                    Ok(view) => {
+                        let installed =
+                            base_installed || file_exists || !view.servers.is_empty();
+                        providers.push(McpProviderStatus {
+                            provider: provider.to_owned(),
+                            installed,
+                            ready: true,
+                            path: view.path,
+                            format: view.format.to_owned(),
+                            revision: Some(view.revision),
+                            error: None,
+                        });
+                        for entry in view.servers {
+                            let key = format!("mcp:{}", entry.name.to_ascii_lowercase());
+                            let group = groups.entry(key).or_insert_with(|| GroupAccum {
+                                name: entry.name.clone(),
+                                central: None,
+                                deployments: Vec::new(),
+                            });
+                            group.deployments.push((provider.to_owned(), entry));
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    let mut items: Vec<McpLibraryItem> = groups
+        .into_iter()
+        .map(|(key, acc)| {
+            let in_central = acc.central.is_some();
+            let canonical = acc
+                .central
+                .or_else(|| {
+                    acc.deployments
+                        .iter()
+                        .find(|(_, entry)| entry.enabled)
+                        .map(|(_, entry)| entry.clone())
+                })
+                .or_else(|| acc.deployments.first().map(|(_, entry)| entry.clone()))
+                .expect("group must have central or deployment");
+            let mut has_divergence = false;
+            let mut any_enabled = false;
+            let deployments = acc
+                .deployments
+                .into_iter()
+                .map(|(provider, entry)| {
+                    let differs = !entries_semantically_equal(&canonical, &entry);
+                    if differs {
+                        has_divergence = true;
+                    }
+                    if entry.enabled {
+                        any_enabled = true;
+                    }
+                    McpDeployment {
+                        provider,
+                        name: entry.name.clone(),
+                        enabled: entry.enabled,
+                        transport: entry.transport.clone(),
+                        entry,
+                        differs_from_canonical: differs,
+                    }
+                })
+                .collect();
+            McpLibraryItem {
+                key,
+                name: acc.name,
+                canonical,
+                in_central,
+                enabled: any_enabled,
+                has_divergence,
+                deployments,
+            }
+        })
+        .collect();
+
+    items.sort_by(|a, b| {
+        a.name
+            .to_ascii_lowercase()
+            .cmp(&b.name.to_ascii_lowercase())
+            .then_with(|| a.name.cmp(&b.name))
+    });
+
+    Ok(McpLibrary {
+        central_path,
+        items,
+        providers,
+    })
+}
+
+fn set_mcp_provider_enabled_with_homes(
+    homes: &McpHomes,
+    name: &str,
+    source_entry: McpServerEntry,
+    target_provider: &str,
+    profile: Option<&str>,
+    enabled: bool,
+    check_system: bool,
+) -> Result<McpLibrary, String> {
+    let target = Target::for_provider_with_homes(homes, target_provider, profile)?;
+    let root = target.root()?;
+    let raw = read_path(&root, &target.path)?;
+    let current = target.view(raw.as_deref())?;
+
+    if let Some(existing) = find_matching_server(&current.servers, name) {
+        if existing.enabled != enabled {
+            let mut next_entry = existing.clone();
+            next_entry.enabled = enabled;
+            upsert_target_server(&target, Some(&existing.name), next_entry)?;
+        }
+    } else if enabled {
+        let mut next_entry = source_entry;
+        if !name.trim().is_empty() {
+            next_entry.name = name.trim().to_owned();
+        }
+        next_entry.enabled = true;
+        upsert_target_server(&target, None, next_entry)?;
+    }
+
+    build_mcp_library_with_homes(homes, profile, check_system)
+}
+
+fn set_mcp_all_enabled_with_homes(
+    homes: &McpHomes,
+    name: &str,
+    source_entry: McpServerEntry,
+    target_providers: &[String],
+    profile: Option<&str>,
+    enabled: bool,
+    check_system: bool,
+) -> Result<McpLibrary, String> {
+    let candidates: Vec<&str> = if target_providers.is_empty() {
+        PROVIDERS.to_vec()
+    } else {
+        target_providers.iter().map(String::as_str).collect()
+    };
+
+    let mut ready_targets = Vec::new();
+    for provider in candidates {
+        let Ok(target) = Target::for_provider_with_homes(homes, provider, profile) else {
+            continue;
+        };
+        let Ok(root) = target.root() else {
+            continue;
+        };
+        let Ok(raw) = read_path(&root, &target.path) else {
+            continue;
+        };
+        let Ok(view) = target.view(raw.as_deref()) else {
+            continue;
+        };
+        let existing = find_matching_server(&view.servers, name).cloned();
+        ready_targets.push((target, existing));
+    }
+
+    if ready_targets.is_empty() {
+        return Err("没有可操作的已安装 Agent MCP 配置".into());
+    }
+
+    if !enabled {
+        for (target, existing) in ready_targets {
+            if let Some(mut entry) = existing {
+                if entry.enabled {
+                    entry.enabled = false;
+                    upsert_target_server(&target, Some(&entry.name.clone()), entry)?;
+                }
+            }
+        }
+    } else {
+        let any_existing = ready_targets.iter().any(|(_, existing)| existing.is_some());
+        if any_existing {
+            for (target, existing) in ready_targets {
+                if let Some(mut entry) = existing {
+                    if !entry.enabled {
+                        entry.enabled = true;
+                        let matched_name = entry.name.clone();
+                        upsert_target_server(&target, Some(&matched_name), entry)?;
+                    }
+                }
+            }
+        } else {
+            for (target, _) in &ready_targets {
+                let mut probe = source_entry.clone();
+                if !name.trim().is_empty() {
+                    probe.name = name.trim().to_owned();
+                }
+                probe.enabled = true;
+                validate_entry(target.format, &mut probe)?;
+            }
+            for (target, _) in ready_targets {
+                let mut next_entry = source_entry.clone();
+                if !name.trim().is_empty() {
+                    next_entry.name = name.trim().to_owned();
+                }
+                next_entry.enabled = true;
+                upsert_target_server(&target, None, next_entry)?;
+            }
+        }
+    }
+
+    build_mcp_library_with_homes(homes, profile, check_system)
+}
+
+fn save_mcp_library_server_with_homes(
+    homes: &McpHomes,
+    original_name: Option<&str>,
+    entry: McpServerEntry,
+    target_providers: &[String],
+    remove_from_providers: &[String],
+    provider_states: Option<&BTreeMap<String, bool>>,
+    profile: Option<&str>,
+    save_to_central: bool,
+    check_system: bool,
+) -> Result<McpLibrary, String> {
+    let mut central_probe = entry.clone();
+    validate_entry(Format::Json, &mut central_probe)?;
+
+    let mut targets_to_write = Vec::with_capacity(target_providers.len());
+    for provider in target_providers {
+        let target = Target::for_provider_with_homes(homes, provider, profile)?;
+        let mut provider_entry = entry.clone();
+        if let Some(states) = provider_states {
+            if let Some(&enabled) = states.get(provider) {
+                provider_entry.enabled = enabled;
+            }
+        }
+        let mut probe = provider_entry.clone();
+        validate_entry(target.format, &mut probe)?;
+        targets_to_write.push((target, provider_entry));
+    }
+
+    if save_to_central {
+        let central = Target::central_with_homes(homes)?;
+        upsert_target_server(&central, original_name, central_probe)?;
+    } else if let Some(orig) = original_name {
+        let central = Target::central_with_homes(homes)?;
+        let root = central.root()?;
+        let raw = read_path(&root, &central.path)?;
+        let view = central.view(raw.as_deref())?;
+        if find_matching_server(&view.servers, orig).is_some() {
+            upsert_target_server(&central, Some(orig), central_probe)?;
+        }
+    }
+
+    for (target, provider_entry) in targets_to_write {
+        upsert_target_server(&target, original_name, provider_entry)?;
+    }
+
+    let delete_lookup = original_name.unwrap_or(&entry.name);
+    for provider in remove_from_providers {
+        if target_providers.iter().any(|p| p == provider) {
+            continue;
+        }
+        if let Ok(target) = Target::for_provider_with_homes(homes, provider, profile) {
+            let _ = delete_target_server(&target, delete_lookup)?;
+        }
+    }
+
+    build_mcp_library_with_homes(homes, profile, check_system)
+}
+
+fn import_mcp_library_batch_with_homes(
+    homes: &McpHomes,
+    entries: Vec<McpServerEntry>,
+    target_providers: &[String],
+    profile: Option<&str>,
+    save_to_central: bool,
+    overwrite_existing: bool,
+    check_system: bool,
+) -> Result<McpBatchImportResult, String> {
+    if entries.is_empty() {
+        return Err("没有可导入的 MCP 服务器".into());
+    }
+    let mut validated_entries = Vec::with_capacity(entries.len());
+    for mut entry in entries {
+        validate_entry(Format::Json, &mut entry)?;
+        for provider in target_providers {
+            let target = Target::for_provider_with_homes(homes, provider, profile)?;
+            let mut probe = entry.clone();
+            validate_entry(target.format, &mut probe)?;
+        }
+        validated_entries.push(entry);
+    }
+
+    let existing_library = build_mcp_library_with_homes(homes, profile, check_system)?;
+    let existing_keys: std::collections::HashSet<String> = existing_library
+        .items
+        .into_iter()
+        .map(|item| item.key)
+        .collect();
+
+    let mut imported_names = Vec::new();
+    let mut skipped_names = Vec::new();
+    for entry in validated_entries {
+        let key = format!("mcp:{}", entry.name.to_ascii_lowercase());
+        if !overwrite_existing && existing_keys.contains(&key) {
+            skipped_names.push(entry.name);
+            continue;
+        }
+        let existing_original = if existing_keys.contains(&key) {
+            Some(entry.name.as_str())
+        } else {
+            None
+        };
+        if save_to_central {
+            let central = Target::central_with_homes(homes)?;
+            upsert_target_server(&central, existing_original, entry.clone())?;
+        }
+        for provider in target_providers {
+            let target = Target::for_provider_with_homes(homes, provider, profile)?;
+            upsert_target_server(&target, existing_original, entry.clone())?;
+        }
+        imported_names.push(entry.name);
+    }
+
+    let library = build_mcp_library_with_homes(homes, profile, check_system)?;
+    Ok(McpBatchImportResult {
+        library,
+        imported_names,
+        skipped_names,
+    })
+}
+
+fn delete_mcp_library_server_with_homes(
+    homes: &McpHomes,
+    name: &str,
+    target_providers: &[String],
+    profile: Option<&str>,
+    delete_central: bool,
+    check_system: bool,
+) -> Result<McpLibrary, String> {
+    let providers_to_remove: Vec<&str> = if target_providers.is_empty() {
+        PROVIDERS.to_vec()
+    } else {
+        target_providers.iter().map(String::as_str).collect()
+    };
+    for provider in providers_to_remove {
+        if let Ok(target) = Target::for_provider_with_homes(homes, provider, profile) {
+            let _ = delete_target_server(&target, name)?;
+        }
+    }
+    if delete_central {
+        let central = Target::central_with_homes(homes)?;
+        let _ = delete_target_server(&central, name)?;
+    }
+    build_mcp_library_with_homes(homes, profile, check_system)
+}
+
+#[tauri::command]
+pub(crate) async fn list_mcp_library(profile: Option<String>) -> Result<McpLibrary, String> {
+    tauri::async_runtime::spawn_blocking(move || {
+        let homes = McpHomes::from_env()?;
+        build_mcp_library_with_homes(&homes, profile.as_deref(), true)
+    })
+    .await
+    .map_err(|_| "读取统一 MCP 库失败")?
+}
+
+#[tauri::command]
+pub(crate) async fn set_mcp_provider_enabled(
+    name: String,
+    source_entry: McpServerEntry,
+    target_provider: String,
+    profile: Option<String>,
+    enabled: bool,
+) -> Result<McpLibrary, String> {
+    tauri::async_runtime::spawn_blocking(move || {
+        let homes = McpHomes::from_env()?;
+        set_mcp_provider_enabled_with_homes(
+            &homes,
+            &name,
+            source_entry,
+            &target_provider,
+            profile.as_deref(),
+            enabled,
+            true,
+        )
+    })
+    .await
+    .map_err(|_| "切换 MCP 工具启用状态失败")?
+}
+
+#[tauri::command]
+pub(crate) async fn set_mcp_all_enabled(
+    name: String,
+    source_entry: McpServerEntry,
+    target_providers: Option<Vec<String>>,
+    profile: Option<String>,
+    enabled: bool,
+) -> Result<McpLibrary, String> {
+    let providers = target_providers.unwrap_or_default();
+    tauri::async_runtime::spawn_blocking(move || {
+        let homes = McpHomes::from_env()?;
+        set_mcp_all_enabled_with_homes(
+            &homes,
+            &name,
+            source_entry,
+            &providers,
+            profile.as_deref(),
+            enabled,
+            true,
+        )
+    })
+    .await
+    .map_err(|_| "批量切换 MCP 状态失败")?
+}
+
+#[tauri::command]
+pub(crate) async fn save_mcp_library_server(
+    original_name: Option<String>,
+    entry: McpServerEntry,
+    target_providers: Vec<String>,
+    remove_from_providers: Option<Vec<String>>,
+    provider_states: Option<BTreeMap<String, bool>>,
+    profile: Option<String>,
+    save_to_central: bool,
+) -> Result<McpLibrary, String> {
+    let removals = remove_from_providers.unwrap_or_default();
+    tauri::async_runtime::spawn_blocking(move || {
+        let homes = McpHomes::from_env()?;
+        save_mcp_library_server_with_homes(
+            &homes,
+            original_name.as_deref(),
+            entry,
+            &target_providers,
+            &removals,
+            provider_states.as_ref(),
+            profile.as_deref(),
+            save_to_central,
+            true,
+        )
+    })
+    .await
+    .map_err(|_| "保存统一 MCP 服务器失败")?
+}
+
+#[tauri::command]
+pub(crate) async fn import_mcp_library_batch(
+    entries: Vec<McpServerEntry>,
+    target_providers: Vec<String>,
+    profile: Option<String>,
+    save_to_central: bool,
+    overwrite_existing: bool,
+) -> Result<McpBatchImportResult, String> {
+    tauri::async_runtime::spawn_blocking(move || {
+        let homes = McpHomes::from_env()?;
+        import_mcp_library_batch_with_homes(
+            &homes,
+            entries,
+            &target_providers,
+            profile.as_deref(),
+            save_to_central,
+            overwrite_existing,
+            true,
+        )
+    })
+    .await
+    .map_err(|_| "批量导入 MCP 配置失败")?
+}
+
+#[tauri::command]
+pub(crate) async fn delete_mcp_library_server(
+    name: String,
+    target_providers: Option<Vec<String>>,
+    profile: Option<String>,
+    delete_central: bool,
+) -> Result<McpLibrary, String> {
+    let providers = target_providers.unwrap_or_default();
+    tauri::async_runtime::spawn_blocking(move || {
+        let homes = McpHomes::from_env()?;
+        delete_mcp_library_server_with_homes(
+            &homes,
+            &name,
+            &providers,
+            profile.as_deref(),
+            delete_central,
+            true,
+        )
+    })
+    .await
+    .map_err(|_| "删除 MCP 服务器失败")?
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -1058,5 +1811,184 @@ mod tests {
         assert!(extract_servers(Format::Deepseek, &after_delete)
             .unwrap()
             .is_empty());
+    }
+
+    #[test]
+    fn unified_mcp_library_aggregates_toggles_deploys_and_deletes_safely() {
+        let root = std::env::temp_dir().join(format!(
+            "tokenscope-mcp-unified-{}-{}",
+            std::process::id(),
+            std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .unwrap()
+                .as_nanos()
+        ));
+        let homes = McpHomes::from_root(&root);
+        std::fs::create_dir_all(&homes.codex).unwrap();
+        std::fs::create_dir_all(&homes.claude).unwrap();
+        std::fs::create_dir_all(homes.gemini.join("config")).unwrap();
+        std::fs::create_dir_all(&homes.pi).unwrap();
+        std::fs::create_dir_all(homes.dsh.join("profiles/desktop")).unwrap();
+        std::fs::write(homes.dsh.join("profiles/desktop/package.json"), "{}").unwrap();
+
+        std::fs::write(
+            homes.codex.join("config.toml"),
+            "[mcp_servers.fs]\ncommand = \"npx\"\nargs = [\"-y\", \"server-fs\"]\nstartup_timeout_sec = 30\n",
+        )
+        .unwrap();
+        std::fs::write(
+            homes.claude.join(".claude.json"),
+            r#"{"mcpServers":{"fs":{"type":"stdio","command":"npx","args":["-y","server-fs-alt"],"disabled":true}}}"#,
+        )
+        .unwrap();
+
+        let lib = build_mcp_library_with_homes(&homes, Some("desktop"), false).unwrap();
+        assert_eq!(lib.items.len(), 1);
+        let item = &lib.items[0];
+        assert_eq!(item.name, "fs");
+        assert!(item.enabled);
+        assert!(item.has_divergence);
+        assert_eq!(item.deployments.len(), 2);
+
+        // Toggle Codex off while preserving extra field `startup_timeout_sec`
+        let lib = set_mcp_provider_enabled_with_homes(
+            &homes,
+            "fs",
+            item.canonical.clone(),
+            "codex",
+            Some("desktop"),
+            false,
+            false,
+        )
+        .unwrap();
+        assert!(!lib.items[0].enabled);
+        let codex_doc =
+            parse_toml(&std::fs::read_to_string(homes.codex.join("config.toml")).unwrap()).unwrap();
+        assert_eq!(
+            codex_doc["mcp_servers"]["fs"]["startup_timeout_sec"].as_integer(),
+            Some(30)
+        );
+        assert_eq!(
+            codex_doc["mcp_servers"]["fs"]["enabled"].as_bool(),
+            Some(false)
+        );
+
+        // Deploy & enable fs to Antigravity by clicking its provider toggle
+        let lib = set_mcp_provider_enabled_with_homes(
+            &homes,
+            "fs",
+            item.canonical.clone(),
+            "antigravity",
+            Some("desktop"),
+            true,
+            false,
+        )
+        .unwrap();
+        assert_eq!(lib.items[0].deployments.len(), 3);
+        assert!(lib.items[0].enabled);
+
+        // Global disable turns off all deployed enabled providers without removing configs
+        let targets = vec![
+            "codex".into(),
+            "claude".into(),
+            "antigravity".into(),
+            "pi".into(),
+            "deepseek".into(),
+        ];
+        let lib = set_mcp_all_enabled_with_homes(
+            &homes,
+            "fs",
+            lib.items[0].canonical.clone(),
+            &targets,
+            Some("desktop"),
+            false,
+            false,
+        )
+        .unwrap();
+        assert!(!lib.items[0].enabled);
+        assert_eq!(lib.items[0].deployments.len(), 3);
+
+        // Save new central+multi-agent server and verify DeepSeek streamable-http adaptation
+        let context7 = McpServerEntry {
+            name: "context7".into(),
+            transport: "http".into(),
+            command: None,
+            args: vec![],
+            url: Some("https://mcp.context7.com/mcp".into()),
+            env: BTreeMap::new(),
+            headers: BTreeMap::new(),
+            cwd: None,
+            enabled: true,
+            has_extra_fields: false,
+        };
+        let lib = save_mcp_library_server_with_homes(
+            &homes,
+            None,
+            context7,
+            &["codex".into(), "deepseek".into()],
+            &[],
+            None,
+            Some("desktop"),
+            true,
+            false,
+        )
+        .unwrap();
+        let ctx_item = lib.items.iter().find(|i| i.name == "context7").unwrap();
+        assert!(ctx_item.in_central);
+        assert!(!ctx_item.has_divergence);
+        assert_eq!(ctx_item.deployments.len(), 2);
+
+        // Batch import preserves skip/overwrite behavior
+        let batch = vec![
+            McpServerEntry {
+                name: "context7".into(),
+                transport: "http".into(),
+                command: None,
+                args: vec![],
+                url: Some("https://changed.invalid/mcp".into()),
+                env: BTreeMap::new(),
+                headers: BTreeMap::new(),
+                cwd: None,
+                enabled: true,
+                has_extra_fields: false,
+            },
+            McpServerEntry {
+                name: "memory".into(),
+                transport: "stdio".into(),
+                command: Some("npx".into()),
+                args: vec!["-y".into(), "@modelcontextprotocol/server-memory".into()],
+                url: None,
+                env: BTreeMap::new(),
+                headers: BTreeMap::new(),
+                cwd: None,
+                enabled: true,
+                has_extra_fields: false,
+            },
+        ];
+        let imported = import_mcp_library_batch_with_homes(
+            &homes,
+            batch,
+            &["pi".into()],
+            Some("desktop"),
+            true,
+            false,
+            false,
+        )
+        .unwrap();
+        assert_eq!(imported.imported_names, vec!["memory"]);
+        assert_eq!(imported.skipped_names, vec!["context7"]);
+
+        let after_del = delete_mcp_library_server_with_homes(
+            &homes,
+            "context7",
+            &targets,
+            Some("desktop"),
+            true,
+            false,
+        )
+        .unwrap();
+        assert!(after_del.items.iter().all(|i| i.name != "context7"));
+
+        let _ = std::fs::remove_dir_all(root);
     }
 }

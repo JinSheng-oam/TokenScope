@@ -1,0 +1,1318 @@
+<script lang="ts">
+  import { ALL_PROVIDERS, PROVIDER_BADGE_MAP } from './providerBadges';
+  import type { Provider } from './agentCustomizationEntries';
+  import { icons } from './icons';
+  import {
+    createEmptyFormDraft,
+    entryToFormDraft,
+    formatServerSummary,
+    formDraftToEntry,
+    getMcpDeployment,
+    parseMcpJsonBundle,
+    parseMcpJsonSnippet,
+    transportBadgeLabel,
+    validateUnifiedFormDraft,
+    type McpFormDraft,
+    type McpLibraryItem,
+    type McpProviderStatus,
+    type McpServerEntry,
+  } from './mcpForm';
+
+  export let mode: 'create' | 'edit' | 'batch-import';
+  export let editingItem: McpLibraryItem | null = null;
+  export let existingNames: string[] = [];
+  export let providerStatuses: readonly McpProviderStatus[] = [];
+  export let defaultTargetProviders: Provider[] = [];
+  export let busy = false;
+  export let dirty = false;
+  export let error = '';
+  export let onSaveSingle: (payload: {
+    originalName: string | null;
+    entry: McpServerEntry;
+    targetProviders: Provider[];
+    removeFromProviders: Provider[];
+    providerStates: Record<string, boolean>;
+    saveToCentral: boolean;
+  }) => Promise<void>;
+  export let onImportBatch: (payload: {
+    entries: McpServerEntry[];
+    targetProviders: Provider[];
+    saveToCentral: boolean;
+    overwriteExisting: boolean;
+  }) => Promise<void>;
+  export let onDeleteSingle: ((item: McpLibraryItem) => Promise<void>) | undefined = undefined;
+  export let onCancel: () => void = () => {};
+
+  $: readyProviders = providerStatuses.filter((s) => s.ready).map((s) => s.provider);
+
+  let form: McpFormDraft = createEmptyFormDraft('stdio');
+  let selectedProviders = new Set<Provider>();
+  let providerEnabledStates: Record<string, boolean> = {};
+  let saveToCentral = true;
+  let initialSnapshot = '';
+  let initializedKey = '';
+
+  let showJsonImport = false;
+  let jsonSnippet = '';
+  let snippetNotice = '';
+
+  // Batch JSON import state
+  let batchRawJson = '';
+  let overwriteExisting = false;
+  $: parsedBatch = batchRawJson.trim() ? parseMcpJsonBundle(batchRawJson) : null;
+  $: parsedBatchItems = parsedBatch && 'items' in parsedBatch ? parsedBatch.items : [];
+  $: parsedBatchError = parsedBatch && 'error' in parsedBatch ? parsedBatch.error : '';
+
+  function syncFromProps() {
+    const nextKey = `${mode}:${editingItem?.key ?? 'new'}:${defaultTargetProviders.join(',')}`;
+    if (nextKey === initializedKey) return;
+    initializedKey = nextKey;
+    snippetNotice = '';
+    showJsonImport = false;
+    jsonSnippet = '';
+    batchRawJson = '';
+
+    if (mode === 'edit' && editingItem) {
+      form = entryToFormDraft(editingItem.canonical);
+      const deployed = editingItem.deployments.map((d) => d.provider);
+      selectedProviders = new Set(deployed);
+      const states: Record<string, boolean> = {};
+      for (const p of readyProviders) {
+        const dep = getMcpDeployment(editingItem, p);
+        states[p] = dep ? dep.enabled : form.enabled;
+      }
+      providerEnabledStates = states;
+      saveToCentral = editingItem.inCentral || deployed.length === 0;
+    } else {
+      form = createEmptyFormDraft('stdio');
+      const initial =
+        defaultTargetProviders.length > 0
+          ? defaultTargetProviders.filter((p) => readyProviders.includes(p))
+          : readyProviders;
+      selectedProviders = new Set(initial);
+      const states: Record<string, boolean> = {};
+      for (const p of readyProviders) {
+        states[p] = true;
+      }
+      providerEnabledStates = states;
+      saveToCentral = true;
+    }
+
+    initialSnapshot = JSON.stringify({
+      form,
+      selectedProviders: [...selectedProviders].sort(),
+      providerEnabledStates,
+      saveToCentral,
+    });
+  }
+
+  $: mode, editingItem, readyProviders, syncFromProps();
+
+  $: activeTargetProviders = readyProviders.filter((p) => selectedProviders.has(p));
+  $: allTargetsSelected =
+    readyProviders.length > 0 && activeTargetProviders.length === readyProviders.length;
+
+  $: dirty =
+    mode === 'batch-import'
+      ? batchRawJson.trim().length > 0
+      : JSON.stringify({
+          form,
+          selectedProviders: [...selectedProviders].sort(),
+          providerEnabledStates,
+          saveToCentral,
+        }) !== initialSnapshot;
+
+  function statusFor(provider: Provider): McpProviderStatus | undefined {
+    return providerStatuses.find((s) => s.provider === provider);
+  }
+
+  function toggleTargetProvider(provider: Provider) {
+    if (!readyProviders.includes(provider)) return;
+    const next = new Set(selectedProviders);
+    if (next.has(provider)) {
+      next.delete(provider);
+    } else {
+      next.add(provider);
+      if (providerEnabledStates[provider] === undefined) {
+        providerEnabledStates = { ...providerEnabledStates, [provider]: form.enabled };
+      }
+    }
+    selectedProviders = next;
+  }
+
+  function toggleAllTargets() {
+    if (allTargetsSelected) {
+      selectedProviders = new Set();
+    } else {
+      selectedProviders = new Set(readyProviders);
+    }
+  }
+
+  function toggleProviderState(provider: Provider) {
+    providerEnabledStates = {
+      ...providerEnabledStates,
+      [provider]: !providerEnabledStates[provider],
+    };
+  }
+
+  function applyCommandPreset(cmd: string, defaultArgs: string[]) {
+    form = {
+      ...form,
+      command: cmd,
+      args: form.args.length > 0 ? form.args : [...defaultArgs],
+    };
+  }
+
+  function addArg() {
+    form = { ...form, args: [...form.args, ''] };
+  }
+
+  function updateArg(index: number, value: string) {
+    const next = [...form.args];
+    next[index] = value;
+    form = { ...form, args: next };
+  }
+
+  function removeArg(index: number) {
+    form = { ...form, args: form.args.filter((_, i) => i !== index) };
+  }
+
+  function addKv(field: 'env' | 'headers') {
+    form = { ...form, [field]: [...form[field], { key: '', value: '', reveal: false }] };
+  }
+
+  function updateKv(field: 'env' | 'headers', index: number, prop: 'key' | 'value', value: string) {
+    const next = form[field].map((row, i) => (i === index ? { ...row, [prop]: value } : row));
+    form = { ...form, [field]: next };
+  }
+
+  function toggleKvReveal(field: 'env' | 'headers', index: number) {
+    const next = form[field].map((row, i) => (i === index ? { ...row, reveal: !row.reveal } : row));
+    form = { ...form, [field]: next };
+  }
+
+  function removeKv(field: 'env' | 'headers', index: number) {
+    form = { ...form, [field]: form[field].filter((_, i) => i !== index) };
+  }
+
+  function handleImportSnippet() {
+    error = '';
+    snippetNotice = '';
+    const parsed = parseMcpJsonSnippet(jsonSnippet);
+    if ('error' in parsed) {
+      error = parsed.error;
+      return;
+    }
+    form = {
+      ...parsed.draft,
+      name: parsed.draft.name || form.name,
+    };
+    showJsonImport = false;
+    jsonSnippet = '';
+    snippetNotice =
+      parsed.extraCount > 0
+        ? `已填充首个配置（片段共含 ${parsed.extraCount + 1} 个，如需全部导入请使用「批量导入」）。`
+        : '已解析并填充表单，请核对后保存。';
+  }
+
+  function loadVariantFromProvider(provider: Provider) {
+    if (!editingItem) return;
+    const dep = getMcpDeployment(editingItem, provider);
+    if (!dep) return;
+    form = { ...entryToFormDraft(dep.entry), name: editingItem.name };
+    snippetNotice = `已载入 ${PROVIDER_BADGE_MAP[provider].label} 的当前配置，点击保存即可同步到所选工具。`;
+  }
+
+  async function handleSubmitSingle() {
+    error = '';
+    if (!saveToCentral && activeTargetProviders.length === 0) {
+      error = '请至少选择一个目标工具，或勾选「保存到统一库」。';
+      return;
+    }
+    const validationError = validateUnifiedFormDraft(
+      form,
+      activeTargetProviders,
+      existingNames,
+      editingItem?.name ?? null,
+    );
+    if (validationError) {
+      error = validationError;
+      return;
+    }
+
+    const entry = formDraftToEntry(form, 'library');
+    const previouslyDeployed = editingItem
+      ? editingItem.deployments.map((d) => d.provider)
+      : [];
+    const removeFromProviders = previouslyDeployed.filter(
+      (p) => !activeTargetProviders.includes(p),
+    );
+    const statesToApply: Record<string, boolean> = {};
+    for (const p of activeTargetProviders) {
+      statesToApply[p] =
+        mode === 'edit' && editingItem
+          ? (providerEnabledStates[p] ?? entry.enabled)
+          : entry.enabled;
+    }
+
+    await onSaveSingle({
+      originalName: editingItem?.name ?? null,
+      entry,
+      targetProviders: activeTargetProviders,
+      removeFromProviders,
+      providerStates: statesToApply,
+      saveToCentral,
+    });
+  }
+
+  async function handleSubmitBatch() {
+    error = '';
+    if (!parsedBatchItems.length) {
+      error = parsedBatchError || '请先粘贴包含服务器配置的 JSON 片段';
+      return;
+    }
+    if (!saveToCentral && activeTargetProviders.length === 0) {
+      error = '请至少选择一个目标工具，或勾选「保存到统一库」。';
+      return;
+    }
+    const seen = new Set<string>();
+    const entries: McpServerEntry[] = [];
+    for (const draft of parsedBatchItems) {
+      const normalized = draft.name.trim();
+      if (!normalized) {
+        error = '批量 JSON 中的每个服务器都需要包含名称键名';
+        return;
+      }
+      if (seen.has(normalized.toLowerCase())) {
+        error = `JSON 片段中存在重复服务器名称：${normalized}`;
+        return;
+      }
+      seen.add(normalized.toLowerCase());
+      const vErr = validateUnifiedFormDraft(draft, activeTargetProviders, [], null);
+      if (vErr) {
+        error = `${normalized}: ${vErr}`;
+        return;
+      }
+      entries.push(formDraftToEntry(draft, 'library'));
+    }
+
+    await onImportBatch({
+      entries,
+      targetProviders: activeTargetProviders,
+      saveToCentral,
+      overwriteExisting,
+    });
+  }
+</script>
+
+<div class="editor-card">
+  <div class="editor-header">
+    <div class="editor-title-row">
+      <button type="button" class="btn-back" disabled={busy} onclick={onCancel}>
+        ← 返回列表
+      </button>
+      <strong>
+        {mode === 'batch-import'
+          ? '批量导入 MCP 服务器'
+          : editingItem
+            ? `编辑 MCP：${editingItem.name}`
+            : '添加 MCP 服务器'}
+      </strong>
+    </div>
+
+    <div class="editor-header-right">
+      {#if mode !== 'batch-import'}
+        <button
+          type="button"
+          class="btn-link"
+          disabled={busy}
+          onclick={() => {
+            showJsonImport = !showJsonImport;
+            error = '';
+          }}
+        >
+          {showJsonImport ? '收起 JSON 填充' : '从 JSON 片段填充'}
+        </button>
+      {/if}
+      {#if mode === 'edit' && editingItem && onDeleteSingle}
+        <button
+          type="button"
+          class="btn-danger-ghost"
+          disabled={busy}
+          onclick={() => editingItem && void onDeleteSingle?.(editingItem)}
+        >
+          {@html icons.trash}
+          <span>删除</span>
+        </button>
+      {/if}
+    </div>
+  </div>
+
+  <!-- Target Agent Deployment Selector -->
+  <div class="target-panel">
+    <div class="target-panel-head">
+      <span class="target-label">同步部署到 Agent</span>
+      <label class="central-check">
+        <input type="checkbox" bind:checked={saveToCentral} disabled={busy} />
+        <span>保存到统一库（停用或取消部署后保留模板）</span>
+      </label>
+    </div>
+
+    <div class="target-pills">
+      {#if readyProviders.length > 1}
+        <button
+          type="button"
+          class="target-pill all-pill"
+          class:selected={allTargetsSelected}
+          aria-pressed={allTargetsSelected}
+          disabled={busy}
+          onclick={toggleAllTargets}
+        >
+          {allTargetsSelected ? '取消全选' : `全部选择 (${readyProviders.length})`}
+        </button>
+      {/if}
+      {#each ALL_PROVIDERS as p (p.id)}
+        {@const st = statusFor(p.id)}
+        {@const ready = Boolean(st?.ready)}
+        {@const selected = selectedProviders.has(p.id)}
+        {@const existingDep = editingItem ? getMcpDeployment(editingItem, p.id) : undefined}
+        <button
+          type="button"
+          class="target-pill"
+          class:selected={ready && selected}
+          style={`--p-color: ${p.color}; --p-bg: ${p.bg}`}
+          disabled={busy || !ready}
+          aria-pressed={ready && selected}
+          title={!ready
+            ? `${p.label}：${st?.error || (st?.installed ? '未初始化' : '未安装')}`
+            : selected
+              ? `已选择同步到 ${p.label}（点击取消部署）`
+              : `点击部署到 ${p.label}`}
+          onclick={() => toggleTargetProvider(p.id)}
+        >
+          <span class="pf-icon">{@html p.icon}</span>
+          <span>{p.label}</span>
+          {#if !ready}
+            <span class="pill-note">{st?.installed ? '未初始化' : '未安装'}</span>
+          {:else if existingDep?.differsFromCanonical}
+            <span class="pill-note warn">有差异</span>
+          {/if}
+        </button>
+      {/each}
+    </div>
+
+    {#if mode === 'edit' && editingItem && activeTargetProviders.length > 0}
+      <div class="per-provider-states">
+        <span class="states-label">各工具独立开关：</span>
+        <div class="states-row">
+          {#each activeTargetProviders as pid (pid)}
+            {@const pInfo = PROVIDER_BADGE_MAP[pid]}
+            {@const dep = getMcpDeployment(editingItem, pid)}
+            {@const isOn = Boolean(providerEnabledStates[pid])}
+            <div class="provider-state-chip">
+              <button
+                type="button"
+                class="state-toggle-btn"
+                class:on={isOn}
+                disabled={busy}
+                onclick={() => toggleProviderState(pid)}
+                title={`切换 ${pInfo.label} 启用状态`}
+              >
+                <span class="pf-icon" style={`--p-color: ${pInfo.color}`}>{@html pInfo.icon}</span>
+                <span>{pInfo.shortLabel}</span>
+                <span class="state-badge" class:on={isOn}>{isOn ? '启用' : '停用'}</span>
+              </button>
+              {#if dep?.differsFromCanonical}
+                <button
+                  type="button"
+                  class="load-variant-btn"
+                  disabled={busy}
+                  onclick={() => loadVariantFromProvider(pid)}
+                  title={`将表单填充为 ${pInfo.label} 当前独立配置`}
+                >
+                  载入差异配置
+                </button>
+              {/if}
+            </div>
+          {/each}
+        </div>
+      </div>
+    {/if}
+  </div>
+
+  {#if snippetNotice}
+    <p class="snippet-notice">{snippetNotice}</p>
+  {/if}
+
+  {#if mode === 'batch-import'}
+    <div class="batch-box">
+      <div class="mcp-field">
+        <label for="mcp-batch-json">粘贴 MCP 配置 JSON（支持 `mcpServers` 多服务器对象）</label>
+        <textarea
+          id="mcp-batch-json"
+          class="mcp-snippet-input mono"
+          bind:value={batchRawJson}
+          disabled={busy}
+          spellcheck="false"
+          placeholder={'{\n  "mcpServers": {\n    "filesystem": { "command": "npx", "args": ["-y", "@modelcontextprotocol/server-filesystem", "D:/Projects"] },\n    "context7": { "type": "http", "url": "https://mcp.context7.com/mcp" }\n  }\n}'}
+        ></textarea>
+      </div>
+
+      {#if parsedBatchError}
+        <p class="parse-error">{parsedBatchError}</p>
+      {:else if parsedBatchItems.length > 0}
+        <div class="batch-preview">
+          <div class="batch-preview-head">
+            <strong>识别到 {parsedBatchItems.length} 个服务器</strong>
+            <label class="central-check">
+              <input type="checkbox" bind:checked={overwriteExisting} disabled={busy} />
+              <span>覆盖同名已有配置</span>
+            </label>
+          </div>
+          <div class="batch-preview-list">
+            {#each parsedBatchItems as item, idx (`${item.name}-${idx}`)}
+              {@const dup = existingNames.some((n) => n.toLowerCase() === item.name.trim().toLowerCase())}
+              <div class="preview-row">
+                <span class="preview-name">{item.name || '未命名'}</span>
+                <span class="preview-transport">{transportBadgeLabel(item.transport)}</span>
+                <span class="preview-summary mono">{formatServerSummary(formDraftToEntry(item, 'library'))}</span>
+                {#if dup}
+                  <span class="preview-dup" class:overwrite={overwriteExisting}>
+                    {overwriteExisting ? '将覆盖' : '将跳过'}
+                  </span>
+                {/if}
+              </div>
+            {/each}
+          </div>
+        </div>
+      {/if}
+
+      <div class="editor-footer">
+        <button type="button" class="btn-secondary" disabled={busy} onclick={onCancel}>取消</button>
+        <button
+          type="button"
+          class="btn-primary"
+          disabled={busy || parsedBatchItems.length === 0}
+          onclick={() => void handleSubmitBatch()}
+        >
+          {busy ? '导入中…' : `批量导入 (${parsedBatchItems.length})`}
+        </button>
+      </div>
+    </div>
+  {:else}
+    <form
+      class="mcp-form"
+      onsubmit={(event) => {
+        event.preventDefault();
+        void handleSubmitSingle();
+      }}
+    >
+      {#if showJsonImport}
+        <div class="mcp-json-import">
+          <textarea
+            class="mcp-snippet-input mono"
+            bind:value={jsonSnippet}
+            disabled={busy}
+            spellcheck="false"
+            placeholder={'粘贴单个或 mcpServers JSON，例如：{"mcpServers":{"filesystem":{"command":"npx","args":["-y","@modelcontextprotocol/server-filesystem","/path"]}}}'}
+          ></textarea>
+          <div class="mcp-import-actions">
+            <button
+              type="button"
+              class="btn-secondary"
+              disabled={busy || !jsonSnippet.trim()}
+              onclick={handleImportSnippet}
+            >
+              解析并填充表单
+            </button>
+          </div>
+        </div>
+      {/if}
+
+      <div class="mcp-form-grid">
+        <div class="mcp-field">
+          <label for="unified-mcp-name">服务器名称</label>
+          <input
+            id="unified-mcp-name"
+            type="text"
+            bind:value={form.name}
+            disabled={busy}
+            placeholder={activeTargetProviders.includes('deepseek')
+              ? '仅限字母、数字、_ 或 -'
+              : '例如 filesystem、context7、github'}
+            autocomplete="off"
+            spellcheck="false"
+          />
+        </div>
+
+        <div class="mcp-field">
+          <span class="mcp-field-label">传输方式</span>
+          <div class="mcp-transport-group" role="group" aria-label="传输方式">
+            <button
+              type="button"
+              class="mcp-transport-btn"
+              class:active={form.transport === 'stdio'}
+              disabled={busy}
+              onclick={() => (form = { ...form, transport: 'stdio' })}
+            >
+              本地进程 (STDIO)
+            </button>
+            <button
+              type="button"
+              class="mcp-transport-btn"
+              class:active={form.transport === 'http'}
+              disabled={busy}
+              onclick={() => (form = { ...form, transport: 'http' })}
+            >
+              远端 HTTP
+            </button>
+            <button
+              type="button"
+              class="mcp-transport-btn"
+              class:active={form.transport === 'sse'}
+              disabled={busy || activeTargetProviders.includes('deepseek')}
+              title={activeTargetProviders.includes('deepseek')
+                ? '已选择 DeepSeek，DeepSeek 仅支持 STDIO 或 HTTP'
+                : undefined}
+              onclick={() => (form = { ...form, transport: 'sse' })}
+            >
+              SSE
+            </button>
+          </div>
+        </div>
+      </div>
+
+      {#if form.transport === 'stdio'}
+        <div class="mcp-form-grid">
+          <div class="mcp-field">
+            <div class="mcp-field-head">
+              <label for="unified-mcp-command">启动命令</label>
+              {#if !editingItem && !form.command.trim()}
+                <div class="mcp-presets">
+                  <button type="button" class="mcp-preset-chip" onclick={() => applyCommandPreset('npx', ['-y'])}>npx</button>
+                  <button type="button" class="mcp-preset-chip" onclick={() => applyCommandPreset('uvx', [])}>uvx</button>
+                  <button type="button" class="mcp-preset-chip" onclick={() => applyCommandPreset('node', [])}>node</button>
+                  <button type="button" class="mcp-preset-chip" onclick={() => applyCommandPreset('python', ['-m'])}>python</button>
+                </div>
+              {/if}
+            </div>
+            <input
+              id="unified-mcp-command"
+              class="mono"
+              type="text"
+              bind:value={form.command}
+              disabled={busy}
+              placeholder="例如 npx、uvx、node 或可执行文件路径"
+              autocomplete="off"
+              spellcheck="false"
+            />
+          </div>
+
+          <div class="mcp-field">
+            <label for="unified-mcp-cwd">工作目录（可选）</label>
+            <input
+              id="unified-mcp-cwd"
+              class="mono"
+              type="text"
+              bind:value={form.cwd}
+              disabled={busy}
+              placeholder="留空则使用默认目录"
+              autocomplete="off"
+              spellcheck="false"
+            />
+          </div>
+        </div>
+
+        <div class="mcp-field">
+          <div class="mcp-field-head">
+            <span class="mcp-field-label">命令参数（Args）</span>
+            <button type="button" class="btn-link" disabled={busy} onclick={addArg}>+ 添加参数</button>
+          </div>
+          {#if form.args.length > 0}
+            <div class="mcp-list-rows">
+              {#each form.args as arg, index}
+                <div class="mcp-arg-row">
+                  <input
+                    class="mono"
+                    type="text"
+                    value={arg}
+                    disabled={busy}
+                    placeholder={`参数 ${index + 1}`}
+                    autocomplete="off"
+                    spellcheck="false"
+                    oninput={(event) => updateArg(index, (event.currentTarget as HTMLInputElement).value)}
+                  />
+                  <button
+                    type="button"
+                    class="btn-row-remove"
+                    disabled={busy}
+                    onclick={() => removeArg(index)}
+                    title="移除参数"
+                    aria-label="移除参数"
+                  >
+                    {@html icons.close}
+                  </button>
+                </div>
+              {/each}
+            </div>
+          {/if}
+        </div>
+
+        <div class="mcp-field">
+          <div class="mcp-field-head">
+            <span class="mcp-field-label">环境变量（Env，仅保存在本机）</span>
+            <button type="button" class="btn-link" disabled={busy} onclick={() => addKv('env')}>+ 添加变量</button>
+          </div>
+          {#if form.env.length > 0}
+            <div class="mcp-list-rows">
+              {#each form.env as row, index}
+                <div class="mcp-kv-row">
+                  <input
+                    class="mono"
+                    type="text"
+                    value={row.key}
+                    disabled={busy}
+                    placeholder="KEY"
+                    autocomplete="off"
+                    spellcheck="false"
+                    oninput={(event) => updateKv('env', index, 'key', (event.currentTarget as HTMLInputElement).value)}
+                  />
+                  <div class="mcp-secret-wrap">
+                    <input
+                      class="mono"
+                      type={row.reveal ? 'text' : 'password'}
+                      value={row.value}
+                      disabled={busy}
+                      placeholder="VALUE"
+                      autocomplete="off"
+                      spellcheck="false"
+                      oninput={(event) => updateKv('env', index, 'value', (event.currentTarget as HTMLInputElement).value)}
+                    />
+                    <button
+                      type="button"
+                      class="btn-eye"
+                      disabled={busy}
+                      onclick={() => toggleKvReveal('env', index)}
+                      title={row.reveal ? '隐藏值' : '显示值'}
+                      aria-label={row.reveal ? '隐藏值' : '显示值'}
+                    >
+                      {@html row.reveal ? icons.eyeOff : icons.eye}
+                    </button>
+                  </div>
+                  <button
+                    type="button"
+                    class="btn-row-remove"
+                    disabled={busy}
+                    onclick={() => removeKv('env', index)}
+                    title="移除变量"
+                    aria-label="移除变量"
+                  >
+                    {@html icons.close}
+                  </button>
+                </div>
+              {/each}
+            </div>
+          {/if}
+        </div>
+      {:else}
+        <div class="mcp-field">
+          <label for="unified-mcp-url">服务地址（URL）</label>
+          <input
+            id="unified-mcp-url"
+            class="mono"
+            type="text"
+            bind:value={form.url}
+            disabled={busy}
+            placeholder="https://example.com/mcp"
+            autocomplete="off"
+            spellcheck="false"
+          />
+        </div>
+
+        <div class="mcp-field">
+          <div class="mcp-field-head">
+            <span class="mcp-field-label">请求头（Headers，仅保存在本机）</span>
+            <button type="button" class="btn-link" disabled={busy} onclick={() => addKv('headers')}>+ 添加请求头</button>
+          </div>
+          {#if form.headers.length > 0}
+            <div class="mcp-list-rows">
+              {#each form.headers as row, index}
+                <div class="mcp-kv-row">
+                  <input
+                    class="mono"
+                    type="text"
+                    value={row.key}
+                    disabled={busy}
+                    placeholder="Authorization"
+                    autocomplete="off"
+                    spellcheck="false"
+                    oninput={(event) => updateKv('headers', index, 'key', (event.currentTarget as HTMLInputElement).value)}
+                  />
+                  <div class="mcp-secret-wrap">
+                    <input
+                      class="mono"
+                      type={row.reveal ? 'text' : 'password'}
+                      value={row.value}
+                      disabled={busy}
+                      placeholder="Bearer ..."
+                      autocomplete="off"
+                      spellcheck="false"
+                      oninput={(event) => updateKv('headers', index, 'value', (event.currentTarget as HTMLInputElement).value)}
+                    />
+                    <button
+                      type="button"
+                      class="btn-eye"
+                      disabled={busy}
+                      onclick={() => toggleKvReveal('headers', index)}
+                      title={row.reveal ? '隐藏值' : '显示值'}
+                      aria-label={row.reveal ? '隐藏值' : '显示值'}
+                    >
+                      {@html row.reveal ? icons.eyeOff : icons.eye}
+                    </button>
+                  </div>
+                  <button
+                    type="button"
+                    class="btn-row-remove"
+                    disabled={busy}
+                    onclick={() => removeKv('headers', index)}
+                    title="移除请求头"
+                    aria-label="移除请求头"
+                  >
+                    {@html icons.close}
+                  </button>
+                </div>
+              {/each}
+            </div>
+          {/if}
+        </div>
+      {/if}
+
+      <div class="editor-footer">
+        {#if mode === 'create'}
+          <label class="mcp-check-row">
+            <input type="checkbox" bind:checked={form.enabled} disabled={busy} />
+            <span>创建后默认启用</span>
+          </label>
+        {:else}
+          <span class="footer-note">保存后会同步更新勾选工具与统一库</span>
+        {/if}
+
+        <div class="editor-actions">
+          <button type="button" class="btn-secondary" disabled={busy} onclick={onCancel}>取消</button>
+          <button type="submit" class="btn-primary" disabled={busy}>
+            {busy ? '保存中…' : mode === 'edit' ? '保存并同步' : '保存并部署'}
+          </button>
+        </div>
+      </div>
+    </form>
+  {/if}
+</div>
+
+<style>
+  .editor-card {
+    display: grid;
+    gap: 14px;
+    padding: 16px;
+    border: 1px solid var(--border-subtle);
+    border-radius: var(--radius-md);
+    background: var(--bg-card);
+    box-shadow: var(--shadow-card);
+  }
+
+  .editor-header,
+  .editor-title-row,
+  .editor-header-right,
+  .target-panel-head,
+  .mcp-field-head,
+  .editor-footer,
+  .editor-actions {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    flex-wrap: wrap;
+  }
+
+  .editor-header,
+  .target-panel-head,
+  .mcp-field-head,
+  .editor-footer {
+    justify-content: space-between;
+  }
+
+  .editor-title-row strong {
+    font-size: 0.9375rem;
+    color: var(--text-primary);
+  }
+
+  .btn-back {
+    height: 28px;
+    padding: 0 10px;
+    border: 1px solid var(--border-subtle);
+    border-radius: var(--radius-sm);
+    background: var(--bg-secondary);
+    color: var(--text-secondary);
+    font: inherit;
+    font-size: 0.75rem;
+    font-weight: 500;
+    cursor: pointer;
+  }
+
+  .btn-back:hover:not(:disabled) {
+    color: var(--text-primary);
+    border-color: var(--border-default);
+  }
+
+  .btn-danger-ghost {
+    display: inline-flex;
+    align-items: center;
+    gap: 5px;
+    height: 28px;
+    padding: 0 10px;
+    border: 1px solid var(--color-danger-border);
+    border-radius: var(--radius-sm);
+    background: var(--color-danger-bg);
+    color: var(--color-danger);
+    font: inherit;
+    font-size: 0.75rem;
+    font-weight: 500;
+    cursor: pointer;
+  }
+
+  .btn-danger-ghost :global(svg) {
+    width: 13px;
+    height: 13px;
+  }
+
+  .target-panel {
+    display: grid;
+    gap: 10px;
+    padding: 12px;
+    border: 1px solid var(--border-subtle);
+    border-radius: var(--radius-sm);
+    background: var(--bg-canvas);
+  }
+
+  .target-label,
+  .states-label {
+    font-size: 0.75rem;
+    font-weight: 600;
+    color: var(--text-primary);
+  }
+
+  .central-check,
+  .mcp-check-row {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    font-size: 0.71875rem;
+    color: var(--text-secondary);
+    cursor: pointer;
+  }
+
+  .target-pills {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 6px;
+  }
+
+  .target-pill {
+    display: inline-flex;
+    align-items: center;
+    gap: 5px;
+    height: 28px;
+    padding: 0 10px;
+    border: 1px solid var(--border-subtle);
+    border-radius: 999px;
+    background: var(--bg-card);
+    color: var(--text-secondary);
+    font: inherit;
+    font-size: 0.71875rem;
+    font-weight: 500;
+    cursor: pointer;
+    transition: all var(--transition-fast);
+  }
+
+  .target-pill.selected {
+    border-color: var(--p-color, var(--brand-border));
+    background: var(--p-bg, var(--brand-subtle));
+    color: var(--text-primary);
+    font-weight: 600;
+  }
+
+  .target-pill.all-pill.selected {
+    border-color: var(--brand-border);
+    background: var(--brand-subtle);
+    color: var(--brand-text);
+  }
+
+  .target-pill:disabled {
+    opacity: 0.48;
+    cursor: not-allowed;
+  }
+
+  .pf-icon {
+    display: inline-flex;
+    width: 13px;
+    height: 13px;
+    color: var(--p-color);
+  }
+
+  .pf-icon :global(svg),
+  .btn-row-remove :global(svg),
+  .btn-eye :global(svg) {
+    width: 100%;
+    height: 100%;
+  }
+
+  .pill-note {
+    font-size: 0.625rem;
+    color: var(--text-muted);
+  }
+
+  .pill-note.warn {
+    color: var(--color-estimated);
+    font-weight: 600;
+  }
+
+  .per-provider-states {
+    display: grid;
+    gap: 6px;
+    padding-top: 8px;
+    border-top: 1px solid var(--border-subtle);
+  }
+
+  .states-row {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 6px;
+  }
+
+  .provider-state-chip {
+    display: inline-flex;
+    align-items: center;
+    gap: 4px;
+  }
+
+  .state-toggle-btn {
+    display: inline-flex;
+    align-items: center;
+    gap: 5px;
+    height: 26px;
+    padding: 0 8px;
+    border: 1px solid var(--border-subtle);
+    border-radius: var(--radius-xs);
+    background: var(--bg-card);
+    color: var(--text-secondary);
+    font: inherit;
+    font-size: 0.71875rem;
+    cursor: pointer;
+  }
+
+  .state-toggle-btn.on {
+    border-color: var(--color-exact-border);
+    color: var(--text-primary);
+  }
+
+  .state-badge {
+    padding: 0 5px;
+    border-radius: 999px;
+    font-size: 0.625rem;
+    background: var(--bg-secondary);
+    color: var(--text-muted);
+  }
+
+  .state-badge.on {
+    background: var(--color-exact-bg);
+    color: var(--color-exact);
+    font-weight: 600;
+  }
+
+  .load-variant-btn {
+    height: 26px;
+    padding: 0 7px;
+    border: 1px solid var(--color-estimated-border);
+    border-radius: var(--radius-xs);
+    background: var(--color-estimated-bg);
+    color: var(--color-estimated);
+    font: inherit;
+    font-size: 0.65625rem;
+    cursor: pointer;
+  }
+
+  .snippet-notice {
+    margin: 0;
+    padding: 7px 10px;
+    border-radius: var(--radius-sm);
+    background: var(--brand-subtle);
+    color: var(--brand-text);
+    font-size: 0.75rem;
+  }
+
+  .mcp-form,
+  .batch-box {
+    display: grid;
+    gap: 12px;
+  }
+
+  .mcp-form-grid {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 10px;
+  }
+
+  .mcp-field {
+    display: grid;
+    gap: 6px;
+    min-width: 0;
+  }
+
+  label,
+  .mcp-field-label {
+    font-size: 0.75rem;
+    font-weight: 500;
+    color: var(--text-secondary);
+  }
+
+  .mcp-field input[type='text'],
+  .mcp-field input[type='password'] {
+    width: 100%;
+    height: 32px;
+    padding: 0 10px;
+    border: 1px solid var(--border-input);
+    border-radius: var(--radius-sm);
+    background: var(--bg-input);
+    color: var(--text-primary);
+    font-size: 0.75rem;
+    transition: border-color var(--transition-fast), box-shadow var(--transition-fast);
+  }
+
+  .mcp-field input:focus,
+  textarea:focus {
+    border-color: var(--brand-primary);
+    box-shadow: 0 0 0 2px var(--brand-subtle);
+    outline: none;
+  }
+
+  .mcp-transport-group {
+    display: flex;
+    gap: 6px;
+    flex-wrap: wrap;
+  }
+
+  .mcp-transport-btn {
+    height: 32px;
+    padding: 0 10px;
+    border: 1px solid var(--border-input);
+    border-radius: var(--radius-sm);
+    background: var(--bg-input);
+    color: var(--text-secondary);
+    font-size: 0.75rem;
+    font-weight: 500;
+    cursor: pointer;
+  }
+
+  .mcp-transport-btn.active {
+    border-color: var(--brand-border);
+    background: var(--brand-subtle);
+    color: var(--brand-text, var(--brand-primary));
+  }
+
+  .mcp-transport-btn:disabled {
+    opacity: 0.5;
+    cursor: not-allowed;
+  }
+
+  .mcp-presets {
+    display: inline-flex;
+    gap: 4px;
+  }
+
+  .mcp-preset-chip {
+    height: 20px;
+    padding: 0 7px;
+    border-radius: var(--radius-pill);
+    border: 1px solid var(--border-subtle);
+    background: var(--bg-secondary);
+    color: var(--text-secondary);
+    font: 0.6875rem var(--font-mono);
+    cursor: pointer;
+  }
+
+  .mcp-list-rows {
+    display: grid;
+    gap: 6px;
+  }
+
+  .mcp-arg-row {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) 28px;
+    gap: 6px;
+    align-items: center;
+  }
+
+  .mcp-kv-row {
+    display: grid;
+    grid-template-columns: minmax(120px, 0.9fr) minmax(0, 1.4fr) 28px;
+    gap: 6px;
+    align-items: center;
+  }
+
+  .mcp-secret-wrap {
+    position: relative;
+    display: flex;
+    align-items: center;
+  }
+
+  .mcp-secret-wrap input {
+    padding-right: 30px;
+  }
+
+  .btn-eye {
+    position: absolute;
+    right: 4px;
+    width: 24px;
+    height: 24px;
+    padding: 4px;
+    color: var(--text-muted);
+    border-radius: var(--radius-xs);
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+  }
+
+  .btn-row-remove {
+    width: 28px;
+    height: 28px;
+    padding: 6px;
+    color: var(--text-muted);
+    border-radius: var(--radius-sm);
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+  }
+
+  .btn-row-remove:hover:not(:disabled) {
+    color: var(--color-danger);
+    background: var(--color-danger-bg);
+  }
+
+  .btn-link {
+    font-size: 0.71875rem;
+    font-weight: 500;
+    color: var(--brand-text, var(--brand-primary));
+    padding: 2px 4px;
+    border-radius: var(--radius-xs);
+  }
+
+  .mcp-json-import {
+    display: grid;
+    gap: 8px;
+  }
+
+  .mcp-snippet-input {
+    width: 100%;
+    min-height: 112px;
+    resize: vertical;
+    padding: 10px 12px;
+    border: 1px solid var(--border-input);
+    border-radius: var(--radius-sm);
+    background: var(--bg-input);
+    color: var(--text-primary);
+    font-size: 0.75rem;
+    line-height: 1.5;
+  }
+
+  .mcp-import-actions {
+    display: flex;
+    justify-content: flex-end;
+  }
+
+  .parse-error {
+    margin: 0;
+    font-size: 0.75rem;
+    color: var(--color-danger);
+  }
+
+  .batch-preview {
+    display: grid;
+    gap: 8px;
+    padding: 10px 12px;
+    border: 1px solid var(--border-subtle);
+    border-radius: var(--radius-sm);
+    background: var(--bg-canvas);
+  }
+
+  .batch-preview-head {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+    font-size: 0.75rem;
+  }
+
+  .batch-preview-list {
+    display: grid;
+    gap: 5px;
+    max-height: 180px;
+    overflow-y: auto;
+  }
+
+  .preview-row {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    padding: 5px 8px;
+    border-radius: var(--radius-xs);
+    background: var(--bg-card);
+    border: 1px solid var(--border-subtle);
+    font-size: 0.71875rem;
+  }
+
+  .preview-name {
+    font-weight: 600;
+    color: var(--text-primary);
+  }
+
+  .preview-transport {
+    padding: 1px 5px;
+    border-radius: var(--radius-xs);
+    background: var(--brand-subtle);
+    color: var(--brand-text);
+    font-size: 0.625rem;
+    font-weight: 600;
+  }
+
+  .preview-summary {
+    flex: 1;
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+    color: var(--text-muted);
+  }
+
+  .preview-dup {
+    padding: 1px 6px;
+    border-radius: 999px;
+    font-size: 0.625rem;
+    background: var(--bg-secondary);
+    color: var(--text-muted);
+  }
+
+  .preview-dup.overwrite {
+    background: var(--color-estimated-bg);
+    color: var(--color-estimated);
+  }
+
+  .footer-note {
+    font-size: 0.71875rem;
+    color: var(--text-muted);
+  }
+
+  @media (max-width: 780px) {
+    .mcp-form-grid,
+    .mcp-kv-row {
+      grid-template-columns: minmax(0, 1fr);
+    }
+  }
+</style>

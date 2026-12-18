@@ -23,6 +23,63 @@ export interface McpView {
   servers: McpServerEntry[];
 }
 
+export interface McpProviderStatus {
+  provider: Provider;
+  installed: boolean;
+  ready: boolean;
+  path: string;
+  format: 'TOML' | 'JSON' | string;
+  revision: string | null;
+  error: string | null;
+}
+
+export interface McpDeployment {
+  provider: Provider;
+  name: string;
+  enabled: boolean;
+  transport: string;
+  entry: McpServerEntry;
+  differsFromCanonical: boolean;
+}
+
+export interface McpLibraryItem {
+  key: string;
+  name: string;
+  canonical: McpServerEntry;
+  inCentral: boolean;
+  enabled: boolean;
+  hasDivergence: boolean;
+  deployments: McpDeployment[];
+}
+
+export interface McpLibrary {
+  centralPath: string;
+  items: McpLibraryItem[];
+  providers: McpProviderStatus[];
+}
+
+export interface McpBatchImportResult {
+  library: McpLibrary;
+  importedNames: string[];
+  skippedNames: string[];
+}
+
+export type McpViewMode = 'grid' | 'list';
+export type McpStatusFilter = 'all' | 'enabled' | 'disabled';
+export type McpTransportFilter = 'all' | 'stdio' | 'http' | 'sse';
+
+export interface McpFilterState {
+  query: string;
+  status: McpStatusFilter;
+  transport: McpTransportFilter;
+  onlyDivergent: boolean;
+  provider: 'all' | Provider;
+}
+
+export type McpManagement = Map<string, boolean>;
+
+const MCP_MANAGEMENT_STORAGE_KEY = 'tokenscope.mcpManagement.v1';
+
 export interface KvRow {
   key: string;
   value: string;
@@ -77,7 +134,10 @@ export function entryToFormDraft(entry: McpServerEntry): McpFormDraft {
   };
 }
 
-export function formDraftToEntry(draft: McpFormDraft, provider: Provider): McpServerEntry {
+export function formDraftToEntry(
+  draft: McpFormDraft,
+  provider: Provider | 'library' = 'library',
+): McpServerEntry {
   const isRemote = draft.transport !== 'stdio';
   const transport: McpTransport = isRemote
     ? provider === 'deepseek'
@@ -107,9 +167,9 @@ export function formDraftToEntry(draft: McpFormDraft, provider: Provider): McpSe
   };
 }
 
-export function validateFormDraft(
+export function validateUnifiedFormDraft(
   draft: McpFormDraft,
-  provider: Provider,
+  targetProviders: readonly Provider[],
   existingNames: string[],
   originalName: string | null,
 ): string | null {
@@ -118,10 +178,14 @@ export function validateFormDraft(
   if (name.length > 128 || /\s/.test(name)) {
     return '服务器名称不能包含空白字符，且长度不超过 128';
   }
-  if (provider === 'deepseek' && !DEEPSEEK_NAME_RE.test(name)) {
+  if (targetProviders.includes('deepseek') && !DEEPSEEK_NAME_RE.test(name)) {
     return 'DeepSeek 服务器名称仅允许 1–32 个英文字母、数字、下划线或连字符';
   }
-  if (name !== originalName && existingNames.includes(name)) {
+  const normalizedOriginal = originalName?.trim().toLowerCase() ?? null;
+  if (
+    name.toLowerCase() !== normalizedOriginal &&
+    existingNames.some((existing) => existing.toLowerCase() === name.toLowerCase())
+  ) {
     return `已存在同名 MCP 服务器：${name}`;
   }
   if (draft.transport === 'stdio') {
@@ -132,7 +196,7 @@ export function validateFormDraft(
       if (k.includes('=') || /\s/.test(k)) return `环境变量名无效：${k}`;
     }
   } else {
-    if (provider === 'deepseek' && draft.transport === 'sse') {
+    if (targetProviders.includes('deepseek') && draft.transport === 'sse') {
       return 'DeepSeek 仅支持 stdio 或 HTTP (streamable-http)';
     }
     const url = draft.url.trim();
@@ -149,6 +213,15 @@ export function validateFormDraft(
   return null;
 }
 
+export function validateFormDraft(
+  draft: McpFormDraft,
+  provider: Provider,
+  existingNames: string[],
+  originalName: string | null,
+): string | null {
+  return validateUnifiedFormDraft(draft, [provider], existingNames, originalName);
+}
+
 export function formatServerSummary(entry: McpServerEntry): string {
   if (entry.transport !== 'stdio' && entry.url) {
     return entry.url;
@@ -163,57 +236,7 @@ export function transportBadgeLabel(transport: string): string {
   return 'STDIO';
 }
 
-export function parseMcpJsonSnippet(
-  raw: string,
-): { draft: McpFormDraft; extraCount: number } | { error: string } {
-  const trimmed = raw.trim();
-  if (!trimmed) return { error: '请先粘贴 JSON 配置片段' };
-  let parsed: unknown;
-  try {
-    parsed = JSON.parse(trimmed);
-  } catch {
-    return { error: 'JSON 格式无效，请检查引号或逗号' };
-  }
-  if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) {
-    return { error: '请粘贴 JSON 对象（如 mcpServers 或单个服务器配置）' };
-  }
-
-  const root = parsed as Record<string, unknown>;
-  let name = '';
-  let config: Record<string, unknown> | null = null;
-  let extraCount = 0;
-
-  const isServerConfig = (obj: Record<string, unknown>) =>
-    typeof obj.command === 'string' ||
-    typeof obj.url === 'string' ||
-    typeof obj.serverUrl === 'string' ||
-    Array.isArray(obj.args);
-
-  if (root.mcpServers && typeof root.mcpServers === 'object' && !Array.isArray(root.mcpServers)) {
-    const entries = Object.entries(root.mcpServers as Record<string, unknown>).filter(
-      ([, v]) => v && typeof v === 'object' && !Array.isArray(v),
-    );
-    if (entries.length === 0) return { error: 'mcpServers 中未找到有效的服务器对象' };
-    name = entries[0][0];
-    config = entries[0][1] as Record<string, unknown>;
-    extraCount = Math.max(0, entries.length - 1);
-  } else if (isServerConfig(root)) {
-    config = root;
-  } else {
-    const entries = Object.entries(root).filter(
-      ([, v]) => v && typeof v === 'object' && !Array.isArray(v),
-    );
-    if (entries.length > 0 && isServerConfig(entries[0][1] as Record<string, unknown>)) {
-      name = entries[0][0];
-      config = entries[0][1] as Record<string, unknown>;
-      extraCount = Math.max(0, entries.length - 1);
-    }
-  }
-
-  if (!config) {
-    return { error: '未识别到 command 或 url 字段，请检查 JSON 结构' };
-  }
-
+function objectToFormDraft(name: string, config: Record<string, unknown>): McpFormDraft {
   const command = typeof config.command === 'string' ? config.command.trim() : '';
   const url =
     typeof config.url === 'string'
@@ -258,17 +281,199 @@ export function parseMcpJsonSnippet(
         : true;
 
   return {
-    draft: {
-      name,
-      transport,
-      command,
-      args,
-      url,
-      cwd,
-      env,
-      headers,
-      enabled,
-    },
-    extraCount,
+    name,
+    transport,
+    command,
+    args,
+    url,
+    cwd,
+    env,
+    headers,
+    enabled,
   };
+}
+
+export function parseMcpJsonBundle(
+  raw: string,
+): { items: McpFormDraft[] } | { error: string } {
+  const trimmed = raw.trim();
+  if (!trimmed) return { error: '请先粘贴 JSON 配置片段' };
+  let parsed: unknown;
+  try {
+    parsed = JSON.parse(trimmed);
+  } catch {
+    return { error: 'JSON 格式无效，请检查引号或逗号' };
+  }
+  if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) {
+    return { error: '请粘贴 JSON 对象（如 mcpServers 或单个服务器配置）' };
+  }
+
+  const root = parsed as Record<string, unknown>;
+  const isServerConfig = (obj: Record<string, unknown>) =>
+    typeof obj.command === 'string' ||
+    typeof obj.url === 'string' ||
+    typeof obj.serverUrl === 'string' ||
+    Array.isArray(obj.args);
+
+  if (root.mcpServers && typeof root.mcpServers === 'object' && !Array.isArray(root.mcpServers)) {
+    const entries = Object.entries(root.mcpServers as Record<string, unknown>).filter(
+      ([, v]) => v && typeof v === 'object' && !Array.isArray(v),
+    );
+    if (entries.length === 0) return { error: 'mcpServers 中未找到有效的服务器对象' };
+    return {
+      items: entries.map(([name, cfg]) =>
+        objectToFormDraft(name, cfg as Record<string, unknown>),
+      ),
+    };
+  }
+
+  if (isServerConfig(root)) {
+    return { items: [objectToFormDraft('', root)] };
+  }
+
+  const entries = Object.entries(root).filter(
+    ([, v]) => v && typeof v === 'object' && !Array.isArray(v) && isServerConfig(v as Record<string, unknown>),
+  );
+  if (entries.length > 0) {
+    return {
+      items: entries.map(([name, cfg]) =>
+        objectToFormDraft(name, cfg as Record<string, unknown>),
+      ),
+    };
+  }
+
+  return { error: '未识别到 command 或 url 字段，请检查 JSON 结构' };
+}
+
+export function parseMcpJsonSnippet(
+  raw: string,
+): { draft: McpFormDraft; extraCount: number } | { error: string } {
+  const parsed = parseMcpJsonBundle(raw);
+  if ('error' in parsed) return parsed;
+  return {
+    draft: parsed.items[0],
+    extraCount: Math.max(0, parsed.items.length - 1),
+  };
+}
+
+export function getMcpDeployment(
+  item: McpLibraryItem,
+  provider: Provider,
+): McpDeployment | undefined {
+  return item.deployments.find((d) => d.provider === provider);
+}
+
+export function isMcpProviderDeployed(item: McpLibraryItem, provider: Provider): boolean {
+  return item.deployments.some((d) => d.provider === provider);
+}
+
+export function isMcpProviderEnabled(item: McpLibraryItem, provider: Provider): boolean {
+  return item.deployments.some((d) => d.provider === provider && d.enabled);
+}
+
+export function isMcpEnabledInScope(
+  item: McpLibraryItem,
+  providerScope: 'all' | Provider,
+): boolean {
+  if (providerScope === 'all') return item.enabled;
+  return isMcpProviderEnabled(item, providerScope);
+}
+
+export function canonicalTransportKind(transport: string): 'stdio' | 'http' | 'sse' {
+  if (transport === 'sse') return 'sse';
+  if (transport === 'http' || transport === 'streamable-http') return 'http';
+  return 'stdio';
+}
+
+export function filterMcpItems(
+  items: McpLibraryItem[],
+  filter: McpFilterState,
+): McpLibraryItem[] {
+  const q = filter.query.trim().toLowerCase();
+  return items.filter((item) => {
+    if (filter.provider !== 'all') {
+      const deployed = isMcpProviderDeployed(item, filter.provider);
+      const enabledInProvider = isMcpProviderEnabled(item, filter.provider);
+      if (filter.status === 'enabled' && !enabledInProvider) return false;
+      if (filter.status === 'disabled' && (!deployed || enabledInProvider)) {
+        // When scoped to a provider and filtering "disabled", show disabled or undeployed?
+        // Only hide ones that are enabled in this provider so user can toggle/deploy them cleanly.
+        if (enabledInProvider) return false;
+      }
+    } else {
+      if (filter.status === 'enabled' && !item.enabled) return false;
+      if (filter.status === 'disabled' && item.enabled) return false;
+    }
+
+    if (filter.transport !== 'all') {
+      if (canonicalTransportKind(item.canonical.transport) !== filter.transport) {
+        return false;
+      }
+    }
+
+    if (filter.onlyDivergent && !item.hasDivergence) {
+      return false;
+    }
+
+    if (q) {
+      const haystack = [
+        item.name,
+        item.canonical.command ?? '',
+        ...item.canonical.args,
+        item.canonical.url ?? '',
+        item.canonical.cwd ?? '',
+        ...item.deployments.map((d) => `${d.provider} ${d.entry.command ?? ''} ${d.entry.url ?? ''}`),
+      ]
+        .join(' ')
+        .toLowerCase();
+      if (!haystack.includes(q)) return false;
+    }
+
+    return true;
+  });
+}
+
+export function serverEntryToJsonSnippet(entry: McpServerEntry): string {
+  const body: Record<string, unknown> = {};
+  if (canonicalTransportKind(entry.transport) === 'stdio') {
+    if (entry.command) body.command = entry.command;
+    if (entry.args.length > 0) body.args = entry.args;
+    if (entry.cwd) body.cwd = entry.cwd;
+    if (Object.keys(entry.env ?? {}).length > 0) body.env = entry.env;
+  } else {
+    body.type = entry.transport === 'sse' ? 'sse' : 'http';
+    if (entry.url) body.url = entry.url;
+    if (Object.keys(entry.headers ?? {}).length > 0) body.headers = entry.headers;
+  }
+  return JSON.stringify({ mcpServers: { [entry.name]: body } }, null, 2);
+}
+
+export function readMcpManagement(): McpManagement {
+  try {
+    const raw = localStorage.getItem(MCP_MANAGEMENT_STORAGE_KEY);
+    if (!raw) return new Map();
+    const parsed: unknown = JSON.parse(raw);
+    if (parsed && typeof parsed === 'object' && !Array.isArray(parsed)) {
+      return new Map(
+        Object.entries(parsed).filter(
+          (entry): entry is [string, boolean] =>
+            entry[0].startsWith('mcp:') && typeof entry[1] === 'boolean',
+        ),
+      );
+    }
+  } catch {
+    // ignore storage parse failures
+  }
+  return new Map();
+}
+
+export function saveMcpManagement(management: McpManagement): void {
+  localStorage.setItem(
+    MCP_MANAGEMENT_STORAGE_KEY,
+    JSON.stringify(Object.fromEntries(management)),
+  );
+}
+
+export function isMcpManaged(item: McpLibraryItem, management: McpManagement): boolean {
+  return management.get(item.key) ?? true;
 }

@@ -22,12 +22,15 @@
   export let provider: Provider;
   export let dirty = false;
   export let title = 'MCP 配置';
+  export let initialMode: 'visual' | 'raw' = 'visual';
+  export let initialProfile: 'desktop' | 'web' = 'desktop';
   export let onClose: (() => void) | undefined = undefined;
+  export let onSaved: (() => void) | undefined = undefined;
 
-  let profile: 'desktop' | 'web' = 'desktop';
+  let profile: 'desktop' | 'web' = initialProfile;
   let view: McpView | null = null;
   let draft = '';
-  let mode: 'visual' | 'raw' = 'visual';
+  let mode: 'visual' | 'raw' = initialMode;
   let busy = false;
   let error = '';
   let notice = '';
@@ -77,6 +80,7 @@
         editingOriginalName = null;
       } else {
         notice = '已保存到本机，请在原 Agent 中重新加载配置。';
+        onSaved?.();
       }
     } catch (e) {
       error = String(e);
@@ -236,6 +240,7 @@
       editing = false;
       editingOriginalName = null;
       notice = `已保存「${entry.name}」到本机，请在原 Agent 中重新加载配置。`;
+      onSaved?.();
     } catch (e) {
       error = String(e);
     } finally {
@@ -260,6 +265,7 @@
       view = next;
       draft = next.draft;
       notice = `已${updated.enabled ? '启用' : '停用'}「${entry.name}」。`;
+      onSaved?.();
     } catch (e) {
       error = String(e);
     } finally {
@@ -296,6 +302,7 @@
         editingOriginalName = null;
       }
       notice = `已删除「${entry.name}」。`;
+      onSaved?.();
     } catch (e) {
       error = String(e);
     } finally {

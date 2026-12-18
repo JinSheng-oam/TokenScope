@@ -2,9 +2,16 @@ import { describe, expect, it } from 'vitest';
 import {
   createEmptyFormDraft,
   entryToFormDraft,
+  filterMcpItems,
   formDraftToEntry,
+  isMcpEnabledInScope,
+  isMcpManaged,
+  parseMcpJsonBundle,
   parseMcpJsonSnippet,
+  serverEntryToJsonSnippet,
   validateFormDraft,
+  validateUnifiedFormDraft,
+  type McpLibraryItem,
 } from './mcpForm';
 
 describe('mcpForm helpers', () => {
@@ -85,5 +92,115 @@ describe('mcpForm helpers', () => {
       expect(directRemote.draft.url).toBe('https://mcp.example.com/sse');
       expect(directRemote.draft.headers).toEqual([{ key: 'X-Token', value: 'abc', reveal: false }]);
     }
+  });
+
+  it('parses multi-server bundle, filters unified items, and validates cross-agent targets', () => {
+    const bundle = parseMcpJsonBundle(
+      JSON.stringify({
+        mcpServers: {
+          fs: { command: 'npx', args: ['-y', 'server-filesystem'] },
+          docs: { type: 'http', url: 'https://mcp.context7.com/mcp' },
+        },
+      }),
+    );
+    expect('items' in bundle).toBe(true);
+    if ('items' in bundle) {
+      expect(bundle.items).toHaveLength(2);
+      expect(bundle.items[0].name).toBe('fs');
+      expect(bundle.items[1].transport).toBe('http');
+    }
+
+    const sseDraft = createEmptyFormDraft('sse');
+    sseDraft.name = 'events';
+    sseDraft.url = 'https://example.com/sse';
+    expect(validateUnifiedFormDraft(sseDraft, ['codex', 'deepseek'], [], null)).toContain('DeepSeek');
+    expect(validateUnifiedFormDraft(sseDraft, ['codex', 'claude'], [], null)).toBeNull();
+
+    const items: McpLibraryItem[] = [
+      {
+        key: 'mcp:fs',
+        name: 'fs',
+        canonical: {
+          name: 'fs',
+          transport: 'stdio',
+          command: 'npx',
+          args: ['-y', 'server-fs'],
+          url: null,
+          env: {},
+          headers: {},
+          cwd: null,
+          enabled: true,
+        },
+        inCentral: true,
+        enabled: true,
+        hasDivergence: true,
+        deployments: [
+          {
+            provider: 'codex',
+            name: 'fs',
+            enabled: true,
+            transport: 'stdio',
+            differsFromCanonical: false,
+            entry: {
+              name: 'fs',
+              transport: 'stdio',
+              command: 'npx',
+              args: ['-y', 'server-fs'],
+              url: null,
+              env: {},
+              headers: {},
+              cwd: null,
+              enabled: true,
+            },
+          },
+          {
+            provider: 'claude',
+            name: 'fs',
+            enabled: false,
+            transport: 'stdio',
+            differsFromCanonical: true,
+            entry: {
+              name: 'fs',
+              transport: 'stdio',
+              command: 'npx',
+              args: ['-y', 'server-fs-2'],
+              url: null,
+              env: {},
+              headers: {},
+              cwd: null,
+              enabled: false,
+            },
+          },
+        ],
+      },
+    ];
+
+    expect(isMcpEnabledInScope(items[0], 'all')).toBe(true);
+    expect(isMcpEnabledInScope(items[0], 'codex')).toBe(true);
+    expect(isMcpEnabledInScope(items[0], 'claude')).toBe(false);
+    expect(isMcpManaged(items[0], new Map())).toBe(true);
+    expect(isMcpManaged(items[0], new Map([['mcp:fs', false]]))).toBe(false);
+
+    expect(
+      filterMcpItems(items, {
+        query: 'fs',
+        status: 'enabled',
+        transport: 'stdio',
+        onlyDivergent: true,
+        provider: 'codex',
+      }),
+    ).toHaveLength(1);
+    expect(
+      filterMcpItems(items, {
+        query: '',
+        status: 'enabled',
+        transport: 'all',
+        onlyDivergent: false,
+        provider: 'claude',
+      }),
+    ).toHaveLength(0);
+
+    const snippet = JSON.parse(serverEntryToJsonSnippet(items[0].canonical));
+    expect(snippet.mcpServers.fs.command).toBe('npx');
   });
 });

@@ -892,7 +892,7 @@
       class="page-content"
       class:fit-viewport={loading && !isLocalConfigTab && displayedTab !== 'overview'}
       class:overview-page={displayedTab === 'overview'}
-      class:workspace-page={displayedTab === 'sessions' || displayedTab === 'pricing' || displayedTab === 'projects' || displayedTab === 'customizations'}
+      class:workspace-page={displayedTab === 'sessions' || displayedTab === 'pricing' || displayedTab === 'projects' || displayedTab === 'customizations' || displayedTab === 'mcp'}
       class:compact-page={displayedTab === 'models' || displayedTab === 'projects' || isLocalConfigTab}
       class:compact-session={displayedTab === 'sessions' && ($sessionState.pageSize <= 7 || ($sessionState.loading && !$sessionState.analysis))}
       class:is-refreshing={isContentRefreshing}

@@ -1,7 +1,7 @@
 ﻿[CmdletBinding()]
 param(
-    [ValidateSet('msi', 'nsis')]
-    [string]$Bundle = 'msi',
+    [ValidateSet('nsis')]
+    [string]$Bundle = 'nsis',
 
     [switch]$SkipBuild,
     [switch]$ValidateOnly
@@ -15,10 +15,10 @@ Builds and replaces the currently installed Windows TokenScope binaries.
 Uses the registered installation directory. Stops only the desktop instance
 and its own Agent, makes a SQLite online backup, and replaces the matching
 desktop executable, Agent, and manifest. Restarts a running application.
-The MSI/NSIS registration and user configuration are left in place.
+The NSIS registration and user configuration are left in place.
 
 .PARAMETER Bundle
-Installer bundle to build when SkipBuild is not specified. Defaults to MSI.
+Installer bundle to build when SkipBuild is not specified. Defaults to NSIS.
 
 .PARAMETER SkipBuild
 Uses the existing release binaries and staged Agent manifest.

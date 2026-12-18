@@ -1,11 +1,11 @@
 ﻿[CmdletBinding()]
 param(
-    [ValidateSet('msi', 'nsis')]
-    [string[]]$Bundles = @('msi', 'nsis')
+    [ValidateSet('nsis')]
+    [string[]]$Bundles = @('nsis')
 )
 
 # Usage: pwsh -File scripts/build-installer.ps1
-# Select one bundle with: pwsh -File scripts/build-installer.ps1 -Bundles msi
+# Builds the single Windows NSIS installer used for releases and in-app updates.
 
 $ErrorActionPreference = 'Stop'
 
@@ -13,7 +13,7 @@ if ($PSVersionTable.PSVersion.Major -lt 7) {
     throw 'Run this script with PowerShell 7: pwsh -File scripts/build-installer.ps1'
 }
 if (-not $IsWindows) {
-    throw 'This script builds Windows MSI and NSIS installers and must run on Windows.'
+    throw 'This script builds the Windows NSIS installer and must run on Windows.'
 }
 
 $repoRoot = Split-Path -Parent $PSScriptRoot
@@ -81,7 +81,7 @@ if (-not (Test-Path -LiteralPath $nodeModules -PathType Container)) {
 }
 
 $bundleList = ($Bundles | Select-Object -Unique) -join ','
-Write-Host "Building TokenScope Windows installer bundle(s): $bundleList"
+Write-Host "Building TokenScope Windows installer: $bundleList"
 Push-Location $desktopRoot
 try {
     npm.cmd run pretauri:build
@@ -104,7 +104,7 @@ foreach ($bundle in $Bundles | Select-Object -Unique) {
     if (-not (Test-Path -LiteralPath $bundleDirectory -PathType Container)) {
         throw "Expected bundle directory was not created: $bundleDirectory"
     }
-    $extension = if ($bundle -eq 'msi') { '.msi' } else { '.exe' }
+    $extension = '.exe'
     $artifact = Get-ChildItem -LiteralPath $bundleDirectory -File -Filter "*$extension" |
         Sort-Object LastWriteTime -Descending |
         Select-Object -First 1

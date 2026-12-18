@@ -34,11 +34,14 @@
     "useLocalToolsDir": true,
     "windows": {
       "nsis": {
-        "installerHooks": "./windows/installer-hooks.nsh"
-      },
-      "wix": {
-        "componentRefs": ["TokenScopeInstallDirectoryGuardMarker"],
-        "fragmentPaths": ["./windows/wix/installer-directory-guard.wxs"]
+        "installerHooks": "./windows/installer-hooks.nsh",
+        "installerIcon": "icons/tokenscope-v1/icon.ico",
+        "uninstallerIcon": "icons/tokenscope-v1/icon.ico",
+        "headerImage": "./windows/nsis/header.bmp",
+        "uninstallerHeaderImage": "./windows/nsis/header.bmp",
+        "sidebarImage": "./windows/nsis/sidebar.bmp",
+        "languages": ["SimpChinese", "English"],
+        "displayLanguageSelector": false
       }
     },
     "publisher": "TokenScope",

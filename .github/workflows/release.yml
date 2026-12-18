@@ -91,7 +91,7 @@ jobs:
           from urllib.parse import quote
 
           expected = {
-              "tokenscope-windows-2022": {".msi": "windows-x86_64-msi", ".exe": "windows-x86_64-nsis"},
+              "tokenscope-windows-2022": {".exe": "windows-x86_64-nsis"},
               "tokenscope-macos-15": {".dmg": None},
               "tokenscope-ubuntu-24.04": {".deb": "linux-x86_64-deb", ".AppImage": "linux-x86_64-appimage"},
           }

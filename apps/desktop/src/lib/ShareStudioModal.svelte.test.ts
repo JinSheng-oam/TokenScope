@@ -200,6 +200,11 @@ describe('ShareStudioModal.svelte', () => {
       ),
     );
 
+    await fireEvent.click(getByRole('button', { name: '全览' }));
+    expect(document.querySelector('.share-preview-scroll.fit-contain')).toBeTruthy();
+    await fireEvent.click(getByRole('button', { name: '适宽' }));
+    expect(document.querySelector('.share-preview-scroll.fit-contain')).toBeNull();
+
     await fireEvent.click(getByRole('button', { name: '复制图片' }));
     await waitFor(() => expect(clipboardWrite).toHaveBeenCalledTimes(1));
     expect(getByText(/已复制高清图片/)).toBeTruthy();

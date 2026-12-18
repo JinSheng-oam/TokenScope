@@ -100,6 +100,7 @@
 
   let copying = $state(false);
   let saving = $state(false);
+  let previewFit = $state<'width' | 'contain'>('width');
   let actionFeedback = $state('');
   let actionError = $state('');
   let feedbackTimer: ReturnType<typeof setTimeout> | undefined;
@@ -636,8 +637,8 @@
 
       <!-- Right: Live Poster Canvas Preview -->
       <div class="share-preview-stage">
-        <div class="share-preview-scroll">
-          <div class="share-canvas-frame">
+        <div class="share-preview-scroll" class:fit-contain={previewFit === 'contain'}>
+          <div class="share-canvas-frame" class:fit-contain={previewFit === 'contain'}>
             <canvas
               bind:this={previewCanvas}
               class="share-preview-canvas"
@@ -648,6 +649,22 @@
 
         <footer class="share-modal-foot">
           <div class="share-foot-status">
+            <div class="share-fit-switch" role="group" aria-label="预览缩放模式">
+              <button
+                type="button"
+                class="fit-pill"
+                class:active={previewFit === 'width'}
+                aria-pressed={previewFit === 'width'}
+                onclick={() => (previewFit = 'width')}
+              >适宽</button>
+              <button
+                type="button"
+                class="fit-pill"
+                class:active={previewFit === 'contain'}
+                aria-pressed={previewFit === 'contain'}
+                onclick={() => (previewFit = 'contain')}
+              >全览</button>
+            </div>
             {#if actionError}
               <span class="share-status-err" role="alert">{actionError}</span>
             {:else if actionFeedback}
@@ -699,8 +716,8 @@
   }
 
   .share-modal-card {
-    width: min(1060px, 100%);
-    height: min(88vh, 800px);
+    width: min(1080px, 100%);
+    height: min(92vh, 840px);
     background: var(--bg-card);
     border: 1px solid var(--border-strong);
     border-radius: var(--radius-lg);
@@ -715,7 +732,7 @@
     align-items: center;
     justify-content: space-between;
     gap: 12px;
-    padding: 12px 18px;
+    padding: 10px 16px;
     border-bottom: 1px solid var(--border-subtle);
     flex-shrink: 0;
   }
@@ -766,18 +783,18 @@
 
   .share-controls-pane {
     overflow-y: auto;
-    padding: 14px 16px 18px;
+    padding: 12px 14px 14px;
     border-right: 1px solid var(--border-subtle);
     background: var(--bg-sidebar);
     display: flex;
     flex-direction: column;
-    gap: 14px;
+    gap: 10px;
   }
 
   .share-ctrl-group {
     display: flex;
     flex-direction: column;
-    gap: 8px;
+    gap: 6px;
   }
 
   .share-ctrl-head {
@@ -1014,10 +1031,15 @@
     flex: 1;
     min-height: 0;
     overflow-y: auto;
-    padding: 20px;
+    padding: 18px;
     display: flex;
     justify-content: center;
     align-items: flex-start;
+  }
+
+  .share-preview-scroll.fit-contain {
+    overflow: hidden;
+    align-items: center;
   }
 
   .share-canvas-frame {
@@ -1029,10 +1051,28 @@
     flex-shrink: 0;
   }
 
+  .share-canvas-frame.fit-contain {
+    width: auto;
+    height: 100%;
+    max-width: 100%;
+    max-height: 100%;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+  }
+
   .share-preview-canvas {
     display: block;
     width: 100%;
     height: auto;
+  }
+
+  .share-canvas-frame.fit-contain .share-preview-canvas {
+    width: auto;
+    height: 100%;
+    max-width: 100%;
+    max-height: 100%;
+    object-fit: contain;
   }
 
   .share-modal-foot {
@@ -1040,15 +1080,44 @@
     align-items: center;
     justify-content: space-between;
     gap: 12px;
-    padding: 11px 18px;
+    padding: 10px 16px;
     border-top: 1px solid var(--border-subtle);
     background: var(--bg-card);
     flex-shrink: 0;
   }
 
   .share-foot-status {
+    display: flex;
+    align-items: center;
+    gap: 10px;
     min-width: 0;
     font-size: 0.75rem;
+  }
+
+  .share-fit-switch {
+    display: inline-flex;
+    padding: 2px;
+    gap: 2px;
+    border-radius: var(--radius-sm);
+    background: var(--bg-secondary);
+    border: 1px solid var(--border-subtle);
+    flex-shrink: 0;
+  }
+
+  .fit-pill {
+    padding: 3px 8px;
+    border-radius: var(--radius-xs);
+    font-size: 0.6875rem;
+    font-weight: 500;
+    color: var(--text-secondary);
+    transition: all var(--transition-fast);
+  }
+
+  .fit-pill.active {
+    background: var(--bg-card);
+    color: var(--brand-primary);
+    font-weight: 600;
+    box-shadow: var(--shadow-card);
   }
 
   .share-status-meta {

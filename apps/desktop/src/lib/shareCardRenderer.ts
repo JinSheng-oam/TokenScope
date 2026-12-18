@@ -5,9 +5,9 @@ import type { ShareCardData, ShareDeviceItem, ShareRankedItem, ShareThemeId } fr
 export const SHARE_CARD_WIDTH = 680;
 export const SHARE_CARD_SCALE = 2;
 
-const PAD_X = 28;
+const PAD_X = 26;
 const INNER_W = SHARE_CARD_WIDTH - PAD_X * 2;
-const SECTION_GAP = 14;
+const SECTION_GAP = 10;
 const FONT_UI =
   "'TokenScope Inter', 'Inter', 'Segoe UI Variable Text', 'Microsoft YaHei UI', 'PingFang SC', system-ui, sans-serif";
 const FONT_MONO = "'JetBrains Mono', 'Cascadia Code', Consolas, monospace";
@@ -239,6 +239,27 @@ function truncateText(ctx: CanvasRenderingContext2D, text: string, maxWidth: num
   return `${text.slice(0, end)}…`;
 }
 
+function measureFittedFont(
+  ctx: CanvasRenderingContext2D,
+  text: string,
+  maxWidth: number,
+  weight: number,
+  maxPx: number,
+  minPx: number,
+  family: string,
+): { font: string; text: string } {
+  for (let size = maxPx; size >= minPx; size -= 0.5) {
+    const font = `${weight} ${size}px ${family}`;
+    ctx.font = font;
+    if (ctx.measureText(text).width <= maxWidth) {
+      return { font, text };
+    }
+  }
+  const minFont = `${weight} ${minPx}px ${family}`;
+  ctx.font = minFont;
+  return { font: minFont, text: truncateText(ctx, text, maxWidth) };
+}
+
 function drawPill(
   ctx: CanvasRenderingContext2D,
   x: number,
@@ -277,13 +298,12 @@ function measureSectionHeights(data: ShareCardData): {
   toolsH: number;
   projectsH: number;
   devicesH: number;
-  toolsAndDevicesSideBySide: boolean;
   footerH: number;
   totalH: number;
 } {
-  const headerH = data.insightChips.length > 0 ? 152 : 122;
-  const heroH = data.sections.hero ? 196 : 0;
-  const insightsH = data.sections.insights ? (data.funComparison ? 126 : 82) : 0;
+  const headerH = data.insightChips.length > 0 ? 142 : 114;
+  const heroH = data.sections.hero ? 178 : 0;
+  const insightsH = data.sections.insights ? (data.funComparison ? 114 : 74) : 0;
 
   let trendH = 0;
   if (data.sections.trend) {
@@ -293,34 +313,29 @@ function measureSectionHeights(data: ShareCardData): {
       const gap = weeks > 20 ? 3 : 4;
       const cell = Math.max(7, Math.min(18, Math.floor((availW - (weeks - 1) * gap) / weeks)));
       const gridH = cell * 7 + gap * 6;
-      trendH = 66 + gridH + 34;
+      trendH = 62 + gridH + 30;
     } else {
-      trendH = 192;
+      trendH = 182;
     }
   }
 
-  const rankedCardH = (count: number) => 54 + count * 38;
+  const rankedCardH = (count: number) => 46 + count * 34;
   const modelsH = data.sections.models ? rankedCardH(data.models.length) : 0;
-  const projectsH = data.sections.projects ? rankedCardH(data.projects.length) : 0;
-  const toolsAndDevicesSideBySide = data.sections.tools && data.sections.devices;
   const toolsH = data.sections.tools ? rankedCardH(data.tools.length) : 0;
   const devicesH = data.sections.devices ? rankedCardH(data.devices.length) : 0;
+  const projectsH = data.sections.projects ? rankedCardH(data.projects.length) : 0;
 
-  const footerH = 44;
+  const footerH = 40;
 
-  let totalH = 26 + headerH;
+  let totalH = 22 + headerH;
   if (heroH > 0) totalH += SECTION_GAP + heroH;
   if (insightsH > 0) totalH += SECTION_GAP + insightsH;
   if (trendH > 0) totalH += SECTION_GAP + trendH;
   if (modelsH > 0) totalH += SECTION_GAP + modelsH;
-  if (toolsAndDevicesSideBySide) {
-    totalH += SECTION_GAP + Math.max(toolsH, devicesH);
-  } else {
-    if (toolsH > 0) totalH += SECTION_GAP + toolsH;
-    if (devicesH > 0) totalH += SECTION_GAP + devicesH;
-  }
+  if (toolsH > 0) totalH += SECTION_GAP + toolsH;
+  if (devicesH > 0) totalH += SECTION_GAP + devicesH;
   if (projectsH > 0) totalH += SECTION_GAP + projectsH;
-  totalH += 18 + footerH + 22;
+  totalH += 14 + footerH + 18;
 
   return {
     headerH,
@@ -331,7 +346,6 @@ function measureSectionHeights(data: ShareCardData): {
     toolsH,
     projectsH,
     devicesH,
-    toolsAndDevicesSideBySide,
     footerH,
     totalH,
   };
@@ -355,14 +369,14 @@ function drawRankedCard(
   ctx.fillStyle = tokens.textPrimary;
   ctx.textBaseline = 'top';
   ctx.textAlign = 'left';
-  ctx.fillText(title, x + 18, y + 16);
+  ctx.fillText(title, x + 18, y + 14);
 
   ctx.font = `500 11px ${FONT_UI}`;
   ctx.fillStyle = tokens.textMuted;
   ctx.textAlign = 'right';
-  ctx.fillText(subtitle, x + w - 18, y + 17);
+  ctx.fillText(subtitle, x + w - 18, y + 15);
 
-  let rowY = y + 48;
+  let rowY = y + 42;
   const maxVal = Math.max(1, ...items.map((item) => item.totalTokens));
   const innerW = w - 36;
 
@@ -384,22 +398,21 @@ function drawRankedCard(
     ctx.textBaseline = 'middle';
     ctx.fillText(statText, x + w - 18, rowY + 8);
 
-    const labelMaxW = Math.max(60, innerW - statW - 22);
+    const labelMaxW = Math.max(80, innerW - statW - 22);
     const labelBase = item.subLabel ? `${item.label} · ${item.subLabel}` : item.label;
-    ctx.font = `600 12px ${FONT_UI}`;
-    const clipped = truncateText(ctx, labelBase, labelMaxW);
-
+    const fitted = measureFittedFont(ctx, labelBase, labelMaxW, 600, 12, 10.5, FONT_UI);
+    ctx.font = fitted.font;
     ctx.fillStyle = tokens.textPrimary;
     ctx.textAlign = 'left';
-    ctx.fillText(clipped, x + 33, rowY + 8);
+    ctx.fillText(fitted.text, x + 33, rowY + 8);
 
     // Track
-    const barY = rowY + 21;
-    fillRoundedRect(ctx, x + 18, barY, innerW, 6, 3, tokens.trackBg);
+    const barY = rowY + 20;
+    fillRoundedRect(ctx, x + 18, barY, innerW, 5.5, 2.75, tokens.trackBg);
     const fillW = Math.max(6, Math.round((item.totalTokens / maxVal) * innerW));
-    fillRoundedRect(ctx, x + 18, barY, fillW, 6, 3, item.accentColor);
+    fillRoundedRect(ctx, x + 18, barY, fillW, 5.5, 2.75, item.accentColor);
 
-    rowY += 38;
+    rowY += 34;
   }
   ctx.restore();
 }
@@ -453,11 +466,12 @@ function drawCurveChart(
   const plotX = x + 22;
   const plotY = y + 48;
   const plotW = w - 44;
-  const plotH = h - 84;
+  const plotH = h - 80;
+  const topHeadroom = 24;
 
   // Grid lines
   for (let i = 0; i <= 2; i += 1) {
-    const gy = plotY + (plotH * i) / 2;
+    const gy = plotY + topHeadroom + ((plotH - topHeadroom) * i) / 2;
     ctx.beginPath();
     ctx.setLineDash([3, 3]);
     ctx.moveTo(plotX, gy);
@@ -469,9 +483,10 @@ function drawCurveChart(
   ctx.setLineDash([]);
 
   const maxTokens = Math.max(1, ...daily.map((d) => d.total_tokens));
+  const usableH = Math.max(24, plotH - topHeadroom);
   const points = daily.map((d, idx) => {
     const px = daily.length === 1 ? plotX + plotW / 2 : plotX + (idx / (daily.length - 1)) * plotW;
-    const py = plotY + plotH - (d.total_tokens / maxTokens) * (plotH - 12);
+    const py = plotY + plotH - (d.total_tokens / maxTokens) * usableH;
     return { x: px, y: py, date: d.date, tokens: d.total_tokens };
   });
 
@@ -526,12 +541,12 @@ function drawCurveChart(
       ctx.fillStyle = tokens.curveStroke;
       ctx.fill();
 
-      const label = `峰值 ${formatCompactTokens(peak.tokens)}`;
+      const label = `峰值 ${formatCompactTokens(peak.tokens)} (${peak.date.slice(5)})`;
       ctx.font = `600 10px ${FONT_MONO}`;
       ctx.fillStyle = tokens.brandText;
       ctx.textAlign = peak.x > plotX + plotW * 0.72 ? 'right' : peak.x < plotX + plotW * 0.28 ? 'left' : 'center';
       ctx.textBaseline = 'bottom';
-      ctx.fillText(label, peak.x, Math.max(plotY + 12, peak.y - 8));
+      ctx.fillText(label, peak.x, Math.max(plotY + 14, peak.y - 9));
     }
   }
 
@@ -711,7 +726,7 @@ export function renderShareCardToCanvas(
   }
 
   // 2. Header Zone
-  let cursorY = 26;
+  let cursorY = 22;
 
   // Brand mark + Meta pills
   fillRoundedRect(ctx, PAD_X, cursorY, 24, 24, 7, tokens.brand);
@@ -753,34 +768,34 @@ export function renderShareCardToCanvas(
   });
 
   // Title
-  ctx.font = `800 25px ${FONT_UI}`;
+  ctx.font = `800 24px ${FONT_UI}`;
   ctx.fillStyle = tokens.textPrimary;
   ctx.textBaseline = 'top';
   ctx.textAlign = 'left';
-  ctx.fillText(truncateText(ctx, data.title, INNER_W), PAD_X, cursorY + 38);
+  ctx.fillText(truncateText(ctx, data.title, INNER_W), PAD_X, cursorY + 34);
 
   // Persona badge + tagline
-  const badgeW = drawPill(ctx, PAD_X, cursorY + 76, data.personaTitle, {
+  const badgeW = drawPill(ctx, PAD_X, cursorY + 69, data.personaTitle, {
     bg: tokens.brandSoft,
     border: tokens.brandBorder,
     color: tokens.brandText,
-    height: 24,
+    height: 23,
     padX: 11,
   });
 
-  ctx.font = `500 12px ${FONT_UI}`;
+  ctx.font = `500 11.5px ${FONT_UI}`;
   ctx.fillStyle = tokens.textSecondary;
   ctx.textBaseline = 'middle';
   ctx.fillText(
     truncateText(ctx, data.personaTagline, INNER_W - badgeW - 12),
     PAD_X + badgeW + 10,
-    cursorY + 88,
+    cursorY + 80.5,
   );
 
   // Insight chips row
   if (data.insightChips.length > 0) {
     let chipX = PAD_X;
-    const chipY = cursorY + 112;
+    const chipY = cursorY + 103;
     for (const chip of data.insightChips) {
       ctx.font = `600 11px ${FONT_UI}`;
       const cw = Math.ceil(ctx.measureText(chip).width + 18);
@@ -789,7 +804,7 @@ export function renderShareCardToCanvas(
         bg: tokens.cardAltBg,
         border: tokens.cardBorder,
         color: tokens.textSecondary,
-        height: 23,
+        height: 22,
         padX: 9,
       });
       chipX += cw + 8;
@@ -815,44 +830,53 @@ export function renderShareCardToCanvas(
     ctx.fillStyle = tokens.textMuted;
     ctx.textBaseline = 'top';
     ctx.textAlign = 'left';
-    ctx.fillText('总 Token 消耗量', PAD_X + 20, cardY + 18);
+    ctx.fillText('总 Token 消耗量', PAD_X + 20, cardY + 16);
 
     // Cost or exact badge top-right
     if (data.totals.costDisplay) {
       const costText = `API 估算 ${data.totals.costDisplay}`;
       ctx.font = `700 12px ${FONT_MONO}`;
       const costW = Math.ceil(ctx.measureText(costText).width + 20);
-      drawPill(ctx, SHARE_CARD_WIDTH - PAD_X - 20 - costW, cardY + 14, costText, {
+      drawPill(ctx, SHARE_CARD_WIDTH - PAD_X - 20 - costW, cardY + 12, costText, {
         bg: tokens.brandSoft,
         border: tokens.brandBorder,
         color: tokens.brandText,
         font: `700 12px ${FONT_MONO}`,
-        height: 25,
+        height: 24,
       });
     } else {
       const exactText = `精确度 ${data.totals.exactRatioText}`;
       ctx.font = `600 11px ${FONT_UI}`;
       const ew = Math.ceil(ctx.measureText(exactText).width + 18);
-      drawPill(ctx, SHARE_CARD_WIDTH - PAD_X - 20 - ew, cardY + 14, exactText, {
+      drawPill(ctx, SHARE_CARD_WIDTH - PAD_X - 20 - ew, cardY + 12, exactText, {
         bg: tokens.exactSoft,
         color: tokens.exact,
-        height: 24,
+        height: 23,
       });
     }
 
-    // Giant Total Tokens
-    ctx.font = `800 34px ${FONT_MONO}`;
+    // Giant Total Tokens (full width below pill row so never clipped)
+    const totalFit = measureFittedFont(
+      ctx,
+      data.totals.totalFormatted,
+      INNER_W - 40,
+      800,
+      32,
+      24,
+      FONT_MONO,
+    );
+    ctx.font = totalFit.font;
     ctx.fillStyle = tokens.textPrimary;
     ctx.textAlign = 'left';
     ctx.textBaseline = 'top';
-    ctx.fillText(truncateText(ctx, data.totals.totalFormatted, INNER_W - 180), PAD_X + 20, cardY + 40);
+    ctx.fillText(totalFit.text, PAD_X + 20, cardY + 37);
 
     // Stacked Split Bar
     const barX = PAD_X + 20;
-    const barY = cardY + 90;
+    const barY = cardY + 80;
     const barW = INNER_W - 40;
-    const barH = 10;
-    fillRoundedRect(ctx, barX, barY, barW, barH, 5, tokens.trackBg);
+    const barH = 9;
+    fillRoundedRect(ctx, barX, barY, barW, barH, 4.5, tokens.trackBg);
 
     const segs = [
       { pct: data.totals.inputShare, color: tokens.input },
@@ -860,19 +884,19 @@ export function renderShareCardToCanvas(
       { pct: data.totals.cacheShare, color: tokens.cache },
     ].filter((s) => s.pct > 0);
     let segX = barX;
+    ctx.save();
+    roundedRectPath(ctx, barX, barY, barW, barH, 4.5);
+    ctx.clip();
     for (let i = 0; i < segs.length; i += 1) {
       const seg = segs[i];
-      const sw = i === segs.length - 1 ? barX + barW - segX : Math.max(4, Math.round((seg.pct / 100) * barW));
-      if (sw > 0) {
-        ctx.save();
-        roundedRectPath(ctx, barX, barY, barW, barH, 5);
-        ctx.clip();
-        ctx.fillStyle = seg.color;
-        ctx.fillRect(segX, barY, sw, barH);
-        ctx.restore();
-        segX += sw;
-      }
+      const remaining = barX + barW - segX;
+      if (remaining <= 0) break;
+      const sw = Math.min(remaining, Math.max(4, Math.round((seg.pct / 100) * barW)));
+      ctx.fillStyle = seg.color;
+      ctx.fillRect(segX, barY, sw, barH);
+      segX += sw;
     }
+    ctx.restore();
 
     // 4 Sub-metric Mini Tiles
     const tiles = [
@@ -888,8 +912,8 @@ export function renderShareCardToCanvas(
     ];
     const tileGap = 10;
     const tileW = (barW - tileGap * 3) / 4;
-    const tileY = cardY + 114;
-    const tileH = 64;
+    const tileY = cardY + 101;
+    const tileH = 61;
 
     for (let i = 0; i < tiles.length; i += 1) {
       const t = tiles[i];
@@ -897,7 +921,7 @@ export function renderShareCardToCanvas(
       fillRoundedRect(ctx, tx, tileY, tileW, tileH, 10, tokens.cardAltBg, tokens.cardBorder);
 
       ctx.beginPath();
-      ctx.arc(tx + 12, tileY + 16, 3, 0, Math.PI * 2);
+      ctx.arc(tx + 12, tileY + 15, 3, 0, Math.PI * 2);
       ctx.fillStyle = t.dot;
       ctx.fill();
 
@@ -905,15 +929,16 @@ export function renderShareCardToCanvas(
       ctx.fillStyle = tokens.textMuted;
       ctx.textBaseline = 'middle';
       ctx.textAlign = 'left';
-      ctx.fillText(t.label, tx + 20, tileY + 16);
+      ctx.fillText(t.label, tx + 20, tileY + 15);
 
-      ctx.font = `700 15px ${FONT_MONO}`;
+      const valFit = measureFittedFont(ctx, t.value, tileW - 20, 700, 14.5, 11.5, FONT_MONO);
+      ctx.font = valFit.font;
       ctx.fillStyle = tokens.textPrimary;
-      ctx.fillText(truncateText(ctx, t.value, tileW - 20), tx + 10, tileY + 36);
+      ctx.fillText(valFit.text, tx + 10, tileY + 34);
 
       ctx.font = `500 10px ${FONT_UI}`;
       ctx.fillStyle = tokens.textMuted;
-      ctx.fillText(truncateText(ctx, t.sub, tileW - 20), tx + 10, tileY + 52);
+      ctx.fillText(truncateText(ctx, t.sub, tileW - 20), tx + 10, tileY + 50);
     }
 
     cursorY += layout.heroH;
@@ -939,23 +964,24 @@ export function renderShareCardToCanvas(
     const kpiW = (INNER_W - innerPad * 2 - kpiGap * 3) / 4;
     for (let i = 0; i < kpis.length; i += 1) {
       const kx = PAD_X + innerPad + i * (kpiW + kpiGap);
-      const ky = cardY + 14;
-      fillRoundedRect(ctx, kx, ky, kpiW, 54, 10, tokens.cardAltBg, tokens.cardBorder);
+      const ky = cardY + 12;
+      fillRoundedRect(ctx, kx, ky, kpiW, 50, 10, tokens.cardAltBg, tokens.cardBorder);
 
       ctx.font = `500 10.5px ${FONT_UI}`;
       ctx.fillStyle = tokens.textMuted;
       ctx.textBaseline = 'top';
       ctx.textAlign = 'left';
-      ctx.fillText(kpis[i].label, kx + 12, ky + 10);
+      ctx.fillText(kpis[i].label, kx + 12, ky + 9);
 
-      ctx.font = `700 15px ${FONT_MONO}`;
+      const kpiFit = measureFittedFont(ctx, kpis[i].value, kpiW - 22, 700, 14.5, 11.5, FONT_MONO);
+      ctx.font = kpiFit.font;
       ctx.fillStyle = tokens.textPrimary;
-      ctx.fillText(truncateText(ctx, kpis[i].value, kpiW - 22), kx + 12, ky + 28);
+      ctx.fillText(kpiFit.text, kx + 12, ky + 26);
     }
 
     if (data.funComparison) {
-      const funY = cardY + 78;
-      fillRoundedRect(ctx, PAD_X + innerPad, funY, INNER_W - innerPad * 2, 34, 9, tokens.brandSoft, tokens.brandBorder);
+      const funY = cardY + 70;
+      fillRoundedRect(ctx, PAD_X + innerPad, funY, INNER_W - innerPad * 2, 32, 9, tokens.brandSoft, tokens.brandBorder);
       ctx.font = `600 11.5px ${FONT_UI}`;
       ctx.fillStyle = tokens.brandText;
       ctx.textBaseline = 'middle';
@@ -963,7 +989,7 @@ export function renderShareCardToCanvas(
       ctx.fillText(
         truncateText(ctx, `算力换算：${data.funComparison.summaryText}`, INNER_W - innerPad * 2 - 24),
         PAD_X + innerPad + 12,
-        funY + 17,
+        funY + 16,
       );
     }
 
@@ -998,26 +1024,27 @@ export function renderShareCardToCanvas(
     cursorY += layout.modelsH;
   }
 
-  // 7. Tools & Devices (side by side if both enabled)
-  if (layout.toolsAndDevicesSideBySide) {
+  // 7. Tools & Devices (full-width cards so tool names & record counts never truncate)
+  if (data.sections.tools) {
     cursorY += SECTION_GAP;
-    const halfGap = 14;
-    const halfW = (INNER_W - halfGap) / 2;
-    const rowH = Math.max(layout.toolsH, layout.devicesH);
-    drawRankedCard(ctx, PAD_X, cursorY, halfW, rowH, '工具生态分布', `${data.tools.length} 款工具`, data.tools, tokens);
-    drawDevicesCard(ctx, PAD_X + halfW + halfGap, cursorY, halfW, rowH, data.devices, tokens);
-    cursorY += rowH;
-  } else {
-    if (data.sections.tools) {
-      cursorY += SECTION_GAP;
-      drawRankedCard(ctx, PAD_X, cursorY, INNER_W, layout.toolsH, '工具生态分布', `${data.tools.length} 款工具`, data.tools, tokens);
-      cursorY += layout.toolsH;
-    }
-    if (data.sections.devices) {
-      cursorY += SECTION_GAP;
-      drawDevicesCard(ctx, PAD_X, cursorY, INNER_W, layout.devicesH, data.devices, tokens);
-      cursorY += layout.devicesH;
-    }
+    drawRankedCard(
+      ctx,
+      PAD_X,
+      cursorY,
+      INNER_W,
+      layout.toolsH,
+      '工具生态分布',
+      `${data.tools.length} 款工具`,
+      data.tools,
+      tokens,
+    );
+    cursorY += layout.toolsH;
+  }
+
+  if (data.sections.devices) {
+    cursorY += SECTION_GAP;
+    drawDevicesCard(ctx, PAD_X, cursorY, INNER_W, layout.devicesH, data.devices, tokens);
+    cursorY += layout.devicesH;
   }
 
   // 8. Top Projects
@@ -1038,7 +1065,7 @@ export function renderShareCardToCanvas(
   }
 
   // 9. Footer Watermark
-  cursorY += 18;
+  cursorY += 14;
   ctx.beginPath();
   ctx.moveTo(PAD_X, cursorY);
   ctx.lineTo(SHARE_CARD_WIDTH - PAD_X, cursorY);
@@ -1046,7 +1073,7 @@ export function renderShareCardToCanvas(
   ctx.lineWidth = 1;
   ctx.stroke();
 
-  const footTextY = cursorY + 22;
+  const footTextY = cursorY + 20;
   ctx.font = `500 11px ${FONT_UI}`;
   ctx.fillStyle = tokens.textMuted;
   ctx.textBaseline = 'middle';

@@ -225,8 +225,11 @@ fn summaries(app: &AppHandle) -> (String, String, String) {
                     BudgetPeriod::Weekly => 1,
                     BudgetPeriod::Daily => 2,
                 })?;
-            let snapshot =
-                match budgets::compute_budget_status_for_rule_with_day(app, &monthly, billing_day) {
+            let snapshot = match budgets::compute_budget_status_for_rule_with_day(
+                app,
+                &monthly,
+                billing_day,
+            ) {
                 Ok(snapshot) => snapshot,
                 Err(error) => {
                     eprintln!("TokenScope tray budget summary warning: {error}");

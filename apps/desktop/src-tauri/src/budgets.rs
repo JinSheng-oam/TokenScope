@@ -476,7 +476,9 @@ pub(crate) async fn get_budget_status(app: AppHandle) -> Result<BudgetStatusSnap
         let results = config
             .rules
             .iter()
-            .map(|rule| compute_budget_status_for_rule_with_day(&app, rule, config.billing_cycle_day))
+            .map(|rule| {
+                compute_budget_status_for_rule_with_day(&app, rule, config.billing_cycle_day)
+            })
             .collect::<Result<Vec<_>, _>>()?;
         Ok(BudgetStatusSnapshot {
             generated_at_ms,

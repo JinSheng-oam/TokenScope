@@ -1,6 +1,6 @@
 <script lang="ts">
   import { formatCompactTokens } from "./dashboardView";
-  import { positionChartTooltip } from './chartInteraction';
+  import { positionHeatmapTooltip } from './chartInteraction';
   import { displayCurrency } from './displayCurrency';
   import TrendTooltipContent from './TrendTooltipContent.svelte';
   import { trendTooltipAriaLabel, trendTooltipFields } from './trendTooltip';
@@ -21,7 +21,7 @@
   let heatmapStage: HTMLDivElement;
   let focusedDate: string | null = null;
   let hoveredElement: HTMLElement | null = null;
-  let tooltipAnchor = { x: 0, y: 0 };
+  let tooltipAnchor = { x: 0, y: 0, halfWidth: 8, halfHeight: 8 };
   let tooltipWidth = 196;
   let tooltipHeight = 100;
   $: focusableCells = heatmapCalendar.weeks.flat().filter((cell) => !cell.isFuture);
@@ -31,13 +31,27 @@
   $: heatmapWeekCount = Math.max(1, heatmapCalendar.weeks.length);
   $: heatmapCellSize = Math.max(4, Math.min(15, (heatmapStageHeight - 46) / 7));
   $: heatmapMaxWidth = HEATMAP_LABEL_COL + heatmapWeekCount * (heatmapCellSize + 3);
-  $: tooltipPosition = positionChartTooltip(tooltipAnchor.x, tooltipAnchor.y, heatmapStageWidth, heatmapStageHeight, tooltipWidth, tooltipHeight);
+  $: tooltipPosition = positionHeatmapTooltip(
+    tooltipAnchor.x,
+    tooltipAnchor.y,
+    heatmapStageWidth,
+    heatmapStageHeight,
+    tooltipWidth,
+    tooltipHeight,
+    tooltipAnchor.halfWidth,
+    tooltipAnchor.halfHeight,
+  );
 
   function updateTooltipAnchor() {
     if (!hoveredElement || !heatmapStage) return;
     const cell = hoveredElement.getBoundingClientRect();
     const stage = heatmapStage.getBoundingClientRect();
-    tooltipAnchor = { x: cell.left - stage.left + cell.width / 2, y: cell.top - stage.top + cell.height / 2 };
+    tooltipAnchor = {
+      x: cell.left - stage.left + cell.width / 2,
+      y: cell.top - stage.top + cell.height / 2,
+      halfWidth: cell.width > 0 ? cell.width / 2 : 8,
+      halfHeight: cell.height > 0 ? cell.height / 2 : 8,
+    };
   }
 
   function showCell(cell: HeatmapCell, element: HTMLElement) {
@@ -97,7 +111,10 @@
 
         <div
           class="heatmap-grid"
+          role="group"
+          aria-label="每日热力图格子"
           style={`grid-template-columns: 22px repeat(${heatmapCalendar.weeks.length}, minmax(4px, 1fr));`}
+          onmouseleave={() => (hoveredHeatmapCell = null)}
         >
           {#each heatmapWeekdayLabels as weekdayLabel, rowIndex}
             <span class="heatmap-weekday" aria-hidden="true">{weekdayLabel}</span>

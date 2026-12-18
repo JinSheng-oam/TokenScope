@@ -22,4 +22,7 @@ it('allows keyboard navigation and exposes the configured daily details', async 
   await fireEvent.keyDown(today, { key: 'ArrowUp' });
   expect(document.activeElement).toBe(previous);
   expect(container.querySelector('.chart-hover-tooltip')?.textContent).toContain('2026-12-01');
+  const grid = container.querySelector<HTMLElement>('.heatmap-grid')!;
+  await fireEvent.mouseLeave(grid);
+  expect(container.querySelector('.chart-hover-tooltip')).toBeNull();
 });

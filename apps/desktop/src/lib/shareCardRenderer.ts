@@ -1,9 +1,17 @@
 import { formatCompactTokens } from './dashboardView';
 import { HEATMAP_COLOR_PRESETS } from './heatmapConfig';
-import type { ShareCardData, ShareDeviceItem, ShareRankedItem, ShareThemeId } from './shareAnalytics';
+import type { ShareCardData, ShareDeviceItem, ShareLayoutId, ShareRankedItem, ShareThemeId } from './shareAnalytics';
 
 export const SHARE_CARD_WIDTH = 680;
+export const SHARE_BENTO_WIDTH = 1080;
+export const SHARE_COMPACT_WIDTH = 560;
 export const SHARE_CARD_SCALE = 2;
+
+export function resolveShareLayoutWidth(layout: ShareLayoutId): number {
+  if (layout === 'bento') return SHARE_BENTO_WIDTH;
+  if (layout === 'compact') return SHARE_COMPACT_WIDTH;
+  return SHARE_CARD_WIDTH;
+}
 
 const PAD_X = 26;
 const INNER_W = SHARE_CARD_WIDTH - PAD_X * 2;
@@ -289,66 +297,628 @@ function drawPill(
   return width;
 }
 
-function measureSectionHeights(data: ShareCardData): {
-  headerH: number;
-  heroH: number;
-  insightsH: number;
-  trendH: number;
-  modelsH: number;
-  toolsH: number;
-  projectsH: number;
-  devicesH: number;
-  footerH: number;
-  totalH: number;
-} {
-  const headerH = data.insightChips.length > 0 ? 142 : 114;
-  const heroH = data.sections.hero ? 178 : 0;
-  const insightsH = data.sections.insights ? (data.funComparison ? 114 : 74) : 0;
+function measureHeatmapHeight(w: number, data: ShareCardData): number {
+  if (!data.heatmapCalendar) return 182;
+  const weeks = Math.max(1, data.heatmapCalendar.weeks.length);
+  const availW = w - 36 - 24;
+  const gap = weeks > 20 ? 3 : 4;
+  const cell = Math.max(7, Math.min(18, Math.floor((availW - (weeks - 1) * gap) / weeks)));
+  const gridH = cell * 7 + gap * 6;
+  return 62 + gridH + 30;
+}
 
-  let trendH = 0;
-  if (data.sections.trend) {
-    if (data.trendMode === 'heatmap' && data.heatmapCalendar) {
-      const weeks = Math.max(1, data.heatmapCalendar.weeks.length);
-      const availW = INNER_W - 64;
-      const gap = weeks > 20 ? 3 : 4;
-      const cell = Math.max(7, Math.min(18, Math.floor((availW - (weeks - 1) * gap) / weeks)));
-      const gridH = cell * 7 + gap * 6;
-      trendH = 62 + gridH + 30;
-    } else {
-      trendH = 182;
+function drawBackground(
+  ctx: CanvasRenderingContext2D,
+  cardW: number,
+  cardH: number,
+  tokens: ThemeTokens,
+): void {
+  ctx.fillStyle = tokens.bg;
+  ctx.fillRect(0, 0, cardW, cardH);
+
+  const glow1 = ctx.createRadialGradient(110, 40, 10, 110, 40, 380);
+  glow1.addColorStop(0, tokens.glowA);
+  glow1.addColorStop(1, 'transparent');
+  ctx.fillStyle = glow1;
+  ctx.fillRect(0, 0, cardW, cardH);
+
+  const glow2 = ctx.createRadialGradient(cardW - 60, cardH * 0.55, 10, cardW - 60, cardH * 0.55, 360);
+  glow2.addColorStop(0, tokens.glowB);
+  glow2.addColorStop(1, 'transparent');
+  ctx.fillStyle = glow2;
+  ctx.fillRect(0, 0, cardW, cardH);
+
+  ctx.fillStyle = tokens.dotGrid;
+  for (let gx = 16; gx < cardW; gx += 18) {
+    for (let gy = 16; gy < Math.min(220, cardH); gy += 18) {
+      ctx.beginPath();
+      ctx.arc(gx, gy, 1, 0, Math.PI * 2);
+      ctx.fill();
     }
   }
+}
 
-  const rankedCardH = (count: number) => 46 + count * 34;
-  const modelsH = data.sections.models ? rankedCardH(data.models.length) : 0;
-  const toolsH = data.sections.tools ? rankedCardH(data.tools.length) : 0;
-  const devicesH = data.sections.devices ? rankedCardH(data.devices.length) : 0;
-  const projectsH = data.sections.projects ? rankedCardH(data.projects.length) : 0;
+function drawHeaderZone(
+  ctx: CanvasRenderingContext2D,
+  x: number,
+  y: number,
+  w: number,
+  data: ShareCardData,
+  tokens: ThemeTokens,
+  compactMode = false,
+): void {
+  fillRoundedRect(ctx, x, y, 24, 24, 7, tokens.brand);
+  ctx.strokeStyle = tokens.isDark ? '#0B0D14' : '#FFFFFF';
+  ctx.lineWidth = 1.9;
+  ctx.lineCap = 'round';
+  ctx.lineJoin = 'round';
+  ctx.beginPath();
+  ctx.moveTo(x + 7, y + 15);
+  ctx.lineTo(x + 12, y + 7);
+  ctx.lineTo(x + 17, y + 15);
+  ctx.closePath();
+  ctx.stroke();
 
+  ctx.font = `700 13px ${FONT_UI}`;
+  ctx.fillStyle = tokens.textPrimary;
+  ctx.textBaseline = 'middle';
+  ctx.textAlign = 'left';
+  ctx.fillText('TokenScope', x + 32, y + 12);
+
+  ctx.font = `600 11px ${FONT_UI}`;
+  const rangePillText = data.rangeLabel;
+  const devicePillText = truncateText(ctx, data.deviceScopeLabel, compactMode ? 130 : 200);
+  const rangePillW = Math.ceil(ctx.measureText(rangePillText).width + 20);
+  const devicePillW = Math.ceil(ctx.measureText(devicePillText).width + 20);
+  drawPill(ctx, x + w - rangePillW, y, rangePillText, {
+    bg: tokens.cardBg,
+    border: tokens.cardBorder,
+    color: tokens.textSecondary,
+    height: 24,
+  });
+  drawPill(ctx, x + w - rangePillW - 8 - devicePillW, y, devicePillText, {
+    bg: tokens.cardBg,
+    border: tokens.cardBorder,
+    color: tokens.textSecondary,
+    height: 24,
+  });
+
+  const titleFit = measureFittedFont(
+    ctx,
+    data.title,
+    w,
+    800,
+    compactMode ? 21 : 24,
+    17,
+    FONT_UI,
+  );
+  ctx.font = titleFit.font;
+  ctx.fillStyle = tokens.textPrimary;
+  ctx.textBaseline = 'top';
+  ctx.textAlign = 'left';
+  ctx.fillText(titleFit.text, x, y + 34);
+
+  const badgeW = drawPill(ctx, x, y + (compactMode ? 64 : 69), data.personaTitle, {
+    bg: tokens.brandSoft,
+    border: tokens.brandBorder,
+    color: tokens.brandText,
+    height: 23,
+    padX: 11,
+  });
+
+  ctx.font = `500 11.5px ${FONT_UI}`;
+  ctx.fillStyle = tokens.textSecondary;
+  ctx.textBaseline = 'middle';
+  ctx.fillText(
+    truncateText(ctx, data.personaTagline, w - badgeW - 12),
+    x + badgeW + 10,
+    y + (compactMode ? 75.5 : 80.5),
+  );
+
+  if (data.insightChips.length > 0 && !compactMode) {
+    let chipX = x;
+    const chipY = y + 103;
+    for (const chip of data.insightChips) {
+      ctx.font = `600 11px ${FONT_UI}`;
+      const cw = Math.ceil(ctx.measureText(chip).width + 18);
+      if (chipX + cw > x + w) break;
+      drawPill(ctx, chipX, chipY, chip, {
+        bg: tokens.cardAltBg,
+        border: tokens.cardBorder,
+        color: tokens.textSecondary,
+        height: 22,
+        padX: 9,
+      });
+      chipX += cw + 8;
+    }
+  }
+}
+
+function drawHeroCard(
+  ctx: CanvasRenderingContext2D,
+  x: number,
+  y: number,
+  w: number,
+  h: number,
+  data: ShareCardData,
+  tokens: ThemeTokens,
+): void {
+  fillRoundedRect(ctx, x, y, w, h, 16, tokens.cardBg, tokens.cardBorder);
+
+  const stripeGrad = ctx.createLinearGradient(x, y, x + w, y);
+  stripeGrad.addColorStop(0, tokens.brand);
+  stripeGrad.addColorStop(0.5, tokens.output);
+  stripeGrad.addColorStop(1, tokens.exact);
+  fillRoundedRect(ctx, x + 18, y, w - 36, 2.5, 1.5, stripeGrad);
+
+  ctx.font = `600 11.5px ${FONT_UI}`;
+  ctx.fillStyle = tokens.textMuted;
+  ctx.textBaseline = 'top';
+  ctx.textAlign = 'left';
+  ctx.fillText('总 Token 消耗量', x + 20, y + 16);
+
+  if (data.totals.costDisplay) {
+    const costText = `API 估算 ${data.totals.costDisplay}`;
+    ctx.font = `700 12px ${FONT_MONO}`;
+    const costW = Math.ceil(ctx.measureText(costText).width + 20);
+    drawPill(ctx, x + w - 20 - costW, y + 12, costText, {
+      bg: tokens.brandSoft,
+      border: tokens.brandBorder,
+      color: tokens.brandText,
+      font: `700 12px ${FONT_MONO}`,
+      height: 24,
+    });
+  } else {
+    const exactText = `精确度 ${data.totals.exactRatioText}`;
+    ctx.font = `600 11px ${FONT_UI}`;
+    const ew = Math.ceil(ctx.measureText(exactText).width + 18);
+    drawPill(ctx, x + w - 20 - ew, y + 12, exactText, {
+      bg: tokens.exactSoft,
+      color: tokens.exact,
+      height: 23,
+    });
+  }
+
+  const totalFit = measureFittedFont(
+    ctx,
+    data.totals.totalFormatted,
+    w - 40,
+    800,
+    32,
+    22,
+    FONT_MONO,
+  );
+  ctx.font = totalFit.font;
+  ctx.fillStyle = tokens.textPrimary;
+  ctx.textAlign = 'left';
+  ctx.textBaseline = 'top';
+  ctx.fillText(totalFit.text, x + 20, y + 37);
+
+  const barX = x + 20;
+  const barY = y + 80;
+  const barW = w - 40;
+  const barH = 9;
+  fillRoundedRect(ctx, barX, barY, barW, barH, 4.5, tokens.trackBg);
+
+  const segs = [
+    { pct: data.totals.inputShare, color: tokens.input },
+    { pct: data.totals.outputShare, color: tokens.output },
+    { pct: data.totals.cacheShare, color: tokens.cache },
+  ].filter((s) => s.pct > 0);
+  let segX = barX;
+  ctx.save();
+  roundedRectPath(ctx, barX, barY, barW, barH, 4.5);
+  ctx.clip();
+  for (let i = 0; i < segs.length; i += 1) {
+    const seg = segs[i];
+    const remaining = barX + barW - segX;
+    if (remaining <= 0) break;
+    const sw = Math.min(remaining, Math.max(4, Math.round((seg.pct / 100) * barW)));
+    ctx.fillStyle = seg.color;
+    ctx.fillRect(segX, barY, sw, barH);
+    segX += sw;
+  }
+  ctx.restore();
+
+  const tiles = [
+    { label: '净输入', value: data.totals.inputFormatted, sub: `占 ${data.totals.inputShare.toFixed(1)}%`, dot: tokens.input },
+    { label: '生成输出', value: data.totals.outputFormatted, sub: `推理 ${data.totals.reasoningShare.toFixed(1)}%`, dot: tokens.output },
+    { label: '缓存读写', value: data.totals.cacheFormatted, sub: `命中 ${data.totals.cacheHitRateText}`, dot: tokens.cache },
+    {
+      label: data.totals.cacheSavingsDisplay ? '缓存节省' : '采样精确率',
+      value: data.totals.cacheSavingsDisplay ?? data.totals.exactRatioText,
+      sub: data.totals.recordCountText,
+      dot: tokens.exact,
+    },
+  ];
+  const tileGap = 8;
+  const tileW = (barW - tileGap * 3) / 4;
+  const tileY = y + 101;
+  const tileH = 61;
+
+  for (let i = 0; i < tiles.length; i += 1) {
+    const t = tiles[i];
+    const tx = barX + i * (tileW + tileGap);
+    fillRoundedRect(ctx, tx, tileY, tileW, tileH, 10, tokens.cardAltBg, tokens.cardBorder);
+
+    ctx.beginPath();
+    ctx.arc(tx + 11, tileY + 15, 2.8, 0, Math.PI * 2);
+    ctx.fillStyle = t.dot;
+    ctx.fill();
+
+    ctx.font = `500 10.5px ${FONT_UI}`;
+    ctx.fillStyle = tokens.textMuted;
+    ctx.textBaseline = 'middle';
+    ctx.textAlign = 'left';
+    ctx.fillText(truncateText(ctx, t.label, tileW - 22), tx + 18, tileY + 15);
+
+    const valFit = measureFittedFont(ctx, t.value, tileW - 18, 700, 14.5, 11, FONT_MONO);
+    ctx.font = valFit.font;
+    ctx.fillStyle = tokens.textPrimary;
+    ctx.fillText(valFit.text, tx + 9, tileY + 34);
+
+    ctx.font = `500 10px ${FONT_UI}`;
+    ctx.fillStyle = tokens.textMuted;
+    ctx.fillText(truncateText(ctx, t.sub, tileW - 18), tx + 9, tileY + 50);
+  }
+}
+
+function drawInsightsCard(
+  ctx: CanvasRenderingContext2D,
+  x: number,
+  y: number,
+  w: number,
+  h: number,
+  data: ShareCardData,
+  tokens: ThemeTokens,
+): void {
+  fillRoundedRect(ctx, x, y, w, h, 14, tokens.cardBg, tokens.cardBorder);
+
+  const kpis = [
+    { label: '活跃天数', value: `${data.activity.activeDays} 天` },
+    { label: '最长连更', value: `${data.activity.longestStreak} 天` },
+    { label: '活跃日均', value: data.activity.avgDailyCompact },
+    { label: '单日峰值', value: data.activity.peakDayCompact ?? '—' },
+  ];
+  const kpiGap = 8;
+  const innerPad = 16;
+  const kpiW = (w - innerPad * 2 - kpiGap * 3) / 4;
+  for (let i = 0; i < kpis.length; i += 1) {
+    const kx = x + innerPad + i * (kpiW + kpiGap);
+    const ky = y + 12;
+    fillRoundedRect(ctx, kx, ky, kpiW, 50, 10, tokens.cardAltBg, tokens.cardBorder);
+
+    ctx.font = `500 10.5px ${FONT_UI}`;
+    ctx.fillStyle = tokens.textMuted;
+    ctx.textBaseline = 'top';
+    ctx.textAlign = 'left';
+    ctx.fillText(kpis[i].label, kx + 10, ky + 9);
+
+    const kpiFit = measureFittedFont(ctx, kpis[i].value, kpiW - 20, 700, 14.5, 11, FONT_MONO);
+    ctx.font = kpiFit.font;
+    ctx.fillStyle = tokens.textPrimary;
+    ctx.fillText(kpiFit.text, kx + 10, ky + 26);
+  }
+
+  if (data.funComparison) {
+    const funY = y + 70;
+    fillRoundedRect(ctx, x + innerPad, funY, w - innerPad * 2, 32, 9, tokens.brandSoft, tokens.brandBorder);
+    ctx.font = `600 11.5px ${FONT_UI}`;
+    ctx.fillStyle = tokens.brandText;
+    ctx.textBaseline = 'middle';
+    ctx.textAlign = 'left';
+    ctx.fillText(
+      truncateText(ctx, `算力换算：${data.funComparison.summaryText}`, w - innerPad * 2 - 24),
+      x + innerPad + 12,
+      funY + 16,
+    );
+  }
+}
+
+function drawFooterZone(
+  ctx: CanvasRenderingContext2D,
+  x: number,
+  y: number,
+  w: number,
+  data: ShareCardData,
+  tokens: ThemeTokens,
+): void {
+  ctx.beginPath();
+  ctx.moveTo(x, y);
+  ctx.lineTo(x + w, y);
+  ctx.strokeStyle = tokens.cardBorder;
+  ctx.lineWidth = 1;
+  ctx.stroke();
+
+  const footTextY = y + 20;
+  ctx.font = `500 11px ${FONT_UI}`;
+  ctx.fillStyle = tokens.textMuted;
+  ctx.textBaseline = 'middle';
+  ctx.textAlign = 'left';
+  const leftFoot = data.authorNote
+    ? `${data.authorNote} · Generated by TokenScope`
+    : 'TokenScope · Local-first AI Token Analytics';
+  ctx.fillText(truncateText(ctx, leftFoot, w - 180), x, footTextY);
+
+  ctx.font = `500 10.5px ${FONT_MONO}`;
+  ctx.textAlign = 'right';
+  const rightFoot = data.privacyMask ? `脱敏保护 · ${data.generatedDateLabel}` : data.generatedDateLabel;
+  ctx.fillText(rightFoot, x + w, footTextY);
+}
+
+interface PlacedCard {
+  x: number;
+  y: number;
+  w: number;
+  h: number;
+  draw: () => void;
+}
+
+export function renderShareCardToCanvas(
+  canvas: HTMLCanvasElement,
+  data: ShareCardData,
+  theme: ShareThemeId,
+  scale = SHARE_CARD_SCALE,
+  layout: ShareLayoutId = 'poster',
+): { width: number; height: number } {
+  const tokens = resolveThemeTokens(theme, data);
+  const cardW = resolveShareLayoutWidth(layout);
+  const padX = layout === 'compact' ? 22 : PAD_X;
+  const innerW = cardW - padX * 2;
+  const isCompact = layout === 'compact';
+
+  const modelsList = isCompact ? data.models.slice(0, 3) : data.models;
+  const toolsList = isCompact ? data.tools.slice(0, 3) : data.tools;
+  const projectsList = isCompact ? data.projects.slice(0, 3) : data.projects;
+  const devicesList = isCompact ? data.devices.slice(0, 3) : data.devices;
+
+  const rankedCardH = (count: number) => (isCompact ? 42 + count * 31 : 46 + count * 34);
+  const headerH = isCompact ? 96 : data.insightChips.length > 0 ? 142 : 114;
+  const heroH = data.sections.hero ? 178 : 0;
+  const insightsH = data.sections.insights ? (data.funComparison ? 114 : 74) : 0;
   const footerH = 40;
 
   let totalH = 22 + headerH;
-  if (heroH > 0) totalH += SECTION_GAP + heroH;
-  if (insightsH > 0) totalH += SECTION_GAP + insightsH;
-  if (trendH > 0) totalH += SECTION_GAP + trendH;
-  if (modelsH > 0) totalH += SECTION_GAP + modelsH;
-  if (toolsH > 0) totalH += SECTION_GAP + toolsH;
-  if (devicesH > 0) totalH += SECTION_GAP + devicesH;
-  if (projectsH > 0) totalH += SECTION_GAP + projectsH;
-  totalH += 14 + footerH + 18;
+  const placements: PlacedCard[] = [];
 
-  return {
-    headerH,
-    heroH,
-    insightsH,
-    trendH,
-    modelsH,
-    toolsH,
-    projectsH,
-    devicesH,
-    footerH,
-    totalH,
+  const createTrendCard = (tx: number, ty: number, tw: number): { h: number; draw: () => void } | null => {
+    if (!data.sections.trend) return null;
+    if (data.trendMode === 'heatmap' && data.heatmapCalendar) {
+      const th = measureHeatmapHeight(tw, data);
+      return {
+        h: th,
+        draw: () => drawHeatmapCard(ctx!, tx, ty, tw, th, data, tokens),
+      };
+    }
+    const th = isCompact ? 150 : 182;
+    return {
+      h: th,
+      draw: () => drawCurveChart(ctx!, tx, ty, tw, th, data, tokens),
+    };
   };
+
+  let ctx: CanvasRenderingContext2D | null = null;
+
+  if (layout === 'bento') {
+    const colGap = 14;
+    const halfW = (innerW - colGap) / 2;
+
+    const hasLeft = data.sections.hero || data.sections.insights || data.sections.trend;
+    const hasRight =
+      (data.sections.models && modelsList.length > 0) ||
+      (data.sections.tools && toolsList.length > 0) ||
+      (data.sections.devices && devicesList.length > 0) ||
+      (data.sections.projects && projectsList.length > 0);
+
+    const leftW = hasRight ? halfW : innerW;
+    const rightX = hasLeft ? padX + halfW + colGap : padX;
+    const rightW = hasLeft ? halfW : innerW;
+
+    let leftY = 22 + headerH;
+    let rightY = 22 + headerH;
+
+    if (data.sections.hero) {
+      leftY += SECTION_GAP;
+      const yPos = leftY;
+      placements.push({ x: padX, y: yPos, w: leftW, h: heroH, draw: () => drawHeroCard(ctx!, padX, yPos, leftW, heroH, data, tokens) });
+      leftY += heroH;
+    }
+    if (data.sections.insights) {
+      leftY += SECTION_GAP;
+      const yPos = leftY;
+      placements.push({ x: padX, y: yPos, w: leftW, h: insightsH, draw: () => drawInsightsCard(ctx!, padX, yPos, leftW, insightsH, data, tokens) });
+      leftY += insightsH;
+    }
+    if (data.sections.trend) {
+      leftY += SECTION_GAP;
+      const yPos = leftY;
+      const trend = createTrendCard(padX, yPos, leftW);
+      if (trend) {
+        placements.push({ x: padX, y: yPos, w: leftW, h: trend.h, draw: trend.draw });
+        leftY += trend.h;
+      }
+    }
+
+    if (data.sections.models && modelsList.length > 0) {
+      rightY += SECTION_GAP;
+      const yPos = rightY;
+      const h = rankedCardH(modelsList.length);
+      placements.push({
+        x: rightX,
+        y: yPos,
+        w: rightW,
+        h,
+        draw: () =>
+          drawRankedCard(ctx!, rightX, yPos, rightW, h, `主力模型 Top ${modelsList.length}`, '按消耗总量排序', modelsList, tokens),
+      });
+      rightY += h;
+    }
+    if (data.sections.tools && toolsList.length > 0) {
+      rightY += SECTION_GAP;
+      const yPos = rightY;
+      const h = rankedCardH(toolsList.length);
+      placements.push({
+        x: rightX,
+        y: yPos,
+        w: rightW,
+        h,
+        draw: () =>
+          drawRankedCard(ctx!, rightX, yPos, rightW, h, '工具生态分布', `${toolsList.length} 款工具`, toolsList, tokens),
+      });
+      rightY += h;
+    }
+    if (data.sections.devices && devicesList.length > 0) {
+      rightY += SECTION_GAP;
+      const yPos = rightY;
+      const h = rankedCardH(devicesList.length);
+      placements.push({
+        x: rightX,
+        y: yPos,
+        w: rightW,
+        h,
+        draw: () => drawDevicesCard(ctx!, rightX, yPos, rightW, h, devicesList, tokens),
+      });
+      rightY += h;
+    }
+    if (data.sections.projects && projectsList.length > 0) {
+      rightY += SECTION_GAP;
+      const yPos = rightY;
+      const h = rankedCardH(projectsList.length);
+      placements.push({
+        x: rightX,
+        y: yPos,
+        w: rightW,
+        h,
+        draw: () =>
+          drawRankedCard(
+            ctx!,
+            rightX,
+            yPos,
+            rightW,
+            h,
+            `热门项目 Top ${projectsList.length}`,
+            data.privacyMask ? '已按隐私规则脱敏' : '同名工作区已归并',
+            projectsList,
+            tokens,
+          ),
+      });
+      rightY += h;
+    }
+
+    totalH = Math.max(leftY, rightY) + 14 + footerH + 18;
+  } else {
+    let cursorY = 22 + headerH;
+
+    if (data.sections.hero) {
+      cursorY += SECTION_GAP;
+      const yPos = cursorY;
+      placements.push({ x: padX, y: yPos, w: innerW, h: heroH, draw: () => drawHeroCard(ctx!, padX, yPos, innerW, heroH, data, tokens) });
+      cursorY += heroH;
+    }
+    if (data.sections.insights) {
+      cursorY += SECTION_GAP;
+      const yPos = cursorY;
+      placements.push({ x: padX, y: yPos, w: innerW, h: insightsH, draw: () => drawInsightsCard(ctx!, padX, yPos, innerW, insightsH, data, tokens) });
+      cursorY += insightsH;
+    }
+    if (data.sections.trend) {
+      cursorY += SECTION_GAP;
+      const yPos = cursorY;
+      const trend = createTrendCard(padX, yPos, innerW);
+      if (trend) {
+        placements.push({ x: padX, y: yPos, w: innerW, h: trend.h, draw: trend.draw });
+        cursorY += trend.h;
+      }
+    }
+    if (data.sections.models && modelsList.length > 0) {
+      cursorY += SECTION_GAP;
+      const yPos = cursorY;
+      const h = rankedCardH(modelsList.length);
+      placements.push({
+        x: padX,
+        y: yPos,
+        w: innerW,
+        h,
+        draw: () =>
+          drawRankedCard(ctx!, padX, yPos, innerW, h, `主力模型 Top ${modelsList.length}`, '按消耗总量排序', modelsList, tokens),
+      });
+      cursorY += h;
+    }
+    if (data.sections.tools && toolsList.length > 0) {
+      cursorY += SECTION_GAP;
+      const yPos = cursorY;
+      const h = rankedCardH(toolsList.length);
+      placements.push({
+        x: padX,
+        y: yPos,
+        w: innerW,
+        h,
+        draw: () =>
+          drawRankedCard(ctx!, padX, yPos, innerW, h, '工具生态分布', `${toolsList.length} 款工具`, toolsList, tokens),
+      });
+      cursorY += h;
+    }
+    if (data.sections.devices && devicesList.length > 0) {
+      cursorY += SECTION_GAP;
+      const yPos = cursorY;
+      const h = rankedCardH(devicesList.length);
+      placements.push({
+        x: padX,
+        y: yPos,
+        w: innerW,
+        h,
+        draw: () => drawDevicesCard(ctx!, padX, yPos, innerW, h, devicesList, tokens),
+      });
+      cursorY += h;
+    }
+    if (data.sections.projects && projectsList.length > 0) {
+      cursorY += SECTION_GAP;
+      const yPos = cursorY;
+      const h = rankedCardH(projectsList.length);
+      placements.push({
+        x: padX,
+        y: yPos,
+        w: innerW,
+        h,
+        draw: () =>
+          drawRankedCard(
+            ctx!,
+            padX,
+            yPos,
+            innerW,
+            h,
+            `热门项目 Top ${projectsList.length}`,
+            data.privacyMask ? '已按隐私规则脱敏' : '同名工作区已归并',
+            projectsList,
+            tokens,
+          ),
+      });
+      cursorY += h;
+    }
+
+    totalH = cursorY + 14 + footerH + 18;
+  }
+
+  canvas.width = cardW * scale;
+  canvas.height = totalH * scale;
+
+  ctx = canvas.getContext('2d');
+  if (!ctx) {
+    return { width: cardW, height: totalH };
+  }
+
+  ctx.save();
+  ctx.scale(scale, scale);
+
+  drawBackground(ctx, cardW, totalH, tokens);
+  drawHeaderZone(ctx, padX, 22, innerW, data, tokens, isCompact);
+  for (const card of placements) {
+    card.draw();
+  }
+  drawFooterZone(ctx, padX, totalH - footerH - 18, innerW, data, tokens);
+
+  ctx.restore();
+  return { width: cardW, height: totalH };
 }
 
 function drawRankedCard(
@@ -677,419 +1247,6 @@ function drawHeatmapCard(
   ctx.fillText('多', lx - boxGap + 6, footY);
 
   ctx.restore();
-}
-
-export function renderShareCardToCanvas(
-  canvas: HTMLCanvasElement,
-  data: ShareCardData,
-  theme: ShareThemeId,
-  scale = SHARE_CARD_SCALE,
-): { width: number; height: number } {
-  const tokens = resolveThemeTokens(theme, data);
-  const layout = measureSectionHeights(data);
-
-  canvas.width = SHARE_CARD_WIDTH * scale;
-  canvas.height = layout.totalH * scale;
-
-  const ctx = canvas.getContext('2d');
-  if (!ctx) {
-    return { width: SHARE_CARD_WIDTH, height: layout.totalH };
-  }
-
-  ctx.save();
-  ctx.scale(scale, scale);
-
-  // 1. Background canvas + subtle ambient glow + dot grid
-  ctx.fillStyle = tokens.bg;
-  ctx.fillRect(0, 0, SHARE_CARD_WIDTH, layout.totalH);
-
-  const glow1 = ctx.createRadialGradient(110, 40, 10, 110, 40, 340);
-  glow1.addColorStop(0, tokens.glowA);
-  glow1.addColorStop(1, 'transparent');
-  ctx.fillStyle = glow1;
-  ctx.fillRect(0, 0, SHARE_CARD_WIDTH, layout.totalH);
-
-  const glow2 = ctx.createRadialGradient(SHARE_CARD_WIDTH - 60, layout.totalH * 0.55, 10, SHARE_CARD_WIDTH - 60, layout.totalH * 0.55, 320);
-  glow2.addColorStop(0, tokens.glowB);
-  glow2.addColorStop(1, 'transparent');
-  ctx.fillStyle = glow2;
-  ctx.fillRect(0, 0, SHARE_CARD_WIDTH, layout.totalH);
-
-  // Subtle top dot matrix texture
-  ctx.fillStyle = tokens.dotGrid;
-  for (let gx = 16; gx < SHARE_CARD_WIDTH; gx += 18) {
-    for (let gy = 16; gy < Math.min(220, layout.totalH); gy += 18) {
-      ctx.beginPath();
-      ctx.arc(gx, gy, 1, 0, Math.PI * 2);
-      ctx.fill();
-    }
-  }
-
-  // 2. Header Zone
-  let cursorY = 22;
-
-  // Brand mark + Meta pills
-  fillRoundedRect(ctx, PAD_X, cursorY, 24, 24, 7, tokens.brand);
-  // Geometric prism inside mark
-  ctx.strokeStyle = tokens.isDark ? '#0B0D14' : '#FFFFFF';
-  ctx.lineWidth = 1.9;
-  ctx.lineCap = 'round';
-  ctx.lineJoin = 'round';
-  ctx.beginPath();
-  ctx.moveTo(PAD_X + 7, cursorY + 15);
-  ctx.lineTo(PAD_X + 12, cursorY + 7);
-  ctx.lineTo(PAD_X + 17, cursorY + 15);
-  ctx.closePath();
-  ctx.stroke();
-
-  ctx.font = `700 13px ${FONT_UI}`;
-  ctx.fillStyle = tokens.textPrimary;
-  ctx.textBaseline = 'middle';
-  ctx.textAlign = 'left';
-  ctx.fillText('TokenScope', PAD_X + 32, cursorY + 12);
-
-  // Top right scope pills
-  ctx.font = `600 11px ${FONT_UI}`;
-  const rangePillText = data.rangeLabel;
-  const devicePillText = truncateText(ctx, data.deviceScopeLabel, 170);
-  const rangePillW = Math.ceil(ctx.measureText(rangePillText).width + 20);
-  const devicePillW = Math.ceil(ctx.measureText(devicePillText).width + 20);
-  drawPill(ctx, SHARE_CARD_WIDTH - PAD_X - rangePillW, cursorY, rangePillText, {
-    bg: tokens.cardBg,
-    border: tokens.cardBorder,
-    color: tokens.textSecondary,
-    height: 24,
-  });
-  drawPill(ctx, SHARE_CARD_WIDTH - PAD_X - rangePillW - 8 - devicePillW, cursorY, devicePillText, {
-    bg: tokens.cardBg,
-    border: tokens.cardBorder,
-    color: tokens.textSecondary,
-    height: 24,
-  });
-
-  // Title
-  ctx.font = `800 24px ${FONT_UI}`;
-  ctx.fillStyle = tokens.textPrimary;
-  ctx.textBaseline = 'top';
-  ctx.textAlign = 'left';
-  ctx.fillText(truncateText(ctx, data.title, INNER_W), PAD_X, cursorY + 34);
-
-  // Persona badge + tagline
-  const badgeW = drawPill(ctx, PAD_X, cursorY + 69, data.personaTitle, {
-    bg: tokens.brandSoft,
-    border: tokens.brandBorder,
-    color: tokens.brandText,
-    height: 23,
-    padX: 11,
-  });
-
-  ctx.font = `500 11.5px ${FONT_UI}`;
-  ctx.fillStyle = tokens.textSecondary;
-  ctx.textBaseline = 'middle';
-  ctx.fillText(
-    truncateText(ctx, data.personaTagline, INNER_W - badgeW - 12),
-    PAD_X + badgeW + 10,
-    cursorY + 80.5,
-  );
-
-  // Insight chips row
-  if (data.insightChips.length > 0) {
-    let chipX = PAD_X;
-    const chipY = cursorY + 103;
-    for (const chip of data.insightChips) {
-      ctx.font = `600 11px ${FONT_UI}`;
-      const cw = Math.ceil(ctx.measureText(chip).width + 18);
-      if (chipX + cw > SHARE_CARD_WIDTH - PAD_X) break;
-      drawPill(ctx, chipX, chipY, chip, {
-        bg: tokens.cardAltBg,
-        border: tokens.cardBorder,
-        color: tokens.textSecondary,
-        height: 22,
-        padX: 9,
-      });
-      chipX += cw + 8;
-    }
-  }
-
-  cursorY += layout.headerH;
-
-  // 3. Hero KPI Card
-  if (data.sections.hero) {
-    cursorY += SECTION_GAP;
-    const cardY = cursorY;
-    fillRoundedRect(ctx, PAD_X, cardY, INNER_W, layout.heroH, 16, tokens.cardBg, tokens.cardBorder);
-
-    // Subtle accent stripe along top
-    const stripeGrad = ctx.createLinearGradient(PAD_X, cardY, PAD_X + INNER_W, cardY);
-    stripeGrad.addColorStop(0, tokens.brand);
-    stripeGrad.addColorStop(0.5, tokens.output);
-    stripeGrad.addColorStop(1, tokens.exact);
-    fillRoundedRect(ctx, PAD_X + 18, cardY, INNER_W - 36, 2.5, 1.5, stripeGrad);
-
-    ctx.font = `600 11.5px ${FONT_UI}`;
-    ctx.fillStyle = tokens.textMuted;
-    ctx.textBaseline = 'top';
-    ctx.textAlign = 'left';
-    ctx.fillText('总 Token 消耗量', PAD_X + 20, cardY + 16);
-
-    // Cost or exact badge top-right
-    if (data.totals.costDisplay) {
-      const costText = `API 估算 ${data.totals.costDisplay}`;
-      ctx.font = `700 12px ${FONT_MONO}`;
-      const costW = Math.ceil(ctx.measureText(costText).width + 20);
-      drawPill(ctx, SHARE_CARD_WIDTH - PAD_X - 20 - costW, cardY + 12, costText, {
-        bg: tokens.brandSoft,
-        border: tokens.brandBorder,
-        color: tokens.brandText,
-        font: `700 12px ${FONT_MONO}`,
-        height: 24,
-      });
-    } else {
-      const exactText = `精确度 ${data.totals.exactRatioText}`;
-      ctx.font = `600 11px ${FONT_UI}`;
-      const ew = Math.ceil(ctx.measureText(exactText).width + 18);
-      drawPill(ctx, SHARE_CARD_WIDTH - PAD_X - 20 - ew, cardY + 12, exactText, {
-        bg: tokens.exactSoft,
-        color: tokens.exact,
-        height: 23,
-      });
-    }
-
-    // Giant Total Tokens (full width below pill row so never clipped)
-    const totalFit = measureFittedFont(
-      ctx,
-      data.totals.totalFormatted,
-      INNER_W - 40,
-      800,
-      32,
-      24,
-      FONT_MONO,
-    );
-    ctx.font = totalFit.font;
-    ctx.fillStyle = tokens.textPrimary;
-    ctx.textAlign = 'left';
-    ctx.textBaseline = 'top';
-    ctx.fillText(totalFit.text, PAD_X + 20, cardY + 37);
-
-    // Stacked Split Bar
-    const barX = PAD_X + 20;
-    const barY = cardY + 80;
-    const barW = INNER_W - 40;
-    const barH = 9;
-    fillRoundedRect(ctx, barX, barY, barW, barH, 4.5, tokens.trackBg);
-
-    const segs = [
-      { pct: data.totals.inputShare, color: tokens.input },
-      { pct: data.totals.outputShare, color: tokens.output },
-      { pct: data.totals.cacheShare, color: tokens.cache },
-    ].filter((s) => s.pct > 0);
-    let segX = barX;
-    ctx.save();
-    roundedRectPath(ctx, barX, barY, barW, barH, 4.5);
-    ctx.clip();
-    for (let i = 0; i < segs.length; i += 1) {
-      const seg = segs[i];
-      const remaining = barX + barW - segX;
-      if (remaining <= 0) break;
-      const sw = Math.min(remaining, Math.max(4, Math.round((seg.pct / 100) * barW)));
-      ctx.fillStyle = seg.color;
-      ctx.fillRect(segX, barY, sw, barH);
-      segX += sw;
-    }
-    ctx.restore();
-
-    // 4 Sub-metric Mini Tiles
-    const tiles = [
-      { label: '净输入', value: data.totals.inputFormatted, sub: `占 ${data.totals.inputShare.toFixed(1)}%`, dot: tokens.input },
-      { label: '生成输出', value: data.totals.outputFormatted, sub: `推理 ${data.totals.reasoningShare.toFixed(1)}%`, dot: tokens.output },
-      { label: '缓存读写', value: data.totals.cacheFormatted, sub: `命中 ${data.totals.cacheHitRateText}`, dot: tokens.cache },
-      {
-        label: data.totals.cacheSavingsDisplay ? '缓存节省' : '采样精确率',
-        value: data.totals.cacheSavingsDisplay ?? data.totals.exactRatioText,
-        sub: data.totals.recordCountText,
-        dot: tokens.exact,
-      },
-    ];
-    const tileGap = 10;
-    const tileW = (barW - tileGap * 3) / 4;
-    const tileY = cardY + 101;
-    const tileH = 61;
-
-    for (let i = 0; i < tiles.length; i += 1) {
-      const t = tiles[i];
-      const tx = barX + i * (tileW + tileGap);
-      fillRoundedRect(ctx, tx, tileY, tileW, tileH, 10, tokens.cardAltBg, tokens.cardBorder);
-
-      ctx.beginPath();
-      ctx.arc(tx + 12, tileY + 15, 3, 0, Math.PI * 2);
-      ctx.fillStyle = t.dot;
-      ctx.fill();
-
-      ctx.font = `500 10.5px ${FONT_UI}`;
-      ctx.fillStyle = tokens.textMuted;
-      ctx.textBaseline = 'middle';
-      ctx.textAlign = 'left';
-      ctx.fillText(t.label, tx + 20, tileY + 15);
-
-      const valFit = measureFittedFont(ctx, t.value, tileW - 20, 700, 14.5, 11.5, FONT_MONO);
-      ctx.font = valFit.font;
-      ctx.fillStyle = tokens.textPrimary;
-      ctx.fillText(valFit.text, tx + 10, tileY + 34);
-
-      ctx.font = `500 10px ${FONT_UI}`;
-      ctx.fillStyle = tokens.textMuted;
-      ctx.fillText(truncateText(ctx, t.sub, tileW - 20), tx + 10, tileY + 50);
-    }
-
-    cursorY += layout.heroH;
-  }
-
-  // 4. Activity Insights & Fun Analogy
-  if (data.sections.insights) {
-    cursorY += SECTION_GAP;
-    const cardY = cursorY;
-    fillRoundedRect(ctx, PAD_X, cardY, INNER_W, layout.insightsH, 14, tokens.cardBg, tokens.cardBorder);
-
-    const kpis = [
-      { label: '活跃天数', value: `${data.activity.activeDays} 天` },
-      { label: '最长连更', value: `${data.activity.longestStreak} 天` },
-      { label: '活跃日均', value: data.activity.avgDailyCompact },
-      {
-        label: '单日峰值',
-        value: data.activity.peakDayCompact ?? '—',
-      },
-    ];
-    const kpiGap = 10;
-    const innerPad = 16;
-    const kpiW = (INNER_W - innerPad * 2 - kpiGap * 3) / 4;
-    for (let i = 0; i < kpis.length; i += 1) {
-      const kx = PAD_X + innerPad + i * (kpiW + kpiGap);
-      const ky = cardY + 12;
-      fillRoundedRect(ctx, kx, ky, kpiW, 50, 10, tokens.cardAltBg, tokens.cardBorder);
-
-      ctx.font = `500 10.5px ${FONT_UI}`;
-      ctx.fillStyle = tokens.textMuted;
-      ctx.textBaseline = 'top';
-      ctx.textAlign = 'left';
-      ctx.fillText(kpis[i].label, kx + 12, ky + 9);
-
-      const kpiFit = measureFittedFont(ctx, kpis[i].value, kpiW - 22, 700, 14.5, 11.5, FONT_MONO);
-      ctx.font = kpiFit.font;
-      ctx.fillStyle = tokens.textPrimary;
-      ctx.fillText(kpiFit.text, kx + 12, ky + 26);
-    }
-
-    if (data.funComparison) {
-      const funY = cardY + 70;
-      fillRoundedRect(ctx, PAD_X + innerPad, funY, INNER_W - innerPad * 2, 32, 9, tokens.brandSoft, tokens.brandBorder);
-      ctx.font = `600 11.5px ${FONT_UI}`;
-      ctx.fillStyle = tokens.brandText;
-      ctx.textBaseline = 'middle';
-      ctx.textAlign = 'left';
-      ctx.fillText(
-        truncateText(ctx, `算力换算：${data.funComparison.summaryText}`, INNER_W - innerPad * 2 - 24),
-        PAD_X + innerPad + 12,
-        funY + 16,
-      );
-    }
-
-    cursorY += layout.insightsH;
-  }
-
-  // 5. Trend Visual
-  if (data.sections.trend) {
-    cursorY += SECTION_GAP;
-    if (data.trendMode === 'heatmap' && data.heatmapCalendar) {
-      drawHeatmapCard(ctx, PAD_X, cursorY, INNER_W, layout.trendH, data, tokens);
-    } else {
-      drawCurveChart(ctx, PAD_X, cursorY, INNER_W, layout.trendH, data, tokens);
-    }
-    cursorY += layout.trendH;
-  }
-
-  // 6. Top Models
-  if (data.sections.models) {
-    cursorY += SECTION_GAP;
-    drawRankedCard(
-      ctx,
-      PAD_X,
-      cursorY,
-      INNER_W,
-      layout.modelsH,
-      `主力模型 Top ${data.models.length}`,
-      '按消耗总量排序',
-      data.models,
-      tokens,
-    );
-    cursorY += layout.modelsH;
-  }
-
-  // 7. Tools & Devices (full-width cards so tool names & record counts never truncate)
-  if (data.sections.tools) {
-    cursorY += SECTION_GAP;
-    drawRankedCard(
-      ctx,
-      PAD_X,
-      cursorY,
-      INNER_W,
-      layout.toolsH,
-      '工具生态分布',
-      `${data.tools.length} 款工具`,
-      data.tools,
-      tokens,
-    );
-    cursorY += layout.toolsH;
-  }
-
-  if (data.sections.devices) {
-    cursorY += SECTION_GAP;
-    drawDevicesCard(ctx, PAD_X, cursorY, INNER_W, layout.devicesH, data.devices, tokens);
-    cursorY += layout.devicesH;
-  }
-
-  // 8. Top Projects
-  if (data.sections.projects) {
-    cursorY += SECTION_GAP;
-    drawRankedCard(
-      ctx,
-      PAD_X,
-      cursorY,
-      INNER_W,
-      layout.projectsH,
-      `热门项目 Top ${data.projects.length}`,
-      data.privacyMask ? '已按隐私规则脱敏' : '同名工作区已归并',
-      data.projects,
-      tokens,
-    );
-    cursorY += layout.projectsH;
-  }
-
-  // 9. Footer Watermark
-  cursorY += 14;
-  ctx.beginPath();
-  ctx.moveTo(PAD_X, cursorY);
-  ctx.lineTo(SHARE_CARD_WIDTH - PAD_X, cursorY);
-  ctx.strokeStyle = tokens.cardBorder;
-  ctx.lineWidth = 1;
-  ctx.stroke();
-
-  const footTextY = cursorY + 20;
-  ctx.font = `500 11px ${FONT_UI}`;
-  ctx.fillStyle = tokens.textMuted;
-  ctx.textBaseline = 'middle';
-  ctx.textAlign = 'left';
-  const leftFoot = data.authorNote
-    ? `${data.authorNote} · Generated by TokenScope`
-    : 'TokenScope · Local-first AI Token Analytics';
-  ctx.fillText(truncateText(ctx, leftFoot, INNER_W - 180), PAD_X, footTextY);
-
-  ctx.font = `500 10.5px ${FONT_MONO}`;
-  ctx.textAlign = 'right';
-  const rightFoot = data.privacyMask ? `脱敏保护 · ${data.generatedDateLabel}` : data.generatedDateLabel;
-  ctx.fillText(rightFoot, SHARE_CARD_WIDTH - PAD_X, footTextY);
-
-  ctx.restore();
-  return { width: SHARE_CARD_WIDTH, height: layout.totalH };
 }
 
 export async function exportCanvasPng(

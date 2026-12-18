@@ -10,6 +10,7 @@
   import {
     buildShareCardData,
     DEFAULT_SHARE_CONFIG,
+    SHARE_LAYOUT_META,
     SHARE_THEME_META,
     suggestShareTitle,
     type ShareCardConfig,
@@ -282,10 +283,11 @@
     const canvas = previewCanvas;
     const data = shareData;
     const theme = config.theme;
+    const layout = config.layout;
     if (!canvas) return;
 
     const seq = ++renderSeq;
-    const size = renderShareCardToCanvas(canvas, data, theme, SHARE_CARD_SCALE);
+    const size = renderShareCardToCanvas(canvas, data, theme, SHARE_CARD_SCALE, layout);
     renderedSize = size;
 
     void exportCanvasPng(canvas)
@@ -497,6 +499,24 @@
         {/if}
 
         <section class="share-ctrl-group">
+          <div class="share-ctrl-head"><span>排版样式</span></div>
+          <div class="share-segmented" role="group" aria-label="选择排版样式">
+            {#each SHARE_LAYOUT_META as item (item.id)}
+              <button
+                type="button"
+                class="share-seg-btn"
+                class:active={config.layout === item.id}
+                aria-pressed={config.layout === item.id}
+                title={item.hint}
+                onclick={() => (config.layout = item.id)}
+              >
+                {item.label}
+              </button>
+            {/each}
+          </div>
+        </section>
+
+        <section class="share-ctrl-group">
           <div class="share-ctrl-head"><span>海报视觉风格</span></div>
           <div class="share-theme-grid" role="group" aria-label="选择海报主题">
             {#each SHARE_THEME_META as item (item.id)}
@@ -638,7 +658,12 @@
       <!-- Right: Live Poster Canvas Preview -->
       <div class="share-preview-stage">
         <div class="share-preview-scroll" class:fit-contain={previewFit === 'contain'}>
-          <div class="share-canvas-frame" class:fit-contain={previewFit === 'contain'}>
+          <div
+            class="share-canvas-frame"
+            class:fit-contain={previewFit === 'contain'}
+            class:is-bento={config.layout === 'bento'}
+            class:is-compact={config.layout === 'compact'}
+          >
             <canvas
               bind:this={previewCanvas}
               class="share-preview-canvas"
@@ -716,7 +741,7 @@
   }
 
   .share-modal-card {
-    width: min(1080px, 100%);
+    width: min(1140px, 100%);
     height: min(92vh, 840px);
     background: var(--bg-card);
     border: 1px solid var(--border-strong);
@@ -1049,6 +1074,14 @@
     box-shadow: 0 18px 42px -12px rgba(0, 0, 0, 0.48);
     border: 1px solid var(--border-default);
     flex-shrink: 0;
+  }
+
+  .share-canvas-frame.is-bento {
+    width: min(780px, 100%);
+  }
+
+  .share-canvas-frame.is-compact {
+    width: min(480px, 100%);
   }
 
   .share-canvas-frame.fit-contain {

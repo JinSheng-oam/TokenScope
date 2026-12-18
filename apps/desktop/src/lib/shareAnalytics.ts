@@ -23,6 +23,7 @@ import { maskDeviceName, maskProjectName } from './privacyMode';
 import type { DailyUsage, DashboardRange, DashboardSnapshot, RemoteDevice, UsageBreakdown, UsageTotals } from './types';
 
 export type ShareThemeId = 'obsidian' | 'alabaster' | 'aurora' | 'sunset';
+export type ShareLayoutId = 'poster' | 'bento' | 'compact';
 export type ShareTrendMode = 'heatmap' | 'curve' | 'none';
 export type ShareRangePreset = 'today' | '7d' | '30d' | 'billingCycle' | 'all' | 'custom';
 
@@ -30,6 +31,7 @@ export interface ShareCardConfig {
   title: string;
   authorNote: string;
   theme: ShareThemeId;
+  layout: ShareLayoutId;
   trendMode: ShareTrendMode;
   showHeroMetrics: boolean;
   showInsights: boolean;
@@ -137,10 +139,17 @@ export const SHARE_THEME_META: { id: ShareThemeId; label: string; previewBg: str
   { id: 'sunset', label: '琥珀暖暮', previewBg: '#15100D', previewAccent: '#F59E0B' },
 ];
 
+export const SHARE_LAYOUT_META: { id: ShareLayoutId; label: string; hint: string }[] = [
+  { id: 'poster', label: '标准长图', hint: '竖版完整战报' },
+  { id: 'bento', label: '宽屏双栏', hint: '横版桌面网格' },
+  { id: 'compact', label: '精简名片', hint: '轻量社交卡片' },
+];
+
 export const DEFAULT_SHARE_CONFIG: ShareCardConfig = {
   title: '我的 AI 编程战报',
   authorNote: '',
   theme: 'obsidian',
+  layout: 'poster',
   trendMode: 'heatmap',
   showHeroMetrics: true,
   showInsights: true,

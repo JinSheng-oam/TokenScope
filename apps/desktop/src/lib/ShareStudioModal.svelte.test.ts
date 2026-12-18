@@ -197,6 +197,18 @@ describe('ShareStudioModal.svelte', () => {
         }),
         'alabaster',
         2,
+        'poster',
+      ),
+    );
+
+    await fireEvent.click(getByRole('button', { name: '宽屏双栏' }));
+    await waitFor(() =>
+      expect(renderShareCardToCanvas).toHaveBeenLastCalledWith(
+        expect.anything(),
+        expect.anything(),
+        'alabaster',
+        2,
+        'bento',
       ),
     );
 

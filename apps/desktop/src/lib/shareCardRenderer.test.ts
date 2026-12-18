@@ -1,7 +1,12 @@
 // @vitest-environment happy-dom
 import { describe, expect, it, vi } from 'vitest';
 import { buildShareCardData, DEFAULT_SHARE_CONFIG } from './shareAnalytics';
-import { renderShareCardToCanvas, SHARE_CARD_WIDTH } from './shareCardRenderer';
+import {
+  renderShareCardToCanvas,
+  SHARE_BENTO_WIDTH,
+  SHARE_CARD_WIDTH,
+  SHARE_COMPACT_WIDTH,
+} from './shareCardRenderer';
 import type { DashboardSnapshot } from './types';
 
 function makeCanvasContextStub() {
@@ -188,7 +193,15 @@ describe('shareCardRenderer', () => {
         showInsights: false,
       },
     });
-    const compactSize = renderShareCardToCanvas(canvas, minimalData, 'alabaster', 2);
+    const compactSize = renderShareCardToCanvas(canvas, minimalData, 'alabaster', 2, 'poster');
     expect(compactSize.height).toBeLessThan(fullSize.height);
+
+    const bentoSize = renderShareCardToCanvas(canvas, fullData, 'aurora', 2, 'bento');
+    expect(bentoSize.width).toBe(SHARE_BENTO_WIDTH);
+    expect(bentoSize.height).toBeLessThan(fullSize.height);
+
+    const cardSize = renderShareCardToCanvas(canvas, fullData, 'sunset', 2, 'compact');
+    expect(cardSize.width).toBe(SHARE_COMPACT_WIDTH);
+    expect(cardSize.height).toBeLessThan(fullSize.height);
   });
 });

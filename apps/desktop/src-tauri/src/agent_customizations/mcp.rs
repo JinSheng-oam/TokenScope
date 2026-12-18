@@ -188,10 +188,9 @@ impl Target {
             ),
             "pi" => (display_path(&homes.pi.join("mcp.json")), "JSON"),
             "deepseek" => {
-                let p = match profile {
-                    Some(v @ ("desktop" | "web")) => v,
-                    _ => "desktop",
-                };
+                let p = profile
+                    .filter(|value| matches!(*value, "desktop" | "web"))
+                    .unwrap_or("desktop");
                 (
                     display_path(&homes.dsh.join("profiles").join(p).join("cordis.patch.yml")),
                     "JSON",
@@ -1107,15 +1106,15 @@ fn entries_semantically_equal(a: &McpServerEntry, b: &McpServerEntry) -> bool {
         && a.cwd == b.cwd
 }
 
-fn find_matching_server<'a>(servers: &'a [McpServerEntry], name: &str) -> Option<&'a McpServerEntry> {
-    servers
-        .iter()
-        .find(|entry| entry.name == name)
-        .or_else(|| {
-            servers
-                .iter()
-                .find(|entry| entry.name.eq_ignore_ascii_case(name))
-        })
+fn find_matching_server<'a>(
+    servers: &'a [McpServerEntry],
+    name: &str,
+) -> Option<&'a McpServerEntry> {
+    servers.iter().find(|entry| entry.name == name).or_else(|| {
+        servers
+            .iter()
+            .find(|entry| entry.name.eq_ignore_ascii_case(name))
+    })
 }
 
 fn upsert_target_server(
@@ -1228,8 +1227,7 @@ fn build_mcp_library_with_homes(
                         });
                     }
                     Ok(view) => {
-                        let installed =
-                            base_installed || file_exists || !view.servers.is_empty();
+                        let installed = base_installed || file_exists || !view.servers.is_empty();
                         providers.push(McpProviderStatus {
                             provider: provider.to_owned(),
                             installed,
@@ -1430,6 +1428,7 @@ fn set_mcp_all_enabled_with_homes(
     build_mcp_library_with_homes(homes, profile, check_system)
 }
 
+#[allow(clippy::too_many_arguments)]
 fn save_mcp_library_server_with_homes(
     homes: &McpHomes,
     original_name: Option<&str>,
@@ -2099,7 +2098,11 @@ mod tests {
         // Central and Codex remain untouched while Claude receives the new config
         assert_eq!(item.canonical.command.as_deref(), Some("npx"));
         assert_eq!(item.canonical.args, vec!["magpie"]);
-        let codex_dep = item.deployments.iter().find(|d| d.provider == "codex").unwrap();
+        let codex_dep = item
+            .deployments
+            .iter()
+            .find(|d| d.provider == "codex")
+            .unwrap();
         assert_eq!(
             codex_dep.entry.url.as_deref(),
             Some("http://127.0.0.1:3425/mcp/run/magpie")
@@ -2109,10 +2112,7 @@ mod tests {
             .iter()
             .find(|d| d.provider == "claude")
             .unwrap();
-        assert_eq!(
-            claude_dep.entry.args,
-            vec!["mcp", "memory", "--verbose"]
-        );
+        assert_eq!(claude_dep.entry.args, vec!["mcp", "memory", "--verbose"]);
         assert_eq!(
             claude_dep.entry.env.get("LOG").map(String::as_str),
             Some("debug")

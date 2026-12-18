@@ -95,8 +95,7 @@ fn parse_managed_rows(body: &str) -> Result<Vec<Value>, String> {
             return Ok(rows);
         }
     }
-    let docs =
-        YamlLoader::load_from_str(trimmed).map_err(|_| "无法识别 DeepSeek MCP 管理区")?;
+    let docs = YamlLoader::load_from_str(trimmed).map_err(|_| "无法识别 DeepSeek MCP 管理区")?;
     if docs.is_empty() {
         return Ok(Vec::new());
     }

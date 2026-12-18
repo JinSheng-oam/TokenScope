@@ -202,6 +202,7 @@ describe('shareCardRenderer', () => {
 
     const cardSize = renderShareCardToCanvas(canvas, fullData, 'sunset', 2, 'compact');
     expect(cardSize.width).toBe(SHARE_COMPACT_WIDTH);
+    expect(cardSize.height).toBeLessThan(850);
     expect(cardSize.height).toBeLessThan(fullSize.height);
   });
 });

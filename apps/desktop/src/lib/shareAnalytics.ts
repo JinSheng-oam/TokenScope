@@ -132,11 +132,11 @@ export interface ShareCardData {
   };
 }
 
-export const SHARE_THEME_META: { id: ShareThemeId; label: string; previewBg: string; previewAccent: string }[] = [
-  { id: 'obsidian', label: '曜石极客', previewBg: '#0B0D14', previewAccent: '#8E99F3' },
-  { id: 'alabaster', label: '清透晨白', previewBg: '#F8FAFC', previewAccent: '#4F5BD5' },
-  { id: 'aurora', label: '极光夜幕', previewBg: '#07131E', previewAccent: '#34D399' },
-  { id: 'sunset', label: '琥珀暖暮', previewBg: '#15100D', previewAccent: '#F59E0B' },
+export const SHARE_THEME_META: { id: ShareThemeId; label: string; shortLabel: string; previewBg: string; previewAccent: string }[] = [
+  { id: 'obsidian', label: '曜石极客', shortLabel: '曜石', previewBg: '#0B0D14', previewAccent: '#8E99F3' },
+  { id: 'alabaster', label: '清透晨白', shortLabel: '晨白', previewBg: '#F8FAFC', previewAccent: '#4F5BD5' },
+  { id: 'aurora', label: '极光夜幕', shortLabel: '极光', previewBg: '#07131E', previewAccent: '#34D399' },
+  { id: 'sunset', label: '琥珀暖暮', shortLabel: '暖暮', previewBg: '#15100D', previewAccent: '#F59E0B' },
 ];
 
 export const SHARE_LAYOUT_META: { id: ShareLayoutId; label: string; hint: string }[] = [

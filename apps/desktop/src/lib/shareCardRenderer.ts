@@ -4,7 +4,7 @@ import type { ShareCardData, ShareDeviceItem, ShareLayoutId, ShareRankedItem, Sh
 
 export const SHARE_CARD_WIDTH = 680;
 export const SHARE_BENTO_WIDTH = 1080;
-export const SHARE_COMPACT_WIDTH = 560;
+export const SHARE_COMPACT_WIDTH = 600;
 export const SHARE_CARD_SCALE = 2;
 
 export function resolveShareLayoutWidth(layout: ShareLayoutId): number {
@@ -571,6 +571,7 @@ function drawInsightsCard(
   h: number,
   data: ShareCardData,
   tokens: ThemeTokens,
+  compactMode = false,
 ): void {
   fillRoundedRect(ctx, x, y, w, h, 14, tokens.cardBg, tokens.cardBorder);
 
@@ -581,26 +582,27 @@ function drawInsightsCard(
     { label: '单日峰值', value: data.activity.peakDayCompact ?? '—' },
   ];
   const kpiGap = 8;
-  const innerPad = 16;
+  const innerPad = 14;
   const kpiW = (w - innerPad * 2 - kpiGap * 3) / 4;
+  const boxH = compactMode ? 44 : 50;
   for (let i = 0; i < kpis.length; i += 1) {
     const kx = x + innerPad + i * (kpiW + kpiGap);
-    const ky = y + 12;
-    fillRoundedRect(ctx, kx, ky, kpiW, 50, 10, tokens.cardAltBg, tokens.cardBorder);
+    const ky = y + (compactMode ? 10 : 12);
+    fillRoundedRect(ctx, kx, ky, kpiW, boxH, 10, tokens.cardAltBg, tokens.cardBorder);
 
     ctx.font = `500 10.5px ${FONT_UI}`;
     ctx.fillStyle = tokens.textMuted;
     ctx.textBaseline = 'top';
     ctx.textAlign = 'left';
-    ctx.fillText(kpis[i].label, kx + 10, ky + 9);
+    ctx.fillText(kpis[i].label, kx + 10, ky + (compactMode ? 7 : 9));
 
-    const kpiFit = measureFittedFont(ctx, kpis[i].value, kpiW - 20, 700, 14.5, 11, FONT_MONO);
+    const kpiFit = measureFittedFont(ctx, kpis[i].value, kpiW - 20, 700, 14, 11, FONT_MONO);
     ctx.font = kpiFit.font;
     ctx.fillStyle = tokens.textPrimary;
-    ctx.fillText(kpiFit.text, kx + 10, ky + 26);
+    ctx.fillText(kpiFit.text, kx + 10, ky + (compactMode ? 23 : 26));
   }
 
-  if (data.funComparison) {
+  if (data.funComparison && !compactMode) {
     const funY = y + 70;
     fillRoundedRect(ctx, x + innerPad, funY, w - innerPad * 2, 32, 9, tokens.brandSoft, tokens.brandBorder);
     ctx.font = `600 11.5px ${FONT_UI}`;
@@ -612,6 +614,173 @@ function drawInsightsCard(
       x + innerPad + 12,
       funY + 16,
     );
+  }
+}
+
+function measureCompactSummaryHeight(data: ShareCardData): number {
+  const topModels = data.sections.models ? data.models.slice(0, 3) : [];
+  const topTools = data.sections.tools ? data.tools.slice(0, 3) : [];
+  const hasTopColumns = topModels.length > 0 || topTools.length > 0;
+  const maxRows = Math.max(topModels.length, topTools.length);
+  const topBlockH = hasTopColumns ? 34 + maxRows * 30 : 0;
+
+  const hasProjects = data.sections.projects && data.projects.length > 0;
+  const hasDevices = data.sections.devices && data.devices.length > 0;
+  const extraLines = (hasProjects ? 1 : 0) + (hasDevices ? 1 : 0);
+  if (!hasTopColumns && extraLines === 0) return 0;
+
+  const extraBlockH = extraLines > 0 ? (hasTopColumns ? 10 : 12) + extraLines * 24 + 8 : 10;
+  return 12 + topBlockH + extraBlockH;
+}
+
+function drawCompactSummaryCard(
+  ctx: CanvasRenderingContext2D,
+  x: number,
+  y: number,
+  w: number,
+  h: number,
+  data: ShareCardData,
+  tokens: ThemeTokens,
+): void {
+  fillRoundedRect(ctx, x, y, w, h, 14, tokens.cardBg, tokens.cardBorder);
+
+  const topModels = data.sections.models ? data.models.slice(0, 3) : [];
+  const topTools = data.sections.tools ? data.tools.slice(0, 3) : [];
+  const hasModels = topModels.length > 0;
+  const hasTools = topTools.length > 0;
+  const innerPad = 16;
+
+  let nextY = y + 14;
+
+  const drawMiniList = (
+    lx: number,
+    ly: number,
+    lw: number,
+    heading: string,
+    items: ShareRankedItem[],
+  ) => {
+    ctx.save();
+    ctx.font = `700 12px ${FONT_UI}`;
+    ctx.fillStyle = tokens.textPrimary;
+    ctx.textBaseline = 'top';
+    ctx.textAlign = 'left';
+    ctx.fillText(heading, lx, ly);
+
+    const maxVal = Math.max(1, ...items.map((item) => item.totalTokens));
+    let ry = ly + 24;
+    for (const item of items) {
+      ctx.beginPath();
+      ctx.arc(lx + 4, ry + 7, 3, 0, Math.PI * 2);
+      ctx.fillStyle = item.accentColor;
+      ctx.fill();
+
+      const statText = `${item.tokensDisplay} · ${item.sharePercent.toFixed(0)}%`;
+      ctx.font = `600 10.5px ${FONT_MONO}`;
+      const statW = ctx.measureText(statText).width;
+      ctx.fillStyle = tokens.textSecondary;
+      ctx.textAlign = 'right';
+      ctx.textBaseline = 'middle';
+      ctx.fillText(statText, lx + lw, ry + 7);
+
+      const labelFit = measureFittedFont(
+        ctx,
+        item.label,
+        Math.max(48, lw - statW - 18),
+        600,
+        11.5,
+        10,
+        FONT_UI,
+      );
+      ctx.font = labelFit.font;
+      ctx.fillStyle = tokens.textPrimary;
+      ctx.textAlign = 'left';
+      ctx.fillText(labelFit.text, lx + 12, ry + 7);
+
+      fillRoundedRect(ctx, lx, ry + 18, lw, 4.5, 2.25, tokens.trackBg);
+      const fillW = Math.max(5, Math.round((item.totalTokens / maxVal) * lw));
+      fillRoundedRect(ctx, lx, ry + 18, fillW, 4.5, 2.25, item.accentColor);
+      ry += 30;
+    }
+    ctx.restore();
+  };
+
+  if (hasModels && hasTools) {
+    const colGap = 18;
+    const colW = (w - innerPad * 2 - colGap) / 2;
+    drawMiniList(x + innerPad, nextY, colW, '主力模型 Top 3', topModels);
+    drawMiniList(x + innerPad + colW + colGap, nextY, colW, '工具生态 Top 3', topTools);
+    nextY += 24 + Math.max(topModels.length, topTools.length) * 30;
+  } else if (hasModels) {
+    drawMiniList(x + innerPad, nextY, w - innerPad * 2, '主力模型 Top 3', topModels);
+    nextY += 24 + topModels.length * 30;
+  } else if (hasTools) {
+    drawMiniList(x + innerPad, nextY, w - innerPad * 2, '工具生态 Top 3', topTools);
+    nextY += 24 + topTools.length * 30;
+  }
+
+  const hasProjects = data.sections.projects && data.projects.length > 0;
+  const hasDevices = data.sections.devices && data.devices.length > 0;
+  if (hasProjects || hasDevices) {
+    if (hasModels || hasTools) {
+      nextY += 6;
+      ctx.beginPath();
+      ctx.moveTo(x + innerPad, nextY);
+      ctx.lineTo(x + w - innerPad, nextY);
+      ctx.strokeStyle = tokens.cardBorder;
+      ctx.lineWidth = 1;
+      ctx.stroke();
+      nextY += 10;
+    }
+
+    ctx.save();
+    ctx.textBaseline = 'middle';
+    ctx.textAlign = 'left';
+
+    if (hasProjects) {
+      const summary = data.projects
+        .slice(0, 3)
+        .map((p) => `${p.label} (${p.sharePercent.toFixed(0)}%)`)
+        .join(' · ');
+      ctx.font = `600 10.5px ${FONT_UI}`;
+      ctx.fillStyle = tokens.textMuted;
+      ctx.fillText('热门项目', x + innerPad, nextY + 9);
+      const labelFit = measureFittedFont(
+        ctx,
+        summary,
+        w - innerPad * 2 - 58,
+        600,
+        11,
+        9.5,
+        FONT_UI,
+      );
+      ctx.font = labelFit.font;
+      ctx.fillStyle = tokens.textPrimary;
+      ctx.fillText(labelFit.text, x + innerPad + 54, nextY + 9);
+      nextY += 24;
+    }
+
+    if (hasDevices) {
+      const summary = data.devices
+        .slice(0, 3)
+        .map((d) => `${d.label} (${d.sharePercent.toFixed(0)}%)`)
+        .join(' · ');
+      ctx.font = `600 10.5px ${FONT_UI}`;
+      ctx.fillStyle = tokens.textMuted;
+      ctx.fillText('节点算力', x + innerPad, nextY + 9);
+      const labelFit = measureFittedFont(
+        ctx,
+        summary,
+        w - innerPad * 2 - 58,
+        600,
+        11,
+        9.5,
+        FONT_UI,
+      );
+      ctx.font = labelFit.font;
+      ctx.fillStyle = tokens.textPrimary;
+      ctx.fillText(labelFit.text, x + innerPad + 54, nextY + 9);
+    }
+    ctx.restore();
   }
 }
 
@@ -663,22 +832,28 @@ export function renderShareCardToCanvas(
 ): { width: number; height: number } {
   const tokens = resolveThemeTokens(theme, data);
   const cardW = resolveShareLayoutWidth(layout);
-  const padX = layout === 'compact' ? 22 : PAD_X;
-  const innerW = cardW - padX * 2;
   const isCompact = layout === 'compact';
+  const padX = isCompact ? 20 : PAD_X;
+  const innerW = cardW - padX * 2;
 
-  const modelsList = isCompact ? data.models.slice(0, 3) : data.models;
-  const toolsList = isCompact ? data.tools.slice(0, 3) : data.tools;
-  const projectsList = isCompact ? data.projects.slice(0, 3) : data.projects;
-  const devicesList = isCompact ? data.devices.slice(0, 3) : data.devices;
+  const modelsList = data.models;
+  const toolsList = data.tools;
+  const projectsList = data.projects;
+  const devicesList = data.devices;
 
-  const rankedCardH = (count: number) => (isCompact ? 42 + count * 31 : 46 + count * 34);
-  const headerH = isCompact ? 96 : data.insightChips.length > 0 ? 142 : 114;
+  const rankedCardH = (count: number) => 46 + count * 34;
+  const headerH = isCompact ? 94 : data.insightChips.length > 0 ? 142 : 114;
   const heroH = data.sections.hero ? 178 : 0;
-  const insightsH = data.sections.insights ? (data.funComparison ? 114 : 74) : 0;
-  const footerH = 40;
+  const insightsH = data.sections.insights
+    ? isCompact
+      ? 64
+      : data.funComparison
+        ? 114
+        : 74
+    : 0;
+  const footerH = 38;
 
-  let totalH = 22 + headerH;
+  let totalH = 20 + headerH;
   const placements: PlacedCard[] = [];
 
   const createTrendCard = (tx: number, ty: number, tw: number): { h: number; draw: () => void } | null => {
@@ -690,7 +865,7 @@ export function renderShareCardToCanvas(
         draw: () => drawHeatmapCard(ctx!, tx, ty, tw, th, data, tokens),
       };
     }
-    const th = isCompact ? 150 : 182;
+    const th = isCompact ? 132 : 182;
     return {
       h: th,
       draw: () => drawCurveChart(ctx!, tx, ty, tw, th, data, tokens),
@@ -703,19 +878,54 @@ export function renderShareCardToCanvas(
     const colGap = 14;
     const halfW = (innerW - colGap) / 2;
 
+    const rightItems: { h: number; makeDraw: (cx: number, cy: number, cw: number, ch: number) => () => void }[] = [];
+    if (data.sections.models && modelsList.length > 0) {
+      rightItems.push({
+        h: rankedCardH(modelsList.length),
+        makeDraw: (cx, cy, cw, ch) => () =>
+          drawRankedCard(ctx!, cx, cy, cw, ch, `主力模型 Top ${modelsList.length}`, '按消耗总量排序', modelsList, tokens),
+      });
+    }
+    if (data.sections.tools && toolsList.length > 0) {
+      rightItems.push({
+        h: rankedCardH(toolsList.length),
+        makeDraw: (cx, cy, cw, ch) => () =>
+          drawRankedCard(ctx!, cx, cy, cw, ch, '工具生态分布', `${toolsList.length} 款工具`, toolsList, tokens),
+      });
+    }
+    if (data.sections.projects && projectsList.length > 0) {
+      rightItems.push({
+        h: rankedCardH(projectsList.length),
+        makeDraw: (cx, cy, cw, ch) => () =>
+          drawRankedCard(
+            ctx!,
+            cx,
+            cy,
+            cw,
+            ch,
+            `热门项目 Top ${projectsList.length}`,
+            data.privacyMask ? '已按隐私规则脱敏' : '同名工作区已归并',
+            projectsList,
+            tokens,
+          ),
+      });
+    }
+    if (data.sections.devices && devicesList.length > 0) {
+      rightItems.push({
+        h: rankedCardH(devicesList.length),
+        makeDraw: (cx, cy, cw, ch) => () => drawDevicesCard(ctx!, cx, cy, cw, ch, devicesList, tokens),
+      });
+    }
+
     const hasLeft = data.sections.hero || data.sections.insights || data.sections.trend;
-    const hasRight =
-      (data.sections.models && modelsList.length > 0) ||
-      (data.sections.tools && toolsList.length > 0) ||
-      (data.sections.devices && devicesList.length > 0) ||
-      (data.sections.projects && projectsList.length > 0);
+    const hasRight = rightItems.length > 0;
 
     const leftW = hasRight ? halfW : innerW;
     const rightX = hasLeft ? padX + halfW + colGap : padX;
     const rightW = hasLeft ? halfW : innerW;
 
-    let leftY = 22 + headerH;
-    let rightY = 22 + headerH;
+    let leftY = 20 + headerH;
+    let rightY = 20 + headerH;
 
     if (data.sections.hero) {
       leftY += SECTION_GAP;
@@ -726,7 +936,7 @@ export function renderShareCardToCanvas(
     if (data.sections.insights) {
       leftY += SECTION_GAP;
       const yPos = leftY;
-      placements.push({ x: padX, y: yPos, w: leftW, h: insightsH, draw: () => drawInsightsCard(ctx!, padX, yPos, leftW, insightsH, data, tokens) });
+      placements.push({ x: padX, y: yPos, w: leftW, h: insightsH, draw: () => drawInsightsCard(ctx!, padX, yPos, leftW, insightsH, data, tokens, false) });
       leftY += insightsH;
     }
     if (data.sections.trend) {
@@ -739,75 +949,28 @@ export function renderShareCardToCanvas(
       }
     }
 
-    if (data.sections.models && modelsList.length > 0) {
-      rightY += SECTION_GAP;
-      const yPos = rightY;
-      const h = rankedCardH(modelsList.length);
-      placements.push({
-        x: rightX,
-        y: yPos,
-        w: rightW,
-        h,
-        draw: () =>
-          drawRankedCard(ctx!, rightX, yPos, rightW, h, `主力模型 Top ${modelsList.length}`, '按消耗总量排序', modelsList, tokens),
-      });
-      rightY += h;
-    }
-    if (data.sections.tools && toolsList.length > 0) {
-      rightY += SECTION_GAP;
-      const yPos = rightY;
-      const h = rankedCardH(toolsList.length);
-      placements.push({
-        x: rightX,
-        y: yPos,
-        w: rightW,
-        h,
-        draw: () =>
-          drawRankedCard(ctx!, rightX, yPos, rightW, h, '工具生态分布', `${toolsList.length} 款工具`, toolsList, tokens),
-      });
-      rightY += h;
-    }
-    if (data.sections.devices && devicesList.length > 0) {
-      rightY += SECTION_GAP;
-      const yPos = rightY;
-      const h = rankedCardH(devicesList.length);
-      placements.push({
-        x: rightX,
-        y: yPos,
-        w: rightW,
-        h,
-        draw: () => drawDevicesCard(ctx!, rightX, yPos, rightW, h, devicesList, tokens),
-      });
-      rightY += h;
-    }
-    if (data.sections.projects && projectsList.length > 0) {
-      rightY += SECTION_GAP;
-      const yPos = rightY;
-      const h = rankedCardH(projectsList.length);
-      placements.push({
-        x: rightX,
-        y: yPos,
-        w: rightW,
-        h,
-        draw: () =>
-          drawRankedCard(
-            ctx!,
-            rightX,
-            yPos,
-            rightW,
-            h,
-            `热门项目 Top ${projectsList.length}`,
-            data.privacyMask ? '已按隐私规则脱敏' : '同名工作区已归并',
-            projectsList,
-            tokens,
-          ),
-      });
-      rightY += h;
+    // Balance ranked cards across Right & Left columns so bottom heights align cleanly without empty voids.
+    for (let i = 0; i < rightItems.length; i += 1) {
+      const item = rightItems[i];
+      const useLeft = hasLeft && i > 0 && leftY + 24 < rightY;
+      const cx = useLeft ? padX : rightX;
+      const cw = useLeft ? leftW : rightW;
+      if (useLeft) {
+        leftY += SECTION_GAP;
+        const yPos = leftY;
+        placements.push({ x: cx, y: yPos, w: cw, h: item.h, draw: item.makeDraw(cx, yPos, cw, item.h) });
+        leftY += item.h;
+      } else {
+        rightY += SECTION_GAP;
+        const yPos = rightY;
+        placements.push({ x: cx, y: yPos, w: cw, h: item.h, draw: item.makeDraw(cx, yPos, cw, item.h) });
+        rightY += item.h;
+      }
     }
 
-    totalH = Math.max(leftY, rightY) + 14 + footerH + 18;
-  } else {
-    let cursorY = 22 + headerH;
+    totalH = Math.max(leftY, rightY) + 14 + footerH + 16;
+  } else if (isCompact) {
+    let cursorY = 20 + headerH;
 
     if (data.sections.hero) {
       cursorY += SECTION_GAP;
@@ -818,7 +981,47 @@ export function renderShareCardToCanvas(
     if (data.sections.insights) {
       cursorY += SECTION_GAP;
       const yPos = cursorY;
-      placements.push({ x: padX, y: yPos, w: innerW, h: insightsH, draw: () => drawInsightsCard(ctx!, padX, yPos, innerW, insightsH, data, tokens) });
+      placements.push({ x: padX, y: yPos, w: innerW, h: insightsH, draw: () => drawInsightsCard(ctx!, padX, yPos, innerW, insightsH, data, tokens, true) });
+      cursorY += insightsH;
+    }
+    if (data.sections.trend) {
+      cursorY += SECTION_GAP;
+      const yPos = cursorY;
+      const trend = createTrendCard(padX, yPos, innerW);
+      if (trend) {
+        placements.push({ x: padX, y: yPos, w: innerW, h: trend.h, draw: trend.draw });
+        cursorY += trend.h;
+      }
+    }
+
+    const summaryH = measureCompactSummaryHeight(data);
+    if (summaryH > 0) {
+      cursorY += SECTION_GAP;
+      const yPos = cursorY;
+      placements.push({
+        x: padX,
+        y: yPos,
+        w: innerW,
+        h: summaryH,
+        draw: () => drawCompactSummaryCard(ctx!, padX, yPos, innerW, summaryH, data, tokens),
+      });
+      cursorY += summaryH;
+    }
+
+    totalH = cursorY + 12 + footerH + 16;
+  } else {
+    let cursorY = 20 + headerH;
+
+    if (data.sections.hero) {
+      cursorY += SECTION_GAP;
+      const yPos = cursorY;
+      placements.push({ x: padX, y: yPos, w: innerW, h: heroH, draw: () => drawHeroCard(ctx!, padX, yPos, innerW, heroH, data, tokens) });
+      cursorY += heroH;
+    }
+    if (data.sections.insights) {
+      cursorY += SECTION_GAP;
+      const yPos = cursorY;
+      placements.push({ x: padX, y: yPos, w: innerW, h: insightsH, draw: () => drawInsightsCard(ctx!, padX, yPos, innerW, insightsH, data, tokens, false) });
       cursorY += insightsH;
     }
     if (data.sections.trend) {
@@ -896,7 +1099,7 @@ export function renderShareCardToCanvas(
       cursorY += h;
     }
 
-    totalH = cursorY + 14 + footerH + 18;
+    totalH = cursorY + 14 + footerH + 16;
   }
 
   canvas.width = cardW * scale;
@@ -911,11 +1114,11 @@ export function renderShareCardToCanvas(
   ctx.scale(scale, scale);
 
   drawBackground(ctx, cardW, totalH, tokens);
-  drawHeaderZone(ctx, padX, 22, innerW, data, tokens, isCompact);
+  drawHeaderZone(ctx, padX, 20, innerW, data, tokens, isCompact);
   for (const card of placements) {
     card.draw();
   }
-  drawFooterZone(ctx, padX, totalH - footerH - 18, innerW, data, tokens);
+  drawFooterZone(ctx, padX, totalH - footerH - 16, innerW, data, tokens);
 
   ctx.restore();
   return { width: cardW, height: totalH };
@@ -959,7 +1162,7 @@ function drawRankedCard(
 
     // Right stats first so we know remaining space for label
     const costPart = item.costDisplay ? ` · ${item.costDisplay}` : '';
-    const statText = `${item.tokensDisplay}${costPart}  ${item.sharePercent.toFixed(1)}%`;
+    const statText = `${item.tokensDisplay}${costPart} · ${item.sharePercent.toFixed(1)}%`;
     ctx.font = `600 11.5px ${FONT_MONO}`;
     const statW = ctx.measureText(statText).width;
 

@@ -525,6 +525,8 @@
                 class="share-theme-btn"
                 class:active={config.theme === item.id}
                 aria-pressed={config.theme === item.id}
+                aria-label={item.label}
+                title={item.label}
                 onclick={() => (config.theme = item.id)}
               >
                 <span
@@ -533,7 +535,7 @@
                 >
                   <span class="theme-swatch-dot" style={`background: ${item.previewAccent};`}></span>
                 </span>
-                <span>{item.label}</span>
+                <span>{item.shortLabel}</span>
               </button>
             {/each}
           </div>
@@ -808,18 +810,18 @@
 
   .share-controls-pane {
     overflow-y: auto;
-    padding: 12px 14px 14px;
+    padding: 10px 13px 12px;
     border-right: 1px solid var(--border-subtle);
     background: var(--bg-sidebar);
     display: flex;
     flex-direction: column;
-    gap: 10px;
+    gap: 8px;
   }
 
   .share-ctrl-group {
     display: flex;
     flex-direction: column;
-    gap: 6px;
+    gap: 5px;
   }
 
   .share-ctrl-head {
@@ -901,15 +903,16 @@
 
   .share-theme-grid {
     display: grid;
-    grid-template-columns: repeat(2, minmax(0, 1fr));
-    gap: 6px;
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+    gap: 5px;
   }
 
   .share-theme-btn {
     display: flex;
     align-items: center;
-    gap: 8px;
-    padding: 6px 9px;
+    justify-content: center;
+    gap: 5px;
+    padding: 5px 6px;
     border-radius: var(--radius-sm);
     border: 1px solid var(--border-subtle);
     background: var(--bg-card);
@@ -1028,20 +1031,20 @@
   }
 
   .share-inputs {
-    display: flex;
-    flex-direction: column;
+    display: grid;
+    grid-template-columns: 1.15fr 0.85fr;
     gap: 6px;
   }
 
   .share-input {
     width: 100%;
-    height: 30px;
-    padding: 0 9px;
+    height: 28px;
+    padding: 0 8px;
     border-radius: var(--radius-sm);
     border: 1px solid var(--border-input);
     background: var(--bg-input);
     color: var(--text-primary);
-    font-size: 0.75rem;
+    font-size: 0.71875rem;
   }
 
   .share-preview-stage {
@@ -1081,7 +1084,7 @@
   }
 
   .share-canvas-frame.is-compact {
-    width: min(480px, 100%);
+    width: min(520px, 100%);
   }
 
   .share-canvas-frame.fit-contain {

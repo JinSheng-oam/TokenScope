@@ -83,3 +83,56 @@ it('drills down when clicking an active day point and ignores zero-usage points'
   await fireEvent.click(hitRects[1]);
   expect(onSelectDate).toHaveBeenCalledWith('2026-12-02');
 });
+
+it('tracks pointer move monotonically across dense data without rect overlap jitter', async () => {
+  const chartValues: DailyUsage[] = Array.from({ length: 240 }, (_, i) => ({
+    date: `2026-01-${String((i % 28) + 1).padStart(2, '0')}`,
+    total_tokens: 1000 + i * 10,
+    input_tokens: 600,
+    output_tokens: 400,
+    cache_read_tokens: 0,
+    cache_write_tokens: 0,
+    unclassified_tokens: 0,
+    record_count: 1,
+  }));
+  const chartPoints = buildChartPoints(chartValues);
+  let activeIndex: number | null = null;
+  const { container } = render(UsageCurve, {
+    props: {
+      inputShareRate: '60.0',
+      outputShareRate: '40.0',
+      cacheShareRate: '0.0',
+      get hoveredCurveIndex() { return activeIndex; },
+      set hoveredCurveIndex(v) { activeIndex = v; },
+      chartValues,
+      chartMax: 3500,
+      chartPoints,
+      hoveredCurvePoint: null,
+    },
+  });
+
+  await Promise.resolve();
+  await tick();
+
+  const stage = container.querySelector('.chart-stage') as HTMLElement;
+  vi.spyOn(stage, 'getBoundingClientRect').mockReturnValue({
+    left: 0,
+    top: 0,
+    right: 600,
+    bottom: 180,
+    width: 600,
+    height: 180,
+    x: 0,
+    y: 0,
+    toJSON: () => {},
+  });
+
+  let prev = -1;
+  for (let x = 52; x <= 586; x += 2) {
+    await fireEvent.pointerMove(stage, { clientX: x, clientY: 90 });
+    expect(activeIndex).not.toBeNull();
+    expect(activeIndex!).toBeGreaterThanOrEqual(prev);
+    prev = activeIndex!;
+  }
+  expect(prev).toBe(239);
+});

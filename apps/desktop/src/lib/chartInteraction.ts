@@ -10,6 +10,36 @@ export function nextChartIndex(
   return Math.max(0, Math.min(length - 1, safeCurrent + (direction === 'next' ? 1 : -1)));
 }
 
+export function resolveCurveIndexFromX(
+  localX: number,
+  plotLeft: number,
+  plotWidth: number,
+  length: number,
+): number | null {
+  if (length <= 0) return null;
+  if (length === 1 || plotWidth <= 0) return 0;
+  const ratio = Math.max(0, Math.min(1, (localX - plotLeft) / plotWidth));
+  return Math.max(0, Math.min(length - 1, Math.round(ratio * (length - 1))));
+}
+
+/** Build a non-overlapping Voronoi partition across [plotLeft, plotRight] so dense points never overlap. */
+export function buildCurveHitBands(
+  pxList: readonly number[],
+  plotLeft: number,
+  plotRight: number,
+): { x: number; width: number }[] {
+  const n = pxList.length;
+  if (n === 0) return [];
+  if (n === 1) return [{ x: plotLeft, width: Math.max(1, plotRight - plotLeft) }];
+  const bands: { x: number; width: number }[] = [];
+  for (let i = 0; i < n; i += 1) {
+    const left = i === 0 ? plotLeft : (pxList[i - 1] + pxList[i]) / 2;
+    const right = i === n - 1 ? plotRight : (pxList[i] + pxList[i + 1]) / 2;
+    bands.push({ x: left, width: Math.max(0.25, right - left) });
+  }
+  return bands;
+}
+
 /** Keep the tooltip in the chart when possible, even for narrow cards. */
 export function positionChartTooltip(
   anchorX: number, anchorY: number, width: number, height: number, tooltipWidth: number, tooltipHeight: number,

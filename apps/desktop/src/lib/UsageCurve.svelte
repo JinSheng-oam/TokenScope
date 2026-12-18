@@ -1,5 +1,10 @@
 <script lang="ts">
-  import { nextChartIndex, positionHeatmapTooltip } from "./chartInteraction";
+  import {
+    buildCurveHitBands,
+    nextChartIndex,
+    positionHeatmapTooltip,
+    resolveCurveIndexFromX,
+  } from "./chartInteraction";
   import { formatCompactTokens, type ChartPoint } from "./dashboardView";
   import { displayCurrency } from './displayCurrency';
   import TrendTooltipContent from './TrendTooltipContent.svelte';
@@ -54,7 +59,11 @@
     onSelectDate(point.date);
   }
   $: showCurveDots = plotted.length <= CURVE_DOT_LIMIT;
-  $: hitWidth = Math.max(4, plotWidth / Math.max(1, plotted.length));
+  $: hitBands = buildCurveHitBands(
+    plotted.map((point) => point.px),
+    plotLeft,
+    plotRight,
+  );
   $: gridFractions = [1, 0.75, 0.5, 0.25, 0];
 
   function gridY(fraction: number) {
@@ -69,11 +78,7 @@
       hoveredCurveIndex = null;
       return;
     }
-    const ratio = (localX - plotLeft) / plotWidth;
-    hoveredCurveIndex = Math.max(
-      0,
-      Math.min(plotted.length - 1, Math.round(ratio * (plotted.length - 1))),
-    );
+    hoveredCurveIndex = resolveCurveIndexFromX(localX, plotLeft, plotWidth, plotted.length);
   }
 </script>
 
@@ -135,6 +140,7 @@
             <path
               d={`${plottedPath} L ${plotted[plotted.length - 1].px} ${plotBottom} L ${plotted[0].px} ${plotBottom} Z`}
               fill="url(#trendGradient)"
+              pointer-events="none"
             />
             <path
               d={plottedPath}
@@ -143,10 +149,12 @@
               stroke-width={showCurveDots ? 2.25 : 1.75}
               stroke-linecap="round"
               stroke-linejoin="round"
+              pointer-events="none"
             />
             {#each plotted as point, idx}
+              {@const band = hitBands[idx]}
               {#if hoveredCurveIndex === idx}
-                <circle cx={point.px} cy={point.py} r="9" fill="var(--brand-subtle)" />
+                <circle cx={point.px} cy={point.py} r="9" fill="var(--brand-subtle)" pointer-events="none" />
               {/if}
               {#if showCurveDots || hoveredCurveIndex === idx}
                 <circle
@@ -156,6 +164,7 @@
                   fill={hoveredCurveIndex === idx ? 'var(--brand-primary)' : 'var(--bg-card)'}
                   stroke="var(--brand-primary)"
                   stroke-width="2"
+                  pointer-events="none"
                 />
               {/if}
               <rect
@@ -165,11 +174,10 @@
                 role="button"
                 aria-label={trendTooltipAriaLabel(point, point.weekdayLabel, $trendTooltipFields, $displayCurrency)}
                 aria-pressed={hoveredCurveIndex === idx}
-                x={point.px - hitWidth / 2}
+                x={band.x}
                 y={plotTop}
-                width={hitWidth}
+                width={band.width}
                 height={plotHeight}
-                onmouseenter={() => (hoveredCurveIndex = idx)}
                 onfocus={() => (hoveredCurveIndex = idx)}
                 onblur={() => (hoveredCurveIndex = null)}
                 onclick={() => selectDatePoint(point)}

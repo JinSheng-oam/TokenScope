@@ -1,5 +1,11 @@
 import { describe, expect, it } from 'vitest';
-import { nextChartIndex, positionChartTooltip, positionHeatmapTooltip } from './chartInteraction';
+import {
+  buildCurveHitBands,
+  nextChartIndex,
+  positionChartTooltip,
+  positionHeatmapTooltip,
+  resolveCurveIndexFromX,
+} from './chartInteraction';
 
 describe('chart keyboard navigation', () => {
   it('moves within chart bounds and supports home and end', () => {
@@ -51,5 +57,30 @@ describe('positionHeatmapTooltip', () => {
 
   it('handles unmeasured zero-dimension stages safely', () => {
     expect(positionHeatmapTooltip(0, 0, 0, 0, 196, 100)).toEqual({ left: 4, top: 4 });
+  });
+});
+
+describe('dense curve hover stability', () => {
+  it('builds non-overlapping hit bands and resolves x monotonically across dense points', () => {
+    const plotLeft = 52;
+    const plotRight = 586;
+    const plotWidth = plotRight - plotLeft;
+    const count = 240;
+    const pxList = Array.from({ length: count }, (_, i) => plotLeft + (i / (count - 1)) * plotWidth);
+    const bands = buildCurveHitBands(pxList, plotLeft, plotRight);
+
+    expect(bands).toHaveLength(count);
+    for (let i = 1; i < bands.length; i += 1) {
+      expect(bands[i].x).toBeGreaterThanOrEqual(bands[i - 1].x + bands[i - 1].width - 1e-6);
+    }
+
+    let prevIdx = 0;
+    for (let x = plotLeft; x <= plotRight; x += 0.5) {
+      const idx = resolveCurveIndexFromX(x, plotLeft, plotWidth, count);
+      expect(idx).not.toBeNull();
+      expect(idx!).toBeGreaterThanOrEqual(prevIdx);
+      prevIdx = idx!;
+    }
+    expect(prevIdx).toBe(count - 1);
   });
 });

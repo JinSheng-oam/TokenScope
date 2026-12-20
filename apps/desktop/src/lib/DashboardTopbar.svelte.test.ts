@@ -106,12 +106,12 @@ describe('DashboardTopbar.svelte', () => {
     expect(capsule.classList.contains('is-loading')).toBe(true);
   });
 
-  it('shows an update status while a cached snapshot is refreshed', async () => {
-    const { getByRole, queryByRole, getByText, rerender } = render(DashboardTopbar, {
+  it('does not show the floating update status while a cached snapshot is refreshed', async () => {
+    const { queryByRole, getByText, rerender } = render(DashboardTopbar, {
       props: { ...baseProps, restoredSnapshot: true, refreshing: true },
     });
 
-    expect(getByRole('status').textContent).toContain('正在更新统计');
+    expect(queryByRole('status')).toBeNull();
     await rerender({ refreshing: false });
     expect(queryByRole('status')).toBeNull();
     expect(getByText(/上次更新/)).toBeTruthy();

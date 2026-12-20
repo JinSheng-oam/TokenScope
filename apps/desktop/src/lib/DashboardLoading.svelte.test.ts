@@ -38,7 +38,6 @@ describe('DashboardLoading.svelte', () => {
       'models',
       'sessions',
       'sources',
-      'budget',
     ]);
     expect(wrappers.map((el) => el.dataset.cardWidth)).toEqual([
       'full',
@@ -46,8 +45,8 @@ describe('DashboardLoading.svelte', () => {
       '1/3',
       '2/3',
       '1/3',
-      '1/3',
     ]);
+    expect(container.querySelector('[data-card-id="budget"]')).toBeNull();
     expect(container.querySelector('[data-card-id="integrity"]')).toBeNull();
   });
 

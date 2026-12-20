@@ -1,0 +1,325 @@
+/* ==========================================================================
+   Visual / Chart-Rich Component Style (data-card-style="visual")
+   Applies globally across all cards, panels, pills, and overview modules.
+   ========================================================================== */
+
+:root[data-card-style='visual'] .panel-card,
+:root[data-card-style='visual'] .metric-card,
+:root[data-card-style='visual'] .device-card,
+:root[data-card-style='visual'] .quota-card,
+:root[data-card-style='visual'] .settings-card {
+  border-radius: 16px;
+  box-shadow:
+    0 1px 2px rgba(15, 23, 42, 0.04),
+    0 6px 20px -10px rgba(79, 70, 229, 0.1);
+  border-color: color-mix(in srgb, var(--border-subtle) 85%, var(--brand-primary) 15%);
+  transition: box-shadow var(--transition-base), border-color var(--transition-base), transform var(--transition-fast);
+}
+
+:root[data-card-style='visual'] .metric-card {
+  background: linear-gradient(
+    180deg,
+    var(--bg-card) 0%,
+    color-mix(in srgb, var(--bg-card) 94%, var(--brand-subtle) 6%) 100%
+  );
+}
+
+:root[data-card-style='visual'] .panel-card:hover,
+:root[data-card-style='visual'] .metric-card:hover {
+  border-color: color-mix(in srgb, var(--border-strong) 70%, var(--brand-primary) 30%);
+  box-shadow:
+    0 2px 6px rgba(15, 23, 42, 0.05),
+    0 10px 26px -12px rgba(79, 70, 229, 0.16);
+}
+
+:root[data-card-style='visual'] .panel-tag,
+:root[data-card-style='visual'] .precision-chip {
+  border-radius: 999px;
+}
+
+:root[data-card-style='visual'] .rank-track {
+  height: 7px;
+  border-radius: 999px;
+  background-color: color-mix(in srgb, var(--bg-secondary) 80%, transparent);
+}
+
+:root[data-card-style='visual'] .rank-fill,
+:root[data-card-style='visual'] .rank-fill.model-fill,
+:root[data-card-style='visual'] .rank-fill.project-fill {
+  border-radius: 999px;
+  background: var(--bar-color, var(--brand-primary));
+}
+
+/* KPI Metric Card Visual Aside (Gauge / Sparkline / Donut Ring) */
+.metric-body-visual {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  min-width: 0;
+}
+
+.metric-body-visual .metric-val {
+  min-width: 0;
+  flex: 1;
+}
+
+.metric-visual-aside {
+  flex: 0 0 auto;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.kpi-gauge-svg {
+  width: 68px;
+  height: 42px;
+  overflow: visible;
+}
+
+.kpi-sparkline-svg {
+  width: 78px;
+  height: 30px;
+  overflow: visible;
+}
+
+.kpi-ring-wrap {
+  position: relative;
+  width: 56px;
+  height: 56px;
+  display: grid;
+  place-items: center;
+  flex-shrink: 0;
+}
+
+.kpi-ring-svg {
+  width: 56px;
+  height: 56px;
+  transform: rotate(-90deg);
+}
+
+.kpi-ring-label {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  line-height: 1.05;
+  pointer-events: none;
+}
+
+.kpi-ring-label strong {
+  font-size: 0.6875rem;
+  font-weight: 700;
+  color: var(--text-primary);
+  font-variant-numeric: tabular-nums;
+}
+
+.kpi-ring-label small {
+  font-size: 0.5625rem;
+  color: var(--text-muted);
+  margin-top: 1px;
+}
+
+/* Donut + Ranked List Layout */
+.donut-rank-layout {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  min-width: 0;
+  container-type: inline-size;
+}
+
+.donut-chart-box {
+  flex: 0 0 92px;
+  width: 92px;
+  height: 92px;
+  display: grid;
+  place-items: center;
+}
+
+.donut-chart-svg {
+  width: 92px;
+  height: 92px;
+  transform: rotate(-90deg);
+}
+
+.donut-rank-layout .rank-list {
+  flex: 1;
+  min-width: 0;
+}
+
+.donut-rank-layout .rank-title {
+  gap: 5px;
+  min-width: 0;
+}
+
+.donut-rank-layout .rank-title strong,
+.donut-rank-layout .rank-title .rank-label {
+  font-size: 0.75rem;
+}
+
+.donut-rank-layout .rank-meta {
+  gap: 6px;
+}
+
+@container (max-width: 390px) {
+  .donut-rank-layout {
+    gap: 12px;
+  }
+
+  .donut-chart-box,
+  .donut-chart-svg {
+    flex-basis: 80px;
+    width: 80px;
+    height: 80px;
+  }
+
+  .donut-rank-layout .rank-num {
+    display: none;
+  }
+}
+
+.rank-legend-dot {
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  flex-shrink: 0;
+}
+
+/* Recent Session Tool Monogram Avatar */
+:root[data-card-style='visual'] .recent-session-row {
+  grid-template-columns: 24px 28px minmax(0, 1fr) auto;
+}
+
+.recent-session-avatar {
+  width: 28px;
+  height: 28px;
+  border-radius: 50%;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 0.65625rem;
+  font-weight: 700;
+  letter-spacing: -0.02em;
+  flex-shrink: 0;
+  border: 1px solid color-mix(in srgb, currentColor 18%, transparent);
+}
+
+/* 2x2 Source Health Grid (Visual Style) */
+.source-health-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 10px;
+}
+
+.source-health-card {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 11px 12px;
+  border-radius: 12px;
+  background-color: color-mix(in srgb, var(--bg-secondary) 55%, var(--bg-card) 45%);
+  border: 1px solid var(--border-subtle);
+  transition: border-color var(--transition-fast), background-color var(--transition-fast);
+  min-width: 0;
+}
+
+.source-health-card:hover {
+  border-color: var(--border-strong);
+  background-color: var(--bg-card-hover);
+}
+
+.source-health-card-top {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+}
+
+.source-health-card-bottom {
+  display: flex;
+  align-items: flex-end;
+  justify-content: space-between;
+  gap: 8px;
+  min-width: 0;
+}
+
+.source-health-card-info {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+}
+
+.source-health-card-info strong {
+  font-size: 0.8125rem;
+  font-weight: 600;
+  color: var(--text-primary);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.source-health-card-info small {
+  font-size: 0.6875rem;
+  color: var(--text-muted);
+  white-space: nowrap;
+}
+
+.source-health-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 2px 7px;
+  border-radius: 999px;
+  font-size: 0.65625rem;
+  font-weight: 600;
+  white-space: nowrap;
+  background-color: var(--bg-secondary);
+  color: var(--text-secondary);
+}
+
+.source-health-pill.complete {
+  background-color: var(--color-exact-bg);
+  color: var(--color-exact);
+}
+
+.source-health-pill.partial {
+  background-color: color-mix(in srgb, var(--color-estimated) 16%, transparent);
+  color: var(--color-estimated);
+}
+
+.source-health-pill.degraded {
+  background-color: rgba(239, 68, 68, 0.14);
+  color: var(--color-danger);
+}
+
+.source-pill-dot {
+  width: 5px;
+  height: 5px;
+  border-radius: 50%;
+  background-color: currentColor;
+}
+
+.source-pulse-svg {
+  width: 38px;
+  height: 20px;
+  flex-shrink: 0;
+}
+
+@media (max-width: 720px) {
+  .donut-rank-layout {
+    flex-direction: column;
+    align-items: stretch;
+  }
+
+  .donut-chart-box {
+    margin-inline: auto;
+  }
+
+  .source-health-grid {
+    grid-template-columns: 1fr;
+  }
+}

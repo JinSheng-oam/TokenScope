@@ -167,7 +167,7 @@ export const DEFAULT_DASHBOARD_CARDS: DashboardCardConfig[] = [
   { id: 'models', visible: true, width: '1/3' },
   { id: 'sessions', visible: true, width: '2/3' },
   { id: 'sources', visible: true, width: '1/3' },
-  { id: 'budget', visible: true, width: '1/3' },
+  { id: 'budget', visible: false, width: '1/3' },
   { id: 'integrity', visible: false, width: 'full' },
   { id: 'tools', visible: false, width: '1/3' },
   { id: 'projects', visible: false, width: '1/2' },

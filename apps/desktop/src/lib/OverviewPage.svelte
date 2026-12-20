@@ -57,6 +57,8 @@
   } from './dashboardLayout';
   import AddCardDialog from './AddCardDialog.svelte';
   import OverviewSupportCard from './OverviewSupportCard.svelte';
+  import type { CardStyleMode } from './settingsController';
+  import { buildSparklinePaths } from './visualCharts';
 
   export let snapshot: DashboardSnapshot;
   export let deviceScope: DeviceScope = 'local';
@@ -98,6 +100,7 @@
   export let heatmapCalendar: HeatmapCalendar;
   export let topToolTotal: number;
   export let onSwitchTrendView: (mode: TrendViewMode) => void;
+  export let cardStyle: CardStyleMode = 'classic';
   export let onNavigateTools: () => void;
   export let onNavigateSessions: () => void;
   export let onNavigateModels: () => void = () => {};
@@ -340,6 +343,15 @@
     cards = updateCardRows(cards, id, rows);
     saveDashboardLayout(cards);
   }
+
+  $: exactRatioNum = Math.min(100, Math.max(0, Number(exactRatio) || 0));
+  $: cacheHitRateNum = Math.min(100, Math.max(0, Number(cacheHitRate) || 0));
+  $: gaugeArcLen = 81.68; // π * 26
+  $: gaugeDashOffset = gaugeArcLen * (1 - exactRatioNum / 100);
+  $: ringCircumference = 138.23; // 2 * π * 22
+  $: ringDashOffset = ringCircumference * (1 - cacheHitRateNum / 100);
+  $: inputSpark = buildSparklinePaths(chartValues.map((d) => d.input_tokens ?? 0));
+  $: outputSpark = buildSparklinePaths(chartValues.map((d) => d.output_tokens ?? 0));
 </script>
 
 <div class="overview-layout">
@@ -566,9 +578,23 @@
                   {@html icons.shield} 精确 {exactRatio}%
                 </span>
               </div>
-              <div class="metric-val">
-                <RollingNumber value={local?.total_tokens} enabled={rollingNumbersEnabled} />
-              </div>
+              {#if cardStyle === 'visual'}
+                <div class="metric-body-visual">
+                  <div class="metric-val">
+                    <RollingNumber value={local?.total_tokens} enabled={rollingNumbersEnabled} />
+                  </div>
+                  <div class="metric-visual-aside" aria-hidden="true">
+                    <svg class="kpi-gauge-svg" viewBox="0 0 68 40">
+                      <path d="M 8 34 A 26 26 0 0 1 60 34" fill="none" stroke="var(--bg-secondary)" stroke-width="6.5" stroke-linecap="round" />
+                      <path d="M 8 34 A 26 26 0 0 1 60 34" fill="none" stroke="var(--color-exact)" stroke-width="6.5" stroke-linecap="round" stroke-dasharray={gaugeArcLen} stroke-dashoffset={gaugeDashOffset} />
+                    </svg>
+                  </div>
+                </div>
+              {:else}
+                <div class="metric-val">
+                  <RollingNumber value={local?.total_tokens} enabled={rollingNumbersEnabled} />
+                </div>
+              {/if}
               <div class="metric-split-bar" aria-label="Token 构成比例">
                 <div class="metric-split-seg input" style={`width: ${inputShareRate}%`} title={`输入 ${inputShareRate}%`}></div>
                 <div class="metric-split-seg output" style={`width: ${outputShareRate}%`} title={`输出 ${outputShareRate}%`}></div>
@@ -589,9 +615,23 @@
                 <span class="metric-title">输入 Token</span>
                 <span class="panel-tag tabular">占总量 {inputShareRate}%</span>
               </div>
-              <div class="metric-val">
-                <RollingNumber value={local?.input_tokens} enabled={rollingNumbersEnabled} />
-              </div>
+              {#if cardStyle === 'visual'}
+                <div class="metric-body-visual">
+                  <div class="metric-val">
+                    <RollingNumber value={local?.input_tokens} enabled={rollingNumbersEnabled} />
+                  </div>
+                  <div class="metric-visual-aside" aria-hidden="true">
+                    <svg class="kpi-sparkline-svg" viewBox="0 0 84 30">
+                      <path d={inputSpark.areaPath} fill="rgba(91, 124, 250, 0.14)" />
+                      <path d={inputSpark.linePath} fill="none" stroke="#5b7cfa" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" />
+                    </svg>
+                  </div>
+                </div>
+              {:else}
+                <div class="metric-val">
+                  <RollingNumber value={local?.input_tokens} enabled={rollingNumbersEnabled} />
+                </div>
+              {/if}
               <div class="metric-split-bar" aria-hidden="true">
                 <div class="metric-split-seg input" style={`width: ${Math.min(100, Math.max(4, Number(inputShareRate) || 0))}%`}></div>
               </div>
@@ -606,9 +646,23 @@
                 <span class="metric-title">输出 Token</span>
                 <span class="panel-tag tabular">推理 {reasoningShareRate}%</span>
               </div>
-              <div class="metric-val">
-                <RollingNumber value={local?.output_tokens} enabled={rollingNumbersEnabled} />
-              </div>
+              {#if cardStyle === 'visual'}
+                <div class="metric-body-visual">
+                  <div class="metric-val">
+                    <RollingNumber value={local?.output_tokens} enabled={rollingNumbersEnabled} />
+                  </div>
+                  <div class="metric-visual-aside" aria-hidden="true">
+                    <svg class="kpi-sparkline-svg" viewBox="0 0 84 30">
+                      <path d={outputSpark.areaPath} fill="rgba(176, 108, 232, 0.14)" />
+                      <path d={outputSpark.linePath} fill="none" stroke="#b06ce8" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" />
+                    </svg>
+                  </div>
+                </div>
+              {:else}
+                <div class="metric-val">
+                  <RollingNumber value={local?.output_tokens} enabled={rollingNumbersEnabled} />
+                </div>
+              {/if}
               <div class="metric-split-bar" aria-hidden="true">
                 <div class="metric-split-seg output" style={`width: ${Math.min(100, Math.max(4, Number(reasoningShareRate) || 0))}%`}></div>
               </div>
@@ -623,9 +677,29 @@
                 <span class="metric-title">缓存 Token</span>
                 <span class="precision-chip exact" title={`输入缓存命中率 ${cacheHitRate}%`}>缓存率 {cacheHitRate}%</span>
               </div>
-              <div class="metric-val">
-                <RollingNumber value={cacheTokens} enabled={rollingNumbersEnabled} />
-              </div>
+              {#if cardStyle === 'visual'}
+                <div class="metric-body-visual">
+                  <div class="metric-val">
+                    <RollingNumber value={cacheTokens} enabled={rollingNumbersEnabled} />
+                  </div>
+                  <div class="metric-visual-aside" aria-hidden="true">
+                    <div class="kpi-ring-wrap">
+                      <svg class="kpi-ring-svg" viewBox="0 0 56 56">
+                        <circle cx="28" cy="28" r="22" fill="none" stroke="var(--bg-secondary)" stroke-width="5.5" />
+                        <circle cx="28" cy="28" r="22" fill="none" stroke="#7c6af7" stroke-width="5.5" stroke-linecap="round" stroke-dasharray={ringCircumference} stroke-dashoffset={ringDashOffset} />
+                      </svg>
+                      <div class="kpi-ring-label">
+                        <strong>{cacheHitRateNum.toFixed(1)}%</strong>
+                        <small>缓存率</small>
+                      </div>
+                    </div>
+                  </div>
+                </div>
+              {:else}
+                <div class="metric-val">
+                  <RollingNumber value={cacheTokens} enabled={rollingNumbersEnabled} />
+                </div>
+              {/if}
               <div class="metric-split-bar" aria-hidden="true">
                 <div class="metric-split-seg cache" style={`width: ${Math.min(100, Math.max(4, Number(cacheHitRate) || 0))}%`}></div>
               </div>
@@ -730,6 +804,7 @@
           <OverviewSupportCard
             cardId={card.id}
             cardRows={card.rows ?? cardRows}
+            {cardStyle}
             {snapshot}
             {deviceScope}
             {chartValues}

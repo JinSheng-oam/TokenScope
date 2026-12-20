@@ -1,5 +1,7 @@
 <script lang="ts">
   import DashboardTopbar from './lib/DashboardTopbar.svelte';
+  import HorizontalNav from './lib/HorizontalNav.svelte';
+  import WindowControls from './lib/WindowControls.svelte';
   import { buildSessionRates, type SessionRates } from './lib/sessionRates';
   import { dashboardRequestKey } from './lib/dashboardRequests';
   import { createDashboardLoader } from './lib/dashboardLoader';
@@ -758,12 +760,13 @@
 
 <div id="operation-toast-stack"></div>
 <OperationToast message={$projectUpdateNotice} duration={8_000} />
-<div class="app-shell">
-  <!-- Sidebar -->
-  <aside class="sidebar" class:collapsed={sidebarCollapsed}>
-    <div class="brand-row" title="TokenScope">
-      <img class="brand-icon" src={appIcon} alt="" width="28" height="28" />
-      <div class="brand-title">
+<div class="app-shell" class:layout-top={$settingsState.navLayout === 'top'}>
+  {#if $settingsState.navLayout === 'sidebar'}
+    <!-- Sidebar -->
+    <aside class="sidebar" class:collapsed={sidebarCollapsed}>
+    <div class="brand-row" title="TokenScope" data-tauri-drag-region>
+      <img class="brand-icon" src={appIcon} alt="" width="28" height="28" data-tauri-drag-region />
+      <div class="brand-title" data-tauri-drag-region>
         TokenScope
       </div>
       <button
@@ -841,11 +844,6 @@
     </nav>
 
     <div class="sidebar-footer">
-      <div class="agent-heart-row" title={agent?.running ? '采集服务运行中' : '采集服务未连接'}>
-        <span class="ping-dot" class:online={agent?.running}></span>
-        <span class="agent-label">{agent?.running ? '采集运行' : '采集未连'}</span>
-      </div>
-
       <!-- Theme Switcher -->
       <div class="theme-switch-row" title="切换显示主题">
         <button type="button"
@@ -877,18 +875,89 @@
         </button>
       </div>
     </div>
-  </aside>
+    </aside>
+  {:else}
+    <header class="top-nav-header" data-tauri-drag-region>
+      <div class="top-nav-brand" title="TokenScope" data-tauri-drag-region>
+        <img class="brand-icon" src={appIcon} alt="" width="24" height="24" data-tauri-drag-region />
+        <div class="brand-title" data-tauri-drag-region>TokenScope</div>
+      </div>
+
+      <HorizontalNav
+        monitoringItems={monitoringNavItems}
+        toolboxItems={toolboxNavItems}
+        showAgentToolbox={$settingsState.showAgentToolbox}
+        {displayedTab}
+        {exhaustedQuotaCount}
+        {warningQuotaCount}
+        onSelectTab={handleSelectTab}
+      />
+
+      <div class="top-nav-right" data-tauri-drag-region>
+        <div class="top-nav-theme" role="group" aria-label="切换显示主题">
+          <button
+            type="button"
+            class="theme-button"
+            class:active={$settingsState.theme === 'dark'}
+            aria-pressed={$settingsState.theme === 'dark'}
+            onclick={() => settingsController.setTheme('dark')}
+            title="深色模式"
+            aria-label="深色模式"
+          >{@html icons.moon}</button>
+          <button
+            type="button"
+            class="theme-button"
+            class:active={$settingsState.theme === 'light'}
+            aria-pressed={$settingsState.theme === 'light'}
+            onclick={() => settingsController.setTheme('light')}
+            title="浅色模式"
+            aria-label="浅色模式"
+          >{@html icons.sun}</button>
+          <button
+            type="button"
+            class="theme-button"
+            class:active={$settingsState.theme === 'system'}
+            aria-pressed={$settingsState.theme === 'system'}
+            onclick={() => settingsController.setTheme('system')}
+            title="跟随系统"
+            aria-label="跟随系统"
+          >{@html icons.laptop}</button>
+        </div>
+
+        <button
+          type="button"
+          class="top-nav-settings-btn"
+          class:active={displayedTab === settingsNavItem.id}
+          aria-current={displayedTab === settingsNavItem.id ? 'page' : undefined}
+          aria-label={$pendingProjectUpdate ? `${settingsNavItem.label}，发现新版本 v${$pendingProjectUpdate}` : settingsNavItem.label}
+          title={$pendingProjectUpdate ? `发现新版本 v${$pendingProjectUpdate}` : settingsNavItem.label}
+          onclick={() => handleSelectTab(settingsNavItem.id)}
+        >
+          {@html icons[settingsNavItem.iconKey]}
+          {#if $pendingProjectUpdate}
+            <span class="top-nav-settings-dot" aria-hidden="true"></span>
+          {/if}
+        </button>
+
+        <WindowControls />
+      </div>
+    </header>
+  {/if}
 
   <!-- Main Area -->
   <main class="main-area">
     <!-- Topbar -->
-    <DashboardTopbar {activeTabLabel} {deviceScope} {deviceScopeLabel} {selectableRemoteDevices} {snapshot}
-      {range} {todayIso} {customStart} {customEnd} billingCycleDay={$billingCycleDayStore}
-      {refreshing} restoredSnapshot={restoredDashboardSnapshot} rangeLoading={rangeSwitching || refreshing} {selectDeviceScope} {handleSelectRange} {applyCustomRange} {loadDashboard} showControls={!isLocalConfigTab}
-      {isEditingOverviewLayout}
-      onToggleOverviewLayout={() => (isEditingOverviewLayout = !isEditingOverviewLayout)}
-      onOpenShare={() => (shareModalOpen = true)}
-    />
+    {#if $settingsState.navLayout === 'sidebar' || !isLocalConfigTab}
+      <DashboardTopbar {activeTabLabel} {deviceScope} {deviceScopeLabel} {selectableRemoteDevices} {snapshot}
+        {range} {todayIso} {customStart} {customEnd} billingCycleDay={$billingCycleDayStore}
+        {refreshing} restoredSnapshot={restoredDashboardSnapshot} rangeLoading={rangeSwitching || refreshing} {selectDeviceScope} {handleSelectRange} {applyCustomRange} {loadDashboard} showControls={!isLocalConfigTab}
+        {isEditingOverviewLayout}
+        onToggleOverviewLayout={() => (isEditingOverviewLayout = !isEditingOverviewLayout)}
+        onOpenShare={() => (shareModalOpen = true)}
+        hideWindowControls={$settingsState.navLayout === 'top'}
+        isSubbar={$settingsState.navLayout === 'top'}
+      />
+    {/if}
 
     <!-- Page Content Area -->
     <section
@@ -937,6 +1006,8 @@
           typography={$settingsState.typography}
           rollingNumbersEnabled={$settingsState.rollingNumbersEnabled}
           showAgentToolbox={$settingsState.showAgentToolbox}
+          navLayout={$settingsState.navLayout}
+          cardStyle={$settingsState.cardStyle}
           refreshIntervalMs={$settingsState.refreshIntervalMs}
           autostartEnabled={$settingsState.autostartEnabled}
           autostartLoaded={$settingsState.autostartLoaded}
@@ -948,6 +1019,8 @@
           onSetTypography={settingsController.setTypography}
           onToggleRollingNumbers={settingsController.toggleRollingNumbers}
           onToggleAgentToolbox={settingsController.toggleShowAgentToolbox}
+          onSetNavLayout={settingsController.setNavLayout}
+          onSetCardStyle={settingsController.setCardStyle}
           onSetRefreshInterval={settingsController.setRefreshInterval}
           onToggleAutostart={settingsController.toggleAutostart}
           onRefreshAutostart={settingsController.refreshAutostart}
@@ -1000,6 +1073,7 @@
             heatmapCalendar={dashboardView.heatmapCalendar}
             topToolTotal={dashboardView.topToolTotal}
             onSwitchTrendView={handleSwitchTrendView}
+            cardStyle={$settingsState.cardStyle}
             rollingNumbersEnabled={$settingsState.rollingNumbersEnabled}
             onNavigateTools={() => handleSelectTab('tools')}
             onNavigateSessions={() => handleSelectTab('sessions')}

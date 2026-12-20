@@ -62,7 +62,7 @@ pub(crate) fn show_or_create_main_window(app: &AppHandle) -> Result<(), String> 
         .and_then(|builder| {
             let builder = builder.background_color(settings::canvas_color(is_dark));
             let builder = if cfg!(windows) {
-                builder.visible(false)
+                builder.visible(false).decorations(false)
             } else {
                 builder
             };

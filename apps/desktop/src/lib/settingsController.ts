@@ -6,6 +6,10 @@ import { applyTypography, readTypography, saveTypography, type Typography } from
 const ROLLING_STORAGE_KEY = 'tokenscope.rollingNumbers';
 const REFRESH_INTERVAL_STORAGE_KEY = 'tokenscope.refreshIntervalMs';
 export const SHOW_AGENT_TOOLBOX_STORAGE_KEY = 'tokenscope.showAgentToolbox';
+export const NAV_LAYOUT_STORAGE_KEY = 'tokenscope.navLayout';
+export const CARD_STYLE_STORAGE_KEY = 'tokenscope.cardStyle';
+export type NavLayoutMode = 'sidebar' | 'top';
+export type CardStyleMode = 'classic' | 'visual';
 export const DEFAULT_REFRESH_INTERVAL_MS = 300_000;
 export const REFRESH_INTERVAL_OPTIONS = [15_000, 30_000, 60_000, 300_000, 900_000, 0] as const;
 export type RefreshIntervalMs = (typeof REFRESH_INTERVAL_OPTIONS)[number];
@@ -73,6 +77,47 @@ function writeShowAgentToolbox(enabled: boolean): void {
   }
 }
 
+function readNavLayout(): NavLayoutMode {
+  if (typeof window === 'undefined') return 'sidebar';
+  try {
+    return window.localStorage.getItem(NAV_LAYOUT_STORAGE_KEY) === 'top' ? 'top' : 'sidebar';
+  } catch {
+    return 'sidebar';
+  }
+}
+
+function writeNavLayout(layout: NavLayoutMode): void {
+  if (typeof window === 'undefined') return;
+  try {
+    window.localStorage.setItem(NAV_LAYOUT_STORAGE_KEY, layout);
+  } catch {
+    // Ignore storage write failures in restricted environments.
+  }
+}
+
+function readCardStyle(): CardStyleMode {
+  if (typeof window === 'undefined') return 'classic';
+  try {
+    return window.localStorage.getItem(CARD_STYLE_STORAGE_KEY) === 'visual' ? 'visual' : 'classic';
+  } catch {
+    return 'classic';
+  }
+}
+
+function writeCardStyle(style: CardStyleMode): void {
+  if (typeof window === 'undefined') return;
+  try {
+    window.localStorage.setItem(CARD_STYLE_STORAGE_KEY, style);
+  } catch {
+    // Ignore storage write failures in restricted environments.
+  }
+}
+
+function applyCardStyle(style: CardStyleMode): void {
+  if (typeof document === 'undefined') return;
+  document.documentElement.dataset.cardStyle = style;
+}
+
 export type SettingsApi = {
   getAutostartEnabled: typeof getAutostartEnabled;
   setAutostartEnabled: typeof setAutostartEnabled;
@@ -95,6 +140,8 @@ export type SettingsControllerState = {
   rollingNumbersEnabled: boolean;
   refreshIntervalMs: RefreshIntervalMs;
   showAgentToolbox: boolean;
+  navLayout: NavLayoutMode;
+  cardStyle: CardStyleMode;
 };
 
 export function createSettingsController(
@@ -115,6 +162,8 @@ export function createSettingsController(
     rollingNumbersEnabled: readRollingNumbersEnabled(),
     refreshIntervalMs: readRefreshIntervalMs(),
     showAgentToolbox: readShowAgentToolbox(),
+    navLayout: readNavLayout(),
+    cardStyle: readCardStyle(),
   });
 
   function update(patch: Partial<SettingsControllerState>) {
@@ -142,6 +191,17 @@ export function createSettingsController(
 
   function toggleShowAgentToolbox() {
     setShowAgentToolbox(!get(state).showAgentToolbox);
+  }
+
+  function setNavLayout(layout: NavLayoutMode) {
+    writeNavLayout(layout);
+    update({ navLayout: layout });
+  }
+
+  function setCardStyle(style: CardStyleMode) {
+    writeCardStyle(style);
+    applyCardStyle(style);
+    update({ cardStyle: style });
   }
 
   function setTypography(typography: Typography) {
@@ -183,10 +243,14 @@ export function createSettingsController(
   function mount() {
     setTheme(runtime.initialTheme());
     applyTypography(get(state).typography);
+    const initialCardStyle = readCardStyle();
+    applyCardStyle(initialCardStyle);
     update({
       rollingNumbersEnabled: readRollingNumbersEnabled(),
       refreshIntervalMs: readRefreshIntervalMs(),
       showAgentToolbox: readShowAgentToolbox(),
+      navLayout: readNavLayout(),
+      cardStyle: initialCardStyle,
     });
     const unlisten = runtime.initThemeListener(() => {});
     if (isRuntimeAvailable()) {
@@ -195,5 +259,5 @@ export function createSettingsController(
     return unlisten;
   }
 
-  return { state, setTheme, setTypography, toggleRollingNumbers, setShowAgentToolbox, toggleShowAgentToolbox, setRefreshInterval, toggleAutostart, refreshAutostart, mount };
+  return { state, setTheme, setTypography, toggleRollingNumbers, setShowAgentToolbox, toggleShowAgentToolbox, setNavLayout, setCardStyle, setRefreshInterval, toggleAutostart, refreshAutostart, mount };
 }

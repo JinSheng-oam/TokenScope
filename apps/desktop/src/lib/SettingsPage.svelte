@@ -26,7 +26,7 @@
     DiagnosticReport,
     DiagnosticSeverity,
   } from '../lib/types';
-  import { REFRESH_INTERVAL_OPTIONS } from './settingsController';
+  import { REFRESH_INTERVAL_OPTIONS, type CardStyleMode, type NavLayoutMode } from './settingsController';
   import { UI_FONT_OPTIONS, UI_FONT_SCALES, UI_FONT_SCALE_OPTIONS, type Typography } from './typography';
 
   export let currentTheme: ThemeMode;
@@ -45,6 +45,10 @@
   export let onToggleRollingNumbers: () => void = () => {};
   export let showAgentToolbox = true;
   export let onToggleAgentToolbox: () => void = () => {};
+  export let navLayout: NavLayoutMode = 'sidebar';
+  export let onSetNavLayout: (layout: NavLayoutMode) => void = () => {};
+  export let cardStyle: CardStyleMode = 'classic';
+  export let onSetCardStyle: (style: CardStyleMode) => void = () => {};
   export let refreshIntervalMs = 300_000;
   export let onSetRefreshInterval: (intervalMs: number) => void = () => {};
   export let onRunDiagnostics: () => Promise<DiagnosticReport>;
@@ -373,6 +377,50 @@
         >
           {rollingNumbersEnabled ? '已开启' : '已关闭'}
         </button>
+      </div>
+      <div class="setting-row rolling-setting">
+        <div>
+          <strong>导航栏布局</strong>
+          <p>选择左侧垂直导航栏或顶部横向胶囊导航栏。</p>
+        </div>
+        <div class="range-capsule" role="group" aria-label="导航栏布局">
+          <button
+            type="button"
+            class="range-btn"
+            class:selected={navLayout === 'sidebar'}
+            aria-pressed={navLayout === 'sidebar'}
+            onclick={() => onSetNavLayout('sidebar')}
+          >侧边栏</button>
+          <button
+            type="button"
+            class="range-btn"
+            class:selected={navLayout === 'top'}
+            aria-pressed={navLayout === 'top'}
+            onclick={() => onSetNavLayout('top')}
+          >顶部横向</button>
+        </div>
+      </div>
+      <div class="setting-row rolling-setting">
+        <div>
+          <strong>组件风格</strong>
+          <p>切换卡片与统计模块为经典简约风格或数据图表增强风格。</p>
+        </div>
+        <div class="range-capsule" role="group" aria-label="组件风格">
+          <button
+            type="button"
+            class="range-btn"
+            class:selected={cardStyle === 'classic'}
+            aria-pressed={cardStyle === 'classic'}
+            onclick={() => onSetCardStyle('classic')}
+          >经典简约</button>
+          <button
+            type="button"
+            class="range-btn"
+            class:selected={cardStyle === 'visual'}
+            aria-pressed={cardStyle === 'visual'}
+            onclick={() => onSetCardStyle('visual')}
+          >数据图表</button>
+        </div>
       </div>
       <div class="setting-row rolling-setting">
         <div>

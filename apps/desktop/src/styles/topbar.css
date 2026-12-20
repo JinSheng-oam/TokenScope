@@ -25,6 +25,11 @@
   border-bottom: 1px solid var(--border-subtle);
   background-color: var(--bg-canvas);
   transition: background-color var(--transition-base), border-color var(--transition-base);
+  user-select: none;
+}
+
+.topbar.has-window-controls {
+  padding-right: 10px;
 }
 
 .breadcrumbs {
@@ -33,6 +38,58 @@
   gap: 7px;
   font-size: 0.78125rem;
   color: var(--text-muted);
+  user-select: none;
+}
+
+.topbar-right {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-width: 0;
+  margin-left: auto;
+}
+
+.window-controls {
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+  flex-shrink: 0;
+  padding-left: 6px;
+  margin-left: 2px;
+}
+
+.window-ctrl-btn {
+  width: 30px;
+  height: 28px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  border: none;
+  border-radius: var(--radius-sm);
+  background: transparent;
+  color: var(--text-secondary);
+  cursor: pointer;
+  transition: background-color var(--transition-fast), color var(--transition-fast);
+}
+
+.window-ctrl-btn svg {
+  width: 11px;
+  height: 11px;
+}
+
+.window-ctrl-btn:hover {
+  background-color: var(--bg-secondary);
+  color: var(--text-primary);
+}
+
+.window-ctrl-btn.close:hover {
+  background-color: #e81123;
+  color: #ffffff;
+}
+
+.window-ctrl-btn:focus-visible {
+  outline: 2px solid var(--brand-primary);
+  outline-offset: 1px;
 }
 
 .breadcrumbs span {
@@ -46,20 +103,6 @@
 .breadcrumbs strong {
   color: var(--text-primary);
   font-weight: 600;
-}
-
-.dashboard-refresh-status {
-  position: absolute;
-  top: calc(100% + 6px);
-  right: 24px;
-  padding: 5px 9px;
-  color: var(--brand-primary);
-  background-color: var(--bg-card);
-  border: 1px solid var(--border-subtle);
-  border-radius: var(--radius-sm);
-  box-shadow: var(--shadow-card);
-  white-space: nowrap;
-  pointer-events: none;
 }
 
 .topbar-actions {
@@ -445,4 +488,292 @@
 .device-scope-option.selected .scope-opt-badge {
   background-color: var(--bg-card);
   color: var(--brand-strong);
+}
+
+/* ==========================================================================
+   Horizontal Top Navigation Layout
+   ========================================================================== */
+.app-shell.layout-top {
+  flex-direction: column;
+}
+
+.app-shell.layout-top .main-area {
+  height: auto;
+  flex: 1;
+  min-height: 0;
+}
+
+.top-nav-header {
+  min-height: 50px;
+  flex-shrink: 0;
+  position: sticky;
+  top: 0;
+  z-index: 30;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 6px 10px 6px 18px;
+  background-color: var(--bg-sidebar);
+  border-bottom: 1px solid var(--border-subtle);
+  user-select: none;
+}
+
+.top-nav-brand {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-shrink: 0;
+  user-select: none;
+}
+
+.top-nav-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+  padding: 3px;
+  border-radius: var(--radius-pill);
+  background-color: var(--bg-secondary);
+  border: 1px solid var(--border-subtle);
+  max-width: 100%;
+  min-width: 0;
+}
+
+.top-nav-item {
+  height: 28px;
+  padding: 0 11px;
+  border: none;
+  border-radius: var(--radius-pill);
+  background: transparent;
+  color: var(--text-secondary);
+  font-size: 0.78125rem;
+  font-weight: 500;
+  white-space: nowrap;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  cursor: pointer;
+  transition: background-color var(--transition-fast), color var(--transition-fast), box-shadow var(--transition-fast);
+}
+
+.top-nav-item:hover:not(.active) {
+  color: var(--text-primary);
+  background-color: color-mix(in srgb, var(--bg-card) 60%, transparent);
+}
+
+.top-nav-item.active {
+  background-color: var(--brand-primary);
+  color: #ffffff;
+  font-weight: 600;
+  box-shadow: var(--shadow-card);
+}
+
+.top-nav-item:focus-visible {
+  outline: 2px solid var(--brand-primary);
+  outline-offset: 1px;
+}
+
+.top-nav-active-dot {
+  width: 5px;
+  height: 5px;
+  border-radius: 50%;
+  background-color: #ffffff;
+  flex-shrink: 0;
+}
+
+.top-nav-badge {
+  min-width: 15px;
+  height: 15px;
+  padding: 0 4px;
+  border-radius: var(--radius-pill);
+  font-size: 0.625rem;
+  font-weight: 700;
+  line-height: 15px;
+  text-align: center;
+  color: #ffffff;
+  background-color: var(--brand-strong);
+}
+
+.top-nav-badge.alert {
+  background-color: var(--color-danger);
+}
+
+.top-nav-badge.warn {
+  background-color: var(--color-estimated);
+}
+
+.top-nav-toolbox-wrap {
+  position: relative;
+  display: inline-flex;
+}
+
+.top-nav-chevron {
+  width: 12px;
+  height: 12px;
+  opacity: 0.75;
+  transition: transform var(--transition-fast);
+}
+
+.top-nav-chevron.rotated {
+  transform: rotate(180deg);
+}
+
+.top-nav-dropdown {
+  position: absolute;
+  top: calc(100% + 7px);
+  right: 0;
+  min-width: 164px;
+  padding: 5px;
+  background-color: var(--bg-card);
+  border: 1px solid var(--border-subtle);
+  border-radius: var(--radius-md);
+  box-shadow: var(--shadow-lg, 0 12px 28px -4px rgba(0, 0, 0, 0.18));
+  z-index: 1000;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.top-nav-dropdown-item {
+  width: 100%;
+  height: 32px;
+  padding: 0 10px;
+  border: none;
+  border-radius: var(--radius-xs);
+  background: transparent;
+  color: var(--text-secondary);
+  font-size: 0.78125rem;
+  font-weight: 500;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  cursor: pointer;
+  text-align: left;
+  transition: background-color var(--transition-fast), color var(--transition-fast);
+}
+
+.top-nav-dropdown-item:hover {
+  background-color: var(--bg-secondary);
+  color: var(--text-primary);
+}
+
+.top-nav-dropdown-item.active {
+  background-color: var(--brand-subtle);
+  color: var(--brand-strong);
+  font-weight: 600;
+}
+
+.top-nav-dropdown-icon {
+  width: 15px;
+  height: 15px;
+  display: grid;
+  place-items: center;
+  flex-shrink: 0;
+}
+
+.top-nav-dropdown-icon svg {
+  width: 14px;
+  height: 14px;
+}
+
+.top-nav-right {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex-shrink: 0;
+}
+
+.top-nav-theme {
+  display: inline-flex;
+  align-items: center;
+  padding: 2px;
+  gap: 2px;
+  border-radius: var(--radius-sm);
+  background-color: var(--bg-secondary);
+  border: 1px solid var(--border-subtle);
+}
+
+.top-nav-theme .theme-button {
+  width: 24px;
+  height: 22px;
+  flex: 0 0 24px;
+}
+
+.top-nav-settings-btn {
+  position: relative;
+  width: 28px;
+  height: 28px;
+  display: grid;
+  place-items: center;
+  border: 1px solid transparent;
+  border-radius: var(--radius-sm);
+  background: transparent;
+  color: var(--text-secondary);
+  cursor: pointer;
+  transition: background-color var(--transition-fast), color var(--transition-fast), border-color var(--transition-fast);
+}
+
+.top-nav-settings-btn svg {
+  width: 15px;
+  height: 15px;
+}
+
+.top-nav-settings-btn:hover {
+  background-color: var(--bg-secondary);
+  color: var(--text-primary);
+}
+
+.top-nav-settings-btn:focus-visible {
+  outline: 2px solid var(--brand-primary);
+  outline-offset: 1px;
+}
+
+.top-nav-settings-btn.active {
+  background-color: var(--bg-card);
+  color: var(--brand-primary);
+  border-color: var(--border-subtle);
+  box-shadow: var(--shadow-card);
+}
+
+.top-nav-settings-dot {
+  position: absolute;
+  top: 4px;
+  right: 4px;
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background-color: var(--brand-primary);
+}
+
+.topbar.is-subbar {
+  min-height: 42px;
+  padding: 5px 24px;
+  background-color: var(--bg-canvas);
+}
+
+@media (max-width: 1080px) {
+  .top-nav-brand .brand-title {
+    display: none;
+  }
+
+  .top-nav-item {
+    padding: 0 8px;
+    font-size: 0.75rem;
+  }
+}
+
+@media (max-width: 860px) {
+  .top-nav-header {
+    flex-wrap: wrap;
+    row-gap: 6px;
+    padding: 6px 10px 6px 14px;
+  }
+
+  .top-nav-pill {
+    order: 3;
+    flex-basis: 100%;
+    justify-content: center;
+    flex-wrap: wrap;
+    border-radius: var(--radius-md);
+  }
 }

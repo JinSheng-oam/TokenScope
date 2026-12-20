@@ -19,10 +19,13 @@
   import BudgetCard from './cards/BudgetCard.svelte';
   import SubscriptionRoiCard from './cards/SubscriptionRoiCard.svelte';
   import type { BudgetStatusSnapshot, DashboardRange, SubscriptionPlan } from './types';
+  import type { CardStyleMode } from './settingsController';
+  import { DONUT_PALETTE, buildDonutSegments, sourcePulsePath, toolShortBadge } from './visualCharts';
 
   let {
     cardId,
     cardRows = 5,
+    cardStyle = 'classic',
     snapshot,
     deviceScope = 'local',
     chartValues = [],
@@ -75,6 +78,7 @@
   }: {
     cardId: CardId;
     cardRows?: number;
+    cardStyle?: CardStyleMode;
     snapshot: DashboardSnapshot;
     deviceScope?: DeviceScope;
     chartValues?: DashboardSnapshot['daily'];
@@ -131,6 +135,9 @@
 {#snippet toolRowBody(tool: UsageBreakdown, idx: number)}
   <div class="rank-row" use:adaptiveFitRow={{ minTitleWidth: 96 }}>
     <span class="rank-title">
+      {#if cardStyle === 'visual'}
+        <span class="rank-legend-dot" style={`background-color: ${DONUT_PALETTE[idx % DONUT_PALETTE.length]}`} aria-hidden="true"></span>
+      {/if}
       <span class="rank-num tabular">{String(idx + 1).padStart(2, '0')}</span>
       <span class="rank-label" title={tool.label}>{tool.label}</span>
     </span>
@@ -140,7 +147,7 @@
     </span>
   </div>
   <div class="rank-track">
-    <div class="rank-fill" style={`width: ${percentOf(tool.total_tokens, topToolTotal)}%`}></div>
+    <div class="rank-fill" style={cardStyle === 'visual' ? `width: ${percentOf(tool.total_tokens, topToolTotal)}%; --bar-color: ${DONUT_PALETTE[idx % DONUT_PALETTE.length]}` : `width: ${percentOf(tool.total_tokens, topToolTotal)}%`}></div>
   </div>
 {/snippet}
 
@@ -148,6 +155,9 @@
   {@const info = splitModelLabel(model.label)}
   <div class="rank-row" use:adaptiveFitRow={{ minTitleWidth: 112 }}>
     <span class="rank-title">
+      {#if cardStyle === 'visual'}
+        <span class="rank-legend-dot" style={`background-color: ${DONUT_PALETTE[idx % DONUT_PALETTE.length]}`} aria-hidden="true"></span>
+      {/if}
       <span class="rank-num tabular">{String(idx + 1).padStart(2, '0')}</span>
       <strong title={modelLabelTitle(model.label)} aria-label={info.provider ? `${info.name}，供应商：${info.provider}` : info.name}>{info.name}</strong>
     </span>
@@ -156,7 +166,7 @@
         class="rank-value tabular"
         use:adaptiveFitText={{ candidates: buildTokenCandidates(model.total_tokens), priority: 0, title: `${formatNumber(model.total_tokens)} Token` }}
       ></span>
-      {#if model.estimated_cost_microusd != null}
+      {#if model.estimated_cost_microusd != null && cardStyle !== 'visual'}
         {@const cost = formatCost(model.estimated_cost_microusd, $displayCurrency)}
         <span
           class="panel-tag small-cost-tag tabular"
@@ -167,7 +177,7 @@
     </span>
   </div>
   <div class="rank-track">
-    <div class="rank-fill model-fill" style={`width: ${percentOf(model.total_tokens, topModelTotal)}%`}></div>
+    <div class="rank-fill model-fill" style={cardStyle === 'visual' ? `width: ${percentOf(model.total_tokens, topModelTotal)}%; --bar-color: ${DONUT_PALETTE[idx % DONUT_PALETTE.length]}` : `width: ${percentOf(model.total_tokens, topModelTotal)}%`}></div>
   </div>
 {/snippet}
 
@@ -175,6 +185,9 @@
   {@const projectTitle = $privacyMode ? maskProjectName(project.label, project.key) : project.label}
   <div class="rank-row" use:adaptiveFitRow={{ minTitleWidth: 112 }}>
     <span class="rank-title">
+      {#if cardStyle === 'visual'}
+        <span class="rank-legend-dot" style={`background-color: ${DONUT_PALETTE[idx % DONUT_PALETTE.length]}`} aria-hidden="true"></span>
+      {/if}
       <span class="rank-num tabular">{String(idx + 1).padStart(2, '0')}</span>
       <strong title={projectTitle}>{projectTitle}</strong>
     </span>
@@ -184,14 +197,39 @@
     </span>
   </div>
   <div class="rank-track">
-    <div class="rank-fill project-fill" style={`width: ${percentOf(project.total_tokens, topProjectTotal)}%`}></div>
+    <div class="rank-fill project-fill" style={cardStyle === 'visual' ? `width: ${percentOf(project.total_tokens, topProjectTotal)}%; --bar-color: ${DONUT_PALETTE[idx % DONUT_PALETTE.length]}` : `width: ${percentOf(project.total_tokens, topProjectTotal)}%`}></div>
+  </div>
+{/snippet}
+
+{#snippet donutChart(values: number[])}
+  {@const segments = buildDonutSegments(values, 36)}
+  <div class="donut-chart-box" aria-hidden="true">
+    <svg class="donut-chart-svg" viewBox="0 0 100 100">
+      <circle cx="50" cy="50" r="36" fill="none" stroke="var(--bg-secondary)" stroke-width="14" />
+      {#each segments as seg}
+        <circle
+          cx="50"
+          cy="50"
+          r="36"
+          fill="none"
+          stroke={seg.color}
+          stroke-width="14"
+          stroke-dasharray={seg.dashArray}
+          stroke-dashoffset={seg.dashOffset}
+        />
+      {/each}
+    </svg>
   </div>
 {/snippet}
 
 {#snippet activityRowBody(activity: SessionActivity, index: number)}
   {@const rate = sessionRateLabel(sessionRates, activity, $liveMinute)}
   {@const actTitle = $privacyMode ? maskSessionTitle(activity.display_name, activity.session_id) : (activity.display_name || '未命名会话')}
+  {@const badge = toolShortBadge(activity.tool_id)}
   <span class="recent-session-rank tabular">{String(index + 1).padStart(2, '0')}</span>
+  {#if cardStyle === 'visual'}
+    <span class="recent-session-avatar" style={`color: ${badge.color}; background-color: ${badge.bg}`} aria-hidden="true">{badge.label}</span>
+  {/if}
   <span class="recent-session-main">
     <strong title={actTitle}>{actTitle}</strong>
     <small>{[formatToolLabel(activity.tool_id), activity.model_id, relativeTime(activity.observed_at_ms, $liveMinute)].filter(Boolean).join(' · ')}</small>
@@ -217,7 +255,11 @@
   {@const actState = resolveSessionActivityState(session, sessionActivity, $liveMinute)}
   {@const rate = sessionRateLabel(sessionRates, session, $liveMinute)}
   {@const sessTitle = $privacyMode ? maskSessionTitle(session.display_name, session.session_id) : (session.display_name ?? '未命名会话')}
+  {@const badge = toolShortBadge(session.tool_id)}
   <span class="recent-session-rank tabular">{String(index + pendingActivity.length + 1).padStart(2, '0')}</span>
+  {#if cardStyle === 'visual'}
+    <span class="recent-session-avatar" style={`color: ${badge.color}; background-color: ${badge.bg}`} aria-hidden="true">{badge.label}</span>
+  {/if}
   <span class="recent-session-main">
     <strong title={$privacyMode ? sessTitle : (session.display_name ?? session.session_id)}>
       {sessTitle}
@@ -259,18 +301,24 @@
     </div>
 
     {#if activeTools.length > 0}
-      <div class="rank-list">
-        {#each activeTools.slice(0, cardRows) as tool, idx}
-          {#if onInspectTool}
-            <button type="button" class="rank-item rank-item-btn" onclick={() => onInspectTool(tool.key)}>
-              {@render toolRowBody(tool, idx)}
-            </button>
-          {:else}
-            <div class="rank-item">
-              {@render toolRowBody(tool, idx)}
-            </div>
-          {/if}
-        {/each}
+      {@const visibleTools = activeTools.slice(0, cardRows)}
+      <div class:donut-rank-layout={cardStyle === 'visual'}>
+        {#if cardStyle === 'visual'}
+          {@render donutChart(visibleTools.map((t) => t.total_tokens))}
+        {/if}
+        <div class="rank-list">
+          {#each visibleTools as tool, idx}
+            {#if onInspectTool}
+              <button type="button" class="rank-item rank-item-btn" onclick={() => onInspectTool(tool.key)}>
+                {@render toolRowBody(tool, idx)}
+              </button>
+            {:else}
+              <div class="rank-item">
+                {@render toolRowBody(tool, idx)}
+              </div>
+            {/if}
+          {/each}
+        </div>
       </div>
     {:else}
       <div class="empty-box">暂无工具消耗记录</div>
@@ -287,18 +335,24 @@
     </div>
 
     {#if sortedModels.length > 0}
-      <div class="rank-list">
-        {#each sortedModels.slice(0, cardRows) as model, idx}
-          {#if onInspectModel}
-            <button type="button" class="rank-item rank-item-btn" onclick={() => onInspectModel(model.key)}>
-              {@render modelRowBody(model, idx)}
-            </button>
-          {:else}
-            <div class="rank-item">
-              {@render modelRowBody(model, idx)}
-            </div>
-          {/if}
-        {/each}
+      {@const visibleModels = sortedModels.slice(0, cardRows)}
+      <div class:donut-rank-layout={cardStyle === 'visual'}>
+        {#if cardStyle === 'visual'}
+          {@render donutChart(visibleModels.map((m) => m.total_tokens))}
+        {/if}
+        <div class="rank-list">
+          {#each visibleModels as model, idx}
+            {#if onInspectModel}
+              <button type="button" class="rank-item rank-item-btn" onclick={() => onInspectModel(model.key)}>
+                {@render modelRowBody(model, idx)}
+              </button>
+            {:else}
+              <div class="rank-item">
+                {@render modelRowBody(model, idx)}
+              </div>
+            {/if}
+          {/each}
+        </div>
       </div>
     {:else}
       <div class="empty-box">暂无模型消耗记录</div>
@@ -356,30 +410,68 @@
     </div>
 
     {#if snapshot.source_health.length > 0}
-      <div class="source-health-list">
-        {#each snapshot.source_health.slice(0, cardRows) as source}
-          <div class="source-health-row">
-            <span
-              class="source-status-dot"
-              class:complete={source.status === 'complete'}
-              class:partial={source.status === 'partial'}
-              class:degraded={source.status === 'degraded'}
-            ></span>
-            <span class="source-health-name">{formatToolLabel(source.tool_id)}</span>
-            <span class="source-health-meta">
-              {relativeTime(source.last_scan_ms, $liveMinute)} · {source.source_count} 个来源
-            </span>
-            <span
-              class="source-health-status"
-              class:complete={source.status === 'complete'}
-              class:partial={source.status === 'partial'}
-              class:degraded={source.status === 'degraded'}
-            >
-              {source.status === 'complete' ? '正常' : source.status === 'partial' ? '部分' : source.status === 'degraded' ? '异常' : '未知'}
-            </span>
-          </div>
-        {/each}
-      </div>
+      {#if cardStyle === 'visual'}
+        <div class="source-health-grid">
+          {#each snapshot.source_health.slice(0, cardRows) as source}
+            {@const badge = toolShortBadge(source.tool_id)}
+            <div class="source-health-card" title={`上次扫描：${relativeTime(source.last_scan_ms, $liveMinute)}`}>
+              <div class="source-health-card-top">
+                <span class="recent-session-avatar" style={`color: ${badge.color}; background-color: ${badge.bg}`} aria-hidden="true">{badge.label}</span>
+                <span
+                  class="source-health-pill"
+                  class:complete={source.status === 'complete'}
+                  class:partial={source.status === 'partial'}
+                  class:degraded={source.status === 'degraded'}
+                >
+                  <span class="source-pill-dot" aria-hidden="true"></span>
+                  {source.status === 'complete' ? '正常' : source.status === 'partial' ? '部分' : source.status === 'degraded' ? '异常' : '未知'}
+                </span>
+              </div>
+              <div class="source-health-card-bottom">
+                <div class="source-health-card-info">
+                  <strong>{formatToolLabel(source.tool_id)}</strong>
+                  <small>{source.source_count} 个来源</small>
+                </div>
+                <svg class="source-pulse-svg" viewBox="0 0 38 20" aria-hidden="true">
+                  <path
+                    d={sourcePulsePath(source.status)}
+                    fill="none"
+                    stroke={source.status === 'complete' ? 'var(--color-exact)' : source.status === 'partial' ? '#d97706' : 'var(--color-danger)'}
+                    stroke-width="1.6"
+                    stroke-linecap="round"
+                    stroke-linejoin="round"
+                  />
+                </svg>
+              </div>
+            </div>
+          {/each}
+        </div>
+      {:else}
+        <div class="source-health-list">
+          {#each snapshot.source_health.slice(0, cardRows) as source}
+            <div class="source-health-row">
+              <span
+                class="source-status-dot"
+                class:complete={source.status === 'complete'}
+                class:partial={source.status === 'partial'}
+                class:degraded={source.status === 'degraded'}
+              ></span>
+              <span class="source-health-name">{formatToolLabel(source.tool_id)}</span>
+              <span class="source-health-meta">
+                {relativeTime(source.last_scan_ms, $liveMinute)} · {source.source_count} 个来源
+              </span>
+              <span
+                class="source-health-status"
+                class:complete={source.status === 'complete'}
+                class:partial={source.status === 'partial'}
+                class:degraded={source.status === 'degraded'}
+              >
+                {source.status === 'complete' ? '正常' : source.status === 'partial' ? '部分' : source.status === 'degraded' ? '异常' : '未知'}
+              </span>
+            </div>
+          {/each}
+        </div>
+      {/if}
     {:else}
       <div class="empty-box">暂无采集来源检查点</div>
     {/if}
@@ -395,18 +487,24 @@
     </div>
 
     {#if visibleProjects.length > 0}
-      <div class="rank-list">
-        {#each visibleProjects.slice(0, cardRows) as project, idx}
-          {#if onInspectProject}
-            <button type="button" class="rank-item rank-item-btn" onclick={() => onInspectProject(project.key)}>
-              {@render projectRowBody(project, idx)}
-            </button>
-          {:else}
-            <div class="rank-item">
-              {@render projectRowBody(project, idx)}
-            </div>
-          {/if}
-        {/each}
+      {@const shownProjects = visibleProjects.slice(0, cardRows)}
+      <div class:donut-rank-layout={cardStyle === 'visual'}>
+        {#if cardStyle === 'visual'}
+          {@render donutChart(shownProjects.map((p) => p.total_tokens))}
+        {/if}
+        <div class="rank-list">
+          {#each shownProjects as project, idx}
+            {#if onInspectProject}
+              <button type="button" class="rank-item rank-item-btn" onclick={() => onInspectProject(project.key)}>
+                {@render projectRowBody(project, idx)}
+              </button>
+            {:else}
+              <div class="rank-item">
+                {@render projectRowBody(project, idx)}
+              </div>
+            {/if}
+          {/each}
+        </div>
       </div>
     {:else}
       <div class="empty-box">暂无工作区项目记录</div>

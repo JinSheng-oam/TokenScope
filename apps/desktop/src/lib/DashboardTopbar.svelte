@@ -2,6 +2,7 @@
   import { onDestroy } from "svelte";
   import { resolveBillingCycleWindowForRange } from "./billingCycle";
   import DateRangePicker from "./DateRangePicker.svelte";
+  import WindowControls from "./WindowControls.svelte";
   import { formatCompactTokens, type DeviceScope } from "./dashboardView";
   import { relativeTime } from "./format";
   import { icons } from "./icons";
@@ -30,12 +31,17 @@
   export let isEditingOverviewLayout: boolean = false;
   export let onToggleOverviewLayout: () => void = () => {};
   export let onOpenShare: (() => void) | undefined = undefined;
+  export let hideWindowControls = false;
+  export let isSubbar = false;
 
   let customOpen = false;
   let deviceMenuOpen = false;
   let justRefreshed = false;
   let refreshDoneTimer: ReturnType<typeof setTimeout> | undefined;
   let destroyed = false;
+
+  const isWindows =
+    typeof navigator !== "undefined" && /Windows/i.test(navigator.userAgent);
 
   onDestroy(() => {
     destroyed = true;
@@ -95,22 +101,21 @@
   }}
 />
 
-<header class="topbar">
-  <div class="breadcrumbs">
-    <span>TokenScope</span>
-    <span class="sep">/</span>
-    <strong>{activeTabLabel}</strong>
-    {#if showControls && refreshing && snapshot}
-      <small class="dashboard-refresh-status" role="status">正在更新统计…</small>
-    {:else if showControls && restoredSnapshot && snapshot}
-      <small title={new Date(snapshot.generated_at_ms).toLocaleString()}>
+<header class="topbar" class:has-window-controls={isWindows && !hideWindowControls} class:is-subbar={isSubbar} data-tauri-drag-region>
+  <div class="breadcrumbs" data-tauri-drag-region>
+    <span data-tauri-drag-region>TokenScope</span>
+    <span class="sep" data-tauri-drag-region>/</span>
+    <strong data-tauri-drag-region>{activeTabLabel}</strong>
+    {#if showControls && restoredSnapshot && snapshot && !refreshing}
+      <small title={new Date(snapshot.generated_at_ms).toLocaleString()} data-tauri-drag-region>
         上次更新 {relativeTime(snapshot.generated_at_ms, $liveMinute)}
       </small>
     {/if}
   </div>
 
-  {#if showControls}
-    <div class="topbar-actions">
+  <div class="topbar-right" data-tauri-drag-region>
+    {#if showControls}
+      <div class="topbar-actions">
       <div class="device-switcher-wrap">
         <button
           type="button"
@@ -291,4 +296,9 @@
       </button>
     </div>
   {/if}
+
+    {#if !hideWindowControls}
+      <WindowControls />
+    {/if}
+  </div>
 </header>

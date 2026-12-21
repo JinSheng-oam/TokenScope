@@ -42,6 +42,27 @@ export function formatTokenAtTier(value: number | null | undefined, tier: TokenU
 }
 
 /**
+ * Picks the natural human-readable SI unit tier for a token count so values never
+ * linger as 4-5 digit M strings (e.g. 28492.5M -> 28.5B, 1289M -> 1.29B).
+ * Set `compactThousands` for compact secondary metrics (e.g. card footers).
+ */
+export function resolvePreferredTokenTier(
+  value: number | null | undefined,
+  compactThousands = false,
+): TokenUnitTier {
+  const abs = Math.abs(value ?? 0);
+  if (abs >= 1_000_000_000_000) return 't';
+  if (abs >= 1_000_000_000) return 'b';
+  if (abs >= 1_000_000) return 'm';
+  if (compactThousands && abs >= 10_000) return 'k';
+  return 'full';
+}
+
+export function formatCompactToken(value: number | null | undefined): string {
+  return formatTokenAtTier(value, resolvePreferredTokenTier(value, true));
+}
+
+/**
  * Progressive compacting ladder for token counts:
  * full -> M (when >= 1M) -> B (when >= 1B) -> T (when >= 1T),
  * or full -> K (when 1K <= abs < 1M).

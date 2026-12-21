@@ -1,10 +1,11 @@
 <script lang="ts">
   import { onDestroy, onMount, tick } from 'svelte';
-  import { buildTokenTiers, formatTokenAtTier, type TokenUnitTier } from './adaptiveFormat';
+  import { buildTokenTiers, formatTokenAtTier, resolvePreferredTokenTier, type TokenUnitTier } from './adaptiveFormat';
   import { formatNumber } from './format';
 
   export let value: number | null | undefined;
   export let enabled = true;
+  export let preferNaturalUnit = true;
 
   const DURATION_MS = 520;
 
@@ -26,13 +27,25 @@
   }
 
   function pickAdaptiveTier() {
-    if (!spanEl || !spanEl.parentElement) return;
+    const preferredTier = preferNaturalUnit ? resolvePreferredTokenTier(targetValue) : 'full';
+    if (!spanEl || !spanEl.parentElement) {
+      activeTier = preferredTier;
+      return;
+    }
     const container = spanEl.parentElement;
-    if (container.clientWidth <= 0) return;
+    if (container.clientWidth <= 0) {
+      activeTier = preferredTier;
+      return;
+    }
 
     const tiers = buildTokenTiers(targetValue);
-    let chosen: TokenUnitTier = tiers[0]?.tier ?? 'full';
-    for (const candidate of tiers) {
+    const tierOrder: TokenUnitTier[] = ['full', 'k', 'm', 'b', 't'];
+    const minRank = tierOrder.indexOf(preferredTier);
+    const eligible = tiers.filter((candidate) => tierOrder.indexOf(candidate.tier) >= minRank);
+    const pool = eligible.length > 0 ? eligible : [{ tier: preferredTier, text: formatTokenAtTier(targetValue, preferredTier) }];
+
+    let chosen: TokenUnitTier = pool[0].tier;
+    for (const candidate of pool) {
       spanEl.textContent = candidate.text;
       chosen = candidate.tier;
       if (container.scrollWidth <= container.clientWidth + 1) break;
@@ -89,6 +102,9 @@
   }
 
   $: targetValue = value ?? 0;
+  $: if (!mounted) {
+    activeTier = preferNaturalUnit ? resolvePreferredTokenTier(targetValue) : 'full';
+  }
   $: formattedDisplay = formatTokenAtTier(enabled ? displayValue : targetValue, activeTier);
   $: if (spanEl) {
     spanEl.textContent = formattedDisplay;

@@ -55,8 +55,9 @@
   display: flex;
   align-items: center;
   justify-content: space-between;
-  gap: 12px;
+  gap: 10px;
   min-width: 0;
+  min-height: 40px;
 }
 
 .metric-body-visual .metric-val {
@@ -72,54 +73,69 @@
 }
 
 .kpi-gauge-svg {
-  width: 68px;
-  height: 42px;
+  width: 58px;
+  height: 35px;
   overflow: visible;
 }
 
 .kpi-sparkline-svg {
-  width: 78px;
+  width: 80px;
   height: 30px;
   overflow: visible;
 }
 
+.kpi-sparkline-svg.is-input .kpi-sparkline-area {
+  fill: color-mix(in srgb, var(--brand-primary) 14%, transparent);
+}
+
+.kpi-sparkline-svg.is-input .kpi-sparkline-line {
+  fill: none;
+  stroke: var(--brand-primary);
+  stroke-width: 1.8;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+
+.kpi-sparkline-svg.is-output .kpi-sparkline-area {
+  fill: color-mix(in srgb, var(--color-aggregate) 14%, transparent);
+}
+
+.kpi-sparkline-svg.is-output .kpi-sparkline-line {
+  fill: none;
+  stroke: var(--color-aggregate);
+  stroke-width: 1.8;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+
 .kpi-ring-wrap {
   position: relative;
-  width: 56px;
-  height: 56px;
+  width: 40px;
+  height: 40px;
   display: grid;
   place-items: center;
   flex-shrink: 0;
 }
 
 .kpi-ring-svg {
-  width: 56px;
-  height: 56px;
+  width: 40px;
+  height: 40px;
   transform: rotate(-90deg);
 }
 
-.kpi-ring-label {
+.kpi-ring-icon {
   position: absolute;
   inset: 0;
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-  justify-content: center;
-  line-height: 1.05;
+  display: grid;
+  place-items: center;
+  color: var(--color-exact);
+  opacity: 0.85;
   pointer-events: none;
 }
 
-.kpi-ring-label strong {
-  font-size: 0.6875rem;
-  font-weight: 700;
-  color: var(--text-primary);
-  font-variant-numeric: tabular-nums;
-}
-
-.kpi-ring-label small {
-  font-size: 0.5625rem;
-  color: var(--text-muted);
-  margin-top: 1px;
+.kpi-ring-icon :global(svg) {
+  width: 14px;
+  height: 14px;
 }
 
 /* Donut + Ranked List Layout */

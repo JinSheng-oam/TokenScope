@@ -8,7 +8,7 @@
   import { describeHeatmapRangeMode, heatmapConfig, normalizeHeatmapConfig, restoreHeatmapConfig, type HeatmapConfig } from './heatmapConfig';
   import { replaceTrendTooltipFields, trendTooltipFields, type TrendTooltipField } from './trendTooltip';
   import { adaptiveFitRow, adaptiveFitText } from './adaptiveFit';
-  import { buildCostCandidates, buildTokenCandidates } from './adaptiveFormat';
+  import { buildCostCandidates, formatCompactToken } from './adaptiveFormat';
   import { formatCost, formatNumber, percentOf } from '../lib/format';
   import type { ChartPoint } from '../lib/dashboardView';
   import type { HeatmapCalendar, HeatmapCell } from '../lib/heatmap';
@@ -346,12 +346,13 @@
 
   $: exactRatioNum = Math.min(100, Math.max(0, Number(exactRatio) || 0));
   $: cacheHitRateNum = Math.min(100, Math.max(0, Number(cacheHitRate) || 0));
-  $: gaugeArcLen = 81.68; // π * 26
+  $: gaugeArcLen = 75.4; // π * 24
   $: gaugeDashOffset = gaugeArcLen * (1 - exactRatioNum / 100);
-  $: ringCircumference = 138.23; // 2 * π * 22
+  $: ringCircumference = 106.81; // 2 * π * 17
   $: ringDashOffset = ringCircumference * (1 - cacheHitRateNum / 100);
-  $: inputSpark = buildSparklinePaths(chartValues.map((d) => d.input_tokens ?? 0));
-  $: outputSpark = buildSparklinePaths(chartValues.map((d) => d.output_tokens ?? 0));
+  $: inputSpark = buildSparklinePaths(chartValues.map((d) => d.input_tokens ?? 0), 84, 30, 3);
+  $: outputSpark = buildSparklinePaths(chartValues.map((d) => d.output_tokens ?? 0), 84, 30, 3);
+  $: nonCacheTokens = Math.max(0, (local?.total_tokens ?? 0) - cacheTokens);
 </script>
 
 <div class="overview-layout">
@@ -584,9 +585,9 @@
                     <RollingNumber value={local?.total_tokens} enabled={rollingNumbersEnabled} />
                   </div>
                   <div class="metric-visual-aside" aria-hidden="true">
-                    <svg class="kpi-gauge-svg" viewBox="0 0 68 40">
-                      <path d="M 8 34 A 26 26 0 0 1 60 34" fill="none" stroke="var(--bg-secondary)" stroke-width="6.5" stroke-linecap="round" />
-                      <path d="M 8 34 A 26 26 0 0 1 60 34" fill="none" stroke="var(--color-exact)" stroke-width="6.5" stroke-linecap="round" stroke-dasharray={gaugeArcLen} stroke-dashoffset={gaugeDashOffset} />
+                    <svg class="kpi-gauge-svg" viewBox="0 0 64 38">
+                      <path d="M 8 32 A 24 24 0 0 1 56 32" fill="none" stroke="var(--bg-secondary)" stroke-width="5" stroke-linecap="round" />
+                      <path d="M 8 32 A 24 24 0 0 1 56 32" fill="none" stroke="var(--color-exact)" stroke-width="5" stroke-linecap="round" stroke-dasharray={gaugeArcLen} stroke-dashoffset={gaugeDashOffset} />
                     </svg>
                   </div>
                 </div>
@@ -601,7 +602,7 @@
                 <div class="metric-split-seg cache" style={`width: ${cacheShareRate}%`} title={`缓存 ${cacheShareRate}%`}></div>
               </div>
               <div class="metric-foot" use:adaptiveFitRow>
-                <span>非缓存 <strong use:adaptiveFitText={{ candidates: buildTokenCandidates(Math.max(0, (local?.total_tokens ?? 0) - cacheTokens)), priority: 0 }}></strong></span>
+                <span>非缓存 <strong title={formatNumber(nonCacheTokens)}>{formatCompactToken(nonCacheTokens)}</strong></span>
                 {#if local?.estimated_cost_microusd != null}
                   <span title="按公开基础费率估算。Antigravity 未分类 Token 按输入价；缺报价时参考 Gemini 3 Flash。">基础估算 <strong use:adaptiveFitText={{ candidates: buildCostCandidates(local.estimated_cost_microusd, $displayCurrency), priority: 1, title: '按公开基础费率估算。Antigravity 未分类 Token 按输入价；缺报价时参考 Gemini 3 Flash。' }}></strong></span>
                 {:else}
@@ -621,9 +622,9 @@
                     <RollingNumber value={local?.input_tokens} enabled={rollingNumbersEnabled} />
                   </div>
                   <div class="metric-visual-aside" aria-hidden="true">
-                    <svg class="kpi-sparkline-svg" viewBox="0 0 84 30">
-                      <path d={inputSpark.areaPath} fill="rgba(91, 124, 250, 0.14)" />
-                      <path d={inputSpark.linePath} fill="none" stroke="#5b7cfa" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" />
+                    <svg class="kpi-sparkline-svg is-input" viewBox="0 0 84 30">
+                      <path class="kpi-sparkline-area" d={inputSpark.areaPath} />
+                      <path class="kpi-sparkline-line" d={inputSpark.linePath} />
                     </svg>
                   </div>
                 </div>
@@ -652,9 +653,9 @@
                     <RollingNumber value={local?.output_tokens} enabled={rollingNumbersEnabled} />
                   </div>
                   <div class="metric-visual-aside" aria-hidden="true">
-                    <svg class="kpi-sparkline-svg" viewBox="0 0 84 30">
-                      <path d={outputSpark.areaPath} fill="rgba(176, 108, 232, 0.14)" />
-                      <path d={outputSpark.linePath} fill="none" stroke="#b06ce8" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" />
+                    <svg class="kpi-sparkline-svg is-output" viewBox="0 0 84 30">
+                      <path class="kpi-sparkline-area" d={outputSpark.areaPath} />
+                      <path class="kpi-sparkline-line" d={outputSpark.linePath} />
                     </svg>
                   </div>
                 </div>
@@ -666,8 +667,8 @@
               <div class="metric-split-bar" aria-hidden="true">
                 <div class="metric-split-seg output" style={`width: ${Math.min(100, Math.max(4, Number(reasoningShareRate) || 0))}%`}></div>
               </div>
-              <div class="metric-foot" use:adaptiveFitRow>
-                <span>推理 <strong use:adaptiveFitText={{ candidates: buildTokenCandidates(local?.reasoning_tokens) }}></strong></span>
+              <div class="metric-foot">
+                <span>推理 <strong title={formatNumber(local?.reasoning_tokens)}>{formatCompactToken(local?.reasoning_tokens)}</strong></span>
                 <span class="metric-foot-sub">占总量 {outputShareRate}%</span>
               </div>
             </article>
@@ -684,14 +685,11 @@
                   </div>
                   <div class="metric-visual-aside" aria-hidden="true">
                     <div class="kpi-ring-wrap">
-                      <svg class="kpi-ring-svg" viewBox="0 0 56 56">
-                        <circle cx="28" cy="28" r="22" fill="none" stroke="var(--bg-secondary)" stroke-width="5.5" />
-                        <circle cx="28" cy="28" r="22" fill="none" stroke="#7c6af7" stroke-width="5.5" stroke-linecap="round" stroke-dasharray={ringCircumference} stroke-dashoffset={ringDashOffset} />
+                      <svg class="kpi-ring-svg" viewBox="0 0 44 44">
+                        <circle cx="22" cy="22" r="17" fill="none" stroke="var(--bg-secondary)" stroke-width="4.5" />
+                        <circle cx="22" cy="22" r="17" fill="none" stroke="var(--color-exact)" stroke-width="4.5" stroke-linecap="round" stroke-dasharray={ringCircumference} stroke-dashoffset={ringDashOffset} />
                       </svg>
-                      <div class="kpi-ring-label">
-                        <strong>{cacheHitRateNum.toFixed(1)}%</strong>
-                        <small>缓存率</small>
-                      </div>
+                      <span class="kpi-ring-icon">{@html icons.database}</span>
                     </div>
                   </div>
                 </div>
@@ -704,10 +702,10 @@
                 <div class="metric-split-seg cache" style={`width: ${Math.min(100, Math.max(4, Number(cacheHitRate) || 0))}%`}></div>
               </div>
               <div class="metric-foot" use:adaptiveFitRow>
-                <span>读取 <strong use:adaptiveFitText={{ candidates: buildTokenCandidates(local?.cache_read_tokens) }}></strong> · 写 <strong use:adaptiveFitText={{ candidates: buildTokenCandidates(local?.cache_write_tokens) }}></strong></span>
+                <span>读取 <strong title={formatNumber(local?.cache_read_tokens)}>{formatCompactToken(local?.cache_read_tokens)}</strong> · 写 <strong title={formatNumber(local?.cache_write_tokens)}>{formatCompactToken(local?.cache_write_tokens)}</strong></span>
                 {#if local?.estimated_cache_savings_microusd != null}
                   <span class="tabular" style="color: var(--color-exact);" title="缓存读取相比全价输入的估算节省费用">
-                    缓存省 <strong>{formatCost(local.estimated_cache_savings_microusd, $displayCurrency)}</strong>
+                    缓存省 <strong use:adaptiveFitText={{ candidates: buildCostCandidates(local.estimated_cache_savings_microusd, $displayCurrency), priority: 1, title: '缓存读取相比全价输入的估算节省费用' }}></strong>
                   </span>
                 {:else if (local?.cache_read_tokens ?? 0) > 0}
                   <span class="metric-foot-sub" title="当前存在缓存读取但缺少对应模型缓存费率">缓存省 暂无费率</span>

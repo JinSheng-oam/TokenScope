@@ -3,7 +3,9 @@ import {
   buildCostCandidates,
   buildTokenCandidates,
   buildTokenTiers,
+  formatCompactToken,
   formatTokenAtTier,
+  resolvePreferredTokenTier,
 } from './adaptiveFormat';
 
 describe('adaptive number formatters', () => {
@@ -36,6 +38,18 @@ describe('adaptive number formatters', () => {
     expect(formatTokenAtTier(23_367_576_743, 'm')).toBe('23367.6M');
     expect(formatTokenAtTier(23_367_576_743, 'b')).toBe('23.4B');
     expect(buildTokenTiers(1_500_000_000_000).map((t) => t.tier)).toEqual(['full', 'm', 'b', 't']);
+  });
+
+  it('picks natural SI unit tiers so billion-scale tokens never render as 4-5 digit M strings', () => {
+    expect(resolvePreferredTokenTier(28_492_500_000)).toBe('b');
+    expect(formatCompactToken(28_492_500_000)).toBe('28.5B');
+    expect(formatCompactToken(1_289_000_000)).toBe('1.29B');
+    expect(formatCompactToken(115_600_000)).toBe('115.6M');
+    expect(formatCompactToken(50_218_621)).toBe('50.2M');
+    expect(formatCompactToken(189_166)).toBe('189.2K');
+    expect(resolvePreferredTokenTier(189_166)).toBe('full');
+    expect(formatCompactToken(9_500)).toBe('9,500');
+    expect(formatCompactToken(0)).toBe('0');
   });
 
   it('builds compact currency candidates for large costs', () => {

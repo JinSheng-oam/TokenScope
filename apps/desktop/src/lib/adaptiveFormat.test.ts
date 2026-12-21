@@ -1,6 +1,8 @@
 import { describe, expect, it } from 'vitest';
 import {
   buildCostCandidates,
+  buildNaturalTokenCandidates,
+  buildNaturalTokenTiers,
   buildTokenCandidates,
   buildTokenTiers,
   formatCompactToken,
@@ -50,6 +52,11 @@ describe('adaptive number formatters', () => {
     expect(resolvePreferredTokenTier(189_166)).toBe('full');
     expect(formatCompactToken(9_500)).toBe('9,500');
     expect(formatCompactToken(0)).toBe('0');
+    expect(buildNaturalTokenCandidates(28_492_500_000)).toEqual(['28,492,500,000', '28.5B']);
+    expect(buildNaturalTokenCandidates(1_289_000_000)).toEqual(['1,289,000,000', '1.29B']);
+    expect(buildNaturalTokenCandidates(115_600_000)).toEqual(['115,600,000', '115.6M']);
+    expect(buildNaturalTokenCandidates(189_166)).toEqual(['189,166', '189.2K']);
+    expect(buildNaturalTokenTiers(512).map((t) => t.tier)).toEqual(['full']);
   });
 
   it('builds compact currency candidates for large costs', () => {

@@ -55,7 +55,7 @@
   display: flex;
   align-items: center;
   justify-content: space-between;
-  gap: 10px;
+  gap: 8px;
   min-width: 0;
   min-height: 40px;
 }
@@ -73,14 +73,14 @@
 }
 
 .kpi-gauge-svg {
-  width: 58px;
-  height: 35px;
+  width: 52px;
+  height: 31px;
   overflow: visible;
 }
 
 .kpi-sparkline-svg {
-  width: 80px;
-  height: 30px;
+  width: 64px;
+  height: 28px;
   overflow: visible;
 }
 

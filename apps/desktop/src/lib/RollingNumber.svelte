@@ -1,11 +1,11 @@
 <script lang="ts">
   import { onDestroy, onMount, tick } from 'svelte';
-  import { buildTokenTiers, formatTokenAtTier, resolvePreferredTokenTier, type TokenUnitTier } from './adaptiveFormat';
+  import { buildNaturalTokenTiers, buildTokenTiers, formatTokenAtTier, type TokenUnitTier } from './adaptiveFormat';
   import { formatNumber } from './format';
 
   export let value: number | null | undefined;
   export let enabled = true;
-  export let preferNaturalUnit = true;
+  export let adaptiveMode: 'natural' | 'ladder' = 'natural';
 
   const DURATION_MS = 520;
 
@@ -27,24 +27,12 @@
   }
 
   function pickAdaptiveTier() {
-    const preferredTier = preferNaturalUnit ? resolvePreferredTokenTier(targetValue) : 'full';
-    if (!spanEl || !spanEl.parentElement) {
-      activeTier = preferredTier;
-      return;
-    }
+    if (!spanEl || !spanEl.parentElement) return;
     const container = spanEl.parentElement;
-    if (container.clientWidth <= 0) {
-      activeTier = preferredTier;
-      return;
-    }
+    if (container.clientWidth <= 0) return;
 
-    const tiers = buildTokenTiers(targetValue);
-    const tierOrder: TokenUnitTier[] = ['full', 'k', 'm', 'b', 't'];
-    const minRank = tierOrder.indexOf(preferredTier);
-    const eligible = tiers.filter((candidate) => tierOrder.indexOf(candidate.tier) >= minRank);
-    const pool = eligible.length > 0 ? eligible : [{ tier: preferredTier, text: formatTokenAtTier(targetValue, preferredTier) }];
-
-    let chosen: TokenUnitTier = pool[0].tier;
+    const pool = adaptiveMode === 'natural' ? buildNaturalTokenTiers(targetValue) : buildTokenTiers(targetValue);
+    let chosen: TokenUnitTier = pool[0]?.tier ?? 'full';
     for (const candidate of pool) {
       spanEl.textContent = candidate.text;
       chosen = candidate.tier;
@@ -102,9 +90,6 @@
   }
 
   $: targetValue = value ?? 0;
-  $: if (!mounted) {
-    activeTier = preferNaturalUnit ? resolvePreferredTokenTier(targetValue) : 'full';
-  }
   $: formattedDisplay = formatTokenAtTier(enabled ? displayValue : targetValue, activeTier);
   $: if (spanEl) {
     spanEl.textContent = formattedDisplay;

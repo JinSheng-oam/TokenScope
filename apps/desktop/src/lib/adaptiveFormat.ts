@@ -63,6 +63,29 @@ export function formatCompactToken(value: number | null | undefined): string {
 }
 
 /**
+ * Adaptive full-first ladder that skips awkward 4-5 digit M strings:
+ * shows exact comma-separated integers when space allows, and jumps directly
+ * to the natural SI unit (K / M / B / T) when narrow.
+ */
+export function buildNaturalTokenTiers(value: number | null | undefined): TokenTierCandidate[] {
+  const num = value ?? 0;
+  const fullText = formatTokenAtTier(num, 'full');
+  const tiers: TokenTierCandidate[] = [{ tier: 'full', text: fullText }];
+  const naturalTier = resolvePreferredTokenTier(num, true);
+  if (naturalTier !== 'full') {
+    const compactText = formatTokenAtTier(num, naturalTier);
+    if (compactText !== fullText) {
+      tiers.push({ tier: naturalTier, text: compactText });
+    }
+  }
+  return tiers;
+}
+
+export function buildNaturalTokenCandidates(value: number | null | undefined): string[] {
+  return buildNaturalTokenTiers(value).map((item) => item.text);
+}
+
+/**
  * Progressive compacting ladder for token counts:
  * full -> M (when >= 1M) -> B (when >= 1B) -> T (when >= 1T),
  * or full -> K (when 1K <= abs < 1M).

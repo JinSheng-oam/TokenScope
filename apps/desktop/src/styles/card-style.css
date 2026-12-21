@@ -133,9 +133,10 @@
   pointer-events: none;
 }
 
-.kpi-ring-icon :global(svg) {
-  width: 14px;
-  height: 14px;
+.kpi-ring-icon svg {
+  display: block;
+  width: 16px;
+  height: 16px;
 }
 
 /* Donut + Ranked List Layout */

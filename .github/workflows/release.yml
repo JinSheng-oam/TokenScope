@@ -138,7 +138,7 @@ jobs:
               checksums.append(f"{digest}  {asset.name}\n")
           (output / "SHA256SUMS.txt").write_text("".join(checksums), encoding="utf-8")
           PY
-      - name: Create GitHub Release draft
+      - name: Publish GitHub Release
         env:
           GH_TOKEN: ${{ github.token }}
           RELEASE_TAG: ${{ github.ref_name }}
@@ -151,5 +151,5 @@ jobs:
             exit 1
           fi
           gh release create "$RELEASE_TAG" release-assets/* \
-            --repo "$GITHUB_REPOSITORY" --verify-tag --draft --generate-notes \
+            --repo "$GITHUB_REPOSITORY" --verify-tag --latest --generate-notes \
             --title "TokenScope $RELEASE_TAG"

@@ -504,7 +504,7 @@
 }
 
 .top-nav-header {
-  min-height: 44px;
+  min-height: 42px;
   flex-shrink: 0;
   position: sticky;
   top: 0;
@@ -513,7 +513,7 @@
   align-items: center;
   justify-content: space-between;
   gap: 12px;
-  padding: 4px 10px 4px 16px;
+  padding: 3px 10px 3px 16px;
   background-color: var(--bg-sidebar);
   border-bottom: 1px solid var(--border-subtle);
   user-select: none;
@@ -531,7 +531,7 @@
   display: inline-flex;
   align-items: center;
   gap: 2px;
-  padding: 3px;
+  padding: 2px;
   border-radius: var(--radius-pill);
   background-color: var(--bg-secondary);
   border: 1px solid var(--border-subtle);
@@ -540,7 +540,7 @@
 }
 
 .top-nav-item {
-  height: 28px;
+  height: 26px;
   padding: 0 11px;
   border: none;
   border-radius: var(--radius-pill);
@@ -746,8 +746,8 @@
 }
 
 .topbar.is-subbar {
-  min-height: 32px;
-  padding: 3px 24px;
+  min-height: 30px;
+  padding: 2px 24px;
   gap: 8px;
   background-color: transparent;
   border-bottom-color: color-mix(in srgb, var(--border-subtle) 70%, transparent);
@@ -764,44 +764,71 @@
 }
 
 .topbar.is-subbar .machine-capsule {
-  height: 26px;
+  height: 24px;
   padding: 0 9px;
 }
 
+.topbar.is-subbar .range-capsule {
+  padding: 1px;
+}
+
 .topbar.is-subbar .range-btn {
-  min-height: 22px;
+  min-height: 20px;
   padding: 1px 8px;
 }
 
 .topbar.is-subbar .icon-btn {
-  width: 26px;
-  height: 26px;
+  width: 24px;
+  height: 24px;
 }
 
-.app-shell.layout-top .page-content.overview-page {
-  padding-top: 8px;
-  padding-bottom: 8px;
+/* Reclaim the extra 24px from the slim subbar across every data page in top-nav mode */
+.app-shell.layout-top .topbar.is-subbar + .page-content {
+  padding-top: 6px;
+  padding-bottom: 6px;
 }
 
-.app-shell.layout-top .page-content.overview-page .overview-grid:not(.is-editing) .chart-stage,
-.app-shell.layout-top .page-content.overview-page .overview-grid:not(.is-editing) .heatmap-stage {
+.app-shell.layout-top .topbar.is-subbar + .page-content.compact-page .panel-card,
+.app-shell.layout-top .topbar.is-subbar + .page-content.workspace-page .panel-card {
+  padding-top: 10px;
+  padding-bottom: 10px;
+}
+
+.app-shell.layout-top .topbar.is-subbar + .page-content .device-summary-strip {
+  margin-bottom: 10px;
+}
+
+.app-shell.layout-top .topbar.is-subbar + .page-content .models-stack {
+  gap: 8px;
+}
+
+.app-shell.layout-top .topbar.is-subbar + .page-content .models-rank-list {
+  gap: 6px;
+}
+
+.app-shell.layout-top .topbar.is-subbar + .page-content .models-rank-item {
+  padding-bottom: 6px;
+}
+
+.app-shell.layout-top .topbar.is-subbar + .page-content.overview-page .overview-grid:not(.is-editing) .chart-stage,
+.app-shell.layout-top .topbar.is-subbar + .page-content.overview-page .overview-grid:not(.is-editing) .heatmap-stage {
   height: 136px;
 }
 
-.app-shell.layout-top .page-content.overview-page .overview-grid:not(.is-editing) .overview-card-wrapper > section.panel-card {
+.app-shell.layout-top .topbar.is-subbar + .page-content.overview-page .overview-grid:not(.is-editing) .overview-card-wrapper > section.panel-card {
   padding: 10px 14px;
 }
 
-.app-shell.layout-top .page-content.overview-page .overview-grid:not(.is-editing) .metric-card {
+.app-shell.layout-top .topbar.is-subbar + .page-content.overview-page .overview-grid:not(.is-editing) .metric-card {
   min-height: 86px;
   padding: 9px 14px 8px;
 }
 
-.app-shell.layout-top .page-content.overview-page .overview-grid:not(.is-editing) .overview-card-wrapper.has-row-setting[data-card-id='sessions'] {
+.app-shell.layout-top .topbar.is-subbar + .page-content.overview-page .overview-grid:not(.is-editing) .overview-card-wrapper.has-row-setting[data-card-id='sessions'] {
   --overview-row-height: calc(1.9rem + 8px);
 }
 
-.app-shell.layout-top .page-content.overview-page .overview-grid:not(.is-editing) .overview-card-wrapper.has-row-setting[data-card-id='models'] {
+.app-shell.layout-top .topbar.is-subbar + .page-content.overview-page .overview-grid:not(.is-editing) .overview-card-wrapper.has-row-setting[data-card-id='models'] {
   --overview-row-height: calc(1.2rem + 9px);
 }
 

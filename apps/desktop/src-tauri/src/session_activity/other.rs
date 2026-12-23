@@ -400,8 +400,8 @@ fn clean_activity_text(raw: Option<&str>, max_chars: usize) -> Option<String> {
 }
 
 const MAX_AG_PROTO_BYTES: usize = 256 * 1024;
-const AG_SPEED_MIN_MS: u64 = 200;
-const AG_SPEED_MAX_TPS: u64 = 5_000;
+const AG_SPEED_MIN_MS: u64 = 1_000;
+const AG_SPEED_MAX_TPS: u64 = 2_000;
 
 fn ag_varint(data: &[u8], pos: &mut usize) -> Option<u64> {
     let mut value = 0u64;
@@ -558,7 +558,7 @@ fn read_antigravity_speed(summary_db: &Path, conversation_id: &str) -> Option<Ou
     conn.busy_timeout(std::time::Duration::from_millis(100))
         .ok()?;
     let mut stmt = conn
-        .prepare("SELECT metadata FROM steps WHERE step_type=15 AND metadata IS NOT NULL ORDER BY idx DESC LIMIT 8")
+        .prepare("SELECT metadata FROM steps WHERE step_type=15 AND metadata IS NOT NULL ORDER BY idx DESC LIMIT 20")
         .ok()?;
     let mut rows = stmt.query([]).ok()?;
     while let Ok(Some(row)) = rows.next() {
@@ -980,5 +980,17 @@ mod tests {
         encode_field_bytes(7, &encode_ts(1_797_994_010, 0), &mut mismatched);
         encode_field_bytes(9, &bad_usage, &mut mismatched);
         assert!(super::parse_antigravity_step_speed(&mismatched).is_none());
+
+        // Short SSE-buffered burst steps (< 1s decode window) inflate TPS wildly.
+        let mut burst_usage = Vec::new();
+        encode_field_varint(3, 536, &mut burst_usage);
+        encode_field_varint(9, 95, &mut burst_usage);
+        encode_field_varint(10, 441, &mut burst_usage);
+        let mut short_burst = Vec::new();
+        encode_field_bytes(1, &encode_ts(1_797_994_000, 0), &mut short_burst);
+        encode_field_bytes(6, &encode_ts(1_797_994_007, 638_000_000), &mut short_burst);
+        encode_field_bytes(7, &encode_ts(1_797_994_008, 131_000_000), &mut short_burst);
+        encode_field_bytes(9, &burst_usage, &mut short_burst);
+        assert!(super::parse_antigravity_step_speed(&short_burst).is_none());
     }
 }

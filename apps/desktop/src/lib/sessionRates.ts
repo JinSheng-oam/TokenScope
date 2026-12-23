@@ -39,7 +39,7 @@ export function sessionRateTitle(rates: SessionRates | null, session: SessionKey
       : '';
   switch (speed?.kind) {
     case 'ag_decode':
-      return `Antigravity 最近一次响应纯解码速度：输出 Token（含推理）÷（完成时间 − 首字到达时间）${ttftSuffix}。`;
+      return `Antigravity 最近一次有效响应（解码 ≥1s）纯解码速度：输出 Token（含推理）÷（完成时间 − 首字到达时间）${ttftSuffix}。`;
     case 'live_turn_est':
       return `Codex 进行中实时估算速度${reqSuffix}：本轮已生成输出 Token ÷（最近响应时间 − 回合开始 − 工具执行并集时间）。`;
     case 'turn_est':

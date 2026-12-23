@@ -35,6 +35,15 @@ describe('sessionRates', () => {
         output_speed: { output_tokens: 160, generation_ms: 4000, completed_at_ms: now - 5_000, kind: 'live_turn_est', request_count: 2 },
       },
       {
+        tool_id: 'antigravity',
+        session_id: 's-ag',
+        state: 'generating',
+        observed_at_ms: now,
+        display_name: null,
+        model_id: null,
+        output_speed: { output_tokens: 1576, generation_ms: 4489, completed_at_ms: now - 5_000, kind: 'ag_decode', request_count: 1, ttft_ms: 11_627 },
+      },
+      {
         tool_id: 'pi',
         session_id: 's-pi',
         state: 'recent',
@@ -49,6 +58,8 @@ describe('sessionRates', () => {
     expect(sessionRateLabel(rates, { tool_id: 'codex', session_id: 's-decode' }, now)).toBe('上次输出 ≈ 40.0 Token/s');
     expect(sessionRateLabel(rates, { tool_id: 'codex', session_id: 's-turn' }, now)).toBe('回合 ≈ 35.0 Token/s');
     expect(sessionRateTitle(rates, { tool_id: 'codex', session_id: 's-turn' })).toContain('共 4 次请求');
+    expect(sessionRateLabel(rates, { tool_id: 'antigravity', session_id: 's-ag' }, now)).toBe('输出 ≈ 351 Token/s');
+    expect(sessionRateTitle(rates, { tool_id: 'antigravity', session_id: 's-ag' })).toContain('TTFT 11.6s');
     expect(sessionRateLabel(rates, { tool_id: 'codex', session_id: 's-live' }, now)).toBe('实时 ≈ 40.0 Token/s');
     expect(isLiveSessionRate(rates, { tool_id: 'codex', session_id: 's-live' }, now)).toBe(true);
     expect(isLiveSessionRate(rates, { tool_id: 'codex', session_id: 's-turn' }, now)).toBe(false);

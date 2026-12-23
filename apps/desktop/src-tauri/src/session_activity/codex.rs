@@ -298,6 +298,7 @@ fn completed_speed(row: &serde_json::Value, turn: &MeasuredTurn) -> Option<Outpu
                     completed_at_ms,
                     kind: "decode",
                     request_count: Some(1),
+                    ttft_ms: Some(ttft),
                 });
             }
             return None;
@@ -321,6 +322,7 @@ fn completed_speed(row: &serde_json::Value, turn: &MeasuredTurn) -> Option<Outpu
         completed_at_ms,
         kind: "turn_est",
         request_count: (turn.request_count > 0).then_some(turn.request_count),
+        ttft_ms,
     })
 }
 
@@ -346,6 +348,7 @@ fn live_turn_speed(turn: &MeasuredTurn) -> Option<OutputSpeed> {
         completed_at_ms: last_usage_ms,
         kind: "live_turn_est",
         request_count: (turn.request_count > 0).then_some(turn.request_count),
+        ttft_ms: None,
     })
 }
 

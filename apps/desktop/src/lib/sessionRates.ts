@@ -33,7 +33,13 @@ export function isLiveSessionRate(rates: SessionRates | null, session: SessionKe
 export function sessionRateTitle(rates: SessionRates | null, session: SessionKey): string {
   const speed = rates?.get(sessionKey(session));
   const reqSuffix = speed?.request_count && speed.request_count > 1 ? `（共 ${speed.request_count} 次请求）` : '';
+  const ttftSuffix =
+    speed?.ttft_ms != null && speed.ttft_ms >= 0
+      ? `（TTFT ${(speed.ttft_ms / 1000).toFixed(1)}s · 解码 ${(speed.generation_ms / 1000).toFixed(1)}s）`
+      : '';
   switch (speed?.kind) {
+    case 'ag_decode':
+      return `Antigravity 最近一次响应纯解码速度：输出 Token（含推理）÷（完成时间 − 首字到达时间）${ttftSuffix}。`;
     case 'live_turn_est':
       return `Codex 进行中实时估算速度${reqSuffix}：本轮已生成输出 Token ÷（最近响应时间 − 回合开始 − 工具执行并集时间）。`;
     case 'turn_est':
@@ -52,6 +58,8 @@ export function sessionRateLabel(rates: SessionRates | null, session: SessionKey
   const perSecond = (speed.output_tokens * 1000) / speed.generation_ms;
   const display = perSecond < 1 ? '<1' : perSecond < 100 ? perSecond.toFixed(1) : formatCompactTokens(perSecond);
   switch (speed.kind) {
+    case 'ag_decode':
+      return `输出 ≈ ${display} Token/s`;
     case 'live_turn_est':
       return `实时 ≈ ${display} Token/s`;
     case 'turn_est':

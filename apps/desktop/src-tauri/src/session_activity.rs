@@ -80,6 +80,8 @@ struct OutputSpeed {
     kind: &'static str,
     #[serde(skip_serializing_if = "Option::is_none")]
     request_count: Option<u32>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    ttft_ms: Option<u64>,
 }
 
 pub(crate) fn pi_sessions_root() -> Option<std::path::PathBuf> {

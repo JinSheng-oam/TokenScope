@@ -67,6 +67,7 @@ fn parse_pi_speed_from_tail(tail: &[u8], truncated: bool) -> Option<OutputSpeed>
             completed_at_ms,
             kind: "request_est",
             request_count: Some(1),
+            ttft_ms: None,
         });
     }
     None
@@ -398,6 +399,178 @@ fn clean_activity_text(raw: Option<&str>, max_chars: usize) -> Option<String> {
     Some(joined.chars().take(max_chars).collect())
 }
 
+const MAX_AG_PROTO_BYTES: usize = 256 * 1024;
+const AG_SPEED_MIN_MS: u64 = 200;
+const AG_SPEED_MAX_TPS: u64 = 5_000;
+
+fn ag_varint(data: &[u8], pos: &mut usize) -> Option<u64> {
+    let mut value = 0u64;
+    for i in 0..10 {
+        let byte = *data.get(*pos)?;
+        *pos += 1;
+        if i == 9 && byte > 1 {
+            return None;
+        }
+        value |= u64::from(byte & 0x7f) << (i * 7);
+        if byte & 0x80 == 0 {
+            return Some(value);
+        }
+    }
+    None
+}
+
+fn ag_proto_bytes(data: &[u8], requested: u64) -> Option<&[u8]> {
+    let mut pos = 0;
+    while pos < data.len() {
+        let tag = ag_varint(data, &mut pos)?;
+        let field = tag >> 3;
+        if field == 0 {
+            return None;
+        }
+        match tag & 7 {
+            0 => {
+                ag_varint(data, &mut pos)?;
+            }
+            1 => pos = pos.checked_add(8)?,
+            2 => {
+                let len = usize::try_from(ag_varint(data, &mut pos)?).ok()?;
+                let end = pos.checked_add(len)?;
+                let slice = data.get(pos..end)?;
+                if field == requested {
+                    return Some(slice);
+                }
+                pos = end;
+            }
+            5 => pos = pos.checked_add(4)?,
+            _ => return None,
+        }
+        if pos > data.len() {
+            return None;
+        }
+    }
+    None
+}
+
+fn ag_proto_varint(data: &[u8], requested: u64) -> Option<u64> {
+    let mut pos = 0;
+    while pos < data.len() {
+        let tag = ag_varint(data, &mut pos)?;
+        let field = tag >> 3;
+        if field == 0 {
+            return None;
+        }
+        match tag & 7 {
+            0 => {
+                let value = ag_varint(data, &mut pos)?;
+                if field == requested {
+                    return Some(value);
+                }
+            }
+            1 => pos = pos.checked_add(8)?,
+            2 => {
+                let len = usize::try_from(ag_varint(data, &mut pos)?).ok()?;
+                pos = pos.checked_add(len)?;
+            }
+            5 => pos = pos.checked_add(4)?,
+            _ => return None,
+        }
+        if pos > data.len() {
+            return None;
+        }
+    }
+    None
+}
+
+fn ag_timestamp_ms(data: &[u8]) -> Option<i64> {
+    let secs = i64::try_from(ag_proto_varint(data, 1)?).ok()?;
+    if secs < 1_600_000_000 {
+        return None;
+    }
+    let nanos = ag_proto_varint(data, 2).unwrap_or(0);
+    if nanos >= 1_000_000_000 {
+        return None;
+    }
+    secs.checked_mul(1_000)?
+        .checked_add(i64::try_from(nanos / 1_000_000).ok()?)
+}
+
+fn parse_antigravity_step_speed(metadata: &[u8]) -> Option<OutputSpeed> {
+    if metadata.is_empty() || metadata.len() > MAX_AG_PROTO_BYTES {
+        return None;
+    }
+    let started_ms = ag_proto_bytes(metadata, 1).and_then(ag_timestamp_ms);
+    let first_token_ms = ag_proto_bytes(metadata, 6).and_then(ag_timestamp_ms)?;
+    let completed_ms = ag_proto_bytes(metadata, 7)
+        .and_then(ag_timestamp_ms)
+        .or_else(|| ag_proto_bytes(metadata, 8).and_then(ag_timestamp_ms))
+        .or_else(|| ag_proto_bytes(metadata, 32).and_then(ag_timestamp_ms))?;
+    if completed_ms <= first_token_ms {
+        return None;
+    }
+    let generation_ms = u64::try_from(completed_ms - first_token_ms).ok()?;
+    let usage = ag_proto_bytes(metadata, 9)?;
+    let output_tokens = ag_proto_varint(usage, 3).filter(|v| *v > 0)?;
+    if let (Some(reasoning), Some(visible)) = (ag_proto_varint(usage, 9), ag_proto_varint(usage, 10))
+    {
+        if reasoning.checked_add(visible) != Some(output_tokens) {
+            return None;
+        }
+    }
+    if generation_ms < AG_SPEED_MIN_MS
+        || (output_tokens as u128) * 1_000 > (generation_ms as u128) * (AG_SPEED_MAX_TPS as u128)
+    {
+        return None;
+    }
+    let ttft_ms = started_ms
+        .filter(|start| first_token_ms >= *start)
+        .and_then(|start| u64::try_from(first_token_ms - start).ok());
+    Some(OutputSpeed {
+        output_tokens,
+        generation_ms,
+        completed_at_ms: completed_ms,
+        kind: "ag_decode",
+        request_count: Some(1),
+        ttft_ms,
+    })
+}
+
+fn read_antigravity_speed(summary_db: &Path, conversation_id: &str) -> Option<OutputSpeed> {
+    if !(8..=128).contains(&conversation_id.len())
+        || !conversation_id
+            .bytes()
+            .all(|b| b.is_ascii_alphanumeric() || b == b'-' || b == b'_')
+    {
+        return None;
+    }
+    let conv_db = summary_db
+        .parent()?
+        .join("conversations")
+        .join(format!("{conversation_id}.db"));
+    let meta = fs::symlink_metadata(&conv_db).ok()?;
+    if meta.file_type().is_symlink() || !meta.is_file() {
+        return None;
+    }
+    let conn = Connection::open_with_flags(
+        conv_db,
+        OpenFlags::SQLITE_OPEN_READ_ONLY | OpenFlags::SQLITE_OPEN_NO_MUTEX,
+    )
+    .ok()?;
+    conn.busy_timeout(std::time::Duration::from_millis(100))
+        .ok()?;
+    let mut stmt = conn
+        .prepare("SELECT metadata FROM steps WHERE step_type=15 AND metadata IS NOT NULL ORDER BY idx DESC LIMIT 8")
+        .ok()?;
+    let mut rows = stmt.query([]).ok()?;
+    while let Ok(Some(row)) = rows.next() {
+        if let Ok(blob) = row.get::<_, Vec<u8>>(0) {
+            if let Some(speed) = parse_antigravity_step_speed(&blob) {
+                return Some(speed);
+            }
+        }
+    }
+    None
+}
+
 fn read_antigravity_active(db: &Path, now: u64) -> Option<Vec<SessionActivity>> {
     let meta = fs::symlink_metadata(db).ok()?;
     if meta.file_type().is_symlink() || !meta.is_file() {
@@ -497,6 +670,7 @@ fn read_antigravity_active(db: &Path, now: u64) -> Option<Vec<SessionActivity>> 
                                 (None, None) => None,
                             }
                         });
+                    let output_speed = read_antigravity_speed(db, &id);
                     Some(SessionActivity {
                         tool_id: "antigravity",
                         session_id,
@@ -504,7 +678,7 @@ fn read_antigravity_active(db: &Path, now: u64) -> Option<Vec<SessionActivity>> 
                         observed_at_ms: now,
                         display_name,
                         model_id: None,
-                        output_speed: None,
+                        output_speed,
                     })
                 },
             )
@@ -630,7 +804,20 @@ pub(super) fn other_activities(now: u64) -> Vec<SessionActivity> {
                 .get_or_init(|| Mutex::new(HashMap::new()))
                 .lock()
             {
-                states.retain(|_, a| a.tool_id != "antigravity");
+                let active_ids: std::collections::HashSet<&str> =
+                    active.iter().map(|a| a.session_id.as_str()).collect();
+                states.retain(|id, a| {
+                    if a.tool_id != "antigravity" || active_ids.contains(id.as_str()) {
+                        return true;
+                    }
+                    a.output_speed.is_some()
+                        && now.saturating_sub(a.observed_at_ms) <= OTHER_ACTIVITY_RETENTION_MS
+                });
+                for (id, a) in states.iter_mut() {
+                    if a.tool_id == "antigravity" && !active_ids.contains(id.as_str()) {
+                        a.state = "recent";
+                    }
+                }
                 for a in active {
                     states.insert(a.session_id.clone(), a);
                 }
@@ -716,6 +903,82 @@ mod tests {
         assert_eq!(super::parse_jsonl_active_from_tail("claude", cl_user, false), Some(true));
         assert_eq!(super::parse_jsonl_active_from_tail("claude", cl_tool, false), Some(true));
         assert_eq!(super::parse_jsonl_active_from_tail("claude", cl_done, false), Some(false));
-        assert_eq!(super::parse_jsonl_active_from_tail("claude", cl_hook, false), Some(false));
+        assert_eq!(
+            super::parse_jsonl_active_from_tail("claude", cl_hook, false),
+            Some(false)
+        );
+    }
+
+    fn encode_varint(mut v: u64, out: &mut Vec<u8>) {
+        loop {
+            let mut b = (v & 0x7f) as u8;
+            v >>= 7;
+            if v != 0 {
+                b |= 0x80;
+            }
+            out.push(b);
+            if v == 0 {
+                break;
+            }
+        }
+    }
+
+    fn encode_field_varint(field: u64, v: u64, out: &mut Vec<u8>) {
+        encode_varint(field << 3, out);
+        encode_varint(v, out);
+    }
+
+    fn encode_field_bytes(field: u64, bytes: &[u8], out: &mut Vec<u8>) {
+        encode_varint((field << 3) | 2, out);
+        encode_varint(bytes.len() as u64, out);
+        out.extend_from_slice(bytes);
+    }
+
+    fn encode_ts(secs: u64, nanos: u64) -> Vec<u8> {
+        let mut buf = Vec::new();
+        encode_field_varint(1, secs, &mut buf);
+        encode_field_varint(2, nanos, &mut buf);
+        buf
+    }
+
+    #[test]
+    fn parses_antigravity_step_decode_speed_and_skips_incomplete() {
+        let mut usage = Vec::new();
+        encode_field_varint(3, 1_576, &mut usage);
+        encode_field_varint(9, 428, &mut usage);
+        encode_field_varint(10, 1_148, &mut usage);
+
+        let mut complete = Vec::new();
+        encode_field_bytes(1, &encode_ts(1_797_994_000, 0), &mut complete);
+        encode_field_bytes(6, &encode_ts(1_797_994_011, 627_000_000), &mut complete);
+        encode_field_bytes(7, &encode_ts(1_797_994_016, 116_000_000), &mut complete);
+        encode_field_bytes(9, &usage, &mut complete);
+
+        let speed = super::parse_antigravity_step_speed(&complete).unwrap();
+        assert_eq!(
+            (
+                speed.output_tokens,
+                speed.generation_ms,
+                speed.ttft_ms,
+                speed.kind
+            ),
+            (1_576, 4_489, Some(11_627), "ag_decode")
+        );
+
+        let mut in_progress = Vec::new();
+        encode_field_bytes(1, &encode_ts(1_797_994_000, 0), &mut in_progress);
+        encode_field_bytes(6, &encode_ts(1_797_994_005, 883_000_000), &mut in_progress);
+        assert!(super::parse_antigravity_step_speed(&in_progress).is_none());
+
+        let mut bad_usage = Vec::new();
+        encode_field_varint(3, 1_000, &mut bad_usage);
+        encode_field_varint(9, 400, &mut bad_usage);
+        encode_field_varint(10, 500, &mut bad_usage);
+        let mut mismatched = Vec::new();
+        encode_field_bytes(1, &encode_ts(1_797_994_000, 0), &mut mismatched);
+        encode_field_bytes(6, &encode_ts(1_797_994_005, 0), &mut mismatched);
+        encode_field_bytes(7, &encode_ts(1_797_994_010, 0), &mut mismatched);
+        encode_field_bytes(9, &bad_usage, &mut mismatched);
+        assert!(super::parse_antigravity_step_speed(&mismatched).is_none());
     }
 }

@@ -57,9 +57,11 @@
     cardWidthToFraction,
     cardWidthToGridClass,
     cardWidthToSpan,
+    collectRowSeamFracs,
     formatCardWidthPercent,
     fractionToCardWidth,
     packCardsIntoRows,
+    snapResizeWidth,
     type CardGap,
     type CardId,
     type CardRows,
@@ -140,12 +142,15 @@
     leftId: CardId;
     rightId: CardId | null;
     leftStartFrac: number;
+    leftStartEdgeFrac: number;
     pairTotalFrac: number;
     maxSelfFrac: number;
     rowInnerWidth: number;
     startClientX: number;
     leftFrac: number;
     rightFrac: number;
+    snapTargets: number[];
+    snappedEdgeFrac: number | null;
   }
 
   let showAddCardModal = false;
@@ -155,6 +160,7 @@
   let activeResize: ActiveResize | null = null;
   let resizeRafId: number | null = null;
   let pendingResizeClientX = 0;
+  let pendingResizeBypassSnap = false;
 
   interface EditSnapshot {
     cards: DashboardCardConfig[];
@@ -334,27 +340,36 @@
     return Math.min(max, Math.max(min, value));
   }
 
-  function applyResizeClientX(clientX: number) {
+  function applyResizeClientX(clientX: number, bypassSnap = false) {
     if (!activeResize || activeResize.rowInnerWidth <= 0) return;
     const deltaFrac = (clientX - activeResize.startClientX) / activeResize.rowInnerWidth;
+    const rawLeft = activeResize.leftStartFrac + deltaFrac;
+    const maxLeft = activeResize.rightId
+      ? Math.max(CARD_MIN_FRAC, activeResize.pairTotalFrac - CARD_MIN_FRAC)
+      : Math.max(CARD_MIN_FRAC, activeResize.maxSelfFrac);
+    const snapped = bypassSnap
+      ? { leftFrac: clamp(rawLeft, CARD_MIN_FRAC, maxLeft), snappedEdgeFrac: null }
+      : snapResizeWidth(
+          rawLeft,
+          activeResize.leftStartEdgeFrac,
+          CARD_MIN_FRAC,
+          maxLeft,
+          activeResize.snapTargets
+        );
+
     if (activeResize.rightId) {
-      const nextLeft = clamp(
-        activeResize.leftStartFrac + deltaFrac,
-        CARD_MIN_FRAC,
-        Math.max(CARD_MIN_FRAC, activeResize.pairTotalFrac - CARD_MIN_FRAC)
-      );
       activeResize = {
         ...activeResize,
-        leftFrac: nextLeft,
-        rightFrac: activeResize.pairTotalFrac - nextLeft,
+        leftFrac: snapped.leftFrac,
+        rightFrac: activeResize.pairTotalFrac - snapped.leftFrac,
+        snappedEdgeFrac: snapped.snappedEdgeFrac,
       };
     } else {
-      const nextSelf = clamp(
-        activeResize.leftStartFrac + deltaFrac,
-        CARD_MIN_FRAC,
-        Math.max(CARD_MIN_FRAC, activeResize.maxSelfFrac)
-      );
-      activeResize = { ...activeResize, leftFrac: nextSelf };
+      activeResize = {
+        ...activeResize,
+        leftFrac: snapped.leftFrac,
+        snappedEdgeFrac: snapped.snappedEdgeFrac,
+      };
     }
   }
 
@@ -380,19 +395,28 @@
     const rowInnerWidth = Math.max(1, rowRect.width - Math.max(0, trackCount - 1) * cardGap);
     const leftStartFrac = cardWidthToFraction(leftCard.width);
     const rightStartFrac = rightCard ? cardWidthToFraction(rightCard.width) : 0;
+    let leftStartEdgeFrac = 0;
+    for (const item of row) {
+      if (item.id === leftCard.id) break;
+      leftStartEdgeFrac += cardWidthToFraction(item.width);
+    }
 
     activeResize = {
       leftId: leftCard.id,
       rightId: rightCard ? rightCard.id : null,
       leftStartFrac,
+      leftStartEdgeFrac,
       pairTotalFrac: rightCard ? leftStartFrac + rightStartFrac : leftStartFrac,
       maxSelfFrac: Math.min(1, Math.max(CARD_MIN_FRAC, 1 - (rowSum - leftStartFrac))),
       rowInnerWidth,
       startClientX: e.clientX,
       leftFrac: leftStartFrac,
       rightFrac: rightStartFrac,
+      snapTargets: collectRowSeamFracs(packedRows, row),
+      snappedEdgeFrac: null,
     };
     pendingResizeClientX = e.clientX;
+    pendingResizeBypassSnap = e.shiftKey;
     handle.setPointerCapture?.(e.pointerId);
   }
 
@@ -404,15 +428,16 @@
     if (!activeResize) return;
     e.preventDefault();
     pendingResizeClientX = e.clientX;
+    pendingResizeBypassSnap = e.shiftKey;
     if (typeof requestAnimationFrame === 'function') {
       if (resizeRafId === null) {
         resizeRafId = requestAnimationFrame(() => {
           resizeRafId = null;
-          applyResizeClientX(pendingResizeClientX);
+          applyResizeClientX(pendingResizeClientX, pendingResizeBypassSnap);
         });
       }
     } else {
-      applyResizeClientX(e.clientX);
+      applyResizeClientX(e.clientX, e.shiftKey);
     }
   }
 
@@ -422,7 +447,7 @@
       cancelAnimationFrame(resizeRafId);
       resizeRafId = null;
     }
-    applyResizeClientX(e.clientX);
+    applyResizeClientX(e.clientX, e.shiftKey);
     const finished = activeResize;
     activeResize = null;
     const handle = e.currentTarget as HTMLElement | null;
@@ -648,6 +673,13 @@
     class:is-dragging-any={draggedIndex !== null}
     class:is-resizing-any={activeResize !== null}
   >
+    {#if activeResize && activeResize.snappedEdgeFrac !== null && activeResize.snappedEdgeFrac < 0.999}
+      <div
+        class="resize-snap-guide"
+        style:left={`calc(${(activeResize.snappedEdgeFrac * 100).toFixed(3)}% - 0.5px)`}
+        aria-hidden="true"
+      ></div>
+    {/if}
     {#each packedRows as row (row.map((c) => c.id).join('+'))}
       <div
         class="overview-row"
@@ -806,7 +838,11 @@
             >
               <span class="card-resize-grip" aria-hidden="true"></span>
               {#if activeResize?.leftId === card.id}
-                <span class="card-resize-tooltip tabular" aria-hidden="true">
+                <span
+                  class="card-resize-tooltip tabular"
+                  class:is-snapped={activeResize.snappedEdgeFrac !== null}
+                  aria-hidden="true"
+                >
                   {#if seamPartner && activeResize.rightId === seamPartner.id}
                     {Math.round(activeResize.leftFrac * 100)}% · {Math.round(activeResize.rightFrac * 100)}%
                   {:else}

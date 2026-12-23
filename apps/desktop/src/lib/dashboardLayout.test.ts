@@ -17,6 +17,8 @@ import {
   saveDashboardCardRows,
   spanToCardWidth,
   widthPxToCardSpan,
+  collectRowSeamFracs,
+  snapResizeWidth,
   resetDashboardLayout,
   reorderCards,
   updateCardWidth,
@@ -229,5 +231,33 @@ describe('dashboardLayout', () => {
     const updated = updateCardWidths(rows.flat(), { trend: '62%', models: '38%' });
     expect(updated.find((c) => c.id === 'trend')?.width).toBe('62%');
     expect(updated.find((c) => c.id === 'models')?.width).toBe('38%');
+  });
+
+  it('snaps resizing to canonical ratios and adjacent-row seams', () => {
+    const snappedHalf = snapResizeWidth(0.492, 0, 0.2, 0.8);
+    expect(snappedHalf.leftFrac).toBeCloseTo(0.5, 4);
+    expect(snappedHalf.snappedEdgeFrac).toBeCloseTo(0.5, 4);
+
+    const snappedThird = snapResizeWidth(0.34, 0, 0.2, 0.8);
+    expect(snappedThird.leftFrac).toBeCloseTo(1 / 3, 4);
+    expect(snappedThird.snappedEdgeFrac).toBeCloseTo(1 / 3, 4);
+
+    const free = snapResizeWidth(0.43, 0, 0.2, 0.8);
+    expect(free.leftFrac).toBeCloseTo(0.43, 4);
+    expect(free.snappedEdgeFrac).toBeNull();
+
+    const rows = packCardsIntoRows([
+      { id: 'trend', visible: true, width: '58.3%' },
+      { id: 'models', visible: true, width: '41.7%' },
+      { id: 'sessions', visible: true, width: '2/3' },
+      { id: 'sources', visible: true, width: '1/3' },
+    ]);
+    const crossRowEdges = collectRowSeamFracs(rows, rows[1]);
+    expect(crossRowEdges).toHaveLength(1);
+    expect(crossRowEdges[0]).toBeCloseTo(0.583, 3);
+
+    const aligned = snapResizeWidth(0.576, 0, 0.2, 0.8, crossRowEdges);
+    expect(aligned.leftFrac).toBeCloseTo(0.583, 3);
+    expect(aligned.snappedEdgeFrac).toBeCloseTo(0.583, 3);
   });
 });

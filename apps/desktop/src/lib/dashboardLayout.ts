@@ -405,6 +405,75 @@ export function buildRowGridColumns(
   return tracks.join(' ');
 }
 
+export const RESIZE_SNAP_TARGETS = [0.25, 1 / 3, 0.5, 2 / 3, 0.75, 1] as const;
+export const RESIZE_SNAP_THRESHOLD = 0.015;
+
+export interface ResizeSnapResult {
+  leftFrac: number;
+  snappedEdgeFrac: number | null;
+}
+
+export function collectRowSeamFracs(
+  rows: DashboardCardConfig[][],
+  excludeRow: DashboardCardConfig[]
+): number[] {
+  const excludeIds = new Set(excludeRow.map((card) => card.id));
+  const edges: number[] = [];
+  for (const row of rows) {
+    if (row.length < 2 || row.some((card) => excludeIds.has(card.id))) continue;
+    let acc = 0;
+    for (let i = 0; i < row.length - 1; i++) {
+      acc += cardWidthToFraction(row[i].width);
+      if (acc > 0.05 && acc < 0.95) edges.push(acc);
+    }
+  }
+  return edges;
+}
+
+export function snapResizeWidth(
+  rawLeftFrac: number,
+  leftStartEdgeFrac: number,
+  minLeftFrac: number,
+  maxLeftFrac: number,
+  extraEdgeTargets: readonly number[] = [],
+  threshold = RESIZE_SNAP_THRESHOLD
+): ResizeSnapResult {
+  const clampedLeft = Math.min(maxLeftFrac, Math.max(minLeftFrac, rawLeftFrac));
+  const minEdge = leftStartEdgeFrac + minLeftFrac;
+  const maxEdge = leftStartEdgeFrac + maxLeftFrac;
+  const rawEdge = leftStartEdgeFrac + clampedLeft;
+
+  let bestEdge: number | null = null;
+  let bestDist = threshold;
+
+  for (const widthTarget of RESIZE_SNAP_TARGETS) {
+    const edgeTarget = leftStartEdgeFrac + widthTarget;
+    if (edgeTarget < minEdge - 0.0001 || edgeTarget > maxEdge + 0.0001) continue;
+    const dist = Math.abs(rawEdge - edgeTarget);
+    if (dist <= bestDist) {
+      bestDist = dist;
+      bestEdge = Math.min(maxEdge, Math.max(minEdge, edgeTarget));
+    }
+  }
+
+  for (const edgeTarget of extraEdgeTargets) {
+    if (edgeTarget < minEdge - 0.0001 || edgeTarget > maxEdge + 0.0001) continue;
+    const dist = Math.abs(rawEdge - edgeTarget);
+    if (dist < bestDist) {
+      bestDist = dist;
+      bestEdge = Math.min(maxEdge, Math.max(minEdge, edgeTarget));
+    }
+  }
+
+  if (bestEdge === null) {
+    return { leftFrac: clampedLeft, snappedEdgeFrac: null };
+  }
+  return {
+    leftFrac: bestEdge - leftStartEdgeFrac,
+    snappedEdgeFrac: bestEdge,
+  };
+}
+
 export function updateCardWidths(
   cards: DashboardCardConfig[],
   updates: Partial<Record<CardId, CardWidth>>

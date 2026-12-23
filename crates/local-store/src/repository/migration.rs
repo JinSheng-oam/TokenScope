@@ -322,6 +322,32 @@ impl LocalStore {
             tx.execute_batch("PRAGMA user_version=13;")?;
             tx.commit()?;
         }
+        if version <= 13 {
+            let (count, highest): (i64, i64) = conn.query_row(
+                "SELECT COUNT(*),MAX(version) FROM schema_migrations",
+                [],
+                |r| Ok((r.get(0)?, r.get(1)?)),
+            )?;
+            if count != 13 || highest != 13 {
+                return Err(StoreError::DatabaseInconsistent(
+                    "legacy migration metadata invalid before v14",
+                ));
+            }
+            // SQLite ignores PRAGMA foreign_keys inside a transaction; toggle
+            // it around the table-rebuild transaction and verify afterward.
+            conn.execute_batch("PRAGMA foreign_keys=OFF;")?;
+            let result = (|| -> Result<()> {
+                let tx = conn.transaction_with_behavior(TransactionBehavior::Immediate)?;
+                tx.execute_batch(schema::MIGRATION_013)?;
+                super::rollup::install_local_triggers(&tx)?;
+                tx.execute("INSERT INTO schema_migrations(version,applied_at_ms) VALUES(14,CAST(strftime('%s','now') AS INTEGER)*1000)",[])?;
+                tx.execute_batch("PRAGMA user_version=14;")?;
+                tx.commit()?;
+                Ok(())
+            })();
+            conn.execute_batch("PRAGMA foreign_keys=ON;")?;
+            result?;
+        }
         let count: i64 = conn.query_row(
             "SELECT count(*) FROM schema_migrations WHERE version BETWEEN 1 AND ?1",
             [schema::VERSION],

@@ -78,8 +78,10 @@ impl LocalStore {
             let mut stmt = tx.prepare(
                 "SELECT DISTINCT u.record_id FROM usage_records u \
                  JOIN record_sources rs ON rs.record_id=u.record_id \
-                 WHERE u.owner_device_id=?1 AND u.tool_id=?2 AND rs.tool_id=?2 \
-                   AND rs.source_key=?3 AND u.scope='device_local' AND u.is_deleted=0 \
+                 JOIN source_keys sk ON sk.source_id=rs.source_id \
+                 WHERE u.owner_dict_id=(SELECT id FROM usage_text_dict WHERE val=?1) \
+                   AND u.tool_id=?2 AND sk.tool_id=?2 \
+                   AND sk.source_key=?3 AND u.scope='device_local' AND u.is_deleted=0 \
                  ORDER BY u.record_id",
             )?;
             let rows = stmt.query_map(params![owner, tool_id, session_id], |row| {
@@ -89,7 +91,9 @@ impl LocalStore {
         } else {
             let mut stmt = tx.prepare(
                 "SELECT record_id FROM usage_records \
-                 WHERE owner_device_id=?1 AND tool_id=?2 AND session_id=?3 \
+                 WHERE owner_dict_id=(SELECT id FROM usage_text_dict WHERE val=?1) \
+                   AND tool_id=?2 \
+                   AND session_dict_id=(SELECT id FROM usage_text_dict WHERE val=?3) \
                    AND scope='device_local' AND is_deleted=0 ORDER BY record_id",
             )?;
             let rows = stmt.query_map(params![owner, tool_id, session_id], |row| {

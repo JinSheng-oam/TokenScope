@@ -27,12 +27,18 @@ impl LocalStore {
             return Err(StoreError::InvalidInput("source read limit"));
         }
         let mut stmt = self.conn.prepare(
-            "SELECT u.record_id,u.owner_device_id,u.tool_id,u.scope,u.account_id,u.model_id,u.project_id,u.session_id,u.event_at_ms, \
+            "SELECT u.record_id,d_owner.val,u.tool_id,u.scope,u.account_id,d_model.val,d_project.val,d_session.val,u.event_at_ms, \
                 u.input_uncached_tokens,u.cache_read_tokens,u.cache_write_tokens,u.output_tokens,u.unclassified_tokens, \
-                u.reasoning_tokens,u.estimated_cost_microusd,u.price_version,u.precision,u.record_revision,u.payload_hash,u.is_deleted \
-             FROM record_sources rs \
+                u.reasoning_tokens,u.estimated_cost_microusd,d_price.val,u.precision,u.record_revision,u.payload_hash,u.is_deleted \
+             FROM source_keys sk \
+             JOIN record_sources rs ON rs.source_id=sk.source_id \
              LEFT JOIN usage_records u ON u.record_id=rs.record_id \
-             WHERE rs.tool_id=?1 AND rs.source_key=?2 \
+             LEFT JOIN usage_text_dict d_owner ON d_owner.id=u.owner_dict_id \
+             LEFT JOIN usage_text_dict d_model ON d_model.id=u.model_dict_id \
+             LEFT JOIN usage_text_dict d_project ON d_project.id=u.project_dict_id \
+             LEFT JOIN usage_text_dict d_session ON d_session.id=u.session_dict_id \
+             LEFT JOIN usage_text_dict d_price ON d_price.id=u.price_version_dict_id \
+             WHERE sk.tool_id=?1 AND sk.source_key=?2 \
              ORDER BY rs.record_id LIMIT ?3",
         )?;
         let mut rows = stmt.query(params![
@@ -114,9 +120,10 @@ pub(super) fn tombstone_source_records(
 ) -> Result<usize> {
     let record_ids = {
         let mut stmt = tx.prepare(
-            "SELECT u.record_id FROM record_sources rs \
+            "SELECT u.record_id FROM source_keys sk \
+             JOIN record_sources rs ON rs.source_id=sk.source_id \
              JOIN usage_records u ON u.record_id=rs.record_id \
-             WHERE rs.tool_id=?1 AND rs.source_key=?2 AND u.is_deleted=0 \
+             WHERE sk.tool_id=?1 AND sk.source_key=?2 AND u.is_deleted=0 \
              ORDER BY u.record_id",
         )?;
         let rows = stmt.query_map(params![tool_id, source_key], |row| row.get::<_, String>(0))?;
@@ -124,9 +131,11 @@ pub(super) fn tombstone_source_records(
     };
     let session_ids = {
         let mut stmt = tx.prepare(
-            "SELECT DISTINCT u.session_id FROM record_sources rs \
+            "SELECT DISTINCT d_session.val FROM source_keys sk \
+             JOIN record_sources rs ON rs.source_id=sk.source_id \
              JOIN usage_records u ON u.record_id=rs.record_id \
-             WHERE rs.tool_id=?1 AND rs.source_key=?2 AND u.session_id IS NOT NULL",
+             JOIN usage_text_dict d_session ON d_session.id=u.session_dict_id \
+             WHERE sk.tool_id=?1 AND sk.source_key=?2",
         )?;
         let rows = stmt.query_map(params![tool_id, source_key], |row| row.get::<_, String>(0))?;
         rows.collect::<rusqlite::Result<Vec<_>>>()?
@@ -163,14 +172,16 @@ pub(super) fn tombstone_source_records(
         tx.execute(
             "DELETE FROM session_names WHERE session_id=?1 AND tool_id=?2 \
              AND NOT EXISTS (SELECT 1 FROM usage_records u \
-                 WHERE u.session_id=?1 AND u.tool_id=?2 AND u.is_deleted=0)",
+                 WHERE u.session_dict_id=(SELECT id FROM usage_text_dict WHERE val=?1) \
+                   AND u.tool_id=?2 AND u.is_deleted=0)",
             params![session_id, tool_id],
         )?;
     }
     tx.execute(
         "DELETE FROM session_names WHERE session_id=?1 AND tool_id=?2 \
          AND NOT EXISTS (SELECT 1 FROM usage_records u \
-             WHERE u.session_id=?1 AND u.tool_id=?2 AND u.is_deleted=0)",
+             WHERE u.session_dict_id=(SELECT id FROM usage_text_dict WHERE val=?1) \
+               AND u.tool_id=?2 AND u.is_deleted=0)",
         params![source_key, tool_id],
     )?;
     if tool_id == "antigravity" {
@@ -209,8 +220,10 @@ pub(super) fn upsert_source_record(
     let change;
     match previous {
         Some(previous) => {
-            let mut sources = tx.prepare(
-                "SELECT source_key FROM record_sources WHERE record_id=?1 AND tool_id=?2",
+            let mut sources = tx.prepare_cached(
+                "SELECT sk.source_key FROM record_sources rs \
+                 JOIN source_keys sk ON sk.source_id=rs.source_id \
+                 WHERE rs.record_id=?1 AND sk.tool_id=?2",
             )?;
             let found = sources
                 .query_map(params![rec.record_id, rec.tool_id], |r| {
@@ -245,20 +258,66 @@ pub(super) fn upsert_source_record(
             change = RecordChange::Inserted;
         }
     }
-    tx.execute(
-        "INSERT OR IGNORE INTO record_sources(record_id,tool_id,source_key) VALUES(?1,?2,?3)",
-        params![rec.record_id, rec.tool_id, source_key],
-    )?;
+    let source_id = intern_source_key(tx, &rec.tool_id, source_key)?;
+    tx.prepare_cached("INSERT OR IGNORE INTO record_sources(source_id,record_id) VALUES(?1,?2)")?
+        .execute(params![source_id, rec.record_id])?;
     Ok(change)
+}
+
+pub(super) fn intern_text(tx: &rusqlite::Transaction<'_>, val: &str) -> Result<i64> {
+    if let Some(id) = tx
+        .prepare_cached("SELECT id FROM usage_text_dict WHERE val=?1")?
+        .query_row([val], |r| r.get(0))
+        .optional()?
+    {
+        return Ok(id);
+    }
+    tx.prepare_cached("INSERT OR IGNORE INTO usage_text_dict(val) VALUES(?1)")?
+        .execute([val])?;
+    Ok(tx
+        .prepare_cached("SELECT id FROM usage_text_dict WHERE val=?1")?
+        .query_row([val], |r| r.get(0))?)
+}
+
+pub(super) fn intern_opt_text(
+    tx: &rusqlite::Transaction<'_>,
+    val: Option<&str>,
+) -> Result<Option<i64>> {
+    val.map(|v| intern_text(tx, v)).transpose()
+}
+
+pub(super) fn intern_source_key(
+    tx: &rusqlite::Transaction<'_>,
+    tool_id: &str,
+    source_key: &str,
+) -> Result<i64> {
+    if let Some(id) = tx
+        .prepare_cached("SELECT source_id FROM source_keys WHERE tool_id=?1 AND source_key=?2")?
+        .query_row(params![tool_id, source_key], |r| r.get(0))
+        .optional()?
+    {
+        return Ok(id);
+    }
+    tx.prepare_cached("INSERT OR IGNORE INTO source_keys(tool_id,source_key) VALUES(?1,?2)")?
+        .execute(params![tool_id, source_key])?;
+    Ok(tx
+        .prepare_cached("SELECT source_id FROM source_keys WHERE tool_id=?1 AND source_key=?2")?
+        .query_row(params![tool_id, source_key], |r| r.get(0))?)
 }
 
 pub(super) fn read_record(conn: &Connection, record_id: &str) -> Result<Option<RevisionedRecord>> {
     let mut statement = conn.prepare_cached(
-            "SELECT record_id,owner_device_id,tool_id,scope,account_id,model_id,project_id,session_id,event_at_ms, \
-                input_uncached_tokens,cache_read_tokens,cache_write_tokens,output_tokens,unclassified_tokens, \
-                reasoning_tokens,estimated_cost_microusd,price_version,precision,record_revision,payload_hash,is_deleted \
-             FROM usage_records WHERE record_id=?1",
-        )?;
+        "SELECT u.record_id,d_owner.val,u.tool_id,u.scope,u.account_id,d_model.val,d_project.val,d_session.val,u.event_at_ms, \
+                u.input_uncached_tokens,u.cache_read_tokens,u.cache_write_tokens,u.output_tokens,u.unclassified_tokens, \
+                u.reasoning_tokens,u.estimated_cost_microusd,d_price.val,u.precision,u.record_revision,u.payload_hash,u.is_deleted \
+         FROM usage_records u \
+         JOIN usage_text_dict d_owner ON d_owner.id=u.owner_dict_id \
+         LEFT JOIN usage_text_dict d_model ON d_model.id=u.model_dict_id \
+         LEFT JOIN usage_text_dict d_project ON d_project.id=u.project_dict_id \
+         LEFT JOIN usage_text_dict d_session ON d_session.id=u.session_dict_id \
+         LEFT JOIN usage_text_dict d_price ON d_price.id=u.price_version_dict_id \
+         WHERE u.record_id=?1",
+    )?;
     let raw = statement
         .query_row([record_id], RawRecord::read)
         .optional()?;
@@ -338,26 +397,32 @@ pub(super) fn write_record(
         Precision::Estimated => "estimated",
         Precision::Unknown => "unknown",
     };
+    let owner_dict_id = intern_text(tx, &rec.owner_device_id)?;
+    let model_dict_id = intern_opt_text(tx, rec.model_id.as_deref())?;
+    let project_dict_id = intern_opt_text(tx, rec.project_id.as_deref())?;
+    let session_dict_id = intern_opt_text(tx, rec.session_id.as_deref())?;
+    let price_version_dict_id = intern_opt_text(tx, rec.price_version.as_deref())?;
     tx.prepare_cached(
         "INSERT INTO usage_records( \
-            record_id,owner_device_id,tool_id,scope,account_id,model_id,project_id,session_id,event_at_ms, \
+            record_id,owner_dict_id,tool_id,scope,account_id,model_dict_id,project_dict_id,session_dict_id,event_at_ms, \
             input_uncached_tokens,cache_read_tokens,cache_write_tokens,output_tokens,unclassified_tokens,reasoning_tokens, \
-            estimated_cost_microusd,price_version,precision,record_revision,payload_hash,is_deleted,observed_at_ms,updated_at_ms \
+            estimated_cost_microusd,price_version_dict_id,precision,record_revision,payload_hash,is_deleted,observed_at_ms,updated_at_ms \
         ) VALUES(?1,?2,?3,?4,?5,?6,?7,?8,?9,?10,?11,?12,?13,?14,?15,?16,?17,?18,?19,?20,?21,?22,?23) \
         ON CONFLICT(record_id) DO UPDATE SET \
-            owner_device_id=excluded.owner_device_id,tool_id=excluded.tool_id,scope=excluded.scope, \
-            account_id=excluded.account_id,model_id=excluded.model_id,project_id=excluded.project_id,session_id=excluded.session_id, \
-            event_at_ms=excluded.event_at_ms,input_uncached_tokens=excluded.input_uncached_tokens, \
-            cache_read_tokens=excluded.cache_read_tokens,cache_write_tokens=excluded.cache_write_tokens, \
-            output_tokens=excluded.output_tokens,unclassified_tokens=excluded.unclassified_tokens, \
-            reasoning_tokens=excluded.reasoning_tokens,estimated_cost_microusd=excluded.estimated_cost_microusd, \
-            price_version=excluded.price_version,precision=excluded.precision,record_revision=excluded.record_revision, \
-            payload_hash=excluded.payload_hash,is_deleted=excluded.is_deleted,updated_at_ms=excluded.updated_at_ms",
+            owner_dict_id=excluded.owner_dict_id,tool_id=excluded.tool_id,scope=excluded.scope, \
+            account_id=excluded.account_id,model_dict_id=excluded.model_dict_id,project_dict_id=excluded.project_dict_id, \
+            session_dict_id=excluded.session_dict_id,event_at_ms=excluded.event_at_ms, \
+            input_uncached_tokens=excluded.input_uncached_tokens,cache_read_tokens=excluded.cache_read_tokens, \
+            cache_write_tokens=excluded.cache_write_tokens,output_tokens=excluded.output_tokens, \
+            unclassified_tokens=excluded.unclassified_tokens,reasoning_tokens=excluded.reasoning_tokens, \
+            estimated_cost_microusd=excluded.estimated_cost_microusd,price_version_dict_id=excluded.price_version_dict_id, \
+            precision=excluded.precision,record_revision=excluded.record_revision,payload_hash=excluded.payload_hash, \
+            is_deleted=excluded.is_deleted,updated_at_ms=excluded.updated_at_ms",
     )?.execute(
-        params![rec.record_id,rec.owner_device_id,rec.tool_id,scope,rec.account_id,rec.model_id,rec.project_id,
-                rec.session_id,rec.event_at_ms,db_int(rec.usage.input_uncached_tokens)?,db_int(rec.usage.cache_read_tokens)?,
+        params![rec.record_id,owner_dict_id,rec.tool_id,scope,rec.account_id,model_dict_id,project_dict_id,
+                session_dict_id,rec.event_at_ms,db_int(rec.usage.input_uncached_tokens)?,db_int(rec.usage.cache_read_tokens)?,
                 db_int(rec.usage.cache_write_tokens)?,db_int(rec.usage.output_tokens)?,db_int(rec.usage.unclassified_tokens)?,
-                rec.usage.reasoning_tokens.map(db_int).transpose()?,rec.estimated_cost_microusd,rec.price_version,
+                rec.usage.reasoning_tokens.map(db_int).transpose()?,rec.estimated_cost_microusd,price_version_dict_id,
                 precision,rev,hash,rec.is_deleted,now,now]
     )?;
     Ok(())

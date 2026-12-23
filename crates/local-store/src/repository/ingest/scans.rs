@@ -313,7 +313,13 @@ impl LocalStore {
         let mut suppress_source = suppressed.contains(&next.source_key);
         if let Some(session) = retire_session {
             let legacy_deleted: bool = tx.query_row(
-                "SELECT EXISTS(SELECT 1 FROM record_sources rs JOIN usage_records u ON u.record_id=rs.record_id JOIN session_suppressions s ON s.tool_id=rs.tool_id AND s.session_id=rs.source_key WHERE rs.tool_id=?1 AND u.session_id=?2)",
+                "SELECT EXISTS( \
+                    SELECT 1 FROM source_keys sk \
+                    JOIN record_sources rs ON rs.source_id=sk.source_id \
+                    JOIN usage_records u ON u.record_id=rs.record_id \
+                    JOIN session_suppressions s ON s.tool_id=sk.tool_id AND s.session_id=sk.source_key \
+                    WHERE sk.tool_id=?1 AND u.session_dict_id=(SELECT id FROM usage_text_dict WHERE val=?2) \
+                )",
                 params![next.tool_id,session],|r|r.get(0))?;
             if legacy_deleted {
                 suppress_source = true;
@@ -377,53 +383,62 @@ impl LocalStore {
         // Page old records by record_id instead of fetching every old source
         // record into application memory. Never remove a row merely because
         // it was not in a *partial* scan.
-        let mut last_rowid = i64::MIN;
-        loop {
-            // The existing ix_record_sources_source index naturally orders its
-            // suffix by rowid, so seek via rowid instead of re-sorting large
-            // per-source sets by hashed record_id on every iteration.
-            let missing: Option<(i64, String)> = tx.query_row(
-                "SELECT rs.rowid, rs.record_id FROM record_sources rs \
-                 JOIN usage_records u ON u.record_id=rs.record_id \
-                 WHERE rs.tool_id=?1 AND rs.source_key=?2 \
-                 AND rs.rowid>?3 AND u.is_deleted=0 \
-                 AND NOT EXISTS (SELECT 1 FROM temp.tokenscope_seen s WHERE s.record_id=rs.record_id) \
-                 ORDER BY rs.rowid LIMIT 1",
-                params![next.tool_id, next.source_key, last_rowid],
-                |r| Ok((r.get(0)?, r.get(1)?)),
-            ).optional()?;
-            let Some((rowid, record_id)) = missing else {
-                break;
-            };
-            last_rowid = rowid;
-            let source_count: i64 = tx.query_row(
-                "SELECT COUNT(*) FROM record_sources WHERE record_id=?1",
-                [&record_id],
+        let mut last_record_id = String::new();
+        let current_source_id: Option<i64> = tx
+            .query_row(
+                "SELECT source_id FROM source_keys WHERE tool_id=?1 AND source_key=?2",
+                params![next.tool_id, next.source_key],
                 |r| r.get(0),
-            )?;
-            if source_count != 1 {
-                return Err(StoreError::SourceArbitrationConflict);
-            }
-            let mut record = read_record(&tx, &record_id)?
-                .ok_or(StoreError::DatabaseInconsistent("source record missing"))?
-                .record;
-            record.is_deleted = true;
-            record.usage = TokenBreakdown::default();
-            record.estimated_cost_microusd = None;
-            record.price_version = None;
-            match upsert_source_record(
-                &tx,
-                &mut record,
-                &next.source_key,
-                &owner,
-                observed_at_ms,
-                &mut price_books,
-            )? {
-                RecordChange::Revised => report.tombstoned += 1,
-                _ => {
-                    return Err(StoreError::DatabaseInconsistent(
-                        "unexpected tombstone result",
-                    ))
+            )
+            .optional()?;
+        if let Some(source_id) = current_source_id {
+            loop {
+                // `record_sources` is WITHOUT ROWID keyed by (source_id, record_id),
+                // so seeking strictly by record_id walks one source's records in order.
+                let missing: Option<String> = tx
+                    .query_row(
+                        "SELECT rs.record_id FROM record_sources rs \
+                         JOIN usage_records u ON u.record_id=rs.record_id \
+                         WHERE rs.source_id=?1 AND rs.record_id>?2 AND u.is_deleted=0 \
+                         AND NOT EXISTS (SELECT 1 FROM temp.tokenscope_seen s WHERE s.record_id=rs.record_id) \
+                         ORDER BY rs.record_id LIMIT 1",
+                        params![source_id, last_record_id],
+                        |r| r.get(0),
+                    )
+                    .optional()?;
+                let Some(record_id) = missing else {
+                    break;
+                };
+                last_record_id.clone_from(&record_id);
+                let source_count: i64 = tx.query_row(
+                    "SELECT COUNT(*) FROM record_sources WHERE record_id=?1",
+                    [&record_id],
+                    |r| r.get(0),
+                )?;
+                if source_count != 1 {
+                    return Err(StoreError::SourceArbitrationConflict);
+                }
+                let mut record = read_record(&tx, &record_id)?
+                    .ok_or(StoreError::DatabaseInconsistent("source record missing"))?
+                    .record;
+                record.is_deleted = true;
+                record.usage = TokenBreakdown::default();
+                record.estimated_cost_microusd = None;
+                record.price_version = None;
+                match upsert_source_record(
+                    &tx,
+                    &mut record,
+                    &next.source_key,
+                    &owner,
+                    observed_at_ms,
+                    &mut price_books,
+                )? {
+                    RecordChange::Revised => report.tombstoned += 1,
+                    _ => {
+                        return Err(StoreError::DatabaseInconsistent(
+                            "unexpected tombstone result",
+                        ))
+                    }
                 }
             }
         }
@@ -464,7 +479,14 @@ impl LocalStore {
         }
         if let Some(session) = retire_session {
             let keys = {
-                let mut stmt = tx.prepare("SELECT DISTINCT rs.source_key FROM record_sources rs JOIN usage_records u ON u.record_id=rs.record_id WHERE rs.tool_id=?1 AND u.session_id=?2 AND rs.source_key<>?3")?;
+                let mut stmt = tx.prepare(
+                    "SELECT DISTINCT sk.source_key FROM source_keys sk \
+                     JOIN record_sources rs ON rs.source_id=sk.source_id \
+                     JOIN usage_records u ON u.record_id=rs.record_id \
+                     WHERE sk.tool_id=?1 \
+                       AND u.session_dict_id=(SELECT id FROM usage_text_dict WHERE val=?2) \
+                       AND sk.source_key<>?3",
+                )?;
                 let rows = stmt
                     .query_map(params![next.tool_id, session, next.source_key], |r| {
                         r.get::<_, String>(0)

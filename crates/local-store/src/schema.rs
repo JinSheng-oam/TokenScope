@@ -1,6 +1,6 @@
 //! Schema v1 is append-only at the migration layer. No destructive schema reset.
 
-pub const VERSION: i64 = 13;
+pub const VERSION: i64 = 14;
 pub const MIGRATION_001: &str = r#"
 CREATE TABLE schema_migrations (
   version INTEGER PRIMARY KEY,
@@ -338,4 +338,134 @@ CREATE INDEX IF NOT EXISTS ix_usage_device_scope_deleted_time
   ON usage_records(owner_device_id, scope, is_deleted, event_at_ms);
 CREATE INDEX IF NOT EXISTS ix_usage_device_scope_deleted_session
   ON usage_records(owner_device_id, scope, is_deleted, session_id, tool_id, model_id, event_at_ms);
+"#;
+
+// Schema v14: shrink storage without losing data or invariants.
+// - Drop redundant prefix indexes (`ix_remote_owner`, `ix_usage_device_time`)
+//   and make `ix_usage_account` partial (`WHERE account_id IS NOT NULL`).
+// - Dictionary-encode repeated long text columns on `usage_records` while
+//   keeping `record_id`, `tool_id`, `scope`, `account_id`, `precision`, and
+//   `payload_hash` as TEXT so all domain CHECK constraints stay intact.
+// - Normalize `record_sources` with `source_keys` + `WITHOUT ROWID`.
+pub const MIGRATION_013: &str = r#"
+DROP INDEX IF EXISTS ix_remote_owner;
+DROP INDEX IF EXISTS ix_usage_device_time;
+DROP INDEX IF EXISTS ix_usage_account;
+
+CREATE TABLE usage_text_dict (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  val TEXT NOT NULL UNIQUE
+);
+
+INSERT OR IGNORE INTO usage_text_dict(val)
+  SELECT DISTINCT owner_device_id FROM usage_records;
+INSERT OR IGNORE INTO usage_text_dict(val)
+  SELECT DISTINCT model_id FROM usage_records WHERE model_id IS NOT NULL;
+INSERT OR IGNORE INTO usage_text_dict(val)
+  SELECT DISTINCT project_id FROM usage_records WHERE project_id IS NOT NULL;
+INSERT OR IGNORE INTO usage_text_dict(val)
+  SELECT DISTINCT session_id FROM usage_records WHERE session_id IS NOT NULL;
+INSERT OR IGNORE INTO usage_text_dict(val)
+  SELECT DISTINCT price_version FROM usage_records WHERE price_version IS NOT NULL;
+
+CREATE TABLE usage_records_new (
+  record_id TEXT PRIMARY KEY,
+  owner_dict_id INTEGER NOT NULL,
+  tool_id TEXT NOT NULL,
+  scope TEXT NOT NULL CHECK(scope IN ('device_local','account_global','unknown')),
+  account_id TEXT,
+  model_dict_id INTEGER,
+  project_dict_id INTEGER,
+  session_dict_id INTEGER,
+  event_at_ms INTEGER,
+  input_uncached_tokens INTEGER NOT NULL DEFAULT 0 CHECK(input_uncached_tokens >= 0),
+  cache_read_tokens INTEGER NOT NULL DEFAULT 0 CHECK(cache_read_tokens >= 0),
+  cache_write_tokens INTEGER NOT NULL DEFAULT 0 CHECK(cache_write_tokens >= 0),
+  output_tokens INTEGER NOT NULL DEFAULT 0 CHECK(output_tokens >= 0),
+  unclassified_tokens INTEGER NOT NULL DEFAULT 0 CHECK(unclassified_tokens >= 0),
+  reasoning_tokens INTEGER CHECK(reasoning_tokens >= 0 AND reasoning_tokens <= output_tokens),
+  estimated_cost_microusd INTEGER CHECK(estimated_cost_microusd >= 0),
+  price_version_dict_id INTEGER,
+  precision TEXT NOT NULL CHECK(precision IN ('exact','aggregate','estimated','unknown')),
+  record_revision INTEGER NOT NULL CHECK(record_revision > 0),
+  payload_hash TEXT NOT NULL,
+  is_deleted INTEGER NOT NULL DEFAULT 0 CHECK(is_deleted IN (0,1)),
+  observed_at_ms INTEGER NOT NULL,
+  updated_at_ms INTEGER NOT NULL,
+  FOREIGN KEY (owner_dict_id) REFERENCES usage_text_dict(id) ON DELETE RESTRICT,
+  FOREIGN KEY (model_dict_id) REFERENCES usage_text_dict(id) ON DELETE RESTRICT,
+  FOREIGN KEY (project_dict_id) REFERENCES usage_text_dict(id) ON DELETE RESTRICT,
+  FOREIGN KEY (session_dict_id) REFERENCES usage_text_dict(id) ON DELETE RESTRICT,
+  FOREIGN KEY (price_version_dict_id) REFERENCES usage_text_dict(id) ON DELETE RESTRICT
+);
+
+INSERT INTO usage_records_new(
+  record_id,owner_dict_id,tool_id,scope,account_id,model_dict_id,project_dict_id,session_dict_id,
+  event_at_ms,input_uncached_tokens,cache_read_tokens,cache_write_tokens,output_tokens,
+  unclassified_tokens,reasoning_tokens,estimated_cost_microusd,price_version_dict_id,precision,
+  record_revision,payload_hash,is_deleted,observed_at_ms,updated_at_ms
+)
+SELECT
+  u.record_id,d_owner.id,u.tool_id,u.scope,u.account_id,d_model.id,d_project.id,d_session.id,
+  u.event_at_ms,u.input_uncached_tokens,u.cache_read_tokens,u.cache_write_tokens,u.output_tokens,
+  u.unclassified_tokens,u.reasoning_tokens,u.estimated_cost_microusd,d_price.id,u.precision,
+  u.record_revision,u.payload_hash,u.is_deleted,u.observed_at_ms,u.updated_at_ms
+FROM usage_records u
+JOIN usage_text_dict d_owner ON d_owner.val = u.owner_device_id
+LEFT JOIN usage_text_dict d_model ON d_model.val = u.model_id
+LEFT JOIN usage_text_dict d_project ON d_project.val = u.project_id
+LEFT JOIN usage_text_dict d_session ON d_session.val = u.session_id
+LEFT JOIN usage_text_dict d_price ON d_price.val = u.price_version;
+
+DROP TABLE usage_records;
+ALTER TABLE usage_records_new RENAME TO usage_records;
+
+CREATE INDEX ix_usage_tool_time ON usage_records(tool_id,event_at_ms);
+CREATE INDEX ix_usage_account ON usage_records(account_id,scope) WHERE account_id IS NOT NULL;
+CREATE INDEX ix_usage_device_scope_deleted_time
+  ON usage_records(owner_dict_id,scope,is_deleted,event_at_ms);
+CREATE INDEX ix_usage_device_scope_deleted_session
+  ON usage_records(owner_dict_id,scope,is_deleted,session_dict_id,tool_id,model_dict_id,event_at_ms);
+
+CREATE TRIGGER dashboard_usage_records_insert AFTER INSERT ON usage_records
+ BEGIN UPDATE dashboard_revisions SET full_revision=full_revision+1 WHERE singleton=1; END;
+CREATE TRIGGER dashboard_usage_records_update AFTER UPDATE ON usage_records WHEN OLD.payload_hash IS NOT NEW.payload_hash OR OLD.is_deleted IS NOT NEW.is_deleted
+ BEGIN UPDATE dashboard_revisions SET full_revision=full_revision+1 WHERE singleton=1; END;
+CREATE TRIGGER dashboard_usage_records_delete AFTER DELETE ON usage_records
+ BEGIN UPDATE dashboard_revisions SET full_revision=full_revision+1 WHERE singleton=1; END;
+
+CREATE TABLE source_keys (
+  source_id INTEGER PRIMARY KEY AUTOINCREMENT,
+  tool_id TEXT NOT NULL,
+  source_key TEXT NOT NULL,
+  UNIQUE(tool_id, source_key)
+);
+
+INSERT INTO source_keys(tool_id, source_key)
+  SELECT DISTINCT tool_id, source_key FROM record_sources;
+
+CREATE TABLE record_sources_new (
+  source_id INTEGER NOT NULL,
+  record_id TEXT NOT NULL,
+  PRIMARY KEY(source_id, record_id),
+  FOREIGN KEY (source_id) REFERENCES source_keys(source_id) ON DELETE RESTRICT,
+  FOREIGN KEY (record_id) REFERENCES usage_records(record_id) ON DELETE RESTRICT
+) WITHOUT ROWID;
+
+INSERT INTO record_sources_new(source_id, record_id)
+SELECT sk.source_id, rs.record_id
+FROM record_sources rs
+JOIN source_keys sk ON sk.tool_id = rs.tool_id AND sk.source_key = rs.source_key;
+
+DROP TABLE record_sources;
+ALTER TABLE record_sources_new RENAME TO record_sources;
+
+CREATE INDEX ix_record_sources_record ON record_sources(record_id);
+
+CREATE TRIGGER dashboard_record_sources_insert AFTER INSERT ON record_sources
+ BEGIN UPDATE dashboard_revisions SET full_revision=full_revision+1 WHERE singleton=1; END;
+CREATE TRIGGER dashboard_record_sources_update AFTER UPDATE ON record_sources
+ BEGIN UPDATE dashboard_revisions SET full_revision=full_revision+1 WHERE singleton=1; END;
+CREATE TRIGGER dashboard_record_sources_delete AFTER DELETE ON record_sources
+ BEGIN UPDATE dashboard_revisions SET full_revision=full_revision+1 WHERE singleton=1; END;
 "#;

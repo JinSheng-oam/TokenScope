@@ -129,7 +129,7 @@ impl LocalStore {
         }
         let cte = format!(
             r#"{SESSION_LINKS_CTE}, usage_sessions AS (
-                SELECT u.session_id,u.tool_id,
+                SELECT d_session.val AS session_id,u.tool_id,
                     COALESCE(SUM(u.input_uncached_tokens+u.cache_read_tokens+u.cache_write_tokens+u.output_tokens+u.unclassified_tokens),0) AS total_tokens,
                     COALESCE(SUM(u.input_uncached_tokens),0) AS input_uncached_tokens,
                     COALESCE(SUM(u.cache_read_tokens),0) AS cache_read_tokens,
@@ -140,18 +140,20 @@ impl LocalStore {
                     SUM(CASE WHEN u.precision='estimated' THEN 1 ELSE 0 END) AS estimated_records,
                     SUM(CASE WHEN u.precision='unknown' THEN 1 ELSE 0 END) AS unknown_precision_records,
                     SUM(CASE WHEN u.event_at_ms IS NULL THEN 1 ELSE 0 END) AS untimed_records,
-                    COUNT(DISTINCT u.model_id) AS model_count,
+                    COUNT(DISTINCT u.model_dict_id) AS model_count,
                     NULL AS known_response_count,
                     NULL AS unknown_response_count,
                     MAX(u.event_at_ms) AS last_event_at_ms,NULL AS activity_observed_at_ms
                 FROM usage_records u
-                WHERE u.owner_device_id=?1 AND u.scope='device_local' AND u.is_deleted=0
-                    AND u.session_id IS NOT NULL AND u.tool_id<>'antigravity'
+                JOIN usage_text_dict d_session ON d_session.id=u.session_dict_id
+                WHERE u.owner_dict_id=(SELECT id FROM usage_text_dict WHERE val=?1)
+                    AND u.scope='device_local' AND u.is_deleted=0
+                    AND u.tool_id<>'antigravity'
                     AND (?2 IS NULL OR u.event_at_ms >= ?2) AND (?3 IS NULL OR u.event_at_ms < ?3)
-                GROUP BY u.tool_id,u.session_id
+                GROUP BY u.tool_id,u.session_dict_id
             ),
             ag_usage AS (
-                SELECT rs.source_key,
+                SELECT sk.source_key,
                     SUM(u.input_uncached_tokens+u.cache_read_tokens+u.cache_write_tokens+u.output_tokens+u.unclassified_tokens) AS total_tokens,
                     COALESCE(SUM(u.input_uncached_tokens),0) AS input_uncached_tokens,
                     COALESCE(SUM(u.cache_read_tokens),0) AS cache_read_tokens,
@@ -162,12 +164,15 @@ impl LocalStore {
                     SUM(CASE WHEN u.precision='estimated' THEN 1 ELSE 0 END) AS estimated_records,
                     SUM(CASE WHEN u.precision='unknown' THEN 1 ELSE 0 END) AS unknown_precision_records,
                     SUM(CASE WHEN u.event_at_ms IS NULL THEN 1 ELSE 0 END) AS untimed_records,
-                    COUNT(DISTINCT u.model_id) AS model_count,MAX(u.event_at_ms) AS last_event_at_ms
-                FROM record_sources rs JOIN usage_records u ON u.record_id=rs.record_id
-                WHERE rs.tool_id='antigravity' AND u.owner_device_id=?1
+                    COUNT(DISTINCT u.model_dict_id) AS model_count,MAX(u.event_at_ms) AS last_event_at_ms
+                FROM source_keys sk
+                JOIN record_sources rs ON rs.source_id=sk.source_id
+                JOIN usage_records u ON u.record_id=rs.record_id
+                WHERE sk.tool_id='antigravity'
+                    AND u.owner_dict_id=(SELECT id FROM usage_text_dict WHERE val=?1)
                     AND u.scope='device_local' AND u.is_deleted=0
                     AND (?2 IS NULL OR u.event_at_ms >= ?2) AND (?3 IS NULL OR u.event_at_ms < ?3)
-                GROUP BY rs.source_key
+                GROUP BY sk.source_key
             ),
             ag_models AS (
                 SELECT source_key,COUNT(*) AS model_count
@@ -402,24 +407,29 @@ impl LocalStore {
                         .map_err(|_| StoreError::InvalidInput("codex session page keys"))?;
                     let mut counts_stmt = self.conn.prepare(
                         r#"WITH modern_codex_sources AS (
-                               SELECT source_key FROM source_checkpoints
-                               WHERE tool_id='codex' AND source_fingerprint LIKE '%"mode":"modern"%'
+                               SELECT sk.source_id FROM source_checkpoints cp
+                               JOIN source_keys sk ON sk.tool_id=cp.tool_id AND sk.source_key=cp.source_key
+                               WHERE cp.tool_id='codex' AND cp.source_fingerprint LIKE '%"mode":"modern"%'
                            )
-                           SELECT u.session_id,
-                                  SUM(CASE WHEN u.model_id IS NOT NULL THEN 1 ELSE 0 END),
-                                  SUM(CASE WHEN u.model_id IS NULL THEN 1 ELSE 0 END)
+                           SELECT d_session.val,
+                                  SUM(CASE WHEN u.model_dict_id IS NOT NULL THEN 1 ELSE 0 END),
+                                  SUM(CASE WHEN u.model_dict_id IS NULL THEN 1 ELSE 0 END)
                            FROM usage_records u
-                           WHERE u.owner_device_id=?1 AND u.scope='device_local' AND u.is_deleted=0
+                           JOIN usage_text_dict d_session ON d_session.id=u.session_dict_id
+                           WHERE u.owner_dict_id=(SELECT id FROM usage_text_dict WHERE val=?1)
+                             AND u.scope='device_local' AND u.is_deleted=0
                              AND u.tool_id='codex'
-                             AND u.session_id IN (SELECT value FROM json_each(?4))
+                             AND u.session_dict_id IN (
+                                 SELECT id FROM usage_text_dict WHERE val IN (SELECT value FROM json_each(?4))
+                             )
                              AND (?2 IS NULL OR u.event_at_ms >= ?2)
                              AND (?3 IS NULL OR u.event_at_ms < ?3)
                              AND EXISTS (
                                  SELECT 1 FROM record_sources rs
-                                 JOIN modern_codex_sources ms ON ms.source_key=rs.source_key
-                                 WHERE rs.record_id=u.record_id AND rs.tool_id='codex'
+                                 WHERE rs.record_id=u.record_id
+                                   AND rs.source_id IN (SELECT source_id FROM modern_codex_sources)
                              )
-                           GROUP BY u.session_id"#,
+                           GROUP BY u.session_dict_id"#,
                     )?;
                     let mut codex_counts = std::collections::HashMap::<String, (u64, u64)>::new();
                     let mut rows = counts_stmt.query(params![
@@ -452,16 +462,23 @@ impl LocalStore {
             )
             .map_err(|_| StoreError::InvalidInput("session page keys"))?;
             let mut models = self.conn.prepare(
-                "SELECT tool_id,session_id,model_id,
-                        SUM(input_uncached_tokens+cache_read_tokens+cache_write_tokens+output_tokens+unclassified_tokens),
+                "SELECT u.tool_id,d_session.val,d_model.val,
+                        SUM(u.input_uncached_tokens+u.cache_read_tokens+u.cache_write_tokens+u.output_tokens+u.unclassified_tokens),
                         COUNT(*)
-                 FROM usage_records
-                 WHERE owner_device_id=?1 AND scope='device_local' AND is_deleted=0
-                   AND session_id IS NOT NULL AND tool_id<>'antigravity'
-                   AND (?2 IS NULL OR event_at_ms >= ?2) AND (?3 IS NULL OR event_at_ms < ?3)
-                   AND (tool_id,session_id) IN (
+                 FROM usage_records u
+                 JOIN usage_text_dict d_session ON d_session.id=u.session_dict_id
+                 LEFT JOIN usage_text_dict d_model ON d_model.id=u.model_dict_id
+                 WHERE u.owner_dict_id=(SELECT id FROM usage_text_dict WHERE val=?1)
+                   AND u.scope='device_local' AND u.is_deleted=0
+                   AND u.tool_id<>'antigravity'
+                   AND (?2 IS NULL OR u.event_at_ms >= ?2) AND (?3 IS NULL OR u.event_at_ms < ?3)
+                   AND u.session_dict_id IN (
+                     SELECT d.id FROM usage_text_dict d
+                     JOIN json_each(?4) j ON d.val=json_extract(j.value,'$[1]')
+                     WHERE json_extract(j.value,'$[0]')<>'antigravity')
+                   AND (u.tool_id,d_session.val) IN (
                      SELECT json_extract(value,'$[0]'),json_extract(value,'$[1]') FROM json_each(?4))
-                 GROUP BY tool_id,session_id,model_id
+                 GROUP BY u.tool_id,u.session_dict_id,u.model_dict_id
                  ORDER BY 4 DESC",
             )?;
             let mut by_session: std::collections::HashMap<
@@ -488,16 +505,20 @@ impl LocalStore {
             // record_sources instead of usage_records.session_id.
             if sessions.iter().any(|s| s.tool_id == "antigravity") {
                 let mut ag_models = self.conn.prepare(
-                    "SELECT rs.source_key,u.model_id,
+                    "SELECT sk.source_key,d_model.val,
                             SUM(u.input_uncached_tokens+u.cache_read_tokens+u.cache_write_tokens+u.output_tokens+u.unclassified_tokens),
                             COUNT(*)
-                     FROM record_sources rs JOIN usage_records u ON u.record_id=rs.record_id
-                     WHERE rs.tool_id='antigravity' AND u.owner_device_id=?1
+                     FROM source_keys sk
+                     JOIN record_sources rs ON rs.source_id=sk.source_id
+                     JOIN usage_records u ON u.record_id=rs.record_id
+                     LEFT JOIN usage_text_dict d_model ON d_model.id=u.model_dict_id
+                     WHERE sk.tool_id='antigravity'
+                       AND u.owner_dict_id=(SELECT id FROM usage_text_dict WHERE val=?1)
                        AND u.scope='device_local' AND u.is_deleted=0
                        AND (?2 IS NULL OR u.event_at_ms >= ?2) AND (?3 IS NULL OR u.event_at_ms < ?3)
-                       AND rs.source_key IN (SELECT json_extract(value,'$[1]') FROM json_each(?4)
+                       AND sk.source_key IN (SELECT json_extract(value,'$[1]') FROM json_each(?4)
                          WHERE json_extract(value,'$[0]')='antigravity')
-                     GROUP BY rs.source_key,u.model_id
+                     GROUP BY sk.source_key,u.model_dict_id
                      ORDER BY 3 DESC",
                 )?;
                 let mut ag_rows =

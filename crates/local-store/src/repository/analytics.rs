@@ -8,15 +8,24 @@ mod usage;
 
 pub(super) const SESSION_LINKS_CTE: &str = r#"
 WITH session_links AS (
-    SELECT u.tool_id,u.session_id,u.model_id,u.project_id
+    SELECT u.tool_id,d_session.val AS session_id,d_model.val AS model_id,d_project.val AS project_id
     FROM usage_records u
-    WHERE u.owner_device_id=?1 AND u.scope='device_local' AND u.is_deleted=0
-        AND u.session_id IS NOT NULL AND u.tool_id<>'antigravity'
+    JOIN usage_text_dict d_session ON d_session.id=u.session_dict_id
+    LEFT JOIN usage_text_dict d_model ON d_model.id=u.model_dict_id
+    LEFT JOIN usage_text_dict d_project ON d_project.id=u.project_dict_id
+    WHERE u.owner_dict_id=(SELECT id FROM usage_text_dict WHERE val=?1)
+        AND u.scope='device_local' AND u.is_deleted=0
+        AND u.tool_id<>'antigravity'
         AND (?2 IS NULL OR u.event_at_ms >= ?2) AND (?3 IS NULL OR u.event_at_ms < ?3)
     UNION ALL
-    SELECT 'antigravity',rs.source_key,u.model_id,u.project_id
-    FROM record_sources rs JOIN usage_records u ON u.record_id=rs.record_id
-    WHERE rs.tool_id='antigravity' AND u.owner_device_id=?1
+    SELECT 'antigravity',sk.source_key,d_model.val AS model_id,d_project.val AS project_id
+    FROM source_keys sk
+    JOIN record_sources rs ON rs.source_id=sk.source_id
+    JOIN usage_records u ON u.record_id=rs.record_id
+    LEFT JOIN usage_text_dict d_model ON d_model.id=u.model_dict_id
+    LEFT JOIN usage_text_dict d_project ON d_project.id=u.project_dict_id
+    WHERE sk.tool_id='antigravity'
+        AND u.owner_dict_id=(SELECT id FROM usage_text_dict WHERE val=?1)
         AND u.scope='device_local' AND u.is_deleted=0
         AND (?2 IS NULL OR u.event_at_ms >= ?2) AND (?3 IS NULL OR u.event_at_ms < ?3)
 )

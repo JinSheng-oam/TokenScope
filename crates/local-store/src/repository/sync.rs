@@ -750,7 +750,7 @@ impl LocalStore {
         let local_device_id = self.identity()?.map(|i| i.device_id);
         let local_records: i64 = match local_device_id {
             Some(ref dev_id) => self.conn.query_row(
-                "SELECT COUNT(*) FROM usage_records WHERE owner_device_id = ?1",
+                "SELECT COUNT(*) FROM usage_records WHERE owner_dict_id = (SELECT id FROM usage_text_dict WHERE val = ?1)",
                 [dev_id],
                 |r| r.get(0),
             )?,
@@ -798,7 +798,7 @@ impl LocalStore {
                     "INSERT INTO sync_outbox(record_id, record_revision, enqueued_at_ms, attempts, last_error, next_attempt_at_ms, blocked_at_ms) \
                      SELECT record_id, record_revision, ?1, 0, NULL, 0, NULL \
                      FROM usage_records \
-                     WHERE owner_device_id = ?2 \
+                     WHERE owner_dict_id = (SELECT id FROM usage_text_dict WHERE val = ?2) \
                      ON CONFLICT(record_id) DO UPDATE SET \
                        record_revision = excluded.record_revision, \
                        enqueued_at_ms = excluded.enqueued_at_ms, \

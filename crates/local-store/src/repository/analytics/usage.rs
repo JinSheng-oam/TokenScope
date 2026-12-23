@@ -164,7 +164,7 @@ impl LocalStore {
         let (local, remote): (Option<i64>, Option<i64>) = self.conn.query_row(
             "SELECT
                 (SELECT MIN(event_at_ms) FROM usage_records
-                 WHERE owner_device_id=?1 AND scope='device_local' AND is_deleted=0),
+                 WHERE owner_dict_id=(SELECT id FROM usage_text_dict WHERE val=?1) AND scope='device_local' AND is_deleted=0),
                 (SELECT MIN(json_extract(payload_json,'$.event_at_ms')) FROM remote_usage_cache
                  WHERE is_deleted=0 AND json_extract(payload_json,'$.scope')='device_local')",
             [owner_device_id],
@@ -247,7 +247,7 @@ impl LocalStore {
              COALESCE(SUM(input_uncached_tokens + cache_read_tokens + cache_write_tokens + output_tokens + unclassified_tokens),0), \
              COUNT(*), MAX(event_at_ms) \
              FROM usage_records WHERE scope='device_local' AND is_deleted=0 \
-             AND owner_device_id=(SELECT device_id FROM local_identity WHERE singleton=1) \
+             AND owner_dict_id=(SELECT id FROM usage_text_dict WHERE val=(SELECT device_id FROM local_identity WHERE singleton=1)) \
              GROUP BY tool_id ORDER BY 2 DESC,1",
         )?;
         let rows = stmt.query_map([], |r| {
@@ -422,14 +422,18 @@ impl LocalStore {
     ) -> Result<Vec<ModelActivityBreakdown>> {
         let mut activity = Vec::new();
         let mut stmt = self.conn.prepare(
-            "SELECT COALESCE(u.model_id,'unknown-model'),COUNT(DISTINCT u.record_id) \
+            "SELECT COALESCE(d_model.val,'unknown-model'),COUNT(*) \
              FROM usage_records u \
-             JOIN record_sources rs ON rs.record_id=u.record_id AND rs.tool_id='codex' \
-             JOIN source_checkpoints cp ON cp.tool_id=rs.tool_id AND cp.source_key=rs.source_key \
+             LEFT JOIN usage_text_dict d_model ON d_model.id=u.model_dict_id \
              WHERE u.tool_id='codex' AND u.scope='device_local' AND u.is_deleted=0 \
-               AND cp.source_fingerprint LIKE '%\"mode\":\"modern\"%' \
                AND (?1 IS NULL OR u.event_at_ms >= ?1) AND (?2 IS NULL OR u.event_at_ms < ?2) \
-             GROUP BY u.model_id ORDER BY 2 DESC,1",
+               AND u.record_id IN ( \
+                   SELECT rs.record_id FROM source_checkpoints cp \
+                   CROSS JOIN source_keys sk ON sk.tool_id=cp.tool_id AND sk.source_key=cp.source_key \
+                   CROSS JOIN record_sources rs ON rs.source_id=sk.source_id \
+                   WHERE cp.tool_id='codex' AND cp.source_fingerprint LIKE '%\"mode\":\"modern\"%' \
+               ) \
+             GROUP BY u.model_dict_id ORDER BY 2 DESC,1",
         )?;
         let rows = stmt.query_map(params![from_ms, to_ms], |r| {
             Ok((r.get::<_, String>(0)?, r.get::<_, i64>(1)?))
@@ -451,12 +455,13 @@ impl LocalStore {
              GROUP BY model_id ORDER BY 2 DESC,1"
         } else {
             "SELECT model_id,SUM(response_count) FROM (
-               SELECT COALESCE(model_id,'unknown-model') AS model_id,COUNT(*) AS response_count
-               FROM usage_records
-               WHERE tool_id='antigravity' AND scope='device_local' AND is_deleted=0
-                 AND precision IN ('exact','aggregate') AND event_at_ms IS NOT NULL
-                 AND (?1 IS NULL OR event_at_ms >= ?1) AND (?2 IS NULL OR event_at_ms < ?2)
-               GROUP BY model_id
+               SELECT COALESCE(d_model.val,'unknown-model') AS model_id,COUNT(*) AS response_count
+               FROM usage_records u
+               LEFT JOIN usage_text_dict d_model ON d_model.id=u.model_dict_id
+               WHERE u.tool_id='antigravity' AND u.scope='device_local' AND u.is_deleted=0
+                 AND u.precision IN ('exact','aggregate') AND u.event_at_ms IS NOT NULL
+                 AND (?1 IS NULL OR u.event_at_ms >= ?1) AND (?2 IS NULL OR u.event_at_ms < ?2)
+               GROUP BY u.model_dict_id
                UNION ALL
                SELECT model_id,response_count FROM antigravity_dated_unmeasured_activity
                WHERE (?1 IS NULL OR event_at_ms >= ?1) AND (?2 IS NULL OR event_at_ms < ?2)

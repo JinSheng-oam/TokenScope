@@ -584,11 +584,7 @@ pub(super) fn read_codex_activity(now: u64) -> Result<Vec<SessionActivity>, Stri
         {
             continue;
         }
-        let tail_limit = if remembered || age <= 90_000 {
-            262_144
-        } else {
-            2 * 1024 * 1024
-        };
+        let tail_limit = 2 * 1024 * 1024;
         let Some(observation) = observe_file_tail(
             &path,
             TailFingerprint {
@@ -599,7 +595,12 @@ pub(super) fn read_codex_activity(now: u64) -> Result<Vec<SessionActivity>, Stri
         ) else {
             continue;
         };
-        let generating = is_generating(&session_id, observation.active, modified, now);
+        let explicit_active = if age > 20 * 60_000 {
+            Some(false)
+        } else {
+            observation.active
+        };
+        let generating = is_generating(&session_id, explicit_active, modified, now);
         result.push(SessionActivity {
             tool_id: "codex",
             output_speed: observation.output_speed,

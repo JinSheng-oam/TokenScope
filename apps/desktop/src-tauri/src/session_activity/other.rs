@@ -1,4 +1,4 @@
-use super::{tool_home, OutputSpeed, SessionActivity};
+use super::{is_generating, tool_home, OutputSpeed, SessionActivity};
 use notify::{event::ModifyKind, EventKind, RecommendedWatcher, RecursiveMode, Watcher};
 use rusqlite::{Connection, OpenFlags};
 use std::{
@@ -72,16 +72,80 @@ fn parse_pi_speed_from_tail(tail: &[u8], truncated: bool) -> Option<OutputSpeed>
     None
 }
 
-fn read_pi_speed(path: &Path) -> Option<OutputSpeed> {
+fn parse_jsonl_active_from_tail(tool_id: &str, tail: &[u8], truncated: bool) -> Option<bool> {
+    let body = if truncated {
+        let pos = tail.iter().position(|b| *b == b'\n')?;
+        &tail[pos + 1..]
+    } else {
+        tail
+    };
+    for line in body.rsplit(|b| *b == b'\n') {
+        if line.iter().all(u8::is_ascii_whitespace) {
+            continue;
+        }
+        let Ok(row) = serde_json::from_slice::<serde_json::Value>(line) else {
+            continue;
+        };
+        let row_type = row["type"].as_str()?;
+        match tool_id {
+            "pi" => {
+                if row_type != "message" {
+                    continue;
+                }
+                let message = &row["message"];
+                return match message["role"].as_str() {
+                    Some("user" | "toolResult") => Some(true),
+                    Some("assistant") => match message["stopReason"].as_str() {
+                        Some("stop" | "length" | "error" | "aborted") => Some(false),
+                        _ => Some(true),
+                    },
+                    _ => continue,
+                };
+            }
+            "claude" => match row_type {
+                "user" | "progress" => return Some(true),
+                "system" => {
+                    if matches!(
+                        row["subtype"].as_str(),
+                        Some("stop_hook_summary" | "turn_duration")
+                    ) {
+                        return Some(false);
+                    }
+                }
+                "assistant" => {
+                    return match row["message"]["stop_reason"].as_str() {
+                        Some("end_turn" | "max_tokens" | "stop_sequence") => Some(false),
+                        _ => Some(true),
+                    };
+                }
+                _ => continue,
+            },
+            _ => return None,
+        }
+    }
+    None
+}
+
+fn read_tail_bytes(path: &Path, limit: u64) -> Option<(Vec<u8>, bool)> {
     let mut file = File::open(path).ok()?;
     let len = file.metadata().ok()?.len();
-    let truncated = len > PI_SPEED_TAIL_BYTES;
+    let truncated = len > limit;
     if truncated {
-        file.seek(SeekFrom::Start(len - PI_SPEED_TAIL_BYTES)).ok()?;
+        file.seek(SeekFrom::Start(len - limit)).ok()?;
     }
-    let mut buf = Vec::with_capacity(len.min(PI_SPEED_TAIL_BYTES) as usize);
-    file.take(PI_SPEED_TAIL_BYTES).read_to_end(&mut buf).ok()?;
+    let mut buf = Vec::with_capacity(len.min(limit) as usize);
+    file.take(limit).read_to_end(&mut buf).ok()?;
+    Some((buf, truncated))
+}
+
+fn read_pi_speed(path: &Path) -> Option<OutputSpeed> {
+    let (buf, truncated) = read_tail_bytes(path, PI_SPEED_TAIL_BYTES)?;
     parse_pi_speed_from_tail(&buf, truncated)
+}
+
+fn read_jsonl_active(tool_id: &str, path: &Path) -> Option<bool> {
+    let (buf, truncated) = read_tail_bytes(path, PI_SPEED_TAIL_BYTES)?;
+    parse_jsonl_active_from_tail(tool_id, &buf, truncated)
 }
 
 fn collect_recent_jsonl(root: &Path, now: u64, out: &mut Vec<(u64, std::path::PathBuf)>) {
@@ -143,16 +207,18 @@ fn seed_recent_pi_speeds(now: u64) {
         let Some(speed) = read_pi_speed(&path) else {
             continue;
         };
+        let explicit_active = if now.saturating_sub(modified) > 20 * 60_000 {
+            Some(false)
+        } else {
+            read_jsonl_active("pi", &path)
+        };
+        let generating = is_generating(&session_id, explicit_active, modified, now);
         states.insert(
             session_id.clone(),
             SessionActivity {
                 tool_id: "pi",
                 session_id,
-                state: if now.saturating_sub(modified) <= 90_000 {
-                    "generating"
-                } else {
-                    "recent"
-                },
+                state: if generating { "generating" } else { "recent" },
                 observed_at_ms: modified,
                 display_name: None,
                 model_id: None,
@@ -171,6 +237,8 @@ struct ActivityRefresh {
     last_check_ms: AtomicU64,
 }
 
+const ANTIGRAVITY_REFRESH_MS: u64 = 5_000;
+
 impl ActivityRefresh {
     const fn new() -> Self {
         Self {
@@ -186,7 +254,7 @@ impl ActivityRefresh {
     fn should_refresh(&self, now: u64) -> bool {
         let changed = self.dirty.swap(false, Ordering::AcqRel);
         let last = self.last_check_ms.load(Ordering::Acquire);
-        if !changed && now.saturating_sub(last) < 30_000 {
+        if !changed && now.saturating_sub(last) < ANTIGRAVITY_REFRESH_MS {
             return false;
         }
         if self
@@ -296,10 +364,25 @@ fn activity_from_path(
     } else {
         None
     };
+    let modified_ms = metadata
+        .modified()
+        .ok()
+        .and_then(|time| time.duration_since(UNIX_EPOCH).ok())
+        .map(|dur| dur.as_millis() as u64)
+        .unwrap_or(now);
+    let explicit_active = match *tool_id {
+        "pi" | "claude" => read_jsonl_active(tool_id, &source_path),
+        _ => None,
+    };
+    let state = if is_generating(&session_id, explicit_active, modified_ms, now) {
+        "generating"
+    } else {
+        "recent"
+    };
     Some(SessionActivity {
         tool_id,
         session_id,
-        state: "recent",
+        state,
         observed_at_ms: now,
         display_name: None,
         model_id: None,
@@ -452,7 +535,7 @@ fn ensure_other_watchers() {
         };
         if !matches!(
             event.kind,
-            EventKind::Create(_) | EventKind::Modify(ModifyKind::Data(_))
+            EventKind::Create(_) | EventKind::Modify(ModifyKind::Data(_) | ModifyKind::Any)
         ) {
             return;
         }
@@ -584,8 +667,8 @@ mod tests {
         }
         assert!(refresh.should_refresh(11_000));
         assert!(!refresh.should_refresh(11_001));
-        assert!(!refresh.should_refresh(40_999));
-        assert!(refresh.should_refresh(41_000));
+        assert!(!refresh.should_refresh(15_999));
+        assert!(refresh.should_refresh(16_000));
     }
 
     #[test]
@@ -607,8 +690,32 @@ mod tests {
         .join("\n");
         let speed = super::parse_pi_speed_from_tail(log.as_bytes(), false).unwrap();
         assert_eq!(
-            (speed.output_tokens, speed.generation_ms, speed.completed_at_ms, speed.kind),
+            (
+                speed.output_tokens,
+                speed.generation_ms,
+                speed.completed_at_ms,
+                speed.kind
+            ),
             (328, 12_000, 3_000, "request_est")
         );
+    }
+
+    #[test]
+    fn detects_active_vs_completed_states_for_pi_and_claude() {
+        let pi_tool = br#"{"type":"message","message":{"role":"toolResult"}}"#;
+        let pi_tool_use = br#"{"type":"message","message":{"role":"assistant","stopReason":"toolUse"}}"#;
+        let pi_done = br#"{"type":"message","message":{"role":"assistant","stopReason":"stop"}}"#;
+        assert_eq!(super::parse_jsonl_active_from_tail("pi", pi_tool, false), Some(true));
+        assert_eq!(super::parse_jsonl_active_from_tail("pi", pi_tool_use, false), Some(true));
+        assert_eq!(super::parse_jsonl_active_from_tail("pi", pi_done, false), Some(false));
+
+        let cl_user = br#"{"type":"user"}"#;
+        let cl_tool = br#"{"type":"assistant","message":{"stop_reason":"tool_use"}}"#;
+        let cl_done = br#"{"type":"assistant","message":{"stop_reason":"end_turn"}}"#;
+        let cl_hook = br#"{"type":"system","subtype":"stop_hook_summary"}"#;
+        assert_eq!(super::parse_jsonl_active_from_tail("claude", cl_user, false), Some(true));
+        assert_eq!(super::parse_jsonl_active_from_tail("claude", cl_tool, false), Some(true));
+        assert_eq!(super::parse_jsonl_active_from_tail("claude", cl_done, false), Some(false));
+        assert_eq!(super::parse_jsonl_active_from_tail("claude", cl_hook, false), Some(false));
     }
 }

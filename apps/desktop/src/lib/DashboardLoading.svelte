@@ -2,6 +2,7 @@
   import { onMount } from 'svelte';
   import {
     cardWidthToGridClass,
+    cardWidthToSpan,
     CARD_CATALOG,
     dashboardLayoutPrefs,
     refreshDashboardLayoutPrefs,
@@ -51,6 +52,7 @@
             class:has-row-setting={CARD_CATALOG[card.id].canSetRows}
             data-card-id={card.id}
             data-card-width={card.width}
+            style:--overview-card-span={cardWidthToSpan(card.width)}
             style:--overview-card-rows={rows}
           >
             {#if card.id === 'metrics'}

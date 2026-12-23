@@ -3,12 +3,16 @@ import {
   DEFAULT_DASHBOARD_CARDS,
   STORAGE_KEY,
   cardWidthToGridClass,
+  cardWidthToSpan,
+  formatCardWidthPercent,
   dashboardLayoutPrefs,
   loadDashboardLayout,
   refreshDashboardLayoutPrefs,
   saveDashboardLayout,
   saveDashboardCardGap,
   saveDashboardCardRows,
+  spanToCardWidth,
+  widthPxToCardSpan,
   resetDashboardLayout,
   reorderCards,
   updateCardWidth,
@@ -157,5 +161,39 @@ describe('dashboardLayout', () => {
     expect(snapshot?.defaultRows).toBe(5);
     expect(snapshot?.cards.length).toBe(DEFAULT_DASHBOARD_CARDS.length);
     unsubscribe();
+  });
+
+  it('supports free 24-column custom widths, clamping, and pixel conversion', () => {
+    expect(cardWidthToSpan('1/3')).toBe(8);
+    expect(cardWidthToSpan('1/2')).toBe(12);
+    expect(cardWidthToSpan('2/3')).toBe(16);
+    expect(cardWidthToSpan('full')).toBe(24);
+    expect(cardWidthToSpan('10/24')).toBe(10);
+
+    expect(spanToCardWidth(8)).toBe('1/3');
+    expect(spanToCardWidth(12)).toBe('1/2');
+    expect(spanToCardWidth(16)).toBe('2/3');
+    expect(spanToCardWidth(24)).toBe('full');
+    expect(spanToCardWidth(10)).toBe('10/24');
+    expect(spanToCardWidth(2)).toBe('6/24');
+    expect(spanToCardWidth(99)).toBe('full');
+
+    expect(formatCardWidthPercent('1/3')).toBe('33%');
+    expect(formatCardWidthPercent('1/2')).toBe('50%');
+    expect(formatCardWidthPercent('10/24')).toBe('42%');
+    expect(formatCardWidthPercent('full')).toBe('100%');
+
+    expect(widthPxToCardSpan(593, 1200, 14)).toBe(12);
+    expect(widthPxToCardSpan(391, 1200, 14)).toBe(8);
+    expect(widthPxToCardSpan(1200, 1200, 14)).toBe(24);
+    expect(widthPxToCardSpan(100, 1200, 14)).toBe(6);
+
+    store.set(STORAGE_KEY, JSON.stringify([
+      { id: 'trend', visible: true, width: '14/24' },
+      { id: 'models', visible: true, width: '3/24' }, // below min -> falls back to default
+    ]));
+    const loaded = loadDashboardLayout();
+    expect(loaded.find((c) => c.id === 'trend')?.width).toBe('14/24');
+    expect(loaded.find((c) => c.id === 'models')?.width).toBe('1/3');
   });
 });

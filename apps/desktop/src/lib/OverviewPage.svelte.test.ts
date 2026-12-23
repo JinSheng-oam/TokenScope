@@ -61,10 +61,17 @@ describe('overview card rows', () => {
     expect(sessions.style.getPropertyValue('--overview-card-rows')).toBe('8');
     expect(within(models).getByText('暂无模型消耗记录')).toBeTruthy();
 
-    const widthOptions = within(models).getByRole('group', { name: '卡片尺寸' });
-    await fireEvent.click(within(widthOptions).getByRole('button', { name: '1/2' }));
+    const resizeHandle = within(models).getByRole('separator', { name: '调整模型用量分布宽度' });
+    expect(models.style.getPropertyValue('--overview-card-span')).toBe('8');
+    await fireEvent.keyDown(resizeHandle, { key: 'ArrowRight' });
+    expect(models.style.getPropertyValue('--overview-card-span')).toBe('9');
+    expect(within(models).getByText('38%')).toBeTruthy();
+    await fireEvent.dblClick(resizeHandle);
+    expect(models.style.getPropertyValue('--overview-card-span')).toBe('8');
+    await fireEvent.keyDown(resizeHandle, { key: 'ArrowRight', shiftKey: true });
+    await fireEvent.keyDown(resizeHandle, { key: 'ArrowRight', shiftKey: true });
+    expect(models.style.getPropertyValue('--overview-card-span')).toBe('12');
     expect(models.classList.contains('col-span-6')).toBe(true);
-    expect(within(widthOptions).getByRole('button', { name: '1/2' }).getAttribute('aria-pressed')).toBe('true');
 
     const modelsRowsInput = within(models).getByRole('spinbutton', { name: '显示行数数值' }) as HTMLInputElement;
     await fireEvent.input(modelsRowsInput, { target: { value: '7' } });

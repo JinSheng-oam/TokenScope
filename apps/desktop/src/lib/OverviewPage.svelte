@@ -45,11 +45,17 @@
     setCardVisibility,
     CARD_CATALOG,
     CARD_GAP_OPTIONS,
+    CARD_GRID_COLS,
+    CARD_MIN_COLS,
     CARD_ROWS_MAX,
     CARD_ROWS_MIN,
     DEFAULT_CARD_GAP,
     DEFAULT_CARD_ROWS,
     cardWidthToGridClass,
+    cardWidthToSpan,
+    formatCardWidthPercent,
+    spanToCardWidth,
+    widthPxToCardSpan,
     type CardGap,
     type CardId,
     type CardRows,
@@ -129,6 +135,10 @@
   let showAddCardModal = false;
   let draggedIndex: number | null = null;
   let dragOverIndex: number | null = null;
+  let overviewGridEl: HTMLElement | null = null;
+  let resizingCardId: CardId | null = null;
+  let resizeStartLeft = 0;
+  let resizeGridWidth = 0;
 
   interface EditSnapshot {
     cards: DashboardCardConfig[];
@@ -301,6 +311,64 @@
     saveDashboardLayout(cards);
   }
 
+  function handleResizeStart(e: PointerEvent, id: CardId) {
+    if (e.button !== 0 || !overviewGridEl) return;
+    const handle = e.currentTarget as HTMLElement | null;
+    const cardEl = handle?.closest('.overview-card-wrapper') as HTMLElement | null;
+    if (!handle || !cardEl) return;
+
+    e.preventDefault();
+    e.stopPropagation();
+
+    const gridRect = overviewGridEl.getBoundingClientRect();
+    const cardRect = cardEl.getBoundingClientRect();
+    if (gridRect.width <= 0) return;
+
+    resizingCardId = id;
+    resizeStartLeft = cardRect.left;
+    resizeGridWidth = gridRect.width;
+    handle.setPointerCapture?.(e.pointerId);
+  }
+
+  function handleResizeMove(e: PointerEvent, id: CardId) {
+    if (resizingCardId !== id || resizeGridWidth <= 0) return;
+    e.preventDefault();
+    const nextSpan = widthPxToCardSpan(e.clientX - resizeStartLeft, resizeGridWidth, cardGap);
+    const nextWidth = spanToCardWidth(nextSpan);
+    const current = cards.find((c) => c.id === id);
+    if (current && current.width !== nextWidth) {
+      cards = updateCardWidth(cards, id, nextWidth);
+    }
+  }
+
+  function handleResizeEnd(e: PointerEvent, id: CardId) {
+    if (resizingCardId !== id) return;
+    const handle = e.currentTarget as HTMLElement | null;
+    handle?.releasePointerCapture?.(e.pointerId);
+    resizingCardId = null;
+    saveDashboardLayout(cards);
+  }
+
+  function handleResizeKeydown(e: KeyboardEvent, id: CardId) {
+    const current = cards.find((c) => c.id === id);
+    if (!current) return;
+    const step = e.shiftKey ? 2 : 1;
+    let nextSpan: number | null = null;
+    if (e.key === 'ArrowLeft') nextSpan = cardWidthToSpan(current.width) - step;
+    else if (e.key === 'ArrowRight') nextSpan = cardWidthToSpan(current.width) + step;
+    else if (e.key === 'Home') nextSpan = CARD_MIN_COLS;
+    else if (e.key === 'End') nextSpan = CARD_GRID_COLS;
+    if (nextSpan === null) return;
+    e.preventDefault();
+    handleSetWidth(id, spanToCardWidth(nextSpan));
+  }
+
+  function handleResetCardWidth(id: CardId) {
+    const meta = CARD_CATALOG[id];
+    if (!meta?.canResize) return;
+    handleSetWidth(id, meta.defaultWidth);
+  }
+
   function handleHideCard(id: CardId) {
     cards = setCardVisibility(cards, id, false);
     saveDashboardLayout(cards);
@@ -382,7 +450,7 @@
       <div class="edit-banner-top">
         <div class="edit-banner-info">
           <span class="edit-banner-badge">{@html icons.layout} 布局编辑模式</span>
-          <span class="edit-banner-desc">拖拽重排卡片 · 可单独调整宽度与行数</span>
+          <span class="edit-banner-desc">拖拽重排卡片 · 拖动右侧边框自由调整宽度</span>
         </div>
         <div class="edit-banner-actions">
           <button type="button" class="btn-banner-action" onclick={() => (showAddCardModal = true)}>
@@ -429,17 +497,29 @@
     </div>
   {/if}
 
-  <!-- Unified 12-Column Responsive Overview Grid -->
-  <div class="overview-grid" style:--overview-card-gap={`${cardGap}px`} class:is-editing={isEditingLayout} class:is-dragging-any={draggedIndex !== null}>
+  <!-- Unified 24-Column Responsive Overview Grid -->
+  <div
+    class="overview-grid"
+    bind:this={overviewGridEl}
+    style:--overview-card-gap={`${cardGap}px`}
+    class:is-editing={isEditingLayout}
+    class:is-dragging-any={draggedIndex !== null}
+    class:is-resizing-any={resizingCardId !== null}
+  >
     {#each visibleCards as card, idx (card.id)}
       {@const meta = CARD_CATALOG[card.id]}
+      {@const widthSpan = cardWidthToSpan(card.width)}
+      {@const widthPercent = formatCardWidthPercent(card.width)}
       <div
         class={`overview-card-wrapper ${cardWidthToGridClass(card.width)}`}
         class:has-row-setting={meta.canSetRows}
         class:is-editing={isEditingLayout}
         class:is-dragging={draggedIndex === idx}
         class:is-drop-target={dragOverIndex === idx}
+        class:is-resizing={resizingCardId === card.id}
         data-card-id={card.id}
+        data-card-width={card.width}
+        style:--overview-card-span={widthSpan}
         style:--overview-card-rows={card.rows ?? cardRows}
         ondragover={(e) => handleDragOver(e, idx)}
         ondragenter={(e) => handleDragEnter(e, idx)}
@@ -501,44 +581,15 @@
             {#if meta.canResize || meta.canSetRows}
               <div class="card-edit-options">
                 {#if meta.canResize}
-                  <div class="card-size-group" role="group" aria-label="卡片尺寸">
-                    <button
-                      type="button"
-                      class="size-pill"
-                      class:active={card.width === '1/3'}
-                      aria-pressed={card.width === '1/3'}
-                      onclick={() => handleSetWidth(card.id, '1/3')}
-                    >
-                      1/3
-                    </button>
-                    <button
-                      type="button"
-                      class="size-pill"
-                      class:active={card.width === '1/2'}
-                      aria-pressed={card.width === '1/2'}
-                      onclick={() => handleSetWidth(card.id, '1/2')}
-                    >
-                      1/2
-                    </button>
-                    <button
-                      type="button"
-                      class="size-pill"
-                      class:active={card.width === '2/3'}
-                      aria-pressed={card.width === '2/3'}
-                      onclick={() => handleSetWidth(card.id, '2/3')}
-                    >
-                      2/3
-                    </button>
-                    <button
-                      type="button"
-                      class="size-pill"
-                      class:active={card.width === 'full'}
-                      aria-pressed={card.width === 'full'}
-                      onclick={() => handleSetWidth(card.id, 'full')}
-                    >
-                      全宽
-                    </button>
-                  </div>
+                  <button
+                    type="button"
+                    class="card-width-chip tabular"
+                    title="拖动卡片右侧边框自由调整宽度，双击恢复默认"
+                    aria-label={`${meta.title}当前宽度 ${widthPercent}，双击恢复默认`}
+                    ondblclick={() => handleResetCardWidth(card.id)}
+                  >
+                    {widthPercent}
+                  </button>
                 {/if}
 
                 {#if meta.canSetRows}
@@ -555,6 +606,33 @@
             {/if}
 
           </div>
+
+          {#if meta.canResize}
+            <!-- svelte-ignore a11y_no_noninteractive_tabindex -->
+            <!-- svelte-ignore a11y_no_noninteractive_element_interactions -->
+            <div
+              class="card-resize-handle"
+              role="separator"
+              tabindex="0"
+              aria-orientation="vertical"
+              aria-label={`调整${meta.title}宽度`}
+              aria-valuemin={25}
+              aria-valuemax={100}
+              aria-valuenow={Math.round((widthSpan / CARD_GRID_COLS) * 100)}
+              title="按住左右拖动调整宽度，双击恢复默认（也可用 ← / → 键微调）"
+              onpointerdown={(e) => handleResizeStart(e, card.id)}
+              onpointermove={(e) => handleResizeMove(e, card.id)}
+              onpointerup={(e) => handleResizeEnd(e, card.id)}
+              onpointercancel={(e) => handleResizeEnd(e, card.id)}
+              onkeydown={(e) => handleResizeKeydown(e, card.id)}
+              ondblclick={() => handleResetCardWidth(card.id)}
+            >
+              <span class="card-resize-grip" aria-hidden="true"></span>
+              {#if resizingCardId === card.id}
+                <span class="card-resize-tooltip tabular" aria-hidden="true">{widthPercent}</span>
+              {/if}
+            </div>
+          {/if}
 
           {#if card.id === 'trend'}
             <HeatmapSettingsPanel

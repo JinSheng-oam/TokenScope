@@ -18,7 +18,10 @@ export type CardId =
   | 'budget'
   | 'subscription_roi';
 
-export type CardWidth = '1/3' | '1/2' | '2/3' | 'full';
+export const CARD_GRID_COLS = 24;
+export const CARD_MIN_COLS = 6;
+
+export type CardWidth = '1/3' | '1/2' | '2/3' | 'full' | `${number}/24`;
 
 export interface DashboardCardConfig {
   id: CardId;
@@ -280,22 +283,76 @@ export function isValidCardRows(rows: unknown): rows is CardRows {
   );
 }
 
+const CUSTOM_WIDTH_PATTERN = /^(\d+)\/24$/;
+
 export function isValidWidth(width: unknown): width is CardWidth {
-  return typeof width === 'string' && VALID_WIDTHS.has(width as CardWidth);
+  if (typeof width !== 'string') return false;
+  if (VALID_WIDTHS.has(width as CardWidth)) return true;
+  const match = CUSTOM_WIDTH_PATTERN.exec(width);
+  if (!match) return false;
+  const cols = Number.parseInt(match[1], 10);
+  return cols >= CARD_MIN_COLS && cols <= CARD_GRID_COLS;
+}
+
+export function cardWidthToSpan(width: CardWidth): number {
+  switch (width) {
+    case '1/3':
+      return 8;
+    case '1/2':
+      return 12;
+    case '2/3':
+      return 16;
+    case 'full':
+      return CARD_GRID_COLS;
+    default: {
+      const match = CUSTOM_WIDTH_PATTERN.exec(width);
+      if (!match) return CARD_GRID_COLS;
+      const cols = Number.parseInt(match[1], 10);
+      if (!Number.isFinite(cols)) return CARD_GRID_COLS;
+      return Math.min(CARD_GRID_COLS, Math.max(CARD_MIN_COLS, cols));
+    }
+  }
+}
+
+export function spanToCardWidth(span: number): CardWidth {
+  const clamped = Number.isFinite(span)
+    ? Math.min(CARD_GRID_COLS, Math.max(CARD_MIN_COLS, Math.round(span)))
+    : CARD_GRID_COLS;
+  switch (clamped) {
+    case 8:
+      return '1/3';
+    case 12:
+      return '1/2';
+    case 16:
+      return '2/3';
+    case CARD_GRID_COLS:
+      return 'full';
+    default:
+      return `${clamped}/24`;
+  }
+}
+
+export function formatCardWidthPercent(width: CardWidth): string {
+  return `${Math.round((cardWidthToSpan(width) / CARD_GRID_COLS) * 100)}%`;
+}
+
+export function widthPxToCardSpan(widthPx: number, gridWidthPx: number, gapPx: number): number {
+  if (!Number.isFinite(widthPx) || !Number.isFinite(gridWidthPx) || gridWidthPx <= 0) {
+    return CARD_GRID_COLS;
+  }
+  const safeGap = Number.isFinite(gapPx) && gapPx > 0 ? gapPx : 0;
+  const colPitch = (gridWidthPx + safeGap) / CARD_GRID_COLS;
+  if (colPitch <= 0) return CARD_GRID_COLS;
+  const rawCols = Math.round((widthPx + safeGap) / colPitch);
+  return Math.min(CARD_GRID_COLS, Math.max(CARD_MIN_COLS, rawCols));
 }
 
 export function cardWidthToGridClass(width: CardWidth): string {
-  switch (width) {
-    case '1/3':
-      return 'col-span-4';
-    case '1/2':
-      return 'col-span-6';
-    case '2/3':
-      return 'col-span-8';
-    case 'full':
-    default:
-      return 'col-span-12';
-  }
+  const span = cardWidthToSpan(width);
+  if (span <= 9) return 'col-span-4';
+  if (span <= 14) return 'col-span-6';
+  if (span <= 19) return 'col-span-8';
+  return 'col-span-12';
 }
 
 export function loadDashboardLayout(): DashboardCardConfig[] {

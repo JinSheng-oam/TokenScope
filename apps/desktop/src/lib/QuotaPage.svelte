@@ -23,14 +23,7 @@
   export let antigravityQuotaError = '';
   export let onRefreshQuota: () => void = () => {};
 
-  let showStaleAntigravity = false;
-
   $: activeAntigravityQuotas = filterActiveAntigravityQuotas(antigravityQuotas, false);
-  $: allDedupedAntigravityQuotas = filterActiveAntigravityQuotas(antigravityQuotas, true);
-  $: hiddenStaleCount = Math.max(0, allDedupedAntigravityQuotas.length - activeAntigravityQuotas.length);
-  $: displayedAntigravityQuotas = showStaleAntigravity
-    ? allDedupedAntigravityQuotas
-    : activeAntigravityQuotas;
 
   type QuotaSnapshot = Pick<CodexQuota, 'remaining_basis_points' | 'reset_at_ms' | 'observed_at_ms'>;
   type QuotaRow = QuotaSnapshot & {
@@ -59,7 +52,7 @@
       period: antigravityWindowLabel(q.window_id).replace(/周期$/, ''),
     };
   }
-  $: antigravityRows = displayedAntigravityQuotas.map(antigravityRow);
+  $: antigravityRows = activeAntigravityQuotas.map(antigravityRow);
   $: resetCandidates = [...codexRows, ...activeAntigravityQuotas.map(antigravityRow)];
   $: resetGroups = groupUpcomingResets(resetCandidates, $liveMinute);
   $: upcomingResetCount = resetGroups.reduce((sum, g) => sum + g.rows.length, 0);
@@ -135,17 +128,7 @@
       <section class="panel-card quota-panel" aria-label="Antigravity 可用额度" aria-busy={antigravityRefreshing}>
         <div class="panel-head quota-panel-head">
           <h2>Antigravity 可用额度</h2>
-          <div class="quota-header-actions">
-            {#if hiddenStaleCount > 0}
-              <button
-                type="button"
-                class="panel-tag quota-stale-toggle"
-                aria-pressed={showStaleAntigravity}
-                onclick={() => (showStaleAntigravity = !showStaleAntigravity)}
-              >{showStaleAntigravity ? `隐藏历史快照 (${hiddenStaleCount})` : `查看历史快照 (${hiddenStaleCount})`}</button>
-            {/if}
-            <span class="precision-chip quota">LOOPBACK RPC</span>
-          </div>
+          <span class="precision-chip quota">LOOPBACK RPC</span>
         </div>
         <OperationToast error={antigravityQuotaError} />
         {#if antigravityRows.length}

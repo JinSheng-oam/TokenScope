@@ -5,8 +5,7 @@
   font-size: 0.75rem;
 }
 
-.quota-page-header .btn-secondary,
-.quota-header-actions {
+.quota-page-header .btn-secondary {
   display: inline-flex;
   align-items: center;
   flex-wrap: wrap;
@@ -45,16 +44,6 @@
 .quota-panel-head {
   align-items: center;
   flex-wrap: wrap;
-}
-
-.quota-stale-toggle {
-  cursor: pointer;
-  border: 1px solid var(--border-subtle);
-}
-
-.quota-stale-toggle[aria-pressed='true'] {
-  color: var(--brand-primary);
-  border-color: var(--brand-border);
 }
 
 .quota-rows {

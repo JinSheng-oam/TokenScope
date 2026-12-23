@@ -361,3 +361,83 @@ fn manual_price_and_exact_match_preference_apply_to_backfill() {
     }
     std::fs::remove_dir(dir).unwrap();
 }
+
+#[test]
+fn install_model_price_catalog_prunes_inactive_versions_and_allows_reinstall() {
+    let mut store = store();
+    let v1 = format!("models.dev:{}", "1".repeat(64));
+    let v2 = format!("models.dev:{}", "2".repeat(64));
+    let e1 = vec![entry("gpt-5.4", 2_000_000_000, 8_000_000_000)];
+    let e2 = vec![
+        entry("gpt-5.4", 3_000_000_000, 9_000_000_000),
+        entry("gpt-5.5", 4_000_000_000, 10_000_000_000),
+    ];
+
+    store
+        .install_model_price_catalog(&v1, &e1, None, 1_000)
+        .unwrap();
+    store
+        .install_model_price_catalog(&v2, &e2, None, 2_000)
+        .unwrap();
+
+    let catalogs: Vec<String> = store
+        .conn
+        .prepare("SELECT price_version FROM model_price_catalogs ORDER BY price_version")
+        .unwrap()
+        .query_map([], |row| row.get(0))
+        .unwrap()
+        .collect::<rusqlite::Result<_>>()
+        .unwrap();
+    assert_eq!(catalogs, vec![v2.clone()]);
+    let rate_count: i64 = store
+        .conn
+        .query_row("SELECT COUNT(*) FROM model_price_rates", [], |row| {
+            row.get(0)
+        })
+        .unwrap();
+    assert_eq!(rate_count, 2);
+
+    // Pruning again is a no-op and preserves active entries.
+    assert_eq!(store.prune_inactive_model_price_catalogs().unwrap(), 0);
+
+    // Re-installing a previously pruned snapshot succeeds cleanly.
+    store
+        .install_model_price_catalog(&v1, &e1, None, 3_000)
+        .unwrap();
+    let (_, active_entries) = store.active_model_price_catalog().unwrap();
+    assert_eq!(active_entries, e1);
+}
+
+#[test]
+fn unpriced_record_with_pruned_previous_version_falls_back_to_active() {
+    let mut store = store();
+    let v1 = format!("models.dev:{}", "1".repeat(64));
+    let v2 = format!("models.dev:{}", "2".repeat(64));
+    store
+        .install_model_price_catalog(
+            &v1,
+            &[entry("gpt-5.4", 2_000_000_000, 8_000_000_000)],
+            None,
+            1_000,
+        )
+        .unwrap();
+    store
+        .install_model_price_catalog(
+            &v2,
+            &[entry("gpt-5.4", 3_000_000_000, 9_000_000_000)],
+            None,
+            2_000,
+        )
+        .unwrap();
+
+    let mut previous = record('a', "gpt-5.4");
+    previous.price_version = Some(v1);
+    previous.estimated_cost_microusd = None;
+    let mut current = record('a', "gpt-5.4");
+    let mut books = PriceBookCache::new(&store.conn).unwrap();
+    assert!(books
+        .price_record_with_previous(&mut current, Some(&previous))
+        .unwrap());
+    assert_eq!(current.price_version.as_deref(), Some(v2.as_str()));
+    assert!(current.estimated_cost_microusd.is_some());
+}

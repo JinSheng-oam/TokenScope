@@ -152,11 +152,21 @@ impl<'a> PriceBookCache<'a> {
                 }
             }
         }
-        let version = previous
+        let previous_version = previous
             .and_then(|record| record.price_version.clone())
-            .filter(|version| !version.starts_with("manual:"))
-            .or_else(|| self.active_version.clone());
-        let Some((cost, version)) = self.estimate(version.as_deref(), record)? else {
+            .filter(|version| !version.starts_with("manual:"));
+        let active_version = self.active_version.clone();
+        let selected = match previous_version {
+            Some(version) => match self.estimate(Some(&version), record)? {
+                Some(found) => Some(found),
+                None if active_version.as_deref() != Some(version.as_str()) => {
+                    self.estimate(active_version.as_deref(), record)?
+                }
+                None => None,
+            },
+            None => self.estimate(active_version.as_deref(), record)?,
+        };
+        let Some((cost, version)) = selected else {
             return Ok(false);
         };
         record.estimated_cost_microusd = Some(cost);

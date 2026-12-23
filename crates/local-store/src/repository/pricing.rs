@@ -55,6 +55,30 @@ impl LocalStore {
         Ok(count)
     }
 
+    /// Removes inactive historical price catalogs and their rate rows while
+    /// keeping the currently active catalog intact. Returns the number of
+    /// removed rows from `model_price_rates`.
+    pub fn prune_inactive_model_price_catalogs(&mut self) -> Result<usize> {
+        let state = self.model_price_catalog_state()?;
+        let Some(active_version) = state.active_version else {
+            return Ok(0);
+        };
+        let has_inactive: bool = self.conn.query_row(
+            "SELECT EXISTS(SELECT 1 FROM model_price_catalogs WHERE price_version<>?1)",
+            [&active_version],
+            |row| row.get(0),
+        )?;
+        if !has_inactive {
+            return Ok(0);
+        }
+        let tx = self
+            .conn
+            .transaction_with_behavior(TransactionBehavior::Immediate)?;
+        let deleted = prune_inactive_catalogs(&tx, &active_version)?;
+        tx.commit()?;
+        Ok(deleted)
+    }
+
     pub fn mark_model_price_attempt(&mut self, attempted_at_ms: i64) -> Result<()> {
         if attempted_at_ms < 0 {
             return Err(StoreError::InvalidInput("model price attempt time"));
@@ -154,6 +178,7 @@ impl LocalStore {
             params![price_version, etag, fetched_at_ms],
         )?;
         let backfilled_records = backfill_unpriced_records(&tx, fetched_at_ms)?;
+        prune_inactive_catalogs(&tx, price_version)?;
         tx.commit()?;
         Ok(ModelPriceInstallReport {
             price_version: price_version.to_owned(),
@@ -209,6 +234,18 @@ fn backfill_unpriced_records(tx: &Transaction<'_>, observed_at_ms: i64) -> Resul
         last_id = ids.last().cloned().unwrap_or_default();
     }
     Ok(changed)
+}
+
+fn prune_inactive_catalogs(tx: &Transaction<'_>, active_version: &str) -> Result<usize> {
+    let deleted_rates = tx.execute(
+        "DELETE FROM model_price_rates WHERE price_version<>?1",
+        [active_version],
+    )?;
+    tx.execute(
+        "DELETE FROM model_price_catalogs WHERE price_version<>?1",
+        [active_version],
+    )?;
+    Ok(deleted_rates)
 }
 
 #[path = "pricing_calculation.rs"]

@@ -66,6 +66,11 @@ pub(super) fn refresh_if_due(store: &mut LocalStore, db_path: &Path) {
         }
     };
     let has_catalog = state.active_version.is_some();
+    if has_catalog {
+        if let Err(error) = store.prune_inactive_model_price_catalogs() {
+            eprintln!("TokenScope inactive price catalog prune deferred: {error}");
+        }
+    }
     let retry_window_ms = if has_catalog {
         RETRY_REFRESH_MS
     } else {

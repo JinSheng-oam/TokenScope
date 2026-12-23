@@ -819,7 +819,6 @@
 
           {#if card.id === 'trend'}
             <HeatmapSettingsPanel
-              todayIso={heatmapCalendar.rangeEndDate}
               onEnsureHeatmapMode={() => {
                 if (trendViewMode !== 'heatmap') onSwitchTrendView('heatmap');
               }}

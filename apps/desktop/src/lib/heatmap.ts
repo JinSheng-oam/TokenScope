@@ -1,4 +1,4 @@
-import type { HeatmapConfig } from './heatmapConfig';
+import { clampHeatmapCustomDays, type HeatmapConfig } from './heatmapConfig';
 import type { DailyUsage, DashboardSnapshot } from './types';
 
 export type HeatmapCell = DailyUsage & {
@@ -78,25 +78,17 @@ export function buildHeatmapCalendar(
     startMonday = addDays(endMonday, -(numWeeks - 1) * 7);
     rangeStartDateObj = startMonday;
   } else if (rangeMode === 'custom') {
-    const rawEnd = config?.customEnd && config.customEnd <= todayStr ? config.customEnd : todayStr;
-    const parsedEnd = parseIsoLocal(rawEnd);
-    rangeEndDateObj = Number.isNaN(parsedEnd.getTime()) ? todayDate : parsedEnd;
-    rangeEndStr = toIsoDate(rangeEndDateObj);
-
+    const days = clampHeatmapCustomDays(config?.customDays);
+    rangeEndDateObj = todayDate;
+    rangeEndStr = todayStr;
+    rangeStartDateObj = addDays(todayDate, -(days - 1));
     const endMonday = mondayOf(rangeEndDateObj);
-    const defaultStart = addDays(endMonday, -11 * 7);
-    const parsedStart = config?.customStart ? parseIsoLocal(config.customStart) : defaultStart;
-    rangeStartDateObj =
-      Number.isNaN(parsedStart.getTime()) || parsedStart > rangeEndDateObj
-        ? defaultStart
-        : parsedStart;
-
     startMonday = mondayOf(rangeStartDateObj);
     const daySpan = Math.max(
       0,
       Math.round((endMonday.getTime() - startMonday.getTime()) / 86_400_000),
     );
-    numWeeks = Math.max(1, Math.min(260, Math.floor(daySpan / 7) + 1));
+    numWeeks = Math.max(1, Math.min(120, Math.floor(daySpan / 7) + 1));
   } else {
     // 'all': derive the calendar width from the retained data.
     const currentWeekMonday = mondayOf(todayDate);

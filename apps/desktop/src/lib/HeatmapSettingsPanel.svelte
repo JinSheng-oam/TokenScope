@@ -1,7 +1,10 @@
 <script lang="ts">
   import TrendTooltipSettings from './TrendTooltipSettings.svelte';
   import {
+    clampHeatmapCustomDays,
     HEATMAP_COLOR_PRESETS,
+    HEATMAP_CUSTOM_DAYS_MAX,
+    HEATMAP_CUSTOM_DAYS_MIN,
     HEATMAP_RANGE_OPTIONS,
     heatmapConfig,
     resetHeatmapConfig,
@@ -12,26 +15,39 @@
     type HeatmapThresholdMode,
   } from './heatmapConfig';
 
-  export let todayIso = '';
   export let onEnsureHeatmapMode: () => void = () => {};
+
+  let daysDraft = String($heatmapConfig.customDays);
+  let lastSyncedDays = $heatmapConfig.customDays;
+
+  $: if ($heatmapConfig.customDays !== lastSyncedDays) {
+    lastSyncedDays = $heatmapConfig.customDays;
+    daysDraft = String($heatmapConfig.customDays);
+  }
 
   function setRange(range: HeatmapRangeMode) {
     onEnsureHeatmapMode();
-    if (range === 'custom') {
-      const end = $heatmapConfig.customEnd || todayIso;
-      let start = $heatmapConfig.customStart;
-      if (!start && end) {
-        const d = new Date(`${end}T00:00:00`);
-        d.setDate(d.getDate() - 83);
-        const y = d.getFullYear();
-        const m = String(d.getMonth() + 1).padStart(2, '0');
-        const day = String(d.getDate()).padStart(2, '0');
-        start = `${y}-${m}-${day}`;
-      }
-      updateHeatmapConfig({ range, customStart: start, customEnd: end });
+    updateHeatmapConfig({ range });
+  }
+
+  function handleDaysInput(rawValue: string) {
+    daysDraft = rawValue;
+    const parsed = Number(rawValue);
+    if (!Number.isFinite(parsed) || parsed < HEATMAP_CUSTOM_DAYS_MIN || parsed > HEATMAP_CUSTOM_DAYS_MAX) {
       return;
     }
-    updateHeatmapConfig({ range });
+    const next = Math.round(parsed);
+    lastSyncedDays = next;
+    onEnsureHeatmapMode();
+    updateHeatmapConfig({ range: 'custom', customDays: next });
+  }
+
+  function commitDays(rawValue: string) {
+    const next = clampHeatmapCustomDays(rawValue);
+    lastSyncedDays = next;
+    daysDraft = String(next);
+    onEnsureHeatmapMode();
+    updateHeatmapConfig({ range: 'custom', customDays: next });
   }
 
   function setThresholdMode(thresholdMode: HeatmapThresholdMode) {
@@ -79,32 +95,21 @@
     </div>
 
     {#if $heatmapConfig.range === 'custom'}
-      <div class="hm-date-range">
+      <label class="hm-days-field" title={`显示最近多少天（${HEATMAP_CUSTOM_DAYS_MIN}–${HEATMAP_CUSTOM_DAYS_MAX} 天，截止到今天）`}>
+        <span>近</span>
         <input
-          type="date"
-          class="hm-date-input"
-          aria-label="热力图开始日期"
-          max={$heatmapConfig.customEnd || todayIso || undefined}
-          value={$heatmapConfig.customStart}
-          onchange={(e) => {
-            onEnsureHeatmapMode();
-            updateHeatmapConfig({ range: 'custom', customStart: e.currentTarget.value });
-          }}
+          type="number"
+          min={HEATMAP_CUSTOM_DAYS_MIN}
+          max={HEATMAP_CUSTOM_DAYS_MAX}
+          step="1"
+          aria-label="热力图自定义天数"
+          value={daysDraft}
+          oninput={(e) => handleDaysInput(e.currentTarget.value)}
+          onchange={(e) => commitDays(e.currentTarget.value)}
+          onblur={(e) => commitDays(e.currentTarget.value)}
         />
-        <span class="hm-sep">至</span>
-        <input
-          type="date"
-          class="hm-date-input"
-          aria-label="热力图结束日期"
-          min={$heatmapConfig.customStart || undefined}
-          max={todayIso || undefined}
-          value={$heatmapConfig.customEnd}
-          onchange={(e) => {
-            onEnsureHeatmapMode();
-            updateHeatmapConfig({ range: 'custom', customEnd: e.currentTarget.value });
-          }}
-        />
-      </div>
+        <span>天</span>
+      </label>
     {/if}
 
     <div class="hm-settings-actions">
@@ -257,28 +262,29 @@
     white-space: nowrap;
   }
 
-  .hm-date-range {
-    display: flex;
+  .hm-days-field {
+    display: inline-flex;
     align-items: center;
-    flex-wrap: wrap;
-    gap: 5px;
-    min-width: 0;
-  }
-
-  .hm-date-input {
-    max-width: 100%;
+    gap: 4px;
     height: 24px;
-    padding: 0 6px;
+    padding: 0 7px;
     border: 1px solid var(--border-subtle);
     border-radius: var(--radius-xs);
     background: var(--bg-card);
-    color: var(--text-primary);
+    color: var(--text-muted);
     font-size: 0.6875rem;
-    font-family: var(--font-mono);
+    white-space: nowrap;
   }
 
-  .hm-sep {
-    color: var(--text-muted);
+  .hm-days-field input {
+    width: 46px;
+    border: 0;
+    outline: 0;
+    background: transparent;
+    color: var(--text-primary);
+    font-size: 0.71875rem;
+    font-family: var(--font-mono);
+    text-align: right;
   }
 
   .hm-reset-btn {

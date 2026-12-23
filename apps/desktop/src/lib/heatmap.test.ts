@@ -35,7 +35,7 @@ describe('buildHeatmapCalendar', () => {
     expect(calendar.activeDays).toBe(0);
   });
 
-  it('supports preset week ranges and custom start/end date ranges', () => {
+  it('supports preset week ranges and custom rolling days', () => {
     const data = [day('2025-01-10', 10_000_000), day('2026-10-01', 20_000_000), day('2026-11-04', 30_000_000)];
     const twelveWeeks = buildHeatmapCalendar(data, '2026-11-04', { range: '12w' });
     expect(twelveWeeks.weeks).toHaveLength(12);
@@ -43,13 +43,12 @@ describe('buildHeatmapCalendar', () => {
 
     const custom = buildHeatmapCalendar(data, '2026-11-04', {
       range: 'custom',
-      customStart: '2026-09-28',
-      customEnd: '2026-10-18',
+      customDays: 30,
     });
-    expect(custom.rangeStartDate).toBe('2026-09-28');
-    expect(custom.rangeEndDate).toBe('2026-10-18');
+    expect(custom.rangeStartDate).toBe('2026-10-06');
+    expect(custom.rangeEndDate).toBe('2026-11-04');
     expect(custom.activeDays).toBe(1);
-    expect(custom.peakDate).toBe('2026-10-01');
+    expect(custom.peakDate).toBe('2026-11-04');
   });
 
   it('prevents a single outlier spike from flattening normal active days in auto mode', () => {

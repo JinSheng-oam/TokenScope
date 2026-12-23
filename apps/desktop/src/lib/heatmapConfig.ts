@@ -6,13 +6,23 @@ export type HeatmapColorScheme = 'emerald' | 'indigo' | 'amber' | 'rose' | 'cyan
 
 export interface HeatmapConfig {
   range: HeatmapRangeMode;
-  customStart: string;
-  customEnd: string;
+  /** Number of rolling days ending today when range is 'custom'. */
+  customDays: number;
   thresholdMode: HeatmapThresholdMode;
   /** Daily token thresholds in millions (M) for level 2, level 3, level 4. */
   customThresholdsM: [number, number, number];
   colorScheme: HeatmapColorScheme;
   customColor: string;
+}
+
+export const HEATMAP_CUSTOM_DAYS_MIN = 7;
+export const HEATMAP_CUSTOM_DAYS_MAX = 730;
+export const DEFAULT_HEATMAP_CUSTOM_DAYS = 90;
+
+export function clampHeatmapCustomDays(value: unknown): number {
+  const num = Number(value);
+  if (!Number.isFinite(num)) return DEFAULT_HEATMAP_CUSTOM_DAYS;
+  return Math.min(HEATMAP_CUSTOM_DAYS_MAX, Math.max(HEATMAP_CUSTOM_DAYS_MIN, Math.round(num)));
 }
 
 export const HEATMAP_RANGE_OPTIONS: { value: HeatmapRangeMode; label: string }[] = [
@@ -33,8 +43,7 @@ export const HEATMAP_COLOR_PRESETS: { id: Exclude<HeatmapColorScheme, 'custom'>;
 
 export const DEFAULT_HEATMAP_CONFIG: HeatmapConfig = {
   range: 'all',
-  customStart: '',
-  customEnd: '',
+  customDays: DEFAULT_HEATMAP_CUSTOM_DAYS,
   thresholdMode: 'auto',
   customThresholdsM: [5, 20, 60],
   colorScheme: 'emerald',
@@ -51,14 +60,27 @@ function sanitizeThresholdM(value: unknown, fallback: number): number {
   return Math.min(1_000_000, Math.round(num * 100) / 100);
 }
 
-export function normalizeHeatmapConfig(raw: Partial<HeatmapConfig> | null | undefined): HeatmapConfig {
+export function normalizeHeatmapConfig(raw: (Partial<HeatmapConfig> & { customStart?: string; customEnd?: string }) | null | undefined): HeatmapConfig {
   if (!raw || typeof raw !== 'object') return { ...DEFAULT_HEATMAP_CONFIG, customThresholdsM: [...DEFAULT_HEATMAP_CONFIG.customThresholdsM] };
 
   const validRanges: HeatmapRangeMode[] = ['all', '12w', '26w', '52w', 'custom'];
   const validSchemes: HeatmapColorScheme[] = ['emerald', 'indigo', 'amber', 'rose', 'cyan', 'custom'];
   const range = validRanges.includes(raw.range as HeatmapRangeMode) ? (raw.range as HeatmapRangeMode) : DEFAULT_HEATMAP_CONFIG.range;
-  const customStart = typeof raw.customStart === 'string' && ISO_DATE_RE.test(raw.customStart) ? raw.customStart : '';
-  const customEnd = typeof raw.customEnd === 'string' && ISO_DATE_RE.test(raw.customEnd) ? raw.customEnd : '';
+  let customDays = DEFAULT_HEATMAP_CUSTOM_DAYS;
+  if (raw.customDays !== undefined) {
+    customDays = clampHeatmapCustomDays(raw.customDays);
+  } else if (
+    typeof raw.customStart === 'string' &&
+    ISO_DATE_RE.test(raw.customStart) &&
+    typeof raw.customEnd === 'string' &&
+    ISO_DATE_RE.test(raw.customEnd)
+  ) {
+    const startMs = new Date(`${raw.customStart}T00:00:00`).getTime();
+    const endMs = new Date(`${raw.customEnd}T00:00:00`).getTime();
+    if (Number.isFinite(startMs) && Number.isFinite(endMs) && endMs >= startMs) {
+      customDays = clampHeatmapCustomDays(Math.round((endMs - startMs) / 86_400_000) + 1);
+    }
+  }
   const thresholdMode: HeatmapThresholdMode = raw.thresholdMode === 'custom' ? 'custom' : 'auto';
 
   const rawTuple = Array.isArray(raw.customThresholdsM) ? raw.customThresholdsM : DEFAULT_HEATMAP_CONFIG.customThresholdsM;
@@ -77,8 +99,7 @@ export function normalizeHeatmapConfig(raw: Partial<HeatmapConfig> | null | unde
 
   return {
     range,
-    customStart,
-    customEnd,
+    customDays,
     thresholdMode,
     customThresholdsM: sorted,
     colorScheme,
@@ -152,7 +173,7 @@ export function describeHeatmapRangeMode(config: HeatmapConfig): string {
     case '52w':
       return '近 1 年';
     case 'custom':
-      return '自定义范围';
+      return `近 ${config.customDays} 天`;
     default:
       return '完整历史';
   }

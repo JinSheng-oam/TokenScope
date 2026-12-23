@@ -136,8 +136,11 @@ describe('overview card rows', () => {
     const rangeOptions = within(settings).getByRole('group', { name: '热力图日期范围' });
     await fireEvent.click(within(rangeOptions).getByRole('button', { name: '自定义' }));
     expect(onSwitchTrendView).toHaveBeenCalledWith('heatmap');
-    expect(within(settings).getByLabelText('热力图开始日期')).toBeTruthy();
-    expect(within(settings).getByLabelText('热力图结束日期')).toBeTruthy();
+    const daysInput = within(settings).getByLabelText('热力图自定义天数') as HTMLInputElement;
+    expect(daysInput).toBeTruthy();
+    await fireEvent.input(daysInput, { target: { value: '45' } });
+    await fireEvent.change(daysInput);
+    expect(daysInput.value).toBe('45');
 
     await rerender({ trendViewMode: 'heatmap' });
     expect(within(trend).getByText('悬浮数据')).toBeTruthy();

@@ -1,10 +1,12 @@
 <script lang="ts">
   import { onMount } from 'svelte';
   import {
+    buildRowGridColumns,
     cardWidthToGridClass,
     cardWidthToSpan,
     CARD_CATALOG,
     dashboardLayoutPrefs,
+    packCardsIntoRows,
     refreshDashboardLayoutPrefs,
     type CardId,
   } from './dashboardLayout';
@@ -33,6 +35,7 @@
   });
 
   $: visibleCards = $dashboardLayoutPrefs.cards.filter((card) => card.visible);
+  $: packedRows = packCardsIntoRows(visibleCards);
   $: cardGap = $dashboardLayoutPrefs.gap;
   $: defaultRows = $dashboardLayoutPrefs.defaultRows;
 </script>
@@ -45,16 +48,18 @@
         style:--overview-card-gap={`${cardGap}px`}
         aria-hidden="true"
       >
-        {#each visibleCards as card, idx (card.id)}
-          {@const rows = card.rows ?? defaultRows}
-          <div
-            class={`overview-card-wrapper ${cardWidthToGridClass(card.width)}`}
-            class:has-row-setting={CARD_CATALOG[card.id].canSetRows}
-            data-card-id={card.id}
-            data-card-width={card.width}
-            style:--overview-card-span={cardWidthToSpan(card.width)}
-            style:--overview-card-rows={rows}
-          >
+        {#each packedRows as row (row.map((c) => c.id).join('+'))}
+          <div class="overview-row" class:is-single={row.length === 1} style:grid-template-columns={buildRowGridColumns(row)}>
+            {#each row as card, idx (card.id)}
+              {@const rows = card.rows ?? defaultRows}
+              <div
+                class={`overview-card-wrapper ${cardWidthToGridClass(card.width)}`}
+                class:has-row-setting={CARD_CATALOG[card.id].canSetRows}
+                data-card-id={card.id}
+                data-card-width={card.width}
+                style:--overview-card-span={cardWidthToSpan(card.width)}
+                style:--overview-card-rows={rows}
+              >
             {#if card.id === 'metrics'}
               <div class="metric-grid">
                 {#each METRIC_SKELETONS as item, i}
@@ -181,6 +186,8 @@
                 </div>
               </div>
             {/if}
+              </div>
+            {/each}
           </div>
         {/each}
       </div>

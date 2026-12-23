@@ -20,8 +20,10 @@ export type CardId =
 
 export const CARD_GRID_COLS = 24;
 export const CARD_MIN_COLS = 6;
+export const CARD_MIN_FRAC = 0.2;
+export const ROW_EPS = 0.005;
 
-export type CardWidth = '1/3' | '1/2' | '2/3' | 'full' | `${number}/24`;
+export type CardWidth = '1/3' | '1/2' | '2/3' | 'full' | `${number}/24` | `${number}%`;
 
 export interface DashboardCardConfig {
   id: CardId;
@@ -284,34 +286,70 @@ export function isValidCardRows(rows: unknown): rows is CardRows {
 }
 
 const CUSTOM_WIDTH_PATTERN = /^(\d+)\/24$/;
+const PERCENT_WIDTH_PATTERN = /^(\d+(?:\.\d)?)%$/;
 
 export function isValidWidth(width: unknown): width is CardWidth {
   if (typeof width !== 'string') return false;
   if (VALID_WIDTHS.has(width as CardWidth)) return true;
-  const match = CUSTOM_WIDTH_PATTERN.exec(width);
-  if (!match) return false;
-  const cols = Number.parseInt(match[1], 10);
-  return cols >= CARD_MIN_COLS && cols <= CARD_GRID_COLS;
+  const colMatch = CUSTOM_WIDTH_PATTERN.exec(width);
+  if (colMatch) {
+    const cols = Number.parseInt(colMatch[1], 10);
+    return cols >= CARD_MIN_COLS && cols <= CARD_GRID_COLS;
+  }
+  const pctMatch = PERCENT_WIDTH_PATTERN.exec(width);
+  if (pctMatch) {
+    const pct = Number.parseFloat(pctMatch[1]);
+    return Number.isFinite(pct) && pct >= CARD_MIN_FRAC * 100 && pct <= 100;
+  }
+  return false;
+}
+
+export function cardWidthToFraction(width: CardWidth): number {
+  switch (width) {
+    case '1/3':
+      return 1 / 3;
+    case '1/2':
+      return 0.5;
+    case '2/3':
+      return 2 / 3;
+    case 'full':
+      return 1;
+    default: {
+      const colMatch = CUSTOM_WIDTH_PATTERN.exec(width);
+      if (colMatch) {
+        const cols = Number.parseInt(colMatch[1], 10);
+        if (Number.isFinite(cols)) {
+          return Math.min(1, Math.max(CARD_MIN_FRAC, cols / CARD_GRID_COLS));
+        }
+      }
+      const pctMatch = PERCENT_WIDTH_PATTERN.exec(width);
+      if (pctMatch) {
+        const pct = Number.parseFloat(pctMatch[1]);
+        if (Number.isFinite(pct)) {
+          return Math.min(1, Math.max(CARD_MIN_FRAC, pct / 100));
+        }
+      }
+      return 1;
+    }
+  }
+}
+
+export function fractionToCardWidth(frac: number): CardWidth {
+  if (!Number.isFinite(frac)) return 'full';
+  const clamped = Math.min(1, Math.max(CARD_MIN_FRAC, frac));
+  if (Math.abs(clamped - 1 / 3) < 0.0015) return '1/3';
+  if (Math.abs(clamped - 0.5) < 0.0015) return '1/2';
+  if (Math.abs(clamped - 2 / 3) < 0.0015) return '2/3';
+  if (Math.abs(clamped - 1) < 0.0015) return 'full';
+  const pct = Math.round(clamped * 1000) / 10;
+  return `${pct}%`;
 }
 
 export function cardWidthToSpan(width: CardWidth): number {
-  switch (width) {
-    case '1/3':
-      return 8;
-    case '1/2':
-      return 12;
-    case '2/3':
-      return 16;
-    case 'full':
-      return CARD_GRID_COLS;
-    default: {
-      const match = CUSTOM_WIDTH_PATTERN.exec(width);
-      if (!match) return CARD_GRID_COLS;
-      const cols = Number.parseInt(match[1], 10);
-      if (!Number.isFinite(cols)) return CARD_GRID_COLS;
-      return Math.min(CARD_GRID_COLS, Math.max(CARD_MIN_COLS, cols));
-    }
-  }
+  return Math.min(
+    CARD_GRID_COLS,
+    Math.max(CARD_MIN_COLS, Math.round(cardWidthToFraction(width) * CARD_GRID_COLS))
+  );
 }
 
 export function spanToCardWidth(span: number): CardWidth {
@@ -333,7 +371,52 @@ export function spanToCardWidth(span: number): CardWidth {
 }
 
 export function formatCardWidthPercent(width: CardWidth): string {
-  return `${Math.round((cardWidthToSpan(width) / CARD_GRID_COLS) * 100)}%`;
+  return `${Math.round(cardWidthToFraction(width) * 100)}%`;
+}
+
+export function packCardsIntoRows(cards: DashboardCardConfig[]): DashboardCardConfig[][] {
+  const rows: DashboardCardConfig[][] = [];
+  let current: DashboardCardConfig[] = [];
+  let sum = 0;
+  for (const card of cards) {
+    const frac = cardWidthToFraction(card.width);
+    if (current.length > 0 && sum + frac > 1 + ROW_EPS) {
+      rows.push(current);
+      current = [];
+      sum = 0;
+    }
+    current.push(card);
+    sum += frac;
+  }
+  if (current.length > 0) rows.push(current);
+  return rows;
+}
+
+export function buildRowGridColumns(
+  row: DashboardCardConfig[],
+  overrides?: ReadonlyMap<CardId, number>
+): string {
+  const fracs = row.map((card) => overrides?.get(card.id) ?? cardWidthToFraction(card.width));
+  const sum = fracs.reduce((acc, f) => acc + f, 0);
+  const tracks = fracs.map((f) => `minmax(0, ${f.toFixed(4)}fr)`);
+  if (sum < 1 - ROW_EPS) {
+    tracks.push(`minmax(0, ${(1 - sum).toFixed(4)}fr)`);
+  }
+  return tracks.join(' ');
+}
+
+export function updateCardWidths(
+  cards: DashboardCardConfig[],
+  updates: Partial<Record<CardId, CardWidth>>
+): DashboardCardConfig[] {
+  return cards.map((card) => {
+    const nextWidth = updates[card.id];
+    const meta = CARD_CATALOG[card.id];
+    if (!nextWidth || !meta?.canResize || !isValidWidth(nextWidth)) {
+      return card;
+    }
+    return { ...card, width: nextWidth };
+  });
 }
 
 export function widthPxToCardSpan(widthPx: number, gridWidthPx: number, gapPx: number): number {
@@ -348,10 +431,10 @@ export function widthPxToCardSpan(widthPx: number, gridWidthPx: number, gapPx: n
 }
 
 export function cardWidthToGridClass(width: CardWidth): string {
-  const span = cardWidthToSpan(width);
-  if (span <= 9) return 'col-span-4';
-  if (span <= 14) return 'col-span-6';
-  if (span <= 19) return 'col-span-8';
+  const frac = cardWidthToFraction(width);
+  if (frac <= 0.39) return 'col-span-4';
+  if (frac <= 0.59) return 'col-span-6';
+  if (frac <= 0.8) return 'col-span-8';
   return 'col-span-12';
 }
 

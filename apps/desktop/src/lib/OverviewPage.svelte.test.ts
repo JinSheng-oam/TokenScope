@@ -61,16 +61,23 @@ describe('overview card rows', () => {
     expect(sessions.style.getPropertyValue('--overview-card-rows')).toBe('8');
     expect(within(models).getByText('暂无模型消耗记录')).toBeTruthy();
 
-    const resizeHandle = within(models).getByRole('separator', { name: '调整模型用量分布宽度' });
-    expect(models.style.getPropertyValue('--overview-card-span')).toBe('8');
-    await fireEvent.keyDown(resizeHandle, { key: 'ArrowRight' });
-    expect(models.style.getPropertyValue('--overview-card-span')).toBe('9');
+    const seamHandle = within(models).getByRole('separator', { name: '调整模型用量分布与最近会话动态宽度' });
+    expect(within(models).getByText('33%')).toBeTruthy();
+    expect(within(sessions).getByText('67%')).toBeTruthy();
+    // Moving seam right grows models and automatically shrinks adjacent sessions!
+    await fireEvent.keyDown(seamHandle, { key: 'ArrowRight', shiftKey: true });
     expect(within(models).getByText('38%')).toBeTruthy();
-    await fireEvent.dblClick(resizeHandle);
-    expect(models.style.getPropertyValue('--overview-card-span')).toBe('8');
-    await fireEvent.keyDown(resizeHandle, { key: 'ArrowRight', shiftKey: true });
-    await fireEvent.keyDown(resizeHandle, { key: 'ArrowRight', shiftKey: true });
-    expect(models.style.getPropertyValue('--overview-card-span')).toBe('12');
+    expect(within(sessions).getByText('62%')).toBeTruthy();
+    // Double-click restores default ratio proportionally within the pair.
+    await fireEvent.dblClick(seamHandle);
+    expect(within(models).getByText('33%')).toBeTruthy();
+    expect(within(sessions).getByText('67%')).toBeTruthy();
+    // Larger right step pushes models into half-width bucket while sessions shrinks.
+    await fireEvent.keyDown(seamHandle, { key: 'ArrowRight', shiftKey: true });
+    await fireEvent.keyDown(seamHandle, { key: 'ArrowRight', shiftKey: true });
+    await fireEvent.keyDown(seamHandle, { key: 'ArrowRight', shiftKey: true });
+    expect(within(models).getByText('48%')).toBeTruthy();
+    expect(within(sessions).getByText('52%')).toBeTruthy();
     expect(models.classList.contains('col-span-6')).toBe(true);
 
     const modelsRowsInput = within(models).getByRole('spinbutton', { name: '显示行数数值' }) as HTMLInputElement;

@@ -4,9 +4,13 @@ import {
   STORAGE_KEY,
   cardWidthToGridClass,
   cardWidthToSpan,
+  cardWidthToFraction,
   formatCardWidthPercent,
+  fractionToCardWidth,
   dashboardLayoutPrefs,
   loadDashboardLayout,
+  packCardsIntoRows,
+  buildRowGridColumns,
   refreshDashboardLayoutPrefs,
   saveDashboardLayout,
   saveDashboardCardGap,
@@ -16,6 +20,7 @@ import {
   resetDashboardLayout,
   reorderCards,
   updateCardWidth,
+  updateCardWidths,
   setCardVisibility,
 } from './dashboardLayout';
 
@@ -195,5 +200,34 @@ describe('dashboardLayout', () => {
     const loaded = loadDashboardLayout();
     expect(loaded.find((c) => c.id === 'trend')?.width).toBe('14/24');
     expect(loaded.find((c) => c.id === 'models')?.width).toBe('1/3');
+  });
+
+  it('supports high-precision percentage widths and row packing for smooth split resizing', () => {
+    expect(fractionToCardWidth(1 / 3)).toBe('1/3');
+    expect(fractionToCardWidth(0.5)).toBe('1/2');
+    expect(fractionToCardWidth(2 / 3)).toBe('2/3');
+    expect(fractionToCardWidth(1)).toBe('full');
+    expect(fractionToCardWidth(0.583)).toBe('58.3%');
+    expect(fractionToCardWidth(0.1)).toBe('20%');
+    expect(cardWidthToFraction('58.3%')).toBeCloseTo(0.583, 3);
+    expect(formatCardWidthPercent('58.3%')).toBe('58%');
+
+    const rows = packCardsIntoRows([
+      { id: 'metrics', visible: true, width: 'full' },
+      { id: 'trend', visible: true, width: '58.3%' },
+      { id: 'models', visible: true, width: '41.7%' },
+      { id: 'sessions', visible: true, width: '2/3' },
+      { id: 'sources', visible: true, width: '1/3' },
+    ]);
+    expect(rows.map((r) => r.map((c) => c.id))).toEqual([
+      ['metrics'],
+      ['trend', 'models'],
+      ['sessions', 'sources'],
+    ]);
+    expect(buildRowGridColumns(rows[1])).toBe('minmax(0, 0.5830fr) minmax(0, 0.4170fr)');
+
+    const updated = updateCardWidths(rows.flat(), { trend: '62%', models: '38%' });
+    expect(updated.find((c) => c.id === 'trend')?.width).toBe('62%');
+    expect(updated.find((c) => c.id === 'models')?.width).toBe('38%');
   });
 });

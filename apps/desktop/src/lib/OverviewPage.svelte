@@ -41,21 +41,25 @@
     resetDashboardLayout,
     reorderCards,
     updateCardWidth,
+    updateCardWidths,
     updateCardRows,
     setCardVisibility,
     CARD_CATALOG,
     CARD_GAP_OPTIONS,
-    CARD_GRID_COLS,
-    CARD_MIN_COLS,
+    CARD_MIN_FRAC,
     CARD_ROWS_MAX,
     CARD_ROWS_MIN,
     DEFAULT_CARD_GAP,
     DEFAULT_CARD_ROWS,
+    DEFAULT_DASHBOARD_CARDS,
+    ROW_EPS,
+    buildRowGridColumns,
+    cardWidthToFraction,
     cardWidthToGridClass,
     cardWidthToSpan,
     formatCardWidthPercent,
-    spanToCardWidth,
-    widthPxToCardSpan,
+    fractionToCardWidth,
+    packCardsIntoRows,
     type CardGap,
     type CardId,
     type CardRows,
@@ -132,13 +136,25 @@
   let cards: DashboardCardConfig[] = loadDashboardLayout();
   let cardGap = loadDashboardCardGap();
   let cardRows: CardRows = loadDashboardCardRows();
+  interface ActiveResize {
+    leftId: CardId;
+    rightId: CardId | null;
+    leftStartFrac: number;
+    pairTotalFrac: number;
+    maxSelfFrac: number;
+    rowInnerWidth: number;
+    startClientX: number;
+    leftFrac: number;
+    rightFrac: number;
+  }
+
   let showAddCardModal = false;
   let draggedIndex: number | null = null;
   let dragOverIndex: number | null = null;
   let overviewGridEl: HTMLElement | null = null;
-  let resizingCardId: CardId | null = null;
-  let resizeStartLeft = 0;
-  let resizeGridWidth = 0;
+  let activeResize: ActiveResize | null = null;
+  let resizeRafId: number | null = null;
+  let pendingResizeClientX = 0;
 
   interface EditSnapshot {
     cards: DashboardCardConfig[];
@@ -165,6 +181,14 @@
   }
 
   $: visibleCards = cards.filter((c) => c.visible);
+  $: packedRows = packCardsIntoRows(visibleCards);
+  $: visibleCardIndexMap = new Map(visibleCards.map((c, i) => [c.id, i]));
+  $: resizeOverrides = activeResize
+    ? new Map<CardId, number>([
+        [activeResize.leftId, activeResize.leftFrac],
+        ...(activeResize.rightId ? [[activeResize.rightId, activeResize.rightFrac] as [CardId, number]] : []),
+      ])
+    : undefined;
 
   $: sessionsCardRows = cards.find((c) => c.id === 'sessions')?.rows ?? cardRows;
   $: recentSessions = snapshot.session_usage.sessions.slice(0, sessionsCardRows);
@@ -306,67 +330,185 @@
     saveDashboardLayout(cards);
   }
 
-  function handleSetWidth(id: CardId, width: CardWidth) {
-    cards = updateCardWidth(cards, id, width);
-    saveDashboardLayout(cards);
+  function clamp(value: number, min: number, max: number): number {
+    return Math.min(max, Math.max(min, value));
   }
 
-  function handleResizeStart(e: PointerEvent, id: CardId) {
-    if (e.button !== 0 || !overviewGridEl) return;
+  function applyResizeClientX(clientX: number) {
+    if (!activeResize || activeResize.rowInnerWidth <= 0) return;
+    const deltaFrac = (clientX - activeResize.startClientX) / activeResize.rowInnerWidth;
+    if (activeResize.rightId) {
+      const nextLeft = clamp(
+        activeResize.leftStartFrac + deltaFrac,
+        CARD_MIN_FRAC,
+        Math.max(CARD_MIN_FRAC, activeResize.pairTotalFrac - CARD_MIN_FRAC)
+      );
+      activeResize = {
+        ...activeResize,
+        leftFrac: nextLeft,
+        rightFrac: activeResize.pairTotalFrac - nextLeft,
+      };
+    } else {
+      const nextSelf = clamp(
+        activeResize.leftStartFrac + deltaFrac,
+        CARD_MIN_FRAC,
+        Math.max(CARD_MIN_FRAC, activeResize.maxSelfFrac)
+      );
+      activeResize = { ...activeResize, leftFrac: nextSelf };
+    }
+  }
+
+  function handleResizeStart(
+    e: PointerEvent,
+    leftCard: DashboardCardConfig,
+    rightCard: DashboardCardConfig | null,
+    row: DashboardCardConfig[]
+  ) {
+    if (e.button !== 0) return;
     const handle = e.currentTarget as HTMLElement | null;
-    const cardEl = handle?.closest('.overview-card-wrapper') as HTMLElement | null;
-    if (!handle || !cardEl) return;
+    const rowEl = handle?.closest('.overview-row') as HTMLElement | null;
+    if (!handle || !rowEl) return;
 
     e.preventDefault();
     e.stopPropagation();
 
-    const gridRect = overviewGridEl.getBoundingClientRect();
-    const cardRect = cardEl.getBoundingClientRect();
-    if (gridRect.width <= 0) return;
+    const rowRect = rowEl.getBoundingClientRect();
+    if (rowRect.width <= 0) return;
 
-    resizingCardId = id;
-    resizeStartLeft = cardRect.left;
-    resizeGridWidth = gridRect.width;
+    const rowSum = row.reduce((acc, c) => acc + cardWidthToFraction(c.width), 0);
+    const trackCount = sumTracks(row, rowSum);
+    const rowInnerWidth = Math.max(1, rowRect.width - Math.max(0, trackCount - 1) * cardGap);
+    const leftStartFrac = cardWidthToFraction(leftCard.width);
+    const rightStartFrac = rightCard ? cardWidthToFraction(rightCard.width) : 0;
+
+    activeResize = {
+      leftId: leftCard.id,
+      rightId: rightCard ? rightCard.id : null,
+      leftStartFrac,
+      pairTotalFrac: rightCard ? leftStartFrac + rightStartFrac : leftStartFrac,
+      maxSelfFrac: Math.min(1, Math.max(CARD_MIN_FRAC, 1 - (rowSum - leftStartFrac))),
+      rowInnerWidth,
+      startClientX: e.clientX,
+      leftFrac: leftStartFrac,
+      rightFrac: rightStartFrac,
+    };
+    pendingResizeClientX = e.clientX;
     handle.setPointerCapture?.(e.pointerId);
   }
 
-  function handleResizeMove(e: PointerEvent, id: CardId) {
-    if (resizingCardId !== id || resizeGridWidth <= 0) return;
+  function sumTracks(row: DashboardCardConfig[], rowSum: number): number {
+    return rowSum < 1 - ROW_EPS ? row.length + 1 : row.length;
+  }
+
+  function handleResizeMove(e: PointerEvent) {
+    if (!activeResize) return;
     e.preventDefault();
-    const nextSpan = widthPxToCardSpan(e.clientX - resizeStartLeft, resizeGridWidth, cardGap);
-    const nextWidth = spanToCardWidth(nextSpan);
-    const current = cards.find((c) => c.id === id);
-    if (current && current.width !== nextWidth) {
-      cards = updateCardWidth(cards, id, nextWidth);
+    pendingResizeClientX = e.clientX;
+    if (typeof requestAnimationFrame === 'function') {
+      if (resizeRafId === null) {
+        resizeRafId = requestAnimationFrame(() => {
+          resizeRafId = null;
+          applyResizeClientX(pendingResizeClientX);
+        });
+      }
+    } else {
+      applyResizeClientX(e.clientX);
     }
   }
 
-  function handleResizeEnd(e: PointerEvent, id: CardId) {
-    if (resizingCardId !== id) return;
+  function handleResizeEnd(e: PointerEvent) {
+    if (!activeResize) return;
+    if (resizeRafId !== null && typeof cancelAnimationFrame === 'function') {
+      cancelAnimationFrame(resizeRafId);
+      resizeRafId = null;
+    }
+    applyResizeClientX(e.clientX);
+    const finished = activeResize;
+    activeResize = null;
     const handle = e.currentTarget as HTMLElement | null;
     handle?.releasePointerCapture?.(e.pointerId);
-    resizingCardId = null;
+
+    const updates: Partial<Record<CardId, CardWidth>> = {
+      [finished.leftId]: fractionToCardWidth(finished.leftFrac),
+    };
+    if (finished.rightId) {
+      updates[finished.rightId] = fractionToCardWidth(finished.rightFrac);
+    }
+    cards = updateCardWidths(cards, updates);
     saveDashboardLayout(cards);
   }
 
-  function handleResizeKeydown(e: KeyboardEvent, id: CardId) {
-    const current = cards.find((c) => c.id === id);
-    if (!current) return;
-    const step = e.shiftKey ? 2 : 1;
-    let nextSpan: number | null = null;
-    if (e.key === 'ArrowLeft') nextSpan = cardWidthToSpan(current.width) - step;
-    else if (e.key === 'ArrowRight') nextSpan = cardWidthToSpan(current.width) + step;
-    else if (e.key === 'Home') nextSpan = CARD_MIN_COLS;
-    else if (e.key === 'End') nextSpan = CARD_GRID_COLS;
-    if (nextSpan === null) return;
+  function handleResizeKeydown(
+    e: KeyboardEvent,
+    leftCard: DashboardCardConfig,
+    rightCard: DashboardCardConfig | null,
+    row: DashboardCardConfig[]
+  ) {
+    const step = e.shiftKey ? 0.05 : 0.01;
+    const leftFrac = cardWidthToFraction(leftCard.width);
+    const rightFrac = rightCard ? cardWidthToFraction(rightCard.width) : 0;
+    const pairTotal = rightCard ? leftFrac + rightFrac : 0;
+    const rowSum = row.reduce((acc, c) => acc + cardWidthToFraction(c.width), 0);
+    const maxSelf = Math.min(1, Math.max(CARD_MIN_FRAC, 1 - (rowSum - leftFrac)));
+    const maxTarget = rightCard ? Math.max(CARD_MIN_FRAC, pairTotal - CARD_MIN_FRAC) : maxSelf;
+
+    let nextLeft: number | null = null;
+    if (e.key === 'ArrowLeft') nextLeft = leftFrac - step;
+    else if (e.key === 'ArrowRight') nextLeft = leftFrac + step;
+    else if (e.key === 'Home') nextLeft = CARD_MIN_FRAC;
+    else if (e.key === 'End') nextLeft = maxTarget;
+    if (nextLeft === null) return;
+
     e.preventDefault();
-    handleSetWidth(id, spanToCardWidth(nextSpan));
+    const clampedLeft = clamp(nextLeft, CARD_MIN_FRAC, maxTarget);
+    if (rightCard) {
+      const clampedRight = pairTotal - clampedLeft;
+      cards = updateCardWidths(cards, {
+        [leftCard.id]: fractionToCardWidth(clampedLeft),
+        [rightCard.id]: fractionToCardWidth(clampedRight),
+      });
+    } else {
+      cards = updateCardWidth(cards, leftCard.id, fractionToCardWidth(clampedLeft));
+    }
+    saveDashboardLayout(cards);
+  }
+
+  function defaultCardWidth(id: CardId): CardWidth {
+    return DEFAULT_DASHBOARD_CARDS.find((c) => c.id === id)?.width ?? CARD_CATALOG[id].defaultWidth;
+  }
+
+  function handleResetResizePair(leftCard: DashboardCardConfig, rightCard: DashboardCardConfig | null) {
+    const leftMeta = CARD_CATALOG[leftCard.id];
+    if (!leftMeta?.canResize) return;
+    if (!rightCard) {
+      cards = updateCardWidth(cards, leftCard.id, defaultCardWidth(leftCard.id));
+      saveDashboardLayout(cards);
+      return;
+    }
+    const rightMeta = CARD_CATALOG[rightCard.id];
+    if (!rightMeta?.canResize) return;
+    const pairTotal = cardWidthToFraction(leftCard.width) + cardWidthToFraction(rightCard.width);
+    const defLeft = cardWidthToFraction(defaultCardWidth(leftCard.id));
+    const defRight = cardWidthToFraction(defaultCardWidth(rightCard.id));
+    const defSum = defLeft + defRight;
+    if (defSum <= 0) return;
+    const nextLeft = clamp(
+      (defLeft / defSum) * pairTotal,
+      CARD_MIN_FRAC,
+      Math.max(CARD_MIN_FRAC, pairTotal - CARD_MIN_FRAC)
+    );
+    cards = updateCardWidths(cards, {
+      [leftCard.id]: fractionToCardWidth(nextLeft),
+      [rightCard.id]: fractionToCardWidth(pairTotal - nextLeft),
+    });
+    saveDashboardLayout(cards);
   }
 
   function handleResetCardWidth(id: CardId) {
     const meta = CARD_CATALOG[id];
     if (!meta?.canResize) return;
-    handleSetWidth(id, meta.defaultWidth);
+    cards = updateCardWidth(cards, id, defaultCardWidth(id));
+    saveDashboardLayout(cards);
   }
 
   function handleHideCard(id: CardId) {
@@ -450,7 +592,7 @@
       <div class="edit-banner-top">
         <div class="edit-banner-info">
           <span class="edit-banner-badge">{@html icons.layout} 布局编辑模式</span>
-          <span class="edit-banner-desc">拖拽重排卡片 · 拖动右侧边框自由调整宽度</span>
+          <span class="edit-banner-desc">拖拽重排卡片 · 拖动左右边缘或分隔线平滑调整占比</span>
         </div>
         <div class="edit-banner-actions">
           <button type="button" class="btn-banner-action" onclick={() => (showAddCardModal = true)}>
@@ -497,36 +639,52 @@
     </div>
   {/if}
 
-  <!-- Unified 24-Column Responsive Overview Grid -->
+  <!-- Smooth Row-Based Responsive Overview Grid -->
   <div
     class="overview-grid"
     bind:this={overviewGridEl}
     style:--overview-card-gap={`${cardGap}px`}
     class:is-editing={isEditingLayout}
     class:is-dragging-any={draggedIndex !== null}
-    class:is-resizing-any={resizingCardId !== null}
+    class:is-resizing-any={activeResize !== null}
   >
-    {#each visibleCards as card, idx (card.id)}
-      {@const meta = CARD_CATALOG[card.id]}
-      {@const widthSpan = cardWidthToSpan(card.width)}
-      {@const widthPercent = formatCardWidthPercent(card.width)}
+    {#each packedRows as row (row.map((c) => c.id).join('+'))}
       <div
-        class={`overview-card-wrapper ${cardWidthToGridClass(card.width)}`}
-        class:has-row-setting={meta.canSetRows}
-        class:is-editing={isEditingLayout}
-        class:is-dragging={draggedIndex === idx}
-        class:is-drop-target={dragOverIndex === idx}
-        class:is-resizing={resizingCardId === card.id}
-        data-card-id={card.id}
-        data-card-width={card.width}
-        style:--overview-card-span={widthSpan}
-        style:--overview-card-rows={card.rows ?? cardRows}
-        ondragover={(e) => handleDragOver(e, idx)}
-        ondragenter={(e) => handleDragEnter(e, idx)}
-        ondrop={(e) => handleDrop(e, idx)}
-        role="region"
-        aria-label={meta.title}
+        class="overview-row"
+        class:is-single={row.length === 1}
+        style:grid-template-columns={buildRowGridColumns(row, resizeOverrides)}
       >
+        {#each row as card, colIdx (card.id)}
+          {@const idx = visibleCardIndexMap.get(card.id) ?? 0}
+          {@const meta = CARD_CATALOG[card.id]}
+          {@const leftNeighbor = colIdx > 0 ? row[colIdx - 1] : null}
+          {@const rightNeighbor = colIdx < row.length - 1 ? row[colIdx + 1] : null}
+          {@const canSplitLeft = Boolean(meta.canResize && leftNeighbor && CARD_CATALOG[leftNeighbor.id].canResize)}
+          {@const canSplitRight = Boolean(meta.canResize && rightNeighbor && CARD_CATALOG[rightNeighbor.id].canResize)}
+          {@const liveFrac = resizeOverrides?.get(card.id) ?? cardWidthToFraction(card.width)}
+          {@const widthPercent = `${Math.round(liveFrac * 100)}%`}
+          {@const widthSpan = cardWidthToSpan(card.width)}
+          {@const isResizingLeftSide = activeResize?.rightId === card.id}
+          {@const isResizingRightSide = activeResize?.leftId === card.id}
+          <div
+            class={`overview-card-wrapper ${cardWidthToGridClass(card.width)}`}
+            class:has-row-setting={meta.canSetRows}
+            class:is-editing={isEditingLayout}
+            class:is-dragging={draggedIndex === idx}
+            class:is-drop-target={dragOverIndex === idx}
+            class:is-resizing={isResizingLeftSide || isResizingRightSide}
+            class:is-resizing-left={isResizingLeftSide}
+            class:is-resizing-right={isResizingRightSide}
+            data-card-id={card.id}
+            data-card-width={card.width}
+            style:--overview-card-span={widthSpan}
+            style:--overview-card-rows={card.rows ?? cardRows}
+            ondragover={(e) => handleDragOver(e, idx)}
+            ondragenter={(e) => handleDragEnter(e, idx)}
+            ondrop={(e) => handleDrop(e, idx)}
+            role="region"
+            aria-label={meta.title}
+          >
         {#if isEditingLayout}
           <div class="card-edit-bar" class:has-options={meta.canResize || meta.canSetRows}>
             <div
@@ -607,29 +765,54 @@
 
           </div>
 
+          {#if canSplitLeft && leftNeighbor}
+            <div
+              class="card-resize-left-hit"
+              aria-hidden="true"
+              onpointerdown={(e) => handleResizeStart(e, leftNeighbor, card, row)}
+              onpointermove={handleResizeMove}
+              onpointerup={handleResizeEnd}
+              onpointercancel={handleResizeEnd}
+              ondblclick={() => handleResetResizePair(leftNeighbor, card)}
+            ></div>
+          {/if}
+
           {#if meta.canResize}
+            {@const seamPartner = canSplitRight ? rightNeighbor : null}
+            {@const seamLabel = seamPartner
+              ? `调整${meta.title}与${CARD_CATALOG[seamPartner.id].title}宽度`
+              : `调整${meta.title}宽度`}
             <!-- svelte-ignore a11y_no_noninteractive_tabindex -->
             <!-- svelte-ignore a11y_no_noninteractive_element_interactions -->
             <div
               class="card-resize-handle"
+              class:is-seam={seamPartner !== null}
               role="separator"
               tabindex="0"
               aria-orientation="vertical"
-              aria-label={`调整${meta.title}宽度`}
-              aria-valuemin={25}
+              aria-label={seamLabel}
+              aria-valuemin={Math.round(CARD_MIN_FRAC * 100)}
               aria-valuemax={100}
-              aria-valuenow={Math.round((widthSpan / CARD_GRID_COLS) * 100)}
-              title="按住左右拖动调整宽度，双击恢复默认（也可用 ← / → 键微调）"
-              onpointerdown={(e) => handleResizeStart(e, card.id)}
-              onpointermove={(e) => handleResizeMove(e, card.id)}
-              onpointerup={(e) => handleResizeEnd(e, card.id)}
-              onpointercancel={(e) => handleResizeEnd(e, card.id)}
-              onkeydown={(e) => handleResizeKeydown(e, card.id)}
-              ondblclick={() => handleResetCardWidth(card.id)}
+              aria-valuenow={Math.round(liveFrac * 100)}
+              title={seamPartner
+                ? '拖动分隔线平滑调整相邻两卡比例，双击恢复默认（← / → 键微调）'
+                : '按住左右拖动平滑调整宽度，双击恢复默认（← / → 键微调）'}
+              onpointerdown={(e) => handleResizeStart(e, card, seamPartner, row)}
+              onpointermove={handleResizeMove}
+              onpointerup={handleResizeEnd}
+              onpointercancel={handleResizeEnd}
+              onkeydown={(e) => handleResizeKeydown(e, card, seamPartner, row)}
+              ondblclick={() => handleResetResizePair(card, seamPartner)}
             >
               <span class="card-resize-grip" aria-hidden="true"></span>
-              {#if resizingCardId === card.id}
-                <span class="card-resize-tooltip tabular" aria-hidden="true">{widthPercent}</span>
+              {#if activeResize?.leftId === card.id}
+                <span class="card-resize-tooltip tabular" aria-hidden="true">
+                  {#if seamPartner && activeResize.rightId === seamPartner.id}
+                    {Math.round(activeResize.leftFrac * 100)}% · {Math.round(activeResize.rightFrac * 100)}%
+                  {:else}
+                    {widthPercent}
+                  {/if}
+                </span>
               {/if}
             </div>
           {/if}
@@ -930,6 +1113,8 @@
             {onInspectActivity}
           />
         {/if}
+      </div>
+        {/each}
       </div>
     {/each}
   </div>

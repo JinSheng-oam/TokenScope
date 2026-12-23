@@ -138,3 +138,22 @@ it('does not transfer live state to another session with the same title', () => 
   expect(resolveSessionActivityState(session,activity,now)).toBeNull();
   expect(resolveSessionActivityState({...session,session_id:'active'},activity,now)).toBe('generating');
 });
+
+it('keeps generating state when fresh activity is newer than the coarse 30s clock', () => {
+  const coarseNow = 2_000_000_000_000;
+  const session = { tool_id: 'antigravity', session_id: 'active', display_name: 'Demo', last_event_at_ms: coarseNow - 60_000, activity_observed_at_ms: null };
+  expect(
+    resolveSessionActivityState(
+      session,
+      [{ tool_id: 'antigravity', session_id: 'active', display_name: 'Demo', model_id: null, state: 'generating', observed_at_ms: coarseNow + 15_000 }],
+      coarseNow,
+    ),
+  ).toBe('generating');
+  expect(
+    resolveSessionActivityState(
+      session,
+      [{ tool_id: 'antigravity', session_id: 'active', display_name: 'Demo', model_id: null, state: 'generating', observed_at_ms: coarseNow + 5 * 60_000 }],
+      coarseNow,
+    ),
+  ).toBe('recent');
+});

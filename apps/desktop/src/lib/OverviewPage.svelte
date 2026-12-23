@@ -161,8 +161,8 @@
   $: pendingActivity = sessionActivity.filter(
     (item) =>
       Boolean(item.display_name?.trim()) &&
-      $liveMinute >= item.observed_at_ms &&
-      $liveMinute - item.observed_at_ms <= 120_000 &&
+      item.observed_at_ms - $liveMinute <= 60_000 &&
+      Math.max(0, $liveMinute - item.observed_at_ms) <= 120_000 &&
       !recentSessions.some((session) => findActivityForSession(session, sessionActivity)?.session_id === item.session_id)
   ).slice(0, sessionsCardRows);
   $: visibleRecentSessions = recentSessions.slice(0, Math.max(0, sessionsCardRows - pendingActivity.length));

@@ -496,6 +496,10 @@ export function findActivityForSession(
   return exact;
 }
 
+// `liveMinute` ticks every 30s while activity polling runs every 10s, so a fresh
+// observation is routinely newer than the current coarse clock tick.
+const FUTURE_CLOCK_TOLERANCE_MS = 60_000;
+
 export function resolveSessionActivityState(
   session: Pick<
     SessionUsage,
@@ -505,20 +509,24 @@ export function resolveSessionActivityState(
   now: number,
 ): 'generating' | 'recent' | null {
   const current = findActivityForSession(session, activity);
-  if (current && now >= current.observed_at_ms) {
-    const age = now - current.observed_at_ms;
+  if (current && current.observed_at_ms - now <= FUTURE_CLOCK_TOLERANCE_MS) {
+    const age = Math.max(0, now - current.observed_at_ms);
     if (current.state === 'generating' && age <= 20 * 60_000) return 'generating';
     if (age <= 180_000) return current.state;
   }
   const eventAt = session.last_event_at_ms;
   const observedAt = session.activity_observed_at_ms;
-  if (eventAt !== null && now >= eventAt && now - eventAt <= 240_000) {
+  if (
+    eventAt !== null &&
+    eventAt - now <= FUTURE_CLOCK_TOLERANCE_MS &&
+    Math.max(0, now - eventAt) <= 240_000
+  ) {
     return 'recent';
   }
   if (
     observedAt !== null &&
-    now >= observedAt &&
-    now - observedAt <= 90_000 &&
+    observedAt - now <= FUTURE_CLOCK_TOLERANCE_MS &&
+    Math.max(0, now - observedAt) <= 90_000 &&
     eventAt !== null &&
     now - eventAt <= 10 * 60_000
   ) {

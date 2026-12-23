@@ -84,11 +84,17 @@
   color: var(--text-muted);
   font-size: 0.6875rem;
   font-weight: 500;
+  font-variant-numeric: tabular-nums;
   white-space: nowrap;
 }
 
 .session-token-rate.is-live {
   color: var(--brand-primary);
+}
+
+.recent-session-list:has(.session-token-rate) .recent-session-value,
+.recent-session-list:has(.session-token-rate) .recent-session-pending-value {
+  min-width: 8.5rem;
 }
 
 .recent-session-right {

@@ -395,6 +395,7 @@
 }
 
 .overview-card-wrapper.is-resizing-right {
+  z-index: 12;
   border-right-color: var(--brand-primary);
   box-shadow: inset -2px 0 0 var(--brand-primary);
 }
@@ -461,6 +462,8 @@
 }
 
 .card-resize-grip {
+  position: relative;
+  z-index: 1;
   width: 4px;
   height: 36px;
   max-height: 45%;
@@ -482,6 +485,7 @@
   position: absolute;
   top: 50%;
   left: 50%;
+  z-index: 2;
   transform: translate(-50%, -50%);
   padding: 2px 8px;
   border-radius: var(--radius-pill);
@@ -491,7 +495,7 @@
   font-weight: 650;
   white-space: nowrap;
   pointer-events: none;
-  box-shadow: 0 4px 12px rgba(0, 0, 0, 0.25);
+  box-shadow: 0 0 0 2px var(--bg-card), 0 4px 12px rgba(0, 0, 0, 0.25);
 }
 
 /* Card Edit Bar */

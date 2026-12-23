@@ -1,0 +1,83 @@
+import { describe, expect, it } from 'vitest';
+import { buildSessionRates, isLiveSessionRate, sessionRateLabel, sessionRateTitle } from './sessionRates';
+import type { SessionActivity } from './types';
+
+describe('sessionRates', () => {
+  const now = 1_800_000_000_000;
+
+  it('formats decode, multi-tool turn, live turn, and Pi request speeds honestly', () => {
+    const activities: SessionActivity[] = [
+      {
+        tool_id: 'codex',
+        session_id: 's-decode',
+        state: 'recent',
+        observed_at_ms: now,
+        display_name: null,
+        model_id: null,
+        output_speed: { output_tokens: 120, generation_ms: 3000, completed_at_ms: now - 10_000, kind: 'decode', request_count: 1 },
+      },
+      {
+        tool_id: 'codex',
+        session_id: 's-turn',
+        state: 'recent',
+        observed_at_ms: now,
+        display_name: null,
+        model_id: null,
+        output_speed: { output_tokens: 350, generation_ms: 10_000, completed_at_ms: now - 10 * 60_000, kind: 'turn_est', request_count: 4 },
+      },
+      {
+        tool_id: 'codex',
+        session_id: 's-live',
+        state: 'generating',
+        observed_at_ms: now,
+        display_name: null,
+        model_id: null,
+        output_speed: { output_tokens: 160, generation_ms: 4000, completed_at_ms: now - 5_000, kind: 'live_turn_est', request_count: 2 },
+      },
+      {
+        tool_id: 'pi',
+        session_id: 's-pi',
+        state: 'recent',
+        observed_at_ms: now,
+        display_name: null,
+        model_id: null,
+        output_speed: { output_tokens: 328, generation_ms: 12_000, completed_at_ms: now - 15 * 60_000, kind: 'request_est', request_count: 1 },
+      },
+    ];
+    const rates = buildSessionRates(activities);
+
+    expect(sessionRateLabel(rates, { tool_id: 'codex', session_id: 's-decode' }, now)).toBe('上次输出 ≈ 40.0 Token/s');
+    expect(sessionRateLabel(rates, { tool_id: 'codex', session_id: 's-turn' }, now)).toBe('回合 ≈ 35.0 Token/s');
+    expect(sessionRateTitle(rates, { tool_id: 'codex', session_id: 's-turn' })).toContain('共 4 次请求');
+    expect(sessionRateLabel(rates, { tool_id: 'codex', session_id: 's-live' }, now)).toBe('实时 ≈ 40.0 Token/s');
+    expect(isLiveSessionRate(rates, { tool_id: 'codex', session_id: 's-live' }, now)).toBe(true);
+    expect(isLiveSessionRate(rates, { tool_id: 'codex', session_id: 's-turn' }, now)).toBe(false);
+    expect(sessionRateLabel(rates, { tool_id: 'pi', session_id: 's-pi' }, now)).toBe('请求 ≈ 27.3 Token/s');
+    expect(sessionRateTitle(rates, { tool_id: 'pi', session_id: 's-pi' })).toContain('durationMs');
+  });
+
+  it('expires stale completed speeds after 30 minutes and live speeds after 20 minutes', () => {
+    const rates = buildSessionRates([
+      {
+        tool_id: 'codex',
+        session_id: 's-old',
+        state: 'recent',
+        observed_at_ms: now,
+        display_name: null,
+        model_id: null,
+        output_speed: { output_tokens: 100, generation_ms: 2000, completed_at_ms: now - 31 * 60_000, kind: 'turn_est' },
+      },
+      {
+        tool_id: 'codex',
+        session_id: 's-stale-live',
+        state: 'generating',
+        observed_at_ms: now,
+        display_name: null,
+        model_id: null,
+        output_speed: { output_tokens: 100, generation_ms: 2000, completed_at_ms: now - 21 * 60_000, kind: 'live_turn_est' },
+      },
+    ]);
+    expect(sessionRateLabel(rates, { tool_id: 'codex', session_id: 's-old' }, now)).toBeNull();
+    expect(sessionRateLabel(rates, { tool_id: 'codex', session_id: 's-stale-live' }, now)).toBeNull();
+  });
+});

@@ -1,10 +1,10 @@
-use super::{tool_home, SessionActivity};
+use super::{tool_home, OutputSpeed, SessionActivity};
 use notify::{event::ModifyKind, EventKind, RecommendedWatcher, RecursiveMode, Watcher};
 use rusqlite::{Connection, OpenFlags};
 use std::{
     collections::HashMap,
     fs::{self, File},
-    io::{BufRead, BufReader, Read},
+    io::{BufRead, BufReader, Read, Seek, SeekFrom},
     path::Path,
     sync::{
         atomic::{AtomicBool, AtomicU64, Ordering},
@@ -13,6 +13,154 @@ use std::{
     time::{SystemTime, UNIX_EPOCH},
 };
 use tokenscope_core_domain::{session_key, stable_record_id};
+
+const PI_SPEED_TAIL_BYTES: u64 = 128 * 1024;
+const PI_SPEED_MIN_MS: u64 = 200;
+const PI_SPEED_MAX_TPS: u64 = 5_000;
+const PI_SEED_MAX_AGE_MS: u64 = 30 * 60_000;
+const PI_SEED_MAX_FILES: usize = 4;
+const OTHER_ACTIVITY_RETENTION_MS: u64 = 30 * 60_000;
+static PI_SPEED_SEEDED: AtomicBool = AtomicBool::new(false);
+
+fn parse_pi_speed_from_tail(tail: &[u8], truncated: bool) -> Option<OutputSpeed> {
+    let body = if truncated {
+        let pos = tail.iter().position(|b| *b == b'\n')?;
+        &tail[pos + 1..]
+    } else {
+        tail
+    };
+    for line in body.rsplit(|b| *b == b'\n') {
+        if line.iter().all(u8::is_ascii_whitespace) {
+            continue;
+        }
+        let Ok(row) = serde_json::from_slice::<serde_json::Value>(line) else {
+            continue;
+        };
+        if row["type"].as_str() != Some("message") {
+            continue;
+        }
+        let message = &row["message"];
+        if message["role"].as_str() != Some("assistant") {
+            continue;
+        }
+        let Some(generation_ms) = message["durationMs"].as_u64() else {
+            continue;
+        };
+        let Some(output_tokens) = message["usage"]["output"].as_u64() else {
+            continue;
+        };
+        if generation_ms < PI_SPEED_MIN_MS
+            || output_tokens == 0
+            || (output_tokens as u128) * 1_000 > (generation_ms as u128) * (PI_SPEED_MAX_TPS as u128)
+        {
+            continue;
+        }
+        let Some(completed_at_ms) = message["timestamp"]
+            .as_i64()
+            .or_else(|| row["timestamp"].as_i64())
+        else {
+            continue;
+        };
+        return Some(OutputSpeed {
+            output_tokens,
+            generation_ms,
+            completed_at_ms,
+            kind: "request_est",
+            request_count: Some(1),
+        });
+    }
+    None
+}
+
+fn read_pi_speed(path: &Path) -> Option<OutputSpeed> {
+    let mut file = File::open(path).ok()?;
+    let len = file.metadata().ok()?.len();
+    let truncated = len > PI_SPEED_TAIL_BYTES;
+    if truncated {
+        file.seek(SeekFrom::Start(len - PI_SPEED_TAIL_BYTES)).ok()?;
+    }
+    let mut buf = Vec::with_capacity(len.min(PI_SPEED_TAIL_BYTES) as usize);
+    file.take(PI_SPEED_TAIL_BYTES).read_to_end(&mut buf).ok()?;
+    parse_pi_speed_from_tail(&buf, truncated)
+}
+
+fn collect_recent_jsonl(root: &Path, now: u64, out: &mut Vec<(u64, std::path::PathBuf)>) {
+    let Ok(entries) = fs::read_dir(root) else {
+        return;
+    };
+    for entry in entries.flatten() {
+        let Ok(file_type) = entry.file_type() else {
+            continue;
+        };
+        if file_type.is_symlink() {
+            continue;
+        }
+        let path = entry.path();
+        if file_type.is_dir() {
+            collect_recent_jsonl(&path, now, out);
+        } else if file_type.is_file() && path.extension().is_some_and(|ext| ext == "jsonl") {
+            let Some(modified) = entry
+                .metadata()
+                .ok()
+                .and_then(|meta| meta.modified().ok())
+                .and_then(|time| time.duration_since(UNIX_EPOCH).ok())
+                .map(|dur| dur.as_millis() as u64)
+            else {
+                continue;
+            };
+            if now.saturating_sub(modified) <= PI_SEED_MAX_AGE_MS {
+                out.push((modified, path));
+            }
+        }
+    }
+}
+
+fn seed_recent_pi_speeds(now: u64) {
+    if PI_SPEED_SEEDED.swap(true, Ordering::AcqRel) {
+        return;
+    }
+    let Some(root) = super::pi_sessions_root().filter(|path| path.is_dir()) else {
+        return;
+    };
+    let mut candidates = Vec::new();
+    collect_recent_jsonl(&root, now, &mut candidates);
+    candidates.sort_unstable_by(|a, b| b.0.cmp(&a.0));
+    candidates.truncate(PI_SEED_MAX_FILES);
+    if candidates.is_empty() {
+        return;
+    }
+    let states = OTHER_ACTIVITY.get_or_init(|| Mutex::new(HashMap::new()));
+    let Ok(mut states) = states.lock() else {
+        return;
+    };
+    for (modified, path) in candidates {
+        let Some(session_id) = jsonl_session_id("pi", &path) else {
+            continue;
+        };
+        if states.contains_key(&session_id) {
+            continue;
+        }
+        let Some(speed) = read_pi_speed(&path) else {
+            continue;
+        };
+        states.insert(
+            session_id.clone(),
+            SessionActivity {
+                tool_id: "pi",
+                session_id,
+                state: if now.saturating_sub(modified) <= 90_000 {
+                    "generating"
+                } else {
+                    "recent"
+                },
+                observed_at_ms: modified,
+                display_name: None,
+                model_id: None,
+                output_speed: Some(speed),
+            },
+        );
+    }
+}
 
 static OTHER_ACTIVITY: OnceLock<Mutex<HashMap<String, SessionActivity>>> = OnceLock::new();
 static OTHER_WATCHER: OnceLock<Mutex<Option<RecommendedWatcher>>> = OnceLock::new();
@@ -143,6 +291,11 @@ fn activity_from_path(
         }
         _ => return None,
     };
+    let output_speed = if *tool_id == "pi" {
+        read_pi_speed(&source_path)
+    } else {
+        None
+    };
     Some(SessionActivity {
         tool_id,
         session_id,
@@ -150,7 +303,7 @@ fn activity_from_path(
         observed_at_ms: now,
         display_name: None,
         model_id: None,
-        output_speed: None,
+        output_speed,
     })
 }
 
@@ -330,7 +483,14 @@ fn ensure_other_watchers() {
         if !changed.is_empty() {
             let states = OTHER_ACTIVITY.get_or_init(|| Mutex::new(HashMap::new()));
             if let Ok(mut states) = states.lock() {
-                states.retain(|_, activity| now.saturating_sub(activity.observed_at_ms) <= 120_000);
+                states.retain(|_, activity| {
+                    let limit = if activity.output_speed.is_some() {
+                        OTHER_ACTIVITY_RETENTION_MS
+                    } else {
+                        120_000
+                    };
+                    now.saturating_sub(activity.observed_at_ms) <= limit
+                });
                 for activity in changed {
                     states.insert(activity.session_id.clone(), activity);
                 }
@@ -367,6 +527,7 @@ pub(super) fn stop_other_watchers() {
 
 pub(super) fn other_activities(now: u64) -> Vec<SessionActivity> {
     ensure_other_watchers();
+    seed_recent_pi_speeds(now);
     // Quiet generations still need a heartbeat if no file events are received.
     if ANTIGRAVITY_REFRESH.should_refresh(now) {
         let mut active = Vec::new();
@@ -397,7 +558,14 @@ pub(super) fn other_activities(now: u64) -> Vec<SessionActivity> {
         .get()
         .and_then(|states| states.lock().ok())
         .map(|mut states| {
-            states.retain(|_, activity| now.saturating_sub(activity.observed_at_ms) <= 120_000);
+            states.retain(|_, activity| {
+                let limit = if activity.output_speed.is_some() {
+                    OTHER_ACTIVITY_RETENTION_MS
+                } else {
+                    120_000
+                };
+                now.saturating_sub(activity.observed_at_ms) <= limit
+            });
             states.values().cloned().collect()
         })
         .unwrap_or_default()
@@ -427,5 +595,20 @@ mod tests {
         refresh.mark_dirty();
         assert!(refresh.should_refresh(11_000));
         assert!(!refresh.should_refresh(11_001));
+    }
+
+    #[test]
+    fn parses_latest_pi_assistant_request_speed() {
+        let log = [
+            r#"{"type":"message","message":{"role":"assistant","durationMs":10000,"timestamp":1000,"usage":{"output":200}}}"#,
+            r#"{"type":"message","message":{"role":"toolResult","durationMs":500,"timestamp":2000}}"#,
+            r#"{"type":"message","message":{"role":"assistant","durationMs":12000,"timestamp":3000,"usage":{"output":328}}}"#,
+        ]
+        .join("\n");
+        let speed = super::parse_pi_speed_from_tail(log.as_bytes(), false).unwrap();
+        assert_eq!(
+            (speed.output_tokens, speed.generation_ms, speed.completed_at_ms, speed.kind),
+            (328, 12_000, 3_000, "request_est")
+        );
     }
 }

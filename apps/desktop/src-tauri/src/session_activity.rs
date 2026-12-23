@@ -77,6 +77,9 @@ struct OutputSpeed {
     output_tokens: u64,
     generation_ms: u64,
     completed_at_ms: i64,
+    kind: &'static str,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    request_count: Option<u32>,
 }
 
 pub(crate) fn pi_sessions_root() -> Option<std::path::PathBuf> {

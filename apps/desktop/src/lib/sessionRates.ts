@@ -7,7 +7,8 @@ const sessionKey = (session: SessionKey) => `${session.tool_id}:${session.sessio
 
 export type SessionRates = ReadonlyMap<string, OutputSpeed>;
 
-export const sessionRateTitle = 'Codex 最近一轮的估算输出速度：模型输出 Token（含推理）÷ 首个 Token 到回合结束的时间。';
+const COMPLETED_RATE_TTL_MS = 30 * 60_000;
+const LIVE_RATE_TTL_MS = 20 * 60_000;
 
 export function buildSessionRates(sessions: SessionActivity[]): SessionRates {
   const rates = new Map<string, OutputSpeed>();
@@ -17,10 +18,48 @@ export function buildSessionRates(sessions: SessionActivity[]): SessionRates {
   return rates;
 }
 
-export function sessionRateLabel(rates: SessionRates | null, session: SessionKey, nowMs: number): string | null {
+function getFreshSpeed(rates: SessionRates | null, session: SessionKey, nowMs: number): OutputSpeed | null {
   const speed = rates?.get(sessionKey(session));
-  if (!speed || nowMs - speed.completed_at_ms > 5 * 60_000) return null;
-  const perSecond = speed.output_tokens * 1000 / speed.generation_ms;
+  if (!speed || speed.generation_ms <= 0 || speed.output_tokens <= 0) return null;
+  const ttl = speed.kind === 'live_turn_est' ? LIVE_RATE_TTL_MS : COMPLETED_RATE_TTL_MS;
+  if (nowMs - speed.completed_at_ms > ttl) return null;
+  return speed;
+}
+
+export function isLiveSessionRate(rates: SessionRates | null, session: SessionKey, nowMs: number): boolean {
+  return getFreshSpeed(rates, session, nowMs)?.kind === 'live_turn_est';
+}
+
+export function sessionRateTitle(rates: SessionRates | null, session: SessionKey): string {
+  const speed = rates?.get(sessionKey(session));
+  const reqSuffix = speed?.request_count && speed.request_count > 1 ? `（共 ${speed.request_count} 次请求）` : '';
+  switch (speed?.kind) {
+    case 'live_turn_est':
+      return `Codex 进行中实时估算速度${reqSuffix}：本轮已生成输出 Token ÷（最近响应时间 − 回合开始 − 工具执行并集时间）。`;
+    case 'turn_est':
+      return `Codex 回合估算输出速度${reqSuffix}：回合输出 Token（含推理）÷（总耗时 − 首字等待 − 工具执行并集时间）。`;
+    case 'request_est':
+      return 'Pi Agent 最近一次请求估算输出速度：输出 Token ÷ 请求总耗时 durationMs（含首字等待）。';
+    case 'decode':
+    default:
+      return 'Codex 单次纯输出速度：模型输出 Token（含推理）÷ 首个 Token 到回合结束的时间。';
+  }
+}
+
+export function sessionRateLabel(rates: SessionRates | null, session: SessionKey, nowMs: number): string | null {
+  const speed = getFreshSpeed(rates, session, nowMs);
+  if (!speed) return null;
+  const perSecond = (speed.output_tokens * 1000) / speed.generation_ms;
   const display = perSecond < 1 ? '<1' : perSecond < 100 ? perSecond.toFixed(1) : formatCompactTokens(perSecond);
-  return `上次输出 ≈ ${display} Token/s`;
+  switch (speed.kind) {
+    case 'live_turn_est':
+      return `实时 ≈ ${display} Token/s`;
+    case 'turn_est':
+      return `回合 ≈ ${display} Token/s`;
+    case 'request_est':
+      return `请求 ≈ ${display} Token/s`;
+    case 'decode':
+    default:
+      return `上次输出 ≈ ${display} Token/s`;
+  }
 }

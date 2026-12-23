@@ -219,6 +219,7 @@
 .session-usage-track { display: block; height: 5px; background: var(--bg-secondary); border-radius: 99px; overflow: hidden; }
 .session-usage-track > span { display: block; height: 100%; border-radius: inherit; background: var(--brand-strong); }
 .session-entry-metric > span, .session-entry-metric small { font-size: 0.6875rem; color: var(--text-secondary); }
+.session-entry-metric small.is-live-rate { color: var(--brand-primary); font-weight: 500; }
 .session-entry-metric strong, .session-drawer strong, .session-drawer dd { font-variant-numeric: tabular-nums; }
 .session-entry-metric strong { font-size: 0.90625rem; font-weight: 650; }
 .session-entry-responses { border-inline-start: 1px solid var(--border-subtle); padding-inline-start: 14px; }

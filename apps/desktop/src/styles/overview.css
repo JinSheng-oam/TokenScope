@@ -87,6 +87,10 @@
   white-space: nowrap;
 }
 
+.session-token-rate.is-live {
+  color: var(--brand-primary);
+}
+
 .recent-session-right {
   display: inline-flex;
   align-items: center;

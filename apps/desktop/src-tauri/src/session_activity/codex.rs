@@ -190,30 +190,162 @@ impl Usage {
     }
 }
 
+const MAX_REASONABLE_TPS: u64 = 5_000;
+const MIN_SPEED_DURATION_MS: u64 = 200;
+
 struct MeasuredTurn {
     id: Option<String>,
     invalid: bool,
+    started_at_ms: Option<i64>,
+    last_usage_at_ms: Option<i64>,
     output_tokens: Option<u64>,
+    request_count: u32,
+    has_non_message_item: bool,
+    tool_intervals: Vec<(i64, i64)>,
 }
 
-fn completed_speed(row: &serde_json::Value, turn: MeasuredTurn) -> Option<OutputSpeed> {
+fn parse_row_ts_ms(row: &serde_json::Value) -> Option<i64> {
+    row["timestamp"]
+        .as_str()
+        .and_then(|s| chrono::DateTime::parse_from_rfc3339(s).ok())
+        .map(|dt| dt.timestamp_millis())
+}
+
+fn parse_unix_sec_ms(value: &serde_json::Value) -> Option<i64> {
+    value.as_i64().and_then(|sec| sec.checked_mul(1_000))
+}
+
+fn is_sane_speed(output_tokens: u64, generation_ms: u64) -> bool {
+    output_tokens > 0
+        && generation_ms >= MIN_SPEED_DURATION_MS
+        && (output_tokens as u128) * 1_000
+            <= (generation_ms as u128) * (MAX_REASONABLE_TPS as u128)
+}
+
+fn merge_interval_ms(intervals: &[(i64, i64)], window_start: i64, window_end: i64) -> u64 {
+    if window_end <= window_start || intervals.is_empty() {
+        return 0;
+    }
+    let mut clipped: Vec<(i64, i64)> = intervals
+        .iter()
+        .filter_map(|&(s, e)| {
+            let cs = s.max(window_start);
+            let ce = e.min(window_end);
+            (ce > cs).then_some((cs, ce))
+        })
+        .collect();
+    if clipped.is_empty() {
+        return 0;
+    }
+    clipped.sort_unstable_by_key(|&(s, _)| s);
+    let mut total: u64 = 0;
+    let (mut cur_s, mut cur_e) = clipped[0];
+    for &(s, e) in &clipped[1..] {
+        if s <= cur_e {
+            cur_e = cur_e.max(e);
+        } else {
+            total = total.saturating_add((cur_e - cur_s) as u64);
+            cur_s = s;
+            cur_e = e;
+        }
+    }
+    total.saturating_add((cur_e - cur_s) as u64)
+}
+
+fn record_tool_interval(turn: &mut MeasuredTurn, payload: &serde_json::Value) {
+    let item_type = payload["item"]["type"].as_str();
+    if !matches!(item_type, Some("CommandExecution" | "McpToolCall")) {
+        return;
+    }
+    if let (Some(start), Some(end)) = (
+        payload["started_at_ms"].as_i64(),
+        payload["completed_at_ms"].as_i64(),
+    ) {
+        if end > start {
+            turn.tool_intervals.push((start, end));
+            return;
+        }
+    }
+    if let Some(end) = payload["completed_at_ms"].as_i64() {
+        let secs = payload["item"]["duration"]["secs"].as_u64().unwrap_or(0);
+        let nanos = payload["item"]["duration"]["nanos"].as_u64().unwrap_or(0);
+        let dur_ms = secs.saturating_mul(1_000).saturating_add(nanos / 1_000_000);
+        if dur_ms > 0 {
+            turn.tool_intervals
+                .push((end.saturating_sub(dur_ms as i64), end));
+        }
+    }
+}
+
+fn completed_speed(row: &serde_json::Value, turn: &MeasuredTurn) -> Option<OutputSpeed> {
     let payload = &row["payload"];
     if turn.invalid || turn.id.as_deref()? != payload["turn_id"].as_str()? {
         return None;
     }
     let output_tokens = turn.output_tokens.filter(|tokens| *tokens > 0)?;
-    let generation_ms = payload["duration_ms"]
-        .as_u64()?
-        .checked_sub(payload["time_to_first_token_ms"].as_u64()?)?;
-    if generation_ms == 0 {
+    let duration_ms = payload["duration_ms"].as_u64()?;
+    let ttft_ms = payload["time_to_first_token_ms"].as_u64();
+    let completed_at_ms =
+        parse_row_ts_ms(row).or_else(|| parse_unix_sec_ms(&payload["completed_at"]))?;
+
+    if turn.request_count == 1 && !turn.has_non_message_item {
+        if let Some(ttft) = ttft_ms {
+            let generation_ms = duration_ms.checked_sub(ttft)?;
+            if is_sane_speed(output_tokens, generation_ms) {
+                return Some(OutputSpeed {
+                    output_tokens,
+                    generation_ms,
+                    completed_at_ms,
+                    kind: "decode",
+                    request_count: Some(1),
+                });
+            }
+            return None;
+        }
+    }
+
+    let window_start = turn
+        .started_at_ms
+        .or_else(|| parse_unix_sec_ms(&payload["started_at"]))
+        .unwrap_or_else(|| completed_at_ms.saturating_sub(duration_ms as i64));
+    let tool_ms = merge_interval_ms(&turn.tool_intervals, window_start, completed_at_ms);
+    let generation_ms = duration_ms
+        .saturating_sub(ttft_ms.unwrap_or(0))
+        .saturating_sub(tool_ms);
+    if !is_sane_speed(output_tokens, generation_ms) {
         return None;
     }
     Some(OutputSpeed {
         output_tokens,
         generation_ms,
-        completed_at_ms: chrono::DateTime::parse_from_rfc3339(row["timestamp"].as_str()?)
-            .ok()?
-            .timestamp_millis(),
+        completed_at_ms,
+        kind: "turn_est",
+        request_count: (turn.request_count > 0).then_some(turn.request_count),
+    })
+}
+
+fn live_turn_speed(turn: &MeasuredTurn) -> Option<OutputSpeed> {
+    if turn.invalid {
+        return None;
+    }
+    let output_tokens = turn.output_tokens.filter(|tokens| *tokens > 0)?;
+    let start_ms = turn.started_at_ms?;
+    let last_usage_ms = turn.last_usage_at_ms?;
+    if last_usage_ms <= start_ms {
+        return None;
+    }
+    let elapsed_ms = (last_usage_ms - start_ms) as u64;
+    let tool_ms = merge_interval_ms(&turn.tool_intervals, start_ms, last_usage_ms);
+    let generation_ms = elapsed_ms.saturating_sub(tool_ms);
+    if !is_sane_speed(output_tokens, generation_ms) {
+        return None;
+    }
+    Some(OutputSpeed {
+        output_tokens,
+        generation_ms,
+        completed_at_ms: last_usage_ms,
+        kind: "live_turn_est",
+        request_count: (turn.request_count > 0).then_some(turn.request_count),
     })
 }
 
@@ -222,6 +354,8 @@ fn observe_turns(tail: &[u8]) -> TurnObservation {
     let mut turn: Option<MeasuredTurn> = None;
     let mut observation = TurnObservation::default();
     let mut previous_usage = None;
+    let mut turn_base_output: Option<u64> = None;
+    let mut saw_turn_usage_record = false;
     let mut last_terminal_end = None;
     let mut offset = 0usize;
     for line in tail.split(|b| *b == b'\n') {
@@ -240,10 +374,18 @@ fn observe_turns(tail: &[u8]) -> TurnObservation {
             (Some("event_msg"), Some("task_started" | "turn_started")) => {
                 observation.active = Some(true);
                 last_terminal_end = None;
+                turn_base_output = previous_usage.map(|usage: Usage| usage.output);
+                saw_turn_usage_record = false;
                 turn = Some(MeasuredTurn {
                     id: payload["turn_id"].as_str().map(str::to_owned),
                     invalid: false,
+                    started_at_ms: parse_row_ts_ms(&row)
+                        .or_else(|| parse_unix_sec_ms(&payload["started_at"])),
+                    last_usage_at_ms: None,
                     output_tokens: None,
+                    request_count: 0,
+                    has_non_message_item: false,
+                    tool_intervals: Vec::new(),
                 });
             }
             (
@@ -257,11 +399,32 @@ fn observe_turns(tail: &[u8]) -> TurnObservation {
                         payload["type"].as_str(),
                         Some("task_complete" | "turn_completed")
                     ) {
-                        completed_speed(&row, turn)
+                        completed_speed(&row, &turn)
                     } else {
                         None
                     }
                 });
+                turn_base_output = None;
+                saw_turn_usage_record = false;
+            }
+            (Some("token_usage_record"), _) => {
+                if let Some(turn) = turn.as_mut() {
+                    let record_turn_id = payload["turn_id"].as_str();
+                    if turn.id.is_some()
+                        && record_turn_id.is_some()
+                        && turn.id.as_deref() != record_turn_id
+                    {
+                        continue;
+                    }
+                    if let Some(out) = payload["turn_token_usage"]["output_tokens"].as_u64() {
+                        saw_turn_usage_record = true;
+                        turn.output_tokens = Some(out);
+                        turn.request_count = turn.request_count.saturating_add(1);
+                        if let Some(ts) = parse_row_ts_ms(&row) {
+                            turn.last_usage_at_ms = Some(ts);
+                        }
+                    }
+                }
             }
             (Some("event_msg"), Some("token_count")) => {
                 let info = &payload["info"];
@@ -272,22 +435,37 @@ fn observe_turns(tail: &[u8]) -> TurnObservation {
                     continue;
                 }
                 if let Some(turn) = turn.as_mut() {
-                    // A second distinct usage event implies multiple requests.
-                    if turn.output_tokens.is_some() {
-                        turn.invalid = true;
-                    } else {
-                        let delta = previous_usage.map_or(Some(total.output), |previous: Usage| {
-                            total.output.checked_sub(previous.output)
-                        });
+                    if !saw_turn_usage_record {
+                        let base = turn_base_output;
                         let last = Usage::read(&info["last_token_usage"]);
-                        let matches_request = last.is_some_and(|last| {
-                            delta == Some(last.output)
-                                && previous_usage.map_or(total.input == last.input, |previous| {
-                                    total.input.checked_sub(previous.input) == Some(last.input)
-                                })
-                        });
-                        turn.invalid |= !matches_request;
-                        turn.output_tokens = delta;
+                        if turn.request_count == 0 {
+                            let delta = base.map_or(Some(total.output), |prev_out| {
+                                total.output.checked_sub(prev_out)
+                            });
+                            let matches_request = last.is_some_and(|last| {
+                                delta == Some(last.output)
+                                    && previous_usage.map_or(total.input == last.input, |prev| {
+                                        total.input.checked_sub(prev.input) == Some(last.input)
+                                    })
+                            });
+                            if matches_request {
+                                turn.output_tokens = delta;
+                                turn.request_count = 1;
+                            } else if base.is_none() {
+                                turn.invalid = true;
+                            } else if let Some(d) = delta {
+                                turn.output_tokens = Some(d);
+                                turn.request_count = 1;
+                            }
+                        } else if let Some(base_out) = base {
+                            if let Some(turn_out) = total.output.checked_sub(base_out) {
+                                turn.output_tokens = Some(turn_out);
+                                turn.request_count = turn.request_count.saturating_add(1);
+                            }
+                        }
+                        if let Some(ts) = parse_row_ts_ms(&row) {
+                            turn.last_usage_at_ms = Some(ts);
+                        }
                     }
                 } else {
                     // Unpaired usage after completion makes the last sample ambiguous.
@@ -297,18 +475,30 @@ fn observe_turns(tail: &[u8]) -> TurnObservation {
             }
             (Some("response_item"), Some(kind)) if !matches!(kind, "message" | "reasoning") => {
                 if let Some(turn) = turn.as_mut() {
-                    turn.invalid = true;
+                    turn.has_non_message_item = true;
                 }
             }
             (Some("event_msg"), Some("item_started" | "item_completed" | "context_compacted")) => {
                 if let Some(turn) = turn.as_mut() {
-                    turn.invalid |= !matches!(
+                    if !matches!(
                         payload["item"]["type"].as_str(),
                         Some("AgentMessage" | "UserMessage" | "Reasoning" | "Plan")
-                    );
+                    ) {
+                        turn.has_non_message_item = true;
+                    }
+                    if payload["type"].as_str() == Some("item_completed") {
+                        record_tool_interval(turn, payload);
+                    }
                 }
             }
             _ => {}
+        }
+    }
+    if observation.active == Some(true) {
+        if let Some(active_turn) = turn.as_ref() {
+            if let Some(live) = live_turn_speed(active_turn) {
+                observation.output_speed = Some(live);
+            }
         }
     }
     if observation.active == Some(false)
@@ -388,14 +578,14 @@ pub(super) fn read_codex_activity(now: u64) -> Result<Vec<SessionActivity>, Stri
         };
         let age = now.saturating_sub(modified);
         let remembered = remembered_active(&session_id, now);
-        let initial_recent_candidate = index < 4 && age <= 5 * 60_000;
+        let initial_recent_candidate = index < 6 && age <= 30 * 60_000;
         if modified > now.saturating_add(5_000)
             || (age > 90_000 && !remembered && !initial_recent_candidate)
         {
             continue;
         }
         let tail_limit = if remembered || age <= 90_000 {
-            65_536
+            262_144
         } else {
             2 * 1024 * 1024
         };
@@ -444,20 +634,51 @@ mod output_speed_tests {
     fn measures_one_request_and_deduplicates_repeated_usage() {
         let log = [BASE, START, USAGE, USAGE, END].join("\n");
         let speed = observe_turns(log.as_bytes()).output_speed.unwrap();
-        assert_eq!((speed.output_tokens, speed.generation_ms), (120, 3000));
+        assert_eq!(
+            (speed.output_tokens, speed.generation_ms, speed.kind),
+            (120, 3000, "decode")
+        );
+    }
+
+    #[test]
+    fn estimates_multi_tool_turn_with_merged_intervals() {
+        let start = r#"{"timestamp":"2026-11-11T12:00:00Z","type":"event_msg","payload":{"type":"task_started","turn_id":"t1"}}"#;
+        // Overlapping tool calls [1000..4000] and [2000..5000] -> merged 4000ms (NOT 6000ms)
+        let tool1 = r#"{"timestamp":"2026-11-11T12:00:04Z","type":"event_msg","payload":{"type":"item_completed","started_at_ms":1794398401000,"completed_at_ms":1794398404000,"item":{"type":"CommandExecution"}}}"#;
+        let tool2 = r#"{"timestamp":"2026-11-11T12:00:05Z","type":"event_msg","payload":{"type":"item_completed","started_at_ms":1794398402000,"completed_at_ms":1794398405000,"item":{"type":"McpToolCall"}}}"#;
+        let usage = r#"{"timestamp":"2026-11-11T12:00:08Z","type":"token_usage_record","payload":{"turn_id":"t1","turn_token_usage":{"output_tokens":200}}}"#;
+        let end = r#"{"timestamp":"2026-11-11T12:00:10Z","type":"event_msg","payload":{"type":"task_complete","turn_id":"t1","duration_ms":10000,"time_to_first_token_ms":1000}}"#;
+        let log = [start, tool1, tool2, usage, end].join("\n");
+        let speed = observe_turns(log.as_bytes()).output_speed.unwrap();
+        assert_eq!(
+            (speed.output_tokens, speed.generation_ms, speed.kind),
+            (200, 5000, "turn_est")
+        );
+    }
+
+    #[test]
+    fn estimates_live_in_progress_codex_turn() {
+        let start = r#"{"timestamp":"2026-11-11T12:00:00Z","type":"event_msg","payload":{"type":"task_started","turn_id":"t1"}}"#;
+        let tool = r#"{"timestamp":"2026-11-11T12:00:03Z","type":"event_msg","payload":{"type":"item_completed","started_at_ms":1794398401000,"completed_at_ms":1794398403000,"item":{"type":"CommandExecution"}}}"#;
+        let usage = r#"{"timestamp":"2026-11-11T12:00:06Z","type":"token_usage_record","payload":{"turn_id":"t1","turn_token_usage":{"output_tokens":160}}}"#;
+        let log = [start, tool, usage].join("\n");
+        let obs = observe_turns(log.as_bytes());
+        assert_eq!(obs.active, Some(true));
+        let speed = obs.output_speed.unwrap();
+        assert_eq!(
+            (speed.output_tokens, speed.generation_ms, speed.kind),
+            (160, 4000, "live_turn_est")
+        );
     }
 
     #[test]
     fn ambiguous_or_incomplete_turns_have_no_speed() {
-        let tool = r#"{"type":"response_item","payload":{"type":"custom_tool_call"}}"#;
         let second = r#"{"type":"event_msg","payload":{"type":"token_count","info":{"total_token_usage":{"input_tokens":1900,"output_tokens":650},"last_token_usage":{"input_tokens":900,"output_tokens":30}}}}"#;
         let invalid_duration = END.replace("4100", "1100");
         let different_turn = END.replace("t1", "t2");
         for rows in [
             vec![BASE, START, USAGE],
             vec![START, USAGE, END],
-            vec![BASE, START, tool, USAGE, END],
-            vec![BASE, START, USAGE, second, END],
             vec![BASE, START, USAGE, END, second],
             vec![BASE, START, USAGE, &invalid_duration],
             vec![BASE, START, USAGE, &different_turn],

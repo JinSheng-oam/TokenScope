@@ -7,7 +7,7 @@
   import type { HeatmapCalendar } from './heatmap';
   import { liveMinute } from './liveClock';
   import { maskProjectName, maskSessionTitle, privacyMode } from './privacyMode';
-  import { sessionRateLabel, sessionRateTitle, type SessionRates } from './sessionRates';
+  import { isLiveSessionRate, sessionRateLabel, sessionRateTitle, type SessionRates } from './sessionRates';
   import type { CardId } from './dashboardLayout';
   import type { CodexQuota, DashboardSnapshot, RemoteDevice, SessionActivity, SessionUsage, UsageBreakdown, UsageTotals } from './types';
   import QuotaMonitorCard from './cards/QuotaMonitorCard.svelte';
@@ -224,6 +224,7 @@
 
 {#snippet activityRowBody(activity: SessionActivity, index: number)}
   {@const rate = sessionRateLabel(sessionRates, activity, $liveMinute)}
+  {@const rateLive = isLiveSessionRate(sessionRates, activity, $liveMinute)}
   {@const actTitle = $privacyMode ? maskSessionTitle(activity.display_name, activity.session_id) : (activity.display_name || '未命名会话')}
   {@const badge = toolShortBadge(activity.tool_id)}
   <span class="recent-session-rank tabular">{String(index + 1).padStart(2, '0')}</span>
@@ -246,7 +247,7 @@
     {/if}
     <span class="recent-session-pending-value">
       用量待更新
-      {#if rate}<small class="session-token-rate" title={sessionRateTitle}>{rate}</small>{/if}
+      {#if rate}<small class="session-token-rate" class:is-live={rateLive} title={sessionRateTitle(sessionRates, activity)}>{rate}</small>{/if}
     </span>
   </span>
 {/snippet}
@@ -254,6 +255,7 @@
 {#snippet sessionRowBody(session: SessionUsage, index: number)}
   {@const actState = resolveSessionActivityState(session, sessionActivity, $liveMinute)}
   {@const rate = sessionRateLabel(sessionRates, session, $liveMinute)}
+  {@const rateLive = isLiveSessionRate(sessionRates, session, $liveMinute)}
   {@const sessTitle = $privacyMode ? maskSessionTitle(session.display_name, session.session_id) : (session.display_name ?? '未命名会话')}
   {@const badge = toolShortBadge(session.tool_id)}
   <span class="recent-session-rank tabular">{String(index + pendingActivity.length + 1).padStart(2, '0')}</span>
@@ -286,7 +288,7 @@
     {/if}
     <span class="recent-session-value tabular">
       <span use:adaptiveFitText={{ candidates: buildTokenCandidates(session.total_tokens) }}></span>
-      {#if rate}<small class="session-token-rate" title={sessionRateTitle}>{rate}</small>{/if}
+      {#if rate}<small class="session-token-rate" class:is-live={rateLive} title={sessionRateTitle(sessionRates, session)}>{rate}</small>{/if}
     </span>
   </span>
 {/snippet}

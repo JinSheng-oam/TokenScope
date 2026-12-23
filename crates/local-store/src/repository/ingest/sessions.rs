@@ -76,9 +76,9 @@ impl LocalStore {
         )?;
         let record_ids = if tool_id == "antigravity" {
             let mut stmt = tx.prepare(
-                "SELECT DISTINCT u.record_id FROM usage_records u \
-                 JOIN record_sources rs ON rs.record_id=u.record_id \
-                 JOIN source_keys sk ON sk.source_id=rs.source_id \
+                "SELECT DISTINCT u.record_id FROM source_keys sk \
+                 CROSS JOIN record_sources rs ON rs.source_id=sk.source_id \
+                 CROSS JOIN usage_records u ON u.record_id=rs.record_id \
                  WHERE u.owner_dict_id=(SELECT id FROM usage_text_dict WHERE val=?1) \
                    AND u.tool_id=?2 AND sk.tool_id=?2 \
                    AND sk.source_key=?3 AND u.scope='device_local' AND u.is_deleted=0 \

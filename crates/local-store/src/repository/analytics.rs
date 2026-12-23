@@ -20,8 +20,8 @@ WITH session_links AS (
     UNION ALL
     SELECT 'antigravity',sk.source_key,d_model.val AS model_id,d_project.val AS project_id
     FROM source_keys sk
-    JOIN record_sources rs ON rs.source_id=sk.source_id
-    JOIN usage_records u ON u.record_id=rs.record_id
+    CROSS JOIN record_sources rs ON rs.source_id=sk.source_id
+    CROSS JOIN usage_records u ON u.record_id=rs.record_id
     LEFT JOIN usage_text_dict d_model ON d_model.id=u.model_dict_id
     LEFT JOIN usage_text_dict d_project ON d_project.id=u.project_dict_id
     WHERE sk.tool_id='antigravity'

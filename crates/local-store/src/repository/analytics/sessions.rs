@@ -166,8 +166,8 @@ impl LocalStore {
                     SUM(CASE WHEN u.event_at_ms IS NULL THEN 1 ELSE 0 END) AS untimed_records,
                     COUNT(DISTINCT u.model_dict_id) AS model_count,MAX(u.event_at_ms) AS last_event_at_ms
                 FROM source_keys sk
-                JOIN record_sources rs ON rs.source_id=sk.source_id
-                JOIN usage_records u ON u.record_id=rs.record_id
+                CROSS JOIN record_sources rs ON rs.source_id=sk.source_id
+                CROSS JOIN usage_records u ON u.record_id=rs.record_id
                 WHERE sk.tool_id='antigravity'
                     AND u.owner_dict_id=(SELECT id FROM usage_text_dict WHERE val=?1)
                     AND u.scope='device_local' AND u.is_deleted=0
@@ -408,7 +408,7 @@ impl LocalStore {
                     let mut counts_stmt = self.conn.prepare(
                         r#"WITH modern_codex_sources AS (
                                SELECT sk.source_id FROM source_checkpoints cp
-                               JOIN source_keys sk ON sk.tool_id=cp.tool_id AND sk.source_key=cp.source_key
+                               CROSS JOIN source_keys sk ON sk.tool_id=cp.tool_id AND sk.source_key=cp.source_key
                                WHERE cp.tool_id='codex' AND cp.source_fingerprint LIKE '%"mode":"modern"%'
                            )
                            SELECT d_session.val,
@@ -424,10 +424,9 @@ impl LocalStore {
                              )
                              AND (?2 IS NULL OR u.event_at_ms >= ?2)
                              AND (?3 IS NULL OR u.event_at_ms < ?3)
-                             AND EXISTS (
-                                 SELECT 1 FROM record_sources rs
-                                 WHERE rs.record_id=u.record_id
-                                   AND rs.source_id IN (SELECT source_id FROM modern_codex_sources)
+                             AND u.record_id IN (
+                                 SELECT rs.record_id FROM modern_codex_sources ms
+                                 CROSS JOIN record_sources rs ON rs.source_id=ms.source_id
                              )
                            GROUP BY u.session_dict_id"#,
                     )?;
@@ -509,8 +508,8 @@ impl LocalStore {
                             SUM(u.input_uncached_tokens+u.cache_read_tokens+u.cache_write_tokens+u.output_tokens+u.unclassified_tokens),
                             COUNT(*)
                      FROM source_keys sk
-                     JOIN record_sources rs ON rs.source_id=sk.source_id
-                     JOIN usage_records u ON u.record_id=rs.record_id
+                     CROSS JOIN record_sources rs ON rs.source_id=sk.source_id
+                     CROSS JOIN usage_records u ON u.record_id=rs.record_id
                      LEFT JOIN usage_text_dict d_model ON d_model.id=u.model_dict_id
                      WHERE sk.tool_id='antigravity'
                        AND u.owner_dict_id=(SELECT id FROM usage_text_dict WHERE val=?1)

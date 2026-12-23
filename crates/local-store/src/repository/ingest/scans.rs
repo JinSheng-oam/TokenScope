@@ -315,9 +315,9 @@ impl LocalStore {
             let legacy_deleted: bool = tx.query_row(
                 "SELECT EXISTS( \
                     SELECT 1 FROM source_keys sk \
-                    JOIN record_sources rs ON rs.source_id=sk.source_id \
-                    JOIN usage_records u ON u.record_id=rs.record_id \
-                    JOIN session_suppressions s ON s.tool_id=sk.tool_id AND s.session_id=sk.source_key \
+                    CROSS JOIN record_sources rs ON rs.source_id=sk.source_id \
+                    CROSS JOIN usage_records u ON u.record_id=rs.record_id \
+                    CROSS JOIN session_suppressions s ON s.tool_id=sk.tool_id AND s.session_id=sk.source_key \
                     WHERE sk.tool_id=?1 AND u.session_dict_id=(SELECT id FROM usage_text_dict WHERE val=?2) \
                 )",
                 params![next.tool_id,session],|r|r.get(0))?;
@@ -481,8 +481,8 @@ impl LocalStore {
             let keys = {
                 let mut stmt = tx.prepare(
                     "SELECT DISTINCT sk.source_key FROM source_keys sk \
-                     JOIN record_sources rs ON rs.source_id=sk.source_id \
-                     JOIN usage_records u ON u.record_id=rs.record_id \
+                     CROSS JOIN record_sources rs ON rs.source_id=sk.source_id \
+                     CROSS JOIN usage_records u ON u.record_id=rs.record_id \
                      WHERE sk.tool_id=?1 \
                        AND u.session_dict_id=(SELECT id FROM usage_text_dict WHERE val=?2) \
                        AND sk.source_key<>?3",

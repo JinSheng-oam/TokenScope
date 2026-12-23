@@ -5,7 +5,6 @@
   import ProjectAbout from './ProjectAbout.svelte';
   import { pendingProjectUpdate } from './projectUpdateState';
   import CustomSelect from './CustomSelect.svelte';
-  import { BOOTSTRAP_STAGE } from '../lib/status';
   import { formatCost, formatNumber, formatToolLabel } from '../lib/format';
   import type { ThemeMode } from '../lib/theme';
   import { icons } from '../lib/icons';
@@ -734,19 +733,12 @@
         </div>
       </div>
       <div class="summary-pill-card">
-        <span class="summary-label">Agent 二进制</span>
+        <span class="summary-label">采集组件</span>
         <strong>{agent?.binaryFound ? '已部署' : '未找到'}</strong>
-        <span class="summary-foot">resources/tokenscope-agent</span>
       </div>
       <div class="summary-pill-card">
-        <span class="summary-label">SQLite WAL 数据库</span>
+        <span class="summary-label">本地数据库</span>
         <strong>{agent?.databaseReady ? '就绪（WAL 模式）' : '初始化中'}</strong>
-        <span class="summary-foot">tokenscope.db</span>
-      </div>
-      <div class="summary-pill-card">
-        <span class="summary-label">桌面版本里程碑</span>
-        <strong class="tabular">{BOOTSTRAP_STAGE}</strong>
-        <span class="summary-foot">当前版本</span>
       </div>
     </div>
   </section>
@@ -927,6 +919,23 @@
     gap: 12px;
   }
 
+  .setting-row > div:first-child {
+    flex: 1;
+    min-width: 0;
+  }
+
+  .setting-row .range-capsule {
+    flex-shrink: 0;
+    flex-wrap: nowrap;
+  }
+
+  .setting-row .range-btn,
+  .setting-row .autostart-switch,
+  .setting-row .btn-secondary {
+    flex-shrink: 0;
+    white-space: nowrap;
+  }
+
   .rolling-setting {
     margin-top: 14px;
     padding-top: 13px;
@@ -968,12 +977,6 @@
   .settings-status-grid .summary-pill-card strong {
     margin-top: 6px;
     font-size: 0.875rem;
-  }
-
-  .settings-status-grid .summary-pill-card .summary-foot {
-    margin-top: 4px;
-    color: var(--text-muted);
-    font-size: 0.625rem;
   }
 
   .settings-status-grid .status-value {

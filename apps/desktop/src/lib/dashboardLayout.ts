@@ -191,14 +191,21 @@ export const CARD_GAP_OPTIONS = [
 export type CardGap = (typeof CARD_GAP_OPTIONS)[number]['value'];
 export const DEFAULT_CARD_GAP: CardGap = 14;
 
+export const CARD_ROWS_MIN = 1;
+export const CARD_ROWS_MAX = 30;
 export const CARD_ROWS_OPTIONS = [
   { value: 3, label: '3 行' },
   { value: 5, label: '5 行' },
   { value: 8, label: '8 行' },
   { value: 10, label: '10 行' },
 ] as const;
-export type CardRows = (typeof CARD_ROWS_OPTIONS)[number]['value'];
+export type CardRows = number;
 export const DEFAULT_CARD_ROWS: CardRows = 5;
+
+export function clampCardRows(rows: number): CardRows {
+  if (!Number.isFinite(rows)) return DEFAULT_CARD_ROWS;
+  return Math.min(CARD_ROWS_MAX, Math.max(CARD_ROWS_MIN, Math.round(rows)));
+}
 
 export function loadDashboardCardGap(): CardGap {
   try {
@@ -221,19 +228,22 @@ export function saveDashboardCardGap(gap: CardGap): void {
 export function loadDashboardCardRows(): CardRows {
   try {
     const stored = localStorage.getItem(ROWS_STORAGE_KEY);
-    return CARD_ROWS_OPTIONS.find(({ value }) => String(value) === stored)?.value ?? DEFAULT_CARD_ROWS;
+    if (!stored) return DEFAULT_CARD_ROWS;
+    const parsed = Number.parseInt(stored, 10);
+    return isValidCardRows(parsed) ? parsed : DEFAULT_CARD_ROWS;
   } catch {
     return DEFAULT_CARD_ROWS;
   }
 }
 
 export function saveDashboardCardRows(rows: CardRows): void {
+  const clamped = clampCardRows(rows);
   try {
-    localStorage.setItem(ROWS_STORAGE_KEY, String(rows));
+    localStorage.setItem(ROWS_STORAGE_KEY, String(clamped));
   } catch {
     // Keep the active setting when storage is unavailable.
   }
-  dashboardLayoutPrefs.update((prev) => ({ ...prev, defaultRows: rows }));
+  dashboardLayoutPrefs.update((prev) => ({ ...prev, defaultRows: clamped }));
 }
 
 const VALID_CARD_IDS = new Set<CardId>([
@@ -261,10 +271,13 @@ export function isValidCardId(id: unknown): id is CardId {
   return typeof id === 'string' && VALID_CARD_IDS.has(id as CardId);
 }
 
-const VALID_ROWS = new Set<number>(CARD_ROWS_OPTIONS.map((o) => o.value));
-
 export function isValidCardRows(rows: unknown): rows is CardRows {
-  return typeof rows === 'number' && VALID_ROWS.has(rows);
+  return (
+    typeof rows === 'number' &&
+    Number.isInteger(rows) &&
+    rows >= CARD_ROWS_MIN &&
+    rows <= CARD_ROWS_MAX
+  );
 }
 
 export function isValidWidth(width: unknown): width is CardWidth {

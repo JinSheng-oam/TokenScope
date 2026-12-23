@@ -46,22 +46,38 @@
 /* Edit Mode Banner */
 .layout-edit-banner {
   display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 12px;
-  padding: 10px 16px;
+  flex-direction: column;
+  gap: 8px;
+  padding: 10px 14px;
   margin-bottom: 14px;
   background: var(--brand-subtle);
   border: 1px solid var(--brand-border);
   border-radius: var(--radius-md);
+}
+
+.edit-banner-top {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px 14px;
   flex-wrap: wrap;
+}
+
+.edit-banner-controls {
+  display: flex;
+  align-items: center;
+  gap: 10px 18px;
+  flex-wrap: wrap;
+  padding-top: 8px;
+  border-top: 1px solid color-mix(in srgb, var(--brand-border) 55%, transparent);
 }
 
 .edit-banner-info {
   display: flex;
   align-items: center;
-  gap: 10px;
+  gap: 8px;
   flex-wrap: wrap;
+  min-width: 0;
 }
 
 .edit-banner-badge {
@@ -74,6 +90,7 @@
   background: rgba(94, 106, 210, 0.16);
   padding: 2px 8px;
   border-radius: var(--radius-pill);
+  white-space: nowrap;
 }
 
 .edit-banner-badge svg {
@@ -82,23 +99,33 @@
 }
 
 .edit-banner-desc {
-  font-size: 0.75rem;
+  font-size: 0.71875rem;
   color: var(--text-secondary);
+  white-space: nowrap;
 }
 
 .edit-banner-actions {
   display: flex;
   align-items: center;
-  gap: 8px;
+  gap: 6px;
   flex-wrap: wrap;
+}
+
+.edit-banner-divider {
+  width: 1px;
+  height: 16px;
+  background: color-mix(in srgb, var(--brand-border) 80%, transparent);
+  margin: 0 2px;
 }
 
 .edit-banner-spacing {
   display: inline-flex;
   align-items: center;
   gap: 6px;
-  font-size: 0.75rem;
+  font-size: 0.71875rem;
+  font-weight: 550;
   color: var(--text-secondary);
+  white-space: nowrap;
 }
 
 .btn-banner-action {
@@ -364,9 +391,11 @@
   grid-template-areas: 'handle actions';
   align-items: center;
   gap: 6px 8px;
-  padding: 4px 4px 8px;
-  margin-bottom: 6px;
-  border-bottom: 1px solid var(--border-subtle);
+  padding: 4px 6px;
+  margin-bottom: 8px;
+  border-radius: var(--radius-sm);
+  background: color-mix(in srgb, var(--bg-card) 72%, var(--bg-secondary) 28%);
+  border: 1px solid var(--border-subtle);
 }
 
 .card-edit-bar.has-options {
@@ -377,9 +406,12 @@
   grid-area: options;
   display: flex;
   align-items: center;
+  justify-content: space-between;
   flex-wrap: wrap;
   gap: 6px;
   min-width: 0;
+  padding-top: 4px;
+  border-top: 1px dashed var(--border-subtle);
 }
 
 .card-edit-options .card-size-group {
@@ -387,13 +419,19 @@
 }
 
 .card-edit-options .size-pill {
-  padding-inline: 5px;
+  padding-inline: 6px;
 }
 
-@container card-edit (min-width: 34rem) {
+@container card-edit (min-width: 32rem) {
   .card-edit-bar.has-options {
     grid-template-columns: minmax(0, 1fr) auto auto;
-    grid-template-areas: 'handle actions options';
+    grid-template-areas: 'handle options actions';
+  }
+
+  .card-edit-options {
+    justify-content: flex-end;
+    padding-top: 0;
+    border-top: none;
   }
 }
 

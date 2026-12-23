@@ -45,7 +45,8 @@
     setCardVisibility,
     CARD_CATALOG,
     CARD_GAP_OPTIONS,
-    CARD_ROWS_OPTIONS,
+    CARD_ROWS_MAX,
+    CARD_ROWS_MIN,
     DEFAULT_CARD_GAP,
     DEFAULT_CARD_ROWS,
     cardWidthToGridClass,
@@ -57,6 +58,7 @@
   } from './dashboardLayout';
   import AddCardDialog from './AddCardDialog.svelte';
   import OverviewSupportCard from './OverviewSupportCard.svelte';
+  import RowStepper from './RowStepper.svelte';
   import type { CardStyleMode } from './settingsController';
   import { buildSparklinePaths } from './visualCharts';
 
@@ -377,11 +379,28 @@
 
   {#if isEditingLayout}
     <div class="layout-edit-banner" role="region" aria-label="看板布局自定义工具栏">
-      <div class="edit-banner-info">
-        <span class="edit-banner-badge">{@html icons.layout} 布局编辑模式</span>
-        <span class="edit-banner-desc">拖拽卡片调整排序，点击卡片右上角尺寸按钮调整宽度，或增删数据显示模块</span>
+      <div class="edit-banner-top">
+        <div class="edit-banner-info">
+          <span class="edit-banner-badge">{@html icons.layout} 布局编辑模式</span>
+          <span class="edit-banner-desc">拖拽重排卡片 · 可单独调整宽度与行数</span>
+        </div>
+        <div class="edit-banner-actions">
+          <button type="button" class="btn-banner-action" onclick={() => (showAddCardModal = true)}>
+            {@html icons.plus} 添加卡片
+          </button>
+          <button type="button" class="btn-banner-action" onclick={handleResetDefaultLayout}>
+            {@html icons.undo} 恢复默认
+          </button>
+          <span class="edit-banner-divider" aria-hidden="true"></span>
+          <button type="button" class="btn-banner-action" onclick={handleCancelEditLayout}>
+            {@html icons.close} 取消修改
+          </button>
+          <button type="button" class="btn-banner-primary" onclick={onToggleEditLayout}>
+            {@html icons.check} 完成编辑
+          </button>
+        </div>
       </div>
-      <div class="edit-banner-actions">
+      <div class="edit-banner-controls">
         <div class="edit-banner-spacing">
           <span>卡片间距</span>
           <div class="card-size-group" role="group" aria-label="卡片间距">
@@ -397,31 +416,15 @@
           </div>
         </div>
         <div class="edit-banner-spacing">
-          <span>显示行数</span>
-          <div class="card-size-group" role="group" aria-label="数据卡片显示行数">
-            {#each CARD_ROWS_OPTIONS as option (option.value)}
-              <button
-                type="button"
-                class="size-pill"
-                class:active={cardRows === option.value}
-                aria-pressed={cardRows === option.value}
-                onclick={() => handleSetCardRows(option.value)}
-              >{option.label}</button>
-            {/each}
-          </div>
+          <span>默认行数</span>
+          <RowStepper
+            value={cardRows}
+            min={CARD_ROWS_MIN}
+            max={CARD_ROWS_MAX}
+            ariaLabel="数据卡片显示行数"
+            onChange={handleSetCardRows}
+          />
         </div>
-        <button type="button" class="btn-banner-action" onclick={() => (showAddCardModal = true)}>
-          {@html icons.plus} 添加卡片
-        </button>
-        <button type="button" class="btn-banner-action" onclick={handleResetDefaultLayout}>
-          {@html icons.undo} 恢复默认
-        </button>
-        <button type="button" class="btn-banner-action" onclick={handleCancelEditLayout}>
-          {@html icons.close} 取消修改
-        </button>
-        <button type="button" class="btn-banner-primary" onclick={onToggleEditLayout}>
-          {@html icons.check} 完成编辑
-        </button>
       </div>
     </div>
   {/if}
@@ -540,18 +543,13 @@
 
                 {#if meta.canSetRows}
                   {@const activeRows = card.rows ?? cardRows}
-                  <div class="card-size-group" role="group" aria-label="显示行数">
-                    {#each CARD_ROWS_OPTIONS as option (option.value)}
-                      <button
-                        type="button"
-                        class="size-pill"
-                        class:active={activeRows === option.value}
-                        aria-pressed={activeRows === option.value}
-                        title={`本卡片显示 ${option.label}`}
-                        onclick={() => handleSetCardItemRows(card.id, option.value)}
-                      >{option.value}行</button>
-                    {/each}
-                  </div>
+                  <RowStepper
+                    value={activeRows}
+                    min={CARD_ROWS_MIN}
+                    max={CARD_ROWS_MAX}
+                    ariaLabel="显示行数"
+                    onChange={(next) => handleSetCardItemRows(card.id, next)}
+                  />
                 {/if}
               </div>
             {/if}

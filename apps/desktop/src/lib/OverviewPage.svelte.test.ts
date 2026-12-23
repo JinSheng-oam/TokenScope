@@ -66,19 +66,23 @@ describe('overview card rows', () => {
     expect(models.classList.contains('col-span-6')).toBe(true);
     expect(within(widthOptions).getByRole('button', { name: '1/2' }).getAttribute('aria-pressed')).toBe('true');
 
-    await fireEvent.click(within(models).getByRole('button', { name: '5行' }));
-    expect(models.style.getPropertyValue('--overview-card-rows')).toBe('5');
+    const modelsRowsInput = within(models).getByRole('spinbutton', { name: '显示行数数值' }) as HTMLInputElement;
+    await fireEvent.input(modelsRowsInput, { target: { value: '7' } });
+    await fireEvent.change(modelsRowsInput);
+    expect(models.style.getPropertyValue('--overview-card-rows')).toBe('7');
     const toolbar = container.querySelector<HTMLElement>('.layout-edit-banner')!;
-    await fireEvent.click(within(toolbar).getByRole('button', { name: '10 行' }));
-    expect(sessions.style.getPropertyValue('--overview-card-rows')).toBe('10');
-    expect(models.style.getPropertyValue('--overview-card-rows')).toBe('5');
+    const globalRowsInput = within(toolbar).getByRole('spinbutton', { name: '数据卡片显示行数数值' }) as HTMLInputElement;
+    await fireEvent.input(globalRowsInput, { target: { value: '12' } });
+    await fireEvent.change(globalRowsInput);
+    expect(sessions.style.getPropertyValue('--overview-card-rows')).toBe('12');
+    expect(models.style.getPropertyValue('--overview-card-rows')).toBe('7');
     const model = { key: 'model', label: '模型', total_tokens: 100, estimated_cost_microusd: null } as UsageBreakdown;
     await rerender({ sortedModels: [model] });
     expect(models.querySelectorAll('.rank-item')).toHaveLength(1);
-    expect(models.style.getPropertyValue('--overview-card-rows')).toBe('5');
+    expect(models.style.getPropertyValue('--overview-card-rows')).toBe('7');
     await rerender({ sortedModels: [] });
     expect(within(models).getByText('暂无模型消耗记录')).toBeTruthy();
-    expect(models.style.getPropertyValue('--overview-card-rows')).toBe('5');
+    expect(models.style.getPropertyValue('--overview-card-rows')).toBe('7');
 
     const dragHandle = within(models).getByRole('button', { name: '模型用量分布' });
     const dataTransfer = { effectAllowed: '', dropEffect: '', setData: vi.fn(), setDragImage: vi.fn() };
@@ -253,9 +257,11 @@ describe('overview card rows', () => {
 
     await rerender({ isEditingLayout: true });
     const toolbar = container.querySelector<HTMLElement>('.layout-edit-banner')!;
-    await fireEvent.click(within(toolbar).getByRole('button', { name: '10 行' }));
+    const globalRowsInput = within(toolbar).getByRole('spinbutton', { name: '数据卡片显示行数数值' }) as HTMLInputElement;
+    await fireEvent.input(globalRowsInput, { target: { value: '12' } });
+    await fireEvent.change(globalRowsInput);
     const sessions = container.querySelector<HTMLElement>('[data-card-id="sessions"]')!;
-    expect(sessions.style.getPropertyValue('--overview-card-rows')).toBe('10');
+    expect(sessions.style.getPropertyValue('--overview-card-rows')).toBe('12');
 
     await fireEvent.click(within(toolbar).getByRole('button', { name: '取消修改' }));
     expect(onToggleEditLayout).toHaveBeenCalledTimes(1);

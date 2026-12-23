@@ -145,11 +145,11 @@ describe('dashboardLayout', () => {
     });
 
     saveDashboardCardGap(22);
-    saveDashboardCardRows(8);
-    saveDashboardLayout([{ id: 'quotas', visible: true, width: '1/2' }]);
+    saveDashboardCardRows(12);
+    saveDashboardLayout([{ id: 'quotas', visible: true, width: '1/2', rows: 7 }]);
     expect(snapshot?.gap).toBe(22);
-    expect(snapshot?.defaultRows).toBe(8);
-    expect(snapshot?.cards.map((c) => c.id)).toEqual(['quotas']);
+    expect(snapshot?.defaultRows).toBe(12);
+    expect(snapshot?.cards).toEqual([{ id: 'quotas', visible: true, width: '1/2', rows: 7 }]);
 
     resetDashboardLayout();
     refreshDashboardLayoutPrefs();

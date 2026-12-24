@@ -4921,6 +4921,7 @@ dependencies = [
  "tauri-plugin-autostart",
  "tauri-plugin-notification",
  "tauri-plugin-updater",
+ "tauri-winrt-notification",
  "tempfile",
  "tokenscope-core-domain",
  "tokenscope-local-ipc",

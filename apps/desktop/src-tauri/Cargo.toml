@@ -42,6 +42,7 @@ zstd = "0.13"
 
 [target.'cfg(windows)'.dependencies]
 auto-launch = "0.6.0"
+tauri-winrt-notification = "0.8.1"
 winreg = "0.56.0"
 
 # Keep WebView/GTK dependencies isolated from the lightweight Agent workspace.

@@ -10,6 +10,7 @@ use std::{
     time::{SystemTime, UNIX_EPOCH},
 };
 use tauri::{AppHandle, Manager};
+#[cfg(not(windows))]
 use tauri_plugin_notification::NotificationExt;
 use tokenscope_local_store::LocalStore;
 
@@ -495,13 +496,72 @@ pub(crate) fn send_test_notification(app: AppHandle) -> Result<(), String> {
     send_notification(&app, "TokenScope 通知测试", "通知功能已就绪。")
 }
 
+#[cfg(windows)]
+fn ensure_windows_app_user_model_id(
+    app: &AppHandle,
+    identifier: &str,
+    display_name: &str,
+) -> Result<(), String> {
+    use std::sync::atomic::{AtomicBool, Ordering};
+    use winreg::{enums::HKEY_CURRENT_USER, RegKey};
+
+    static REGISTERED: AtomicBool = AtomicBool::new(false);
+    if REGISTERED.load(Ordering::Acquire) {
+        return Ok(());
+    }
+    let dir = app
+        .path()
+        .app_local_data_dir()
+        .map_err(|error| format!("获取应用数据目录失败：{error}"))?;
+    fs::create_dir_all(&dir).map_err(|error| format!("创建应用数据目录失败：{error}"))?;
+    let icon_path = dir.join("tokenscope-toast.png");
+    const ICON_BYTES: &[u8] = include_bytes!("../icons/tokenscope-v1/128x128.png");
+    let needs_icon = fs::read(&icon_path)
+        .map(|existing| existing != ICON_BYTES)
+        .unwrap_or(true);
+    if needs_icon {
+        fs::write(&icon_path, ICON_BYTES)
+            .map_err(|error| format!("写入通知图标失败：{error}"))?;
+    }
+    let key_path = format!(r"SOFTWARE\Classes\AppUserModelId\{identifier}");
+    let hkcu = RegKey::predef(HKEY_CURRENT_USER);
+    let (key, _) = hkcu
+        .create_subkey(&key_path)
+        .map_err(|error| format!("注册通知应用标识失败：{error}"))?;
+    key.set_value("DisplayName", &display_name)
+        .map_err(|error| format!("设置通知应用名称失败：{error}"))?;
+    key.set_value("IconUri", &icon_path.to_string_lossy().as_ref())
+        .map_err(|error| format!("设置通知应用图标失败：{error}"))?;
+    key.set_value("IconBackgroundColor", &"0")
+        .map_err(|error| format!("设置通知图标背景失败：{error}"))?;
+    REGISTERED.store(true, Ordering::Release);
+    Ok(())
+}
+
 pub(crate) fn send_notification(app: &AppHandle, title: &str, body: &str) -> Result<(), String> {
-    app.notification()
-        .builder()
-        .title(title)
-        .body(body)
-        .show()
-        .map_err(|error| format!("发送系统通知失败：{error}"))
+    #[cfg(windows)]
+    {
+        let identifier = app.config().identifier.as_str();
+        let display_name = app.config().product_name.as_deref().unwrap_or("TokenScope");
+        // tauri-plugin-notification skips app_id in target/debug and target/release,
+        // causing notify-rust to fall back to Windows PowerShell's AUMID.
+        ensure_windows_app_user_model_id(app, identifier, display_name)?;
+        tauri_winrt_notification::Toast::new(identifier)
+            .title(title)
+            .text1(body)
+            .duration(tauri_winrt_notification::Duration::Short)
+            .show()
+            .map_err(|error| format!("发送系统通知失败：{error}"))
+    }
+    #[cfg(not(windows))]
+    {
+        app.notification()
+            .builder()
+            .title(title)
+            .body(body)
+            .show()
+            .map_err(|error| format!("发送系统通知失败：{error}"))
+    }
 }
 
 pub(crate) fn apply_budget_observations(

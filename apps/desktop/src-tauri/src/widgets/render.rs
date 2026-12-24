@@ -528,7 +528,7 @@ impl DibSurface {
         }
     }
 
-    unsafe fn present(&self, hwnd: Hwnd, pos: Point, opacity: f32) {
+    unsafe fn present(&self, hwnd: Hwnd, pos: Point, opacity: f32) -> bool {
         let size = Size {
             cx: self.width,
             cy: self.height,
@@ -551,7 +551,7 @@ impl DibSurface {
             0,
             &blend,
             2,
-        );
+        ) != 0
     }
 }
 
@@ -866,7 +866,7 @@ pub(crate) fn render_taskbar(
     frame: RenderFrame,
     cfg: &TaskbarWidgetConfig,
     snap: &WidgetTelemetrySnapshot,
-) {
+) -> bool {
     let RenderFrame {
         pos,
         width,
@@ -878,7 +878,7 @@ pub(crate) fn render_taskbar(
     } = frame;
     unsafe {
         let Some(surface) = DibSurface::new(width, height) else {
-            return;
+            return false;
         };
         let palette = Palette::for_theme(is_dark, false, true);
         let segments = build_pill_segments(&cfg.metrics, snap, &palette);
@@ -969,7 +969,7 @@ pub(crate) fn render_taskbar(
         if !font_lbl.is_null() {
             GdipDeleteFont(font_lbl);
         }
-        surface.present(hwnd, pos, cfg.opacity);
+        surface.present(hwnd, pos, cfg.opacity)
     }
 }
 

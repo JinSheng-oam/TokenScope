@@ -385,6 +385,7 @@ const DEFAULT_WIDGETS_CONFIG: WidgetsConfig = {
     theme: 'system_taskbar',
     opacity: 0.96,
     autoHideFullscreen: true,
+    embedInTaskbar: false,
   },
   floating: {
     enabled: false,

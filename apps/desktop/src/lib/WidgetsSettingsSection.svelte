@@ -81,6 +81,7 @@
       theme: 'system_taskbar',
       opacity: 0.96,
       autoHideFullscreen: true,
+      embedInTaskbar: false,
     },
     floating: {
       enabled: false,
@@ -307,6 +308,28 @@
               ...config,
               taskbar: { ...config.taskbar, autoHideFullscreen: !config.taskbar.autoHideFullscreen },
             })}
+        ><span></span></button>
+      </div>
+
+      <div class="widget-row">
+        <span>嵌入任务栏（实验性）</span>
+        <button
+          type="button"
+          class="widget-switch"
+          role="switch"
+          aria-label="嵌入任务栏（实验性）"
+          aria-checked={Boolean(config.taskbar.embedInTaskbar)}
+          disabled={controlsDisabled}
+          onclick={() =>
+            void persist(
+              {
+                ...config,
+                taskbar: { ...config.taskbar, embedInTaskbar: !config.taskbar.embedInTaskbar },
+              },
+              !config.taskbar.embedInTaskbar
+                ? '已开启实验性嵌入模式（异常时自动回退）'
+                : '已切换回安全悬浮模式'
+            )}
         ><span></span></button>
       </div>
     </div>

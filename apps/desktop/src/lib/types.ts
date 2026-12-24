@@ -407,6 +407,7 @@ export type TaskbarWidgetConfig = {
   theme: WidgetThemeMode;
   opacity: number;
   autoHideFullscreen: boolean;
+  embedInTaskbar: boolean;
 };
 
 export type FloatingWidgetConfig = {

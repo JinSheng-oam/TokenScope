@@ -91,6 +91,7 @@ pub(crate) struct TaskbarWidgetConfig {
     pub(crate) theme: WidgetThemeMode,
     pub(crate) opacity: f32,
     pub(crate) auto_hide_fullscreen: bool,
+    pub(crate) embed_in_taskbar: bool,
 }
 
 impl Default for TaskbarWidgetConfig {
@@ -108,6 +109,7 @@ impl Default for TaskbarWidgetConfig {
             theme: WidgetThemeMode::SystemTaskbar,
             opacity: 0.96,
             auto_hide_fullscreen: true,
+            embed_in_taskbar: false,
         }
     }
 }

@@ -49,6 +49,7 @@ const WM_APP_THEME: u32 = 0x8102;
 const WM_APP_DATA: u32 = 0x8103;
 const WM_APP_SHUTDOWN: u32 = 0x8104;
 const WM_APP_RAISE_TASKBAR: u32 = 0x8105;
+const WM_APP_RECONCILE_EMBED: u32 = 0x8106;
 
 const SC_MINIMIZE: usize = 0xF020;
 const EVENT_SYSTEM_FOREGROUND: u32 = 0x0003;
@@ -65,6 +66,8 @@ const TIMER_ZORDER_MS: u32 = 60;
 
 const CS_DBLCLKS: u32 = 0x0008;
 const WS_POPUP: u32 = 0x8000_0000;
+const WS_CHILD: u32 = 0x4000_0000;
+const WS_CLIPSIBLINGS: u32 = 0x0400_0000;
 const WS_EX_TOPMOST: u32 = 0x0000_0008;
 const WS_EX_TRANSPARENT: u32 = 0x0000_0020;
 const WS_EX_TOOLWINDOW: u32 = 0x0000_0080;
@@ -74,6 +77,7 @@ const WS_EX_NOACTIVATE: u32 = 0x0800_0000;
 const SW_HIDE: i32 = 0;
 const SW_SHOWNA: i32 = 8;
 
+const HWND_TOP: Hwnd = 0;
 const HWND_TOPMOST: Hwnd = -1;
 const HWND_NOTOPMOST: Hwnd = -2;
 const HWND_MESSAGE: Hwnd = -3;
@@ -84,6 +88,7 @@ const SWP_NOACTIVATE: u32 = 0x0010;
 const SWP_FRAMECHANGED: u32 = 0x0020;
 const SWP_HIDEWINDOW: u32 = 0x0080;
 
+const GWL_STYLE: i32 = -16;
 const GWL_EXSTYLE: i32 = -20;
 const MONITOR_DEFAULTTONEAREST: u32 = 0x0000_0002;
 const TME_LEAVE: u32 = 0x0000_0002;
@@ -229,6 +234,9 @@ extern "system" {
     ) -> i32;
     fn GetWindowRect(h_wnd: Hwnd, lp_rect: *mut Rect) -> i32;
     fn GetWindow(h_wnd: Hwnd, u_cmd: u32) -> Hwnd;
+    fn GetParent(h_wnd: Hwnd) -> Hwnd;
+    fn SetParent(h_wnd_child: Hwnd, h_wnd_new_parent: Hwnd) -> Hwnd;
+    fn ScreenToClient(h_wnd: Hwnd, lp_point: *mut Point) -> i32;
     fn GetWindowLongW(h_wnd: Hwnd, n_index: i32) -> i32;
     fn SetWindowLongW(h_wnd: Hwnd, n_index: i32, dw_new_long: i32) -> i32;
     fn FindWindowW(lp_class_name: *const u16, lp_window_name: *const u16) -> Hwnd;
@@ -351,6 +359,8 @@ struct Runtime {
     resize_start_scale: f32,
     zorder_burst_left: u8,
     tb_hidden_temp: bool,
+    tb_embedded_parent: Hwnd,
+    tb_embed_failed: bool,
 }
 
 thread_local! {
@@ -621,11 +631,16 @@ impl Runtime {
         };
         self.tb_size = (w, h);
 
+        let embedded_parent = self.tb_embedded_parent;
         if force_render || moved_or_resized || self.tb_hidden_temp {
-            render_taskbar(
+            let mut target_pos = self.tb_pos;
+            if embedded_parent != 0 {
+                ScreenToClient(embedded_parent, &mut target_pos);
+            }
+            let presented = render_taskbar(
                 self.taskbar_hwnd,
                 RenderFrame {
-                    pos: self.tb_pos,
+                    pos: target_pos,
                     width: w,
                     height: h,
                     scale,
@@ -636,18 +651,30 @@ impl Runtime {
                 &self.config.taskbar,
                 &self.snap,
             );
+            if embedded_parent != 0 && !presented {
+                // Cross-process layered child rendering rejected by this Windows build:
+                // gracefully fall back to safe overlay mode.
+                self.tb_embed_failed = true;
+                PostMessageW(self.ctrl_hwnd, WM_APP_RECONCILE_EMBED, 0, 0);
+                return;
+            }
+            let z_after = if embedded_parent != 0 {
+                HWND_TOP
+            } else {
+                HWND_TOPMOST
+            };
             SetWindowPos(
                 self.taskbar_hwnd,
-                HWND_TOPMOST,
-                self.tb_pos.x,
-                self.tb_pos.y,
+                z_after,
+                target_pos.x,
+                target_pos.y,
                 w,
                 h,
                 SWP_NOACTIVATE,
             );
             ShowWindow(self.taskbar_hwnd, SW_SHOWNA);
             self.tb_hidden_temp = false;
-        } else if !is_taskbar_strip_above_shell_tray(self.taskbar_hwnd) {
+        } else if embedded_parent == 0 && !is_taskbar_strip_above_shell_tray(self.taskbar_hwnd) {
             // Keep strip above Shell_TrayWnd after Windows 11 taskbar clicks or Win+D.
             SetWindowPos(
                 self.taskbar_hwnd,
@@ -984,6 +1011,104 @@ unsafe fn request_mouse_leave(hwnd: Hwnd) {
     TrackMouseEvent(&mut tme);
 }
 
+unsafe fn attach_taskbar_child(tb_widget: Hwnd, shell_tray: Hwnd) -> bool {
+    if tb_widget == 0 || shell_tray == 0 {
+        return false;
+    }
+    let mut style = GetWindowLongW(tb_widget, GWL_STYLE) as u32;
+    style &= !WS_POPUP;
+    style |= WS_CHILD | WS_CLIPSIBLINGS;
+    SetWindowLongW(tb_widget, GWL_STYLE, style as i32);
+
+    let mut ex = GetWindowLongW(tb_widget, GWL_EXSTYLE) as u32;
+    ex &= !WS_EX_TOPMOST;
+    SetWindowLongW(tb_widget, GWL_EXSTYLE, ex as i32);
+
+    let prev = SetParent(tb_widget, shell_tray);
+    if prev == 0 && GetParent(tb_widget) != shell_tray {
+        detach_taskbar_child(tb_widget);
+        return false;
+    }
+    GetParent(tb_widget) == shell_tray
+}
+
+unsafe fn detach_taskbar_child(tb_widget: Hwnd) {
+    if tb_widget == 0 {
+        return;
+    }
+    SetParent(tb_widget, 0);
+    let mut style = GetWindowLongW(tb_widget, GWL_STYLE) as u32;
+    style &= !(WS_CHILD | WS_CLIPSIBLINGS);
+    style |= WS_POPUP;
+    SetWindowLongW(tb_widget, GWL_STYLE, style as i32);
+
+    let mut ex = GetWindowLongW(tb_widget, GWL_EXSTYLE) as u32;
+    ex |= WS_EX_TOPMOST;
+    SetWindowLongW(tb_widget, GWL_EXSTYLE, ex as i32);
+
+    SetWindowPos(
+        tb_widget,
+        HWND_TOPMOST,
+        0,
+        0,
+        0,
+        0,
+        SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE | SWP_FRAMECHANGED,
+    );
+}
+
+unsafe fn reconcile_taskbar_embed_detached() {
+    let info = with_runtime(|rt| {
+        if rt.taskbar_hwnd == 0 {
+            return None;
+        }
+        Some((
+            rt.taskbar_hwnd,
+            rt.config.taskbar.enabled && rt.config.taskbar.embed_in_taskbar && !rt.tb_embed_failed,
+            rt.tb_embedded_parent,
+        ))
+    })
+    .flatten();
+    let Some((tb_widget, want_embed, current_parent)) = info else {
+        return;
+    };
+
+    if want_embed {
+        let cls = wide("Shell_TrayWnd");
+        let shell_tray = FindWindowW(cls.as_ptr(), ptr::null());
+        if shell_tray == 0 {
+            if current_parent != 0 {
+                detach_taskbar_child(tb_widget);
+                with_runtime_mut(|rt| {
+                    rt.tb_embedded_parent = 0;
+                    rt.tb_hidden_temp = true;
+                });
+            }
+            return;
+        }
+        if current_parent != shell_tray || GetParent(tb_widget) != shell_tray {
+            if attach_taskbar_child(tb_widget, shell_tray) {
+                with_runtime_mut(|rt| {
+                    rt.tb_embedded_parent = shell_tray;
+                    rt.tb_hidden_temp = true;
+                });
+            } else {
+                with_runtime_mut(|rt| {
+                    rt.tb_embedded_parent = 0;
+                    rt.tb_embed_failed = true;
+                    rt.tb_hidden_temp = true;
+                });
+            }
+        }
+    } else if current_parent != 0 {
+        detach_taskbar_child(tb_widget);
+        with_runtime_mut(|rt| {
+            rt.tb_embedded_parent = 0;
+            rt.tb_hidden_temp = true;
+        });
+    }
+}
+
 unsafe fn is_taskbar_strip_above_shell_tray(tb_widget: Hwnd) -> bool {
     let cls = wide("Shell_TrayWnd");
     let shell_tray = FindWindowW(cls.as_ptr(), ptr::null());
@@ -1005,6 +1130,9 @@ unsafe fn is_taskbar_strip_above_shell_tray(tb_widget: Hwnd) -> bool {
 
 unsafe fn raise_taskbar_if_needed(ctrl_hwnd: Hwnd, arm_burst: bool) {
     let raise_target = with_runtime_mut(|rt| {
+        if rt.tb_embedded_parent != 0 {
+            return None;
+        }
         if arm_burst {
             rt.zorder_burst_left = 8;
         }
@@ -1069,9 +1197,12 @@ unsafe extern "system" fn ctrl_wnd_proc(
 ) -> Lresult {
     if msg == taskbar_created_msg() {
         with_runtime_mut(|rt| {
+            rt.tb_embedded_parent = 0;
+            rt.tb_embed_failed = false;
             rt.tb_hidden_temp = true;
-            rt.sync_taskbar_geometry_and_render(true);
         });
+        reconcile_taskbar_embed_detached();
+        with_runtime_mut(|rt| rt.sync_taskbar_geometry_and_render(true));
         return 0;
     }
 
@@ -1087,14 +1218,18 @@ unsafe extern "system" fn ctrl_wnd_proc(
                     rt.app = app;
                     let needs_refresh = rt.config.currency != cfg.currency
                         || rt.config.needs_daily_trend() != cfg.needs_daily_trend();
+                    if rt.config.taskbar.embed_in_taskbar != cfg.taskbar.embed_in_taskbar {
+                        rt.tb_embed_failed = false;
+                    }
                     rt.config = cfg;
                     if needs_refresh {
                         rt.refresh_data(true);
                     } else if rt.config.needs_activity() {
                         refresh_activity_only(&mut rt.snap);
                     }
-                    rt.render_all(true);
                 });
+                reconcile_taskbar_embed_detached();
+                with_runtime_mut(|rt| rt.render_all(true));
             }
             0
         }
@@ -1107,6 +1242,11 @@ unsafe extern "system" fn ctrl_wnd_proc(
                 rt.refresh_data(true);
                 rt.render_all(true);
             });
+            0
+        }
+        WM_APP_RECONCILE_EMBED => {
+            reconcile_taskbar_embed_detached();
+            with_runtime_mut(|rt| rt.sync_taskbar_geometry_and_render(true));
             0
         }
         WM_APP_SHUTDOWN => {
@@ -1196,16 +1336,21 @@ unsafe extern "system" fn taskbar_wnd_proc(
 ) -> Lresult {
     if msg == taskbar_created_msg() {
         with_runtime_mut(|rt| {
+            rt.tb_embedded_parent = 0;
+            rt.tb_embed_failed = false;
             rt.tb_hidden_temp = true;
-            rt.sync_taskbar_geometry_and_render(true);
         });
+        reconcile_taskbar_embed_detached();
+        with_runtime_mut(|rt| rt.sync_taskbar_geometry_and_render(true));
         return 0;
     }
     match msg {
         WM_SYSCOMMAND if (w_param & 0xFFF0) == SC_MINIMIZE => 0,
         WM_WINDOWPOSCHANGING => {
-            let allow_hide =
-                with_runtime(|rt| !rt.config.taskbar.enabled || rt.tb_hidden_temp).unwrap_or(true);
+            let allow_hide = with_runtime(|rt| {
+                !rt.config.taskbar.enabled || rt.tb_hidden_temp || rt.tb_embedded_parent != 0
+            })
+            .unwrap_or(true);
             if !allow_hide && l_param != 0 {
                 let wp = &mut *(l_param as *mut WindowPos);
                 if (wp.flags & SWP_NOZORDER) == 0 && wp.hwnd_insert_after != HWND_TOPMOST {
@@ -1510,6 +1655,9 @@ unsafe fn shutdown_inside_thread() {
         KillTimer(rt.ctrl_hwnd, TIMER_TICK_ID);
         KillTimer(rt.ctrl_hwnd, TIMER_ZORDER_ID);
         if rt.taskbar_hwnd != 0 {
+            if rt.tb_embedded_parent != 0 {
+                detach_taskbar_child(rt.taskbar_hwnd);
+            }
             DestroyWindow(rt.taskbar_hwnd);
         }
         if rt.floating_hwnd != 0 {
@@ -1684,12 +1832,16 @@ fn run_widget_thread(app: AppHandle, initial: WidgetsConfig) {
             resize_start_scale: 1.0,
             zorder_burst_left: 0,
             tb_hidden_temp: false,
+            tb_embedded_parent: 0,
+            tb_embed_failed: false,
         };
         rt.refresh_data(true);
         rt.render_all(true);
 
         RUNTIME.with(|slot| *slot.borrow_mut() = Some(rt));
         control().ctrl_hwnd.store(ctrl_hwnd, Ordering::SeqCst);
+        reconcile_taskbar_embed_detached();
+        with_runtime_mut(|rt| rt.sync_taskbar_geometry_and_render(true));
         if control().pending.lock().ok().is_some_and(|p| p.is_some()) {
             PostMessageW(ctrl_hwnd, WM_APP_APPLY, 0, 0);
         }

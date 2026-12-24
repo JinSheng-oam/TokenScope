@@ -45,7 +45,6 @@
   import OverviewPage from './lib/OverviewPage.svelte';
   import DashboardLoading from './lib/DashboardLoading.svelte';
   import AppDialogHost from './lib/AppDialogHost.svelte';
-  import ShareStudioModal from './lib/ShareStudioModal.svelte';
   import OperationToast from './lib/OperationToast.svelte';
   import { pendingProjectUpdate, projectUpdateNotice, startProjectUpdateChecks } from './lib/projectUpdateState';
   import { confirmDialog } from './lib/dialogStore';
@@ -86,6 +85,22 @@
   let activeTab: Tab = 'overview';
   let isEditingOverviewLayout = false;
   let shareModalOpen = false;
+  let shareModalComponent: typeof import('./lib/ShareStudioModal.svelte').default | null = null;
+  let shareModalLoading = false;
+
+  async function openShareModal() {
+    shareModalOpen = true;
+    if (shareModalComponent || shareModalLoading) return;
+    shareModalLoading = true;
+    try {
+      const mod = await import('./lib/ShareStudioModal.svelte');
+      shareModalComponent = mod.default;
+    } catch {
+      shareModalOpen = false;
+    } finally {
+      shareModalLoading = false;
+    }
+  }
   let customizationDirty = false;
   let sharedInstructionDirty = false;
   let mcpConfigDirty = false;
@@ -1033,7 +1048,7 @@
         {refreshing} restoredSnapshot={restoredDashboardSnapshot} rangeLoading={rangeSwitching || refreshing} {selectDeviceScope} {handleSelectRange} {applyCustomRange} {loadDashboard} showControls={!isLocalConfigTab}
         {isEditingOverviewLayout}
         onToggleOverviewLayout={() => (isEditingOverviewLayout = !isEditingOverviewLayout)}
-        onOpenShare={() => (shareModalOpen = true)}
+        onOpenShare={openShareModal}
         hideWindowControls={$settingsState.navLayout === 'top'}
         isSubbar={$settingsState.navLayout === 'top'}
       />
@@ -1176,7 +1191,7 @@
             onInspectActivity={handleInspectActivity}
             isEditingLayout={isEditingOverviewLayout}
             onToggleEditLayout={() => (isEditingOverviewLayout = !isEditingOverviewLayout)}
-            onOpenShare={() => (shareModalOpen = true)}
+            onOpenShare={openShareModal}
           />
         <!-- TAB 2: MULTI-DEVICE (多设备网络) -->
         {:else if activeTab === 'devices' && loadedPages.devices}
@@ -1243,7 +1258,7 @@
             topModelTotal={dashboardView.topModelTotal}
             bind:modelSortBy
             activityCache={modelActivityCache}
-            onOpenShare={() => (shareModalOpen = true)}
+            onOpenShare={openShareModal}
           />
         {:else if activeTab === 'sessions' && loadedPages.sessions}
           {@const SessionsView = loadedPages.sessions}
@@ -1292,13 +1307,13 @@
             onConfirmSessionDelete={sessionController.confirmDelete}
             onShowAllDates={() => handleSelectRange('all')}
             onLoadSessionAnalysis={sessionController.load}
-            onOpenShare={() => (shareModalOpen = true)}
+            onOpenShare={openShareModal}
           />
           {/if}
         <!-- TAB 5: PROJECTS (项目分析) -->
         {:else if activeTab === 'projects' && loadedPages.projects}
           {@const ProjectsView = loadedPages.projects}
-          <ProjectsView snapshot={snapshot} local={dashboardView.local} projects={dashboardView.scopedProjects} remoteDevices={allRemoteDevices} {deviceScope} {deviceScopeLabel} {range} rangeLabel={dashboardView.rangeLabel} onOpenShare={() => (shareModalOpen = true)} />
+          <ProjectsView snapshot={snapshot} local={dashboardView.local} projects={dashboardView.scopedProjects} remoteDevices={allRemoteDevices} {deviceScope} {deviceScopeLabel} {range} rangeLabel={dashboardView.rangeLabel} onOpenShare={openShareModal} />
         <!-- PROVIDER QUOTAS AND ACTIVITY -->
         {:else if activeTab === 'quota' && loadedPages.quota}
           {@const QuotaView = loadedPages.quota}
@@ -1320,8 +1335,9 @@
 
 <AppDialogHost />
 
-{#if shareModalOpen && snapshot}
-  <ShareStudioModal
+{#if shareModalOpen && snapshot && shareModalComponent}
+  <svelte:component
+    this={shareModalComponent}
     {snapshot}
     {heatmapSnapshot}
     {deviceScope}

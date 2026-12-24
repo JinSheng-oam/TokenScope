@@ -51,7 +51,8 @@ fn parse_pi_speed_from_tail(tail: &[u8], truncated: bool) -> Option<OutputSpeed>
         };
         if generation_ms < PI_SPEED_MIN_MS
             || output_tokens == 0
-            || (output_tokens as u128) * 1_000 > (generation_ms as u128) * (PI_SPEED_MAX_TPS as u128)
+            || (output_tokens as u128) * 1_000
+                > (generation_ms as u128) * (PI_SPEED_MAX_TPS as u128)
         {
             continue;
         }
@@ -510,7 +511,8 @@ fn parse_antigravity_step_speed(metadata: &[u8]) -> Option<OutputSpeed> {
     let generation_ms = u64::try_from(completed_ms - first_token_ms).ok()?;
     let usage = ag_proto_bytes(metadata, 9)?;
     let output_tokens = ag_proto_varint(usage, 3).filter(|v| *v > 0)?;
-    if let (Some(reasoning), Some(visible)) = (ag_proto_varint(usage, 9), ag_proto_varint(usage, 10))
+    if let (Some(reasoning), Some(visible)) =
+        (ag_proto_varint(usage, 9), ag_proto_varint(usage, 10))
     {
         if reasoning.checked_add(visible) != Some(output_tokens) {
             return None;
@@ -862,7 +864,8 @@ pub(super) fn read_other_speeds_for_sessions(
                 if id.is_empty() || id.len() > 200 || id.chars().any(char::is_control) {
                     continue;
                 }
-                let Ok(session_id) = stable_record_id("antigravity", b"conversation", id.as_bytes())
+                let Ok(session_id) =
+                    stable_record_id("antigravity", b"conversation", id.as_bytes())
                 else {
                     continue;
                 };
@@ -997,19 +1000,38 @@ mod tests {
     #[test]
     fn detects_active_vs_completed_states_for_pi_and_claude() {
         let pi_tool = br#"{"type":"message","message":{"role":"toolResult"}}"#;
-        let pi_tool_use = br#"{"type":"message","message":{"role":"assistant","stopReason":"toolUse"}}"#;
+        let pi_tool_use =
+            br#"{"type":"message","message":{"role":"assistant","stopReason":"toolUse"}}"#;
         let pi_done = br#"{"type":"message","message":{"role":"assistant","stopReason":"stop"}}"#;
-        assert_eq!(super::parse_jsonl_active_from_tail("pi", pi_tool, false), Some(true));
-        assert_eq!(super::parse_jsonl_active_from_tail("pi", pi_tool_use, false), Some(true));
-        assert_eq!(super::parse_jsonl_active_from_tail("pi", pi_done, false), Some(false));
+        assert_eq!(
+            super::parse_jsonl_active_from_tail("pi", pi_tool, false),
+            Some(true)
+        );
+        assert_eq!(
+            super::parse_jsonl_active_from_tail("pi", pi_tool_use, false),
+            Some(true)
+        );
+        assert_eq!(
+            super::parse_jsonl_active_from_tail("pi", pi_done, false),
+            Some(false)
+        );
 
         let cl_user = br#"{"type":"user"}"#;
         let cl_tool = br#"{"type":"assistant","message":{"stop_reason":"tool_use"}}"#;
         let cl_done = br#"{"type":"assistant","message":{"stop_reason":"end_turn"}}"#;
         let cl_hook = br#"{"type":"system","subtype":"stop_hook_summary"}"#;
-        assert_eq!(super::parse_jsonl_active_from_tail("claude", cl_user, false), Some(true));
-        assert_eq!(super::parse_jsonl_active_from_tail("claude", cl_tool, false), Some(true));
-        assert_eq!(super::parse_jsonl_active_from_tail("claude", cl_done, false), Some(false));
+        assert_eq!(
+            super::parse_jsonl_active_from_tail("claude", cl_user, false),
+            Some(true)
+        );
+        assert_eq!(
+            super::parse_jsonl_active_from_tail("claude", cl_tool, false),
+            Some(true)
+        );
+        assert_eq!(
+            super::parse_jsonl_active_from_tail("claude", cl_done, false),
+            Some(false)
+        );
         assert_eq!(
             super::parse_jsonl_active_from_tail("claude", cl_hook, false),
             Some(false)

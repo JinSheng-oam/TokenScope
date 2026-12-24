@@ -219,8 +219,7 @@ fn parse_unix_sec_ms(value: &serde_json::Value) -> Option<i64> {
 fn is_sane_speed(output_tokens: u64, generation_ms: u64) -> bool {
     output_tokens > 0
         && generation_ms >= MIN_SPEED_DURATION_MS
-        && (output_tokens as u128) * 1_000
-            <= (generation_ms as u128) * (MAX_REASONABLE_TPS as u128)
+        && (output_tokens as u128) * 1_000 <= (generation_ms as u128) * (MAX_REASONABLE_TPS as u128)
 }
 
 fn merge_interval_ms(intervals: &[(i64, i64)], window_start: i64, window_end: i64) -> u64 {
@@ -811,7 +810,10 @@ mod output_speed_tests {
         let obs = observe_turns(log.as_bytes());
         assert!(obs.output_speed.is_none());
         let saved = obs.last_completed_speed.unwrap();
-        assert_eq!((saved.output_tokens, saved.generation_ms, saved.kind), (120, 3000, "decode"));
+        assert_eq!(
+            (saved.output_tokens, saved.generation_ms, saved.kind),
+            (120, 3000, "decode")
+        );
     }
 
     #[test]

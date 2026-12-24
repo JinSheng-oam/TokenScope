@@ -520,8 +520,7 @@ fn ensure_windows_app_user_model_id(
         .map(|existing| existing != ICON_BYTES)
         .unwrap_or(true);
     if needs_icon {
-        fs::write(&icon_path, ICON_BYTES)
-            .map_err(|error| format!("写入通知图标失败：{error}"))?;
+        fs::write(&icon_path, ICON_BYTES).map_err(|error| format!("写入通知图标失败：{error}"))?;
     }
     let key_path = format!(r"SOFTWARE\Classes\AppUserModelId\{identifier}");
     let hkcu = RegKey::predef(HKEY_CURRENT_USER);

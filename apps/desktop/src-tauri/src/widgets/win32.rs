@@ -40,12 +40,20 @@ const WM_RBUTTONUP: u32 = 0x0205;
 const WM_MOUSELEAVE: u32 = 0x02A3;
 const WM_CAPTURECHANGED: u32 = 0x0215;
 const WM_SETCURSOR: u32 = 0x0020;
+const WM_WINDOWPOSCHANGING: u32 = 0x0046;
+const WM_SYSCOMMAND: u32 = 0x0112;
 const WM_NULL: u32 = 0x0000;
 
 const WM_APP_APPLY: u32 = 0x8101;
 const WM_APP_THEME: u32 = 0x8102;
 const WM_APP_DATA: u32 = 0x8103;
 const WM_APP_SHUTDOWN: u32 = 0x8104;
+const WM_APP_RAISE_TASKBAR: u32 = 0x8105;
+
+const SC_MINIMIZE: usize = 0xF020;
+const EVENT_SYSTEM_FOREGROUND: u32 = 0x0003;
+const WINEVENT_OUTOFCONTEXT: u32 = 0x0000;
+const WINEVENT_SKIPOWNPROCESS: u32 = 0x0002;
 
 const TIMER_TICK_ID: usize = 41;
 const TIMER_TICK_MS: u32 = 1_000;
@@ -69,6 +77,7 @@ const SWP_NOMOVE: u32 = 0x0002;
 const SWP_NOZORDER: u32 = 0x0004;
 const SWP_NOACTIVATE: u32 = 0x0010;
 const SWP_FRAMECHANGED: u32 = 0x0020;
+const SWP_HIDEWINDOW: u32 = 0x0080;
 
 const GWL_EXSTYLE: i32 = -20;
 const MONITOR_DEFAULTTONEAREST: u32 = 0x0000_0002;
@@ -102,6 +111,18 @@ type Lresult = isize;
 type Hinstance = isize;
 type Hmonitor = isize;
 type Hmenu = isize;
+type Hwineventhook = isize;
+
+#[repr(C)]
+struct WindowPos {
+    hwnd: Hwnd,
+    hwnd_insert_after: Hwnd,
+    x: i32,
+    y: i32,
+    cx: i32,
+    cy: i32,
+    flags: u32,
+}
 
 #[repr(C)]
 #[derive(Clone, Copy, Default)]
@@ -247,6 +268,16 @@ extern "system" {
     fn PostQuitMessage(n_exit_code: i32);
     fn LoadCursorW(h_instance: Hinstance, lp_cursor_name: *const u16) -> isize;
     fn SetCursor(h_cursor: isize) -> isize;
+    fn SetWinEventHook(
+        event_min: u32,
+        event_max: u32,
+        hmod_win_event_proc: Hinstance,
+        pfn_win_event_proc: unsafe extern "system" fn(Hwineventhook, u32, Hwnd, i32, i32, u32, u32),
+        id_process: u32,
+        id_thread: u32,
+        dw_flags: u32,
+    ) -> Hwineventhook;
+    fn UnhookWinEvent(h_win_event_hook: Hwineventhook) -> i32;
 }
 
 #[link(name = "kernel32")]
@@ -542,6 +573,7 @@ impl Runtime {
         }
 
         let Some((tb_rect, tray_rect, mon_rect)) = taskbar_bounds() else {
+            self.tb_hidden_temp = true;
             ShowWindow(self.taskbar_hwnd, SW_HIDE);
             return;
         };
@@ -945,6 +977,23 @@ unsafe fn request_mouse_leave(hwnd: Hwnd) {
     TrackMouseEvent(&mut tme);
 }
 
+unsafe extern "system" fn foreground_event_proc(
+    _hook: Hwineventhook,
+    _event: u32,
+    _hwnd: Hwnd,
+    _id_object: i32,
+    _id_child: i32,
+    _event_thread: u32,
+    _event_time: u32,
+) {
+    // Runs out-of-context on the widget thread; keep it strictly non-blocking
+    // and never touch RUNTIME directly inside the hook callback.
+    let ctrl_hwnd = control().ctrl_hwnd.load(Ordering::SeqCst);
+    if ctrl_hwnd != 0 {
+        PostMessageW(ctrl_hwnd, WM_APP_RAISE_TASKBAR, 0, 0);
+    }
+}
+
 unsafe extern "system" fn ctrl_wnd_proc(
     hwnd: Hwnd,
     msg: u32,
@@ -995,6 +1044,38 @@ unsafe extern "system" fn ctrl_wnd_proc(
         }
         WM_APP_SHUTDOWN => {
             shutdown_inside_thread();
+            0
+        }
+        WM_APP_RAISE_TASKBAR => {
+            let raise_target = with_runtime(|rt| {
+                if rt.config.taskbar.enabled && !rt.tb_hidden_temp && rt.taskbar_hwnd != 0 {
+                    Some((
+                        rt.taskbar_hwnd,
+                        rt.floating_hwnd,
+                        rt.config.taskbar.auto_hide_fullscreen,
+                    ))
+                } else {
+                    None
+                }
+            })
+            .flatten();
+            if let Some((tb_hwnd, fl_hwnd, auto_hide_fs)) = raise_target {
+                if auto_hide_fs && is_fullscreen_active(tb_hwnd, fl_hwnd) {
+                    with_runtime_mut(|rt| rt.tb_hidden_temp = true);
+                    ShowWindow(tb_hwnd, SW_HIDE);
+                } else {
+                    SetWindowPos(
+                        tb_hwnd,
+                        HWND_TOPMOST,
+                        0,
+                        0,
+                        0,
+                        0,
+                        SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE,
+                    );
+                    ShowWindow(tb_hwnd, SW_SHOWNA);
+                }
+            }
             0
         }
         WM_TIMER if w_param == TIMER_TICK_ID => {
@@ -1069,6 +1150,19 @@ unsafe extern "system" fn taskbar_wnd_proc(
         return 0;
     }
     match msg {
+        WM_SYSCOMMAND if (w_param & 0xFFF0) == SC_MINIMIZE => 0,
+        WM_WINDOWPOSCHANGING => {
+            let allow_hide =
+                with_runtime(|rt| !rt.config.taskbar.enabled || rt.tb_hidden_temp).unwrap_or(true);
+            if !allow_hide && l_param != 0 {
+                let wp = &mut *(l_param as *mut WindowPos);
+                if (wp.flags & SWP_NOZORDER) == 0 && wp.hwnd_insert_after != HWND_TOPMOST {
+                    wp.hwnd_insert_after = HWND_TOPMOST;
+                }
+                wp.flags &= !SWP_HIDEWINDOW;
+            }
+            0
+        }
         WM_MOUSEMOVE => {
             with_runtime_mut(|rt| {
                 if !rt.tb_hovered {
@@ -1546,11 +1640,24 @@ fn run_widget_thread(app: AppHandle, initial: WidgetsConfig) {
             PostMessageW(ctrl_hwnd, WM_APP_APPLY, 0, 0);
         }
         SetTimer(ctrl_hwnd, TIMER_TICK_ID, TIMER_TICK_MS, 0);
+        let fg_hook = SetWinEventHook(
+            EVENT_SYSTEM_FOREGROUND,
+            EVENT_SYSTEM_FOREGROUND,
+            0,
+            foreground_event_proc,
+            0,
+            0,
+            WINEVENT_OUTOFCONTEXT | WINEVENT_SKIPOWNPROCESS,
+        );
 
         let mut msg: Msg = std::mem::zeroed();
         while GetMessageW(&mut msg, 0, 0, 0) > 0 {
             TranslateMessage(&msg);
             DispatchMessageW(&msg);
+        }
+
+        if fg_hook != 0 {
+            UnhookWinEvent(fg_hook);
         }
 
         control()

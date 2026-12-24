@@ -5,7 +5,7 @@ use super::{
     },
     FloatingLayout, FloatingWidgetConfig, TaskbarWidgetConfig, WidgetMetric,
 };
-use std::{ffi::c_void, ptr};
+use std::{cell::RefCell, ffi::c_void, ops::Deref, ptr};
 
 const PIXEL_FORMAT_32BPP_PARGB: i32 = 11 | (32 << 8) | 0x0004_0000 | 0x0008_0000 | 0x0002_0000;
 const UNIT_PIXEL: i32 = 2;
@@ -363,6 +363,96 @@ impl Palette {
             _ => self.ok,
         }
     }
+}
+
+#[derive(Clone, Copy)]
+enum SurfaceSlot {
+    Measure,
+    Taskbar,
+    Floating,
+}
+
+#[derive(Default)]
+struct SurfaceCache {
+    measure: Option<DibSurface>,
+    taskbar: Option<DibSurface>,
+    floating: Option<DibSurface>,
+}
+
+impl SurfaceCache {
+    fn slot_mut(&mut self, slot: SurfaceSlot) -> &mut Option<DibSurface> {
+        match slot {
+            SurfaceSlot::Measure => &mut self.measure,
+            SurfaceSlot::Taskbar => &mut self.taskbar,
+            SurfaceSlot::Floating => &mut self.floating,
+        }
+    }
+}
+
+thread_local! {
+    static SURFACE_CACHE: RefCell<SurfaceCache> = RefCell::new(SurfaceCache::default());
+}
+
+struct SurfaceGuard {
+    slot: SurfaceSlot,
+    surface: Option<DibSurface>,
+}
+
+impl SurfaceGuard {
+    unsafe fn acquire(slot: SurfaceSlot, width: i32, height: i32) -> Option<Self> {
+        let w = width.max(1);
+        let h = height.max(1);
+        let cached = SURFACE_CACHE.with(|cell| {
+            let mut cache = cell.try_borrow_mut().ok()?;
+            let entry = cache.slot_mut(slot);
+            if entry
+                .as_ref()
+                .is_some_and(|s| s.width == w && s.height == h)
+            {
+                entry.take()
+            } else {
+                None
+            }
+        });
+        let surface = match cached {
+            Some(s) => s,
+            None => DibSurface::new(w, h)?,
+        };
+        Some(Self {
+            slot,
+            surface: Some(surface),
+        })
+    }
+}
+
+impl Deref for SurfaceGuard {
+    type Target = DibSurface;
+    fn deref(&self) -> &Self::Target {
+        self.surface.as_ref().expect("SurfaceGuard holds a surface")
+    }
+}
+
+impl Drop for SurfaceGuard {
+    fn drop(&mut self) {
+        if let Some(surface) = self.surface.take() {
+            SURFACE_CACHE.with(|cell| {
+                if let Ok(mut cache) = cell.try_borrow_mut() {
+                    *cache.slot_mut(self.slot) = Some(surface);
+                }
+            });
+        }
+    }
+}
+
+/// Drops cached GDI+ surfaces before `GdiplusShutdown` runs on the widget thread.
+pub(crate) fn clear_surface_cache() {
+    SURFACE_CACHE.with(|cell| {
+        if let Ok(mut cache) = cell.try_borrow_mut() {
+            cache.measure = None;
+            cache.taskbar = None;
+            cache.floating = None;
+        }
+    });
 }
 
 struct DibSurface {
@@ -829,7 +919,7 @@ pub(crate) fn measure_taskbar_size(
     let segments = build_pill_segments(&cfg.metrics, snap, &palette);
 
     unsafe {
-        let Some(surface) = DibSurface::new(8, 8) else {
+        let Some(surface) = SurfaceGuard::acquire(SurfaceSlot::Measure, 8, 8) else {
             return ((220.0 * scale).round() as i32, height);
         };
         let font_val = surface.make_font(12.0 * scale, true);
@@ -881,7 +971,8 @@ pub(crate) fn render_taskbar(
     snap: &WidgetTelemetrySnapshot,
 ) -> bool {
     unsafe {
-        let Some(surface) = DibSurface::new(frame.width, frame.height) else {
+        let Some(surface) = SurfaceGuard::acquire(SurfaceSlot::Taskbar, frame.width, frame.height)
+        else {
             return false;
         };
         draw_taskbar_surface(&surface, frame, cfg, snap, false);
@@ -899,7 +990,8 @@ pub(crate) fn render_taskbar_gdi(
         return false;
     }
     unsafe {
-        let Some(surface) = DibSurface::new(frame.width, frame.height) else {
+        let Some(surface) = SurfaceGuard::acquire(SurfaceSlot::Taskbar, frame.width, frame.height)
+        else {
             return false;
         };
         draw_taskbar_surface(&surface, frame, cfg, snap, true);
@@ -1044,7 +1136,7 @@ pub(crate) fn measure_floating_size(
         let segments = build_pill_segments(&cfg.metrics, snap, &palette);
         let height = (38.0 * scale).round() as i32;
         unsafe {
-            let Some(surface) = DibSurface::new(8, 8) else {
+            let Some(surface) = SurfaceGuard::acquire(SurfaceSlot::Measure, 8, 8) else {
                 return ((260.0 * scale).round() as i32, height);
             };
             let font_val = surface.make_font(12.5 * scale, true);
@@ -1168,7 +1260,7 @@ pub(crate) fn render_floating(
     let now_ms = chrono::Utc::now().timestamp_millis();
 
     unsafe {
-        let Some(surface) = DibSurface::new(width, height) else {
+        let Some(surface) = SurfaceGuard::acquire(SurfaceSlot::Floating, width, height) else {
             return;
         };
         GdipGraphicsClear(surface.graphics, 0);
@@ -1790,7 +1882,7 @@ fn render_floating_compact(
         pulse_phase,
     } = frame;
     unsafe {
-        let Some(surface) = DibSurface::new(width, height) else {
+        let Some(surface) = SurfaceGuard::acquire(SurfaceSlot::Floating, width, height) else {
             return;
         };
         let palette = Palette::for_theme(is_dark, false, false);

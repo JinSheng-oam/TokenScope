@@ -4,7 +4,7 @@ use crate::{
     paths::database_path,
     session_activity::{self, OutputSpeed, SessionActivity},
 };
-use std::collections::HashSet;
+use std::{collections::HashSet, path::PathBuf};
 use tauri::AppHandle;
 use tokenscope_local_store::{AntigravityQuota, CodexQuota, LocalStore, UsageBreakdown};
 
@@ -361,52 +361,88 @@ fn map_top_tools(rows: &[UsageBreakdown], total: u64) -> Vec<ToolShare> {
         .collect()
 }
 
-pub(crate) fn read_db_revisions(app: &AppHandle) -> Option<(u64, u64)> {
-    let db_path = database_path(app).ok()?;
-    let store = LocalStore::open_readonly(&db_path).ok()?;
-    store.dashboard_revisions().ok()
+#[derive(Default)]
+pub(crate) struct WidgetStoreCache {
+    cached: Option<(PathBuf, LocalStore)>,
+}
+
+impl WidgetStoreCache {
+    fn with_store<R>(&mut self, app: &AppHandle, f: impl FnOnce(&LocalStore) -> R) -> Option<R> {
+        let db_path = database_path(app).ok()?;
+        let need_open = self
+            .cached
+            .as_ref()
+            .is_none_or(|(cached_path, _)| cached_path != &db_path);
+        if need_open {
+            let store = LocalStore::open_readonly(&db_path).ok()?;
+            self.cached = Some((db_path, store));
+        }
+        let (_, store) = self.cached.as_ref()?;
+        Some(f(store))
+    }
+
+    fn invalidate(&mut self) {
+        self.cached = None;
+    }
+}
+
+pub(crate) fn read_db_revisions(
+    app: &AppHandle,
+    cache: &mut WidgetStoreCache,
+) -> Option<(u64, u64)> {
+    let result = cache.with_store(app, |store| store.dashboard_revisions().ok())?;
+    if result.is_none() {
+        cache.invalidate();
+    }
+    result
 }
 
 pub(crate) fn refresh_full(
     app: &AppHandle,
     config: &WidgetsConfig,
     prev: &WidgetTelemetrySnapshot,
+    cache: &mut WidgetStoreCache,
 ) -> WidgetTelemetrySnapshot {
     let mut next = prev.clone();
     next.currency = config.currency.clone();
     next.updated_at_ms = chrono::Utc::now().timestamp_millis();
 
-    let Ok(db_path) = database_path(app) else {
-        next.has_db = false;
-        return next;
-    };
-    let Ok(store) = LocalStore::open_readonly(&db_path) else {
+    let Some(query_ok) = cache.with_store(app, |store| {
+        let mut ok = true;
+        match store.dashboard_snapshot_for_range_with_details("today", 0, None, None, false) {
+            Ok(today) => {
+                next.today_tokens = today.local.total_tokens;
+                next.today_cost_microusd = today.local.estimated_cost_microusd;
+                next.today_cache_savings_microusd = today.local.estimated_cache_savings_microusd;
+                next.today_cache_hit_rate = compute_cache_hit_rate(
+                    today.local.input_tokens,
+                    today.local.cache_read_tokens,
+                    today.local.cache_write_tokens,
+                );
+                next.today_records = today.local.record_count;
+                next.top_tools = map_top_tools(&today.by_tool, today.local.total_tokens);
+            }
+            Err(_) => ok = false,
+        }
+
+        if config.needs_daily_trend() {
+            match store.dashboard_snapshot_for_range_with_details("7d", 0, None, None, false) {
+                Ok(week) => {
+                    next.daily_7d = week.daily.iter().map(|d| d.total_tokens).collect();
+                }
+                Err(_) => ok = false,
+            }
+        }
+
+        refresh_quotas_into(store, &mut next);
+        ok
+    }) else {
         next.has_db = false;
         return next;
     };
     next.has_db = true;
-
-    if let Ok(today) =
-        store.dashboard_snapshot_for_range_with_details("today", 0, None, None, false)
-    {
-        next.today_tokens = today.local.total_tokens;
-        next.today_cost_microusd = today.local.estimated_cost_microusd;
-        next.today_cache_savings_microusd = today.local.estimated_cache_savings_microusd;
-        next.today_cache_hit_rate = compute_cache_hit_rate(
-            today.local.input_tokens,
-            today.local.cache_read_tokens,
-            today.local.cache_write_tokens,
-        );
-        next.today_records = today.local.record_count;
-        next.top_tools = map_top_tools(&today.by_tool, today.local.total_tokens);
-    }
-
-    if config.needs_daily_trend() {
-        if let Ok(week) =
-            store.dashboard_snapshot_for_range_with_details("7d", 0, None, None, false)
-        {
-            next.daily_7d = week.daily.iter().map(|d| d.total_tokens).collect();
-        }
+    if !query_ok {
+        cache.invalidate();
     }
 
     if let Ok(budget_cfg) = budgets::get_budget_alert_config(app.clone()) {
@@ -437,23 +473,23 @@ pub(crate) fn refresh_full(
         });
     }
 
-    refresh_quotas_into(&store, &mut next);
     next
 }
 
 pub(crate) fn refresh_quotas_only(
     app: &AppHandle,
     prev: &WidgetTelemetrySnapshot,
+    cache: &mut WidgetStoreCache,
 ) -> WidgetTelemetrySnapshot {
     let mut next = prev.clone();
     next.updated_at_ms = chrono::Utc::now().timestamp_millis();
-    let Ok(db_path) = database_path(app) else {
-        return next;
-    };
-    let Ok(store) = LocalStore::open_readonly(&db_path) else {
-        return next;
-    };
-    refresh_quotas_into(&store, &mut next);
+    let ok = cache.with_store(app, |store| {
+        refresh_quotas_into(store, &mut next);
+        true
+    });
+    if ok.is_none() {
+        cache.invalidate();
+    }
     next
 }
 

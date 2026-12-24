@@ -345,12 +345,12 @@
       </div>
 
       <div class="widget-row">
-        <span>嵌入任务栏（实验性）</span>
+        <span>嵌入任务栏（仅 Win10）</span>
         <button
           type="button"
           class="widget-switch"
           role="switch"
-          aria-label="嵌入任务栏（实验性）"
+          aria-label="嵌入任务栏（仅 Win10）"
           aria-checked={Boolean(config.taskbar.embedInTaskbar)}
           disabled={controlsDisabled}
           onclick={() => {
@@ -365,36 +365,8 @@
                 },
               },
               nextEmbed
-                ? '已开启实验性嵌入模式（异常时自动回退）'
+                ? '已开启嵌入模式（Win11 将自动保持安全悬浮）'
                 : '已切换回安全悬浮模式'
-            );
-          }}
-        ><span></span></button>
-      </div>
-
-      <div class="widget-row">
-        <span>非透明 GDI 渲染（防闪烁）</span>
-        <button
-          type="button"
-          class="widget-switch"
-          role="switch"
-          aria-label="非透明 GDI 渲染（防闪烁）"
-          aria-checked={Boolean(config.taskbar.embedGdiChild)}
-          disabled={controlsDisabled}
-          onclick={() => {
-            const nextGdi = !config.taskbar.embedGdiChild;
-            void persist(
-              {
-                ...config,
-                taskbar: {
-                  ...config.taskbar,
-                  embedGdiChild: nextGdi,
-                  embedInTaskbar: nextGdi ? true : config.taskbar.embedInTaskbar,
-                },
-              },
-              nextGdi
-                ? '已启用 GDI 实心子窗口嵌入（圆角贴合任务栏）'
-                : '已关闭 GDI 实心渲染'
             );
           }}
         ><span></span></button>

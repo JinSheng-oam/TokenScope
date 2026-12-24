@@ -1,16 +1,16 @@
 use super::{
     data::{
         read_db_revisions, refresh_activity_only, refresh_full, refresh_quotas_only,
-        WidgetTelemetrySnapshot,
+        WidgetStoreCache, WidgetTelemetrySnapshot,
     },
     layout::{
         compute_taskbar_origin, default_floating_origin, is_rect_fullscreen, is_taskbar_collapsed,
         snap_and_clamp_floating, PxPoint, PxRect, PxSize,
     },
     render::{
-        measure_floating_size, measure_taskbar_size, render_floating, render_taskbar,
-        render_taskbar_gdi, GdiplusShutdown, GdiplusStartup, GdiplusStartupInput, Hwnd, Point,
-        RenderFrame,
+        clear_surface_cache, measure_floating_size, measure_taskbar_size, render_floating,
+        render_taskbar, render_taskbar_gdi, GdiplusShutdown, GdiplusStartup, GdiplusStartupInput,
+        Hwnd, Point, RenderFrame,
     },
     update_config_in_place, update_floating_position, update_floating_scale, FloatingLayout,
     WidgetThemeMode, WidgetsConfig,
@@ -417,6 +417,7 @@ struct Runtime {
     tb_embed_failed: bool,
     tb_gdi_rgn_size: (i32, i32),
     tb_lwa_alpha: u8,
+    store_cache: WidgetStoreCache,
 }
 
 thread_local! {
@@ -615,18 +616,18 @@ impl Runtime {
 
     unsafe fn refresh_data(&mut self, force_full: bool) {
         let day = chrono::Local::now().date_naive().to_string();
-        let revs = read_db_revisions(&self.app);
+        let revs = read_db_revisions(&self.app, &mut self.store_cache);
         let full_changed = force_full
             || self.last_day != day
             || revs.map(|r| r.0) != self.last_revisions.map(|r| r.0);
         let obs_changed = revs.map(|r| r.1) != self.last_revisions.map(|r| r.1);
 
         if full_changed {
-            self.snap = refresh_full(&self.app, &self.config, &self.snap);
+            self.snap = refresh_full(&self.app, &self.config, &self.snap, &mut self.store_cache);
             self.last_day = day;
             self.last_revisions = revs;
         } else if obs_changed {
-            self.snap = refresh_quotas_only(&self.app, &self.snap);
+            self.snap = refresh_quotas_only(&self.app, &self.snap, &mut self.store_cache);
             self.last_revisions = revs;
         }
         if self.config.needs_activity() {
@@ -1222,10 +1223,35 @@ unsafe fn reconcile_taskbar_embed_detached() {
             set_taskbar_mode_state(0, Some("Shell_TrayWnd not found".into()));
             return;
         }
-        // On Win11 XAML taskbars, UpdateLayeredWindow on a WS_CHILD is composited behind
-        // DesktopWindowContentBridge even when it returns TRUE. Force the LWA_ALPHA + GDI
-        // paint path whenever the bridge is present so both embedded toggles stay visible.
-        let effective_gdi = want_gdi || shell_tray_has_xaml_bridge(shell_tray);
+        // On Win11 XAML taskbars (DesktopWindowContentBridge), attaching a cross-process
+        // WS_CHILD to Shell_TrayWnd causes Explorer.EXE crashes in Windows.UI.Xaml.dll
+        // (0xc000027b). Refuse cross-process embedding and stay in safe overlay mode.
+        if shell_tray_has_xaml_bridge(shell_tray) {
+            if current_parent != 0 {
+                if let Ok(overlay_hwnd) = recreate_taskbar_hwnd(tb_widget, 0, false) {
+                    with_runtime_mut(|rt| {
+                        rt.taskbar_hwnd = overlay_hwnd;
+                        rt.tb_embedded_parent = 0;
+                        rt.tb_embedded_gdi = false;
+                        rt.tb_gdi_rgn_size = (0, 0);
+                        rt.tb_lwa_alpha = 0;
+                        rt.tb_embed_failed = true;
+                        rt.tb_hidden_temp = true;
+                    });
+                }
+            } else {
+                with_runtime_mut(|rt| rt.tb_embed_failed = true);
+            }
+            set_taskbar_mode_state(
+                3,
+                Some(
+                    "Win11 XAML 任务栏不支持跨进程嵌入，已自动使用安全悬浮避免资源管理器崩溃"
+                        .into(),
+                ),
+            );
+            return;
+        }
+        let effective_gdi = want_gdi;
         if current_parent != shell_tray
             || current_gdi != effective_gdi
             || tb_widget == 0
@@ -1495,9 +1521,6 @@ unsafe extern "system" fn ctrl_wnd_proc(
                         || rt.last_day != before_day
                         || rt.snap.active_sessions != before_active
                         || after_speed != before_speed;
-                }
-                if rt.tick_count % 30 == 0 {
-                    needs_render = true;
                 }
                 if rt.snap.active_sessions > 0 {
                     rt.pulse_phase = !rt.pulse_phase;
@@ -2084,6 +2107,7 @@ fn run_widget_thread(app: AppHandle, initial: WidgetsConfig) {
             tb_embed_failed: false,
             tb_gdi_rgn_size: (0, 0),
             tb_lwa_alpha: 0,
+            store_cache: WidgetStoreCache::default(),
         };
         rt.refresh_data(true);
         rt.render_all(true);
@@ -2135,6 +2159,7 @@ fn run_widget_thread(app: AppHandle, initial: WidgetsConfig) {
         RUNTIME.with(|slot| {
             let _ = slot.borrow_mut().take();
         });
+        clear_surface_cache();
         GdiplusShutdown(token);
         if let Ok(mut running) = control().running.lock() {
             *running = false;

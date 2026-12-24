@@ -3,7 +3,7 @@ use super::{
         compact_tokens, format_countdown_short, format_money, format_rate, QuotaItem,
         WidgetTelemetrySnapshot,
     },
-    FloatingLayout, FloatingWidgetConfig, TaskbarWidgetConfig, WidgetMetric,
+    FloatingLayout, FloatingWidgetConfig, TaskbarWidgetConfig, WidgetAccentColor, WidgetMetric,
 };
 use std::{cell::RefCell, ffi::c_void, ops::Deref, ptr};
 
@@ -282,8 +282,13 @@ struct Palette {
 }
 
 impl Palette {
-    fn for_theme(is_dark: bool, minimal: bool, taskbar: bool) -> Self {
-        if is_dark {
+    fn for_theme_with_accent(
+        is_dark: bool,
+        minimal: bool,
+        taskbar: bool,
+        accent_color: WidgetAccentColor,
+    ) -> Self {
+        let mut p = if is_dark {
             Self {
                 // Keep base background alpha at 255 so the opacity slider directly
                 // controls true transparency (100% slider = genuinely opaque).
@@ -343,7 +348,24 @@ impl Palette {
                 danger: argb(255, 220, 38, 38),
                 live: argb(255, 16, 185, 129),
             }
-        }
+        };
+        let (r1, g1, b1, r2, g2, b2) = match (accent_color, is_dark) {
+            (WidgetAccentColor::Indigo, true) => (142, 153, 243, 94, 106, 210),
+            (WidgetAccentColor::Indigo, false) => (79, 91, 213, 116, 128, 234),
+            (WidgetAccentColor::Emerald, true) => (52, 211, 153, 16, 185, 129),
+            (WidgetAccentColor::Emerald, false) => (5, 150, 105, 16, 185, 129),
+            (WidgetAccentColor::Sky, true) => (56, 189, 248, 14, 165, 233),
+            (WidgetAccentColor::Sky, false) => (2, 132, 199, 14, 165, 233),
+            (WidgetAccentColor::Amber, true) => (251, 191, 36, 245, 158, 11),
+            (WidgetAccentColor::Amber, false) => (217, 119, 6, 245, 158, 11),
+            (WidgetAccentColor::Rose, true) => (251, 113, 133, 244, 63, 94),
+            (WidgetAccentColor::Rose, false) => (225, 29, 72, 244, 63, 94),
+        };
+        p.accent = argb(255, r1, g1, b1);
+        p.accent_end = argb(255, r2, g2, b2);
+        p.accent_soft = argb(if is_dark { 44 } else { 34 }, r1, g1, b1);
+        p.border_hover = argb(140, r1, g1, b1);
+        p
     }
 
     fn quota_color(&self, pct: f32) -> u32 {
@@ -912,28 +934,29 @@ pub(crate) fn measure_taskbar_size(
     scale: f32,
     is_dark: bool,
 ) -> (i32, i32) {
+    let font_scale = scale * cfg.scale.clamp(0.8, 1.3);
     let height = (taskbar_height_px - (10.0 * scale).round() as i32)
         .max((26.0 * scale).round() as i32)
-        .min((40.0 * scale).round() as i32);
-    let palette = Palette::for_theme(is_dark, false, true);
+        .min((42.0 * scale).round() as i32);
+    let palette = Palette::for_theme_with_accent(is_dark, false, true, cfg.accent);
     let segments = build_pill_segments(&cfg.metrics, snap, &palette);
 
     unsafe {
         let Some(surface) = SurfaceGuard::acquire(SurfaceSlot::Measure, 8, 8) else {
-            return ((220.0 * scale).round() as i32, height);
+            return ((220.0 * font_scale).round() as i32, height);
         };
-        let font_val = surface.make_font(12.0 * scale, true);
-        let font_lbl = surface.make_font(10.5 * scale, false);
-        let mut width = 20.0 * scale;
+        let font_val = surface.make_font(12.0 * font_scale, true);
+        let font_lbl = surface.make_font(10.5 * font_scale, false);
+        let mut width = 20.0 * font_scale;
         for (i, seg) in segments.iter().enumerate() {
             if i > 0 {
-                width += 13.0 * scale;
+                width += 13.0 * font_scale;
             }
-            if seg.dot_color.is_some() {
-                width += 10.0 * scale;
+            if cfg.show_dots && seg.dot_color.is_some() {
+                width += 10.0 * font_scale;
             }
-            if !seg.label.is_empty() {
-                width += surface.measure_text(&seg.label, font_lbl) + 2.0 * scale;
+            if cfg.show_labels && !seg.label.is_empty() {
+                width += surface.measure_text(&seg.label, font_lbl) + 2.0 * font_scale;
             }
             width += surface.measure_text(&seg.value, font_val);
         }
@@ -943,10 +966,10 @@ pub(crate) fn measure_taskbar_size(
         if !font_lbl.is_null() {
             GdipDeleteFont(font_lbl);
         }
-        let max_w = (460.0 * scale).round() as i32;
+        let max_w = (540.0 * scale).round() as i32;
         (
             (width.ceil() as i32)
-                .max((72.0 * scale).round() as i32)
+                .max((64.0 * scale).round() as i32)
                 .min(max_w),
             height,
         )
@@ -1025,8 +1048,9 @@ unsafe fn draw_taskbar_surface(
         pulse_phase,
         ..
     } = frame;
-    let palette = Palette::for_theme(is_dark, false, true);
+    let palette = Palette::for_theme_with_accent(is_dark, false, true, cfg.accent);
     let segments = build_pill_segments(&cfg.metrics, snap, &palette);
+    let font_scale = scale * cfg.scale.clamp(0.8, 1.3);
     let clear_color = if opaque_gdi {
         if is_dark {
             argb(255, 28, 28, 28)
@@ -1040,32 +1064,34 @@ unsafe fn draw_taskbar_surface(
 
     let w = width as f32;
     let h = height as f32;
-    let r = (9.0 * scale).min(h * 0.45);
+    let r = (cfg.corner_radius as f32 * scale).min(h * 0.49);
     fill_round_rect(surface.graphics, 0.5, 0.5, w - 1.0, h - 1.0, r, palette.bg);
-    stroke_round_rect(
-        surface.graphics,
-        RectF {
-            x: 0.75,
-            y: 0.75,
-            width: w - 1.5,
-            height: h - 1.5,
-        },
-        r,
-        if hovered { 1.25 * scale } else { 0.9 * scale },
-        if hovered {
-            palette.border_hover
-        } else {
-            palette.border
-        },
-    );
+    if cfg.show_border || hovered {
+        stroke_round_rect(
+            surface.graphics,
+            RectF {
+                x: 0.75,
+                y: 0.75,
+                width: w - 1.5,
+                height: h - 1.5,
+            },
+            r,
+            if hovered { 1.25 * scale } else { 0.9 * scale },
+            if hovered {
+                palette.border_hover
+            } else {
+                palette.border
+            },
+        );
+    }
 
-    let font_val = surface.make_font(12.0 * scale, true);
-    let font_lbl = surface.make_font(10.5 * scale, false);
-    let mut x = 10.0 * scale;
+    let font_val = surface.make_font(12.0 * font_scale, true);
+    let font_lbl = surface.make_font(10.5 * font_scale, false);
+    let mut x = 10.0 * font_scale;
     let cy = h * 0.5;
     for (i, seg) in segments.iter().enumerate() {
         if i > 0 {
-            let div_x = x + 6.0 * scale;
+            let div_x = x + 6.0 * font_scale;
             draw_line(
                 surface.graphics,
                 div_x,
@@ -1075,18 +1101,20 @@ unsafe fn draw_taskbar_surface(
                 1.0,
                 palette.divider,
             );
-            x += 13.0 * scale;
+            x += 13.0 * font_scale;
         }
-        if let Some(dot) = seg.dot_color {
-            let dot_r = if dot == palette.live && pulse_phase {
-                3.2 * scale
-            } else {
-                2.6 * scale
-            };
-            fill_circle(surface.graphics, x + 3.0 * scale, cy, dot_r, dot);
-            x += 10.0 * scale;
+        if cfg.show_dots {
+            if let Some(dot) = seg.dot_color {
+                let dot_r = if dot == palette.live && pulse_phase {
+                    3.2 * font_scale
+                } else {
+                    2.6 * font_scale
+                };
+                fill_circle(surface.graphics, x + 3.0 * font_scale, cy, dot_r, dot);
+                x += 10.0 * font_scale;
+            }
         }
-        if !seg.label.is_empty() {
+        if cfg.show_labels && !seg.label.is_empty() {
             let lw = surface.measure_text(&seg.label, font_lbl);
             surface.draw_text(
                 &seg.label,
@@ -1094,13 +1122,13 @@ unsafe fn draw_taskbar_surface(
                 RectF {
                     x,
                     y: 0.0,
-                    width: lw + 2.0 * scale,
+                    width: lw + 2.0 * font_scale,
                     height: h,
                 },
                 surface.fmt_left,
                 palette.text_muted,
             );
-            x += lw + 2.0 * scale;
+            x += lw + 2.0 * font_scale;
         }
         let vw = surface.measure_text(&seg.value, font_val);
         surface.draw_text(
@@ -1109,7 +1137,7 @@ unsafe fn draw_taskbar_surface(
             RectF {
                 x,
                 y: 0.0,
-                width: vw + 2.0 * scale,
+                width: vw + 2.0 * font_scale,
                 height: h,
             },
             surface.fmt_left,
@@ -1132,7 +1160,7 @@ pub(crate) fn measure_floating_size(
     is_dark: bool,
 ) -> (i32, i32) {
     if cfg.layout == FloatingLayout::Compact {
-        let palette = Palette::for_theme(is_dark, false, false);
+        let palette = Palette::for_theme_with_accent(is_dark, false, false, cfg.accent);
         let segments = build_pill_segments(&cfg.metrics, snap, &palette);
         let height = (38.0 * scale).round() as i32;
         unsafe {
@@ -1171,7 +1199,7 @@ pub(crate) fn measure_floating_size(
 
     let shadow_pad = 10.0;
     let card_w = 272.0;
-    let mut card_h = 38.0; // header
+    let mut card_h = if cfg.show_header { 38.0 } else { 12.0 };
 
     let has_tokens = cfg.metrics.contains(&WidgetMetric::TodayTokens);
     let has_cost = cfg.metrics.contains(&WidgetMetric::TodayCost);
@@ -1256,7 +1284,7 @@ pub(crate) fn render_floating(
         pulse_phase,
     } = frame;
     let minimal = cfg.layout == FloatingLayout::Minimal;
-    let palette = Palette::for_theme(is_dark, minimal, false);
+    let palette = Palette::for_theme_with_accent(is_dark, minimal, false, cfg.accent);
     let now_ms = chrono::Utc::now().timestamp_millis();
 
     unsafe {
@@ -1268,9 +1296,9 @@ pub(crate) fn render_floating(
         let pad = 10.0 * scale;
         let cw = width as f32 - pad * 2.0;
         let ch = height as f32 - pad * 2.0;
-        let radius = 14.0 * scale;
+        let radius = (cfg.corner_radius as f32 * scale).min(ch * 0.45);
 
-        if !minimal {
+        if !minimal && cfg.show_shadow {
             let (sr, sg, sb) = palette.shadow_rgb;
             for layer in 0..3 {
                 let expand = (3 - layer) as f32 * 2.4 * scale;
@@ -1292,22 +1320,24 @@ pub(crate) fn render_floating(
         }
 
         fill_round_rect(surface.graphics, pad, pad, cw, ch, radius, palette.bg);
-        stroke_round_rect(
-            surface.graphics,
-            RectF {
-                x: pad + 0.5,
-                y: pad + 0.5,
-                width: cw - 1.0,
-                height: ch - 1.0,
-            },
-            radius,
-            if hovered { 1.25 * scale } else { 1.0 * scale },
-            if hovered {
-                palette.border_hover
-            } else {
-                palette.border
-            },
-        );
+        if cfg.show_border || hovered {
+            stroke_round_rect(
+                surface.graphics,
+                RectF {
+                    x: pad + 0.5,
+                    y: pad + 0.5,
+                    width: cw - 1.0,
+                    height: ch - 1.0,
+                },
+                radius,
+                if hovered { 1.25 * scale } else { 1.0 * scale },
+                if hovered {
+                    palette.border_hover
+                } else {
+                    palette.border
+                },
+            );
+        }
 
         let f_title = surface.make_font(12.0 * scale, true);
         let f_badge = surface.make_font(9.5 * scale, true);
@@ -1320,111 +1350,118 @@ pub(crate) fn render_floating(
         let inner_w = cw - 28.0 * scale;
         let mut y = pad + 11.0 * scale;
 
-        // Header bar: mini equalizer mark + brand + active pill
-        let mark_x = left;
-        let mark_cy = y + 9.0 * scale;
-        for (i, bh) in [5.5_f32, 10.5, 7.0].iter().enumerate() {
-            fill_round_rect_gradient(
-                surface.graphics,
-                RectF {
-                    x: mark_x + i as f32 * 4.0 * scale,
-                    y: mark_cy - bh * 0.5 * scale,
-                    width: 2.6 * scale,
-                    height: bh * scale,
-                },
-                1.3 * scale,
-                palette.accent,
-                palette.accent_end,
-            );
-        }
-        surface.draw_text(
-            "TokenScope",
-            f_title,
-            RectF {
-                x: mark_x + 17.0 * scale,
-                y,
-                width: 110.0 * scale,
-                height: 18.0 * scale,
-            },
-            surface.fmt_left,
-            palette.text_primary,
-        );
-
-        if snap.active_sessions > 0 {
-            let status_txt = format!("{} 进行中", snap.active_sessions);
-            let badge_w = surface.measure_text(&status_txt, f_badge) + 18.0 * scale;
-            let badge_x = left + inner_w - badge_w;
-            fill_round_rect(
-                surface.graphics,
-                badge_x,
-                y + 1.0 * scale,
-                badge_w,
-                16.0 * scale,
-                8.0 * scale,
-                argb(38, 16, 185, 129),
-            );
-            fill_circle(
-                surface.graphics,
-                badge_x + 8.0 * scale,
-                y + 9.0 * scale,
-                if pulse_phase {
-                    3.0 * scale
-                } else {
-                    2.3 * scale
-                },
-                palette.live,
-            );
+        if cfg.show_header {
+            // Header bar: mini equalizer mark + brand + active pill
+            let mark_x = left;
+            let mark_cy = y + 9.0 * scale;
+            for (i, bh) in [5.5_f32, 10.5, 7.0].iter().enumerate() {
+                fill_round_rect_gradient(
+                    surface.graphics,
+                    RectF {
+                        x: mark_x + i as f32 * 4.0 * scale,
+                        y: mark_cy - bh * 0.5 * scale,
+                        width: 2.6 * scale,
+                        height: bh * scale,
+                    },
+                    1.3 * scale,
+                    palette.accent,
+                    palette.accent_end,
+                );
+            }
+            let title_text = if cfg.title.trim().is_empty() {
+                "TokenScope"
+            } else {
+                cfg.title.trim()
+            };
             surface.draw_text(
-                &status_txt,
-                f_badge,
+                title_text,
+                f_title,
                 RectF {
-                    x: badge_x + 13.0 * scale,
-                    y: y + 1.0 * scale,
-                    width: badge_w - 15.0 * scale,
-                    height: 16.0 * scale,
+                    x: mark_x + 17.0 * scale,
+                    y,
+                    width: 150.0 * scale,
+                    height: 18.0 * scale,
                 },
                 surface.fmt_left,
-                palette.live,
+                palette.text_primary,
             );
-        } else if cfg.click_through {
-            surface.draw_text(
-                "穿透",
-                f_badge,
-                RectF {
-                    x: left + inner_w - 40.0 * scale,
-                    y,
-                    width: 40.0 * scale,
-                    height: 18.0 * scale,
-                },
-                surface.fmt_right,
-                palette.text_muted,
-            );
-        } else if cfg.locked {
-            surface.draw_text(
-                "已锁定",
-                f_badge,
-                RectF {
-                    x: left + inner_w - 48.0 * scale,
-                    y,
-                    width: 48.0 * scale,
-                    height: 18.0 * scale,
-                },
-                surface.fmt_right,
-                palette.text_muted,
-            );
-        }
 
-        y += 24.0 * scale;
-        draw_line(
-            surface.graphics,
-            left,
-            y,
-            left + inner_w,
-            y,
-            1.0,
-            palette.divider,
-        );
-        y += 6.0 * scale;
+            if snap.active_sessions > 0 {
+                let status_txt = format!("{} 进行中", snap.active_sessions);
+                let badge_w = surface.measure_text(&status_txt, f_badge) + 18.0 * scale;
+                let badge_x = left + inner_w - badge_w;
+                fill_round_rect(
+                    surface.graphics,
+                    badge_x,
+                    y + 1.0 * scale,
+                    badge_w,
+                    16.0 * scale,
+                    8.0 * scale,
+                    argb(38, 16, 185, 129),
+                );
+                fill_circle(
+                    surface.graphics,
+                    badge_x + 8.0 * scale,
+                    y + 9.0 * scale,
+                    if pulse_phase {
+                        3.0 * scale
+                    } else {
+                        2.3 * scale
+                    },
+                    palette.live,
+                );
+                surface.draw_text(
+                    &status_txt,
+                    f_badge,
+                    RectF {
+                        x: badge_x + 13.0 * scale,
+                        y: y + 1.0 * scale,
+                        width: badge_w - 15.0 * scale,
+                        height: 16.0 * scale,
+                    },
+                    surface.fmt_left,
+                    palette.live,
+                );
+            } else if cfg.click_through {
+                surface.draw_text(
+                    "穿透",
+                    f_badge,
+                    RectF {
+                        x: left + inner_w - 40.0 * scale,
+                        y,
+                        width: 40.0 * scale,
+                        height: 18.0 * scale,
+                    },
+                    surface.fmt_right,
+                    palette.text_muted,
+                );
+            } else if cfg.locked {
+                surface.draw_text(
+                    "已锁定",
+                    f_badge,
+                    RectF {
+                        x: left + inner_w - 48.0 * scale,
+                        y,
+                        width: 48.0 * scale,
+                        height: 18.0 * scale,
+                    },
+                    surface.fmt_right,
+                    palette.text_muted,
+                );
+            }
+
+            y += 24.0 * scale;
+            draw_line(
+                surface.graphics,
+                left,
+                y,
+                left + inner_w,
+                y,
+                1.0,
+                palette.divider,
+            );
+            y += 6.0 * scale;
+        }
 
         // KPI grid
         let mut kpis: Vec<(&str, String, u32)> = Vec::new();
@@ -1885,7 +1922,7 @@ fn render_floating_compact(
         let Some(surface) = SurfaceGuard::acquire(SurfaceSlot::Floating, width, height) else {
             return;
         };
-        let palette = Palette::for_theme(is_dark, false, false);
+        let palette = Palette::for_theme_with_accent(is_dark, false, false, cfg.accent);
         let segments: Vec<_> = build_pill_segments(&cfg.metrics, snap, &palette)
             .into_iter()
             .take(4)
@@ -1894,24 +1931,26 @@ fn render_floating_compact(
 
         let w = width as f32;
         let h = height as f32;
-        let r = h * 0.48;
+        let r = (cfg.corner_radius as f32 * scale).min(h * 0.49);
         fill_round_rect(surface.graphics, 1.0, 1.0, w - 2.0, h - 2.0, r, palette.bg);
-        stroke_round_rect(
-            surface.graphics,
-            RectF {
-                x: 1.0,
-                y: 1.0,
-                width: w - 2.0,
-                height: h - 2.0,
-            },
-            r,
-            if hovered { 1.3 * scale } else { 1.0 * scale },
-            if hovered {
-                palette.border_hover
-            } else {
-                palette.border
-            },
-        );
+        if cfg.show_border || hovered {
+            stroke_round_rect(
+                surface.graphics,
+                RectF {
+                    x: 1.0,
+                    y: 1.0,
+                    width: w - 2.0,
+                    height: h - 2.0,
+                },
+                r,
+                if hovered { 1.3 * scale } else { 1.0 * scale },
+                if hovered {
+                    palette.border_hover
+                } else {
+                    palette.border
+                },
+            );
+        }
 
         let font_val = surface.make_font(12.5 * scale, true);
         let font_lbl = surface.make_font(10.5 * scale, false);

@@ -11,6 +11,8 @@
   import type {
     FloatingLayout,
     TaskbarAnchor,
+    WidgetAccentColor,
+    WidgetClickAction,
     WidgetMetric,
     WidgetsConfig,
     WidgetsRuntimeStatus,
@@ -66,6 +68,30 @@
     { key: 'minimal', label: '极简透明' },
   ];
 
+  const ACCENT_COLORS: { key: WidgetAccentColor; label: string; hex: string }[] = [
+    { key: 'indigo', label: '蓝紫', hex: '#5e6ad2' },
+    { key: 'emerald', label: '翡翠', hex: '#10b981' },
+    { key: 'sky', label: '天蓝', hex: '#0ea5e9' },
+    { key: 'amber', label: '琥珀', hex: '#f59e0b' },
+    { key: 'rose', label: '玫瑰', hex: '#f43f5e' },
+  ];
+
+  const TASKBAR_CLICK_ACTIONS: { key: WidgetClickAction; label: string }[] = [
+    { key: 'open_app', label: '打开主窗' },
+    { key: 'refresh', label: '刷新数据' },
+    { key: 'toggle_other', label: '切悬浮窗' },
+    { key: 'none', label: '无' },
+  ];
+
+  const FLOATING_CLICK_ACTIONS: { key: WidgetClickAction; label: string }[] = [
+    { key: 'open_app', label: '打开主窗' },
+    { key: 'refresh', label: '刷新数据' },
+    { key: 'toggle_other', label: '切任务栏' },
+    { key: 'none', label: '无' },
+  ];
+
+  const REFRESH_INTERVALS = [1, 3, 5, 10, 30];
+
   let supported = false;
   let loaded = false;
   let saving = false;
@@ -85,13 +111,22 @@
 
   let config: WidgetsConfig = {
     version: 1,
+    refreshIntervalSec: 3,
     taskbar: {
       enabled: false,
       metrics: ['today_tokens', 'today_cost', 'lowest_quota', 'live_speed'],
       anchor: 'tray_left',
       offsetX: 0,
+      offsetY: 0,
+      scale: 1,
       theme: 'system_taskbar',
+      accent: 'indigo',
       opacity: 0.96,
+      cornerRadius: 9,
+      showLabels: true,
+      showDots: true,
+      showBorder: true,
+      clickAction: 'open_app',
       autoHideFullscreen: true,
       embedInTaskbar: false,
       embedGdiChild: false,
@@ -109,9 +144,18 @@
         'live_speed',
         'daily_trend',
       ],
+      title: '',
       theme: 'follow_app',
+      accent: 'indigo',
       opacity: 0.94,
       scale: 1,
+      cornerRadius: 14,
+      showHeader: true,
+      showBorder: true,
+      showShadow: true,
+      snapToEdges: true,
+      autoHideFullscreen: false,
+      clickAction: 'open_app',
       alwaysOnTop: true,
       clickThrough: false,
       locked: false,
@@ -209,11 +253,30 @@
     <div>
       <h2>监控小组件</h2>
     </div>
-    {#if runtimeAvailable && !supported && loaded}
-      <span class="precision-chip aggregate">当前版本仅支持 Windows</span>
-    {:else if !runtimeAvailable}
-      <span class="precision-chip aggregate">仅桌面端可用</span>
-    {/if}
+    <div class="widget-panel-tools">
+      {#if supported && loaded}
+        <div class="widget-inline-setting">
+          <span>刷新频率</span>
+          <div class="range-capsule" role="group" aria-label="小组件数据刷新频率">
+            {#each REFRESH_INTERVALS as sec}
+              <button
+                type="button"
+                class="range-btn"
+                class:selected={(config.refreshIntervalSec ?? 3) === sec}
+                aria-pressed={(config.refreshIntervalSec ?? 3) === sec}
+                disabled={controlsDisabled}
+                onclick={() => void persist({ ...config, refreshIntervalSec: sec })}
+              >{sec}s</button>
+            {/each}
+          </div>
+        </div>
+      {/if}
+      {#if runtimeAvailable && !supported && loaded}
+        <span class="precision-chip aggregate">当前版本仅支持 Windows</span>
+      {:else if !runtimeAvailable}
+        <span class="precision-chip aggregate">仅桌面端可用</span>
+      {/if}
+    </div>
   </div>
 
   <div class="widgets-grid">
@@ -311,6 +374,42 @@
       </div>
 
       <div class="widget-row">
+        <span>强调色</span>
+        <div class="accent-swatches" role="group" aria-label="任务栏监控条强调色">
+          {#each ACCENT_COLORS as color}
+            <button
+              type="button"
+              class="accent-swatch"
+              class:selected={config.taskbar.accent === color.key}
+              style={`--swatch: ${color.hex}`}
+              title={color.label}
+              aria-label={`任务栏强调色 ${color.label}`}
+              aria-pressed={config.taskbar.accent === color.key}
+              disabled={controlsDisabled}
+              onclick={() => void persist({ ...config, taskbar: { ...config.taskbar, accent: color.key } })}
+            ></button>
+          {/each}
+        </div>
+      </div>
+
+      <div class="widget-row">
+        <span>缩放大小</span>
+        <div class="widget-slider">
+          <input
+            type="range"
+            min="0.8"
+            max="1.3"
+            step="0.05"
+            aria-label="任务栏监控条缩放大小"
+            disabled={controlsDisabled}
+            bind:value={config.taskbar.scale}
+            onchange={() => void persist(config)}
+          />
+          <span class="slider-val">{Math.round((config.taskbar.scale ?? 1) * 100)}%</span>
+        </div>
+      </div>
+
+      <div class="widget-row">
         <span>不透明度</span>
         <div class="widget-slider">
           <input
@@ -328,48 +427,147 @@
       </div>
 
       <div class="widget-row">
-        <span>全屏自动隐藏</span>
-        <button
-          type="button"
-          class="widget-switch"
-          role="switch"
-          aria-label="全屏自动隐藏"
-          aria-checked={config.taskbar.autoHideFullscreen}
-          disabled={controlsDisabled}
-          onclick={() =>
-            void persist({
-              ...config,
-              taskbar: { ...config.taskbar, autoHideFullscreen: !config.taskbar.autoHideFullscreen },
-            })}
-        ><span></span></button>
+        <span>圆角大小</span>
+        <div class="widget-slider">
+          <input
+            type="range"
+            min="0"
+            max="20"
+            step="1"
+            aria-label="任务栏监控条圆角大小"
+            disabled={controlsDisabled}
+            bind:value={config.taskbar.cornerRadius}
+            onchange={() => void persist(config)}
+          />
+          <span class="slider-val">{config.taskbar.cornerRadius ?? 9}px</span>
+        </div>
       </div>
 
       <div class="widget-row">
-        <span>嵌入任务栏（仅 Win10）</span>
-        <button
-          type="button"
-          class="widget-switch"
-          role="switch"
-          aria-label="嵌入任务栏（仅 Win10）"
-          aria-checked={Boolean(config.taskbar.embedInTaskbar)}
-          disabled={controlsDisabled}
-          onclick={() => {
-            const nextEmbed = !config.taskbar.embedInTaskbar;
-            void persist(
-              {
+        <span>垂直偏移</span>
+        <div class="widget-slider">
+          <input
+            type="range"
+            min="-24"
+            max="24"
+            step="1"
+            aria-label="任务栏垂直偏移"
+            disabled={controlsDisabled}
+            bind:value={config.taskbar.offsetY}
+            onchange={() => void persist(config)}
+          />
+          <span class="slider-val">{config.taskbar.offsetY ?? 0}px</span>
+        </div>
+      </div>
+
+      <div class="widget-row">
+        <span>单击动作</span>
+        <div class="range-capsule" role="group" aria-label="任务栏单击动作">
+          {#each TASKBAR_CLICK_ACTIONS as act}
+            <button
+              type="button"
+              class="range-btn"
+              class:selected={config.taskbar.clickAction === act.key}
+              aria-pressed={config.taskbar.clickAction === act.key}
+              disabled={controlsDisabled}
+              onclick={() => void persist({ ...config, taskbar: { ...config.taskbar, clickAction: act.key } })}
+            >{act.label}</button>
+          {/each}
+        </div>
+      </div>
+
+      <div class="widget-toggles">
+        <div class="widget-toggle-item">
+          <span>显示标签</span>
+          <button
+            type="button"
+            class="widget-switch"
+            role="switch"
+            aria-label="任务栏显示标签"
+            aria-checked={config.taskbar.showLabels}
+            disabled={controlsDisabled}
+            onclick={() =>
+              void persist({
                 ...config,
-                taskbar: {
-                  ...config.taskbar,
-                  embedInTaskbar: nextEmbed,
-                  embedGdiChild: nextEmbed ? Boolean(config.taskbar.embedGdiChild) : false,
+                taskbar: { ...config.taskbar, showLabels: !config.taskbar.showLabels },
+              })}
+          ><span></span></button>
+        </div>
+        <div class="widget-toggle-item">
+          <span>显示圆点</span>
+          <button
+            type="button"
+            class="widget-switch"
+            role="switch"
+            aria-label="任务栏显示圆点"
+            aria-checked={config.taskbar.showDots}
+            disabled={controlsDisabled}
+            onclick={() =>
+              void persist({
+                ...config,
+                taskbar: { ...config.taskbar, showDots: !config.taskbar.showDots },
+              })}
+          ><span></span></button>
+        </div>
+        <div class="widget-toggle-item">
+          <span>显示边框</span>
+          <button
+            type="button"
+            class="widget-switch"
+            role="switch"
+            aria-label="任务栏显示边框"
+            aria-checked={config.taskbar.showBorder}
+            disabled={controlsDisabled}
+            onclick={() =>
+              void persist({
+                ...config,
+                taskbar: { ...config.taskbar, showBorder: !config.taskbar.showBorder },
+              })}
+          ><span></span></button>
+        </div>
+        <div class="widget-toggle-item">
+          <span>全屏隐藏</span>
+          <button
+            type="button"
+            class="widget-switch"
+            role="switch"
+            aria-label="全屏自动隐藏"
+            aria-checked={config.taskbar.autoHideFullscreen}
+            disabled={controlsDisabled}
+            onclick={() =>
+              void persist({
+                ...config,
+                taskbar: { ...config.taskbar, autoHideFullscreen: !config.taskbar.autoHideFullscreen },
+              })}
+          ><span></span></button>
+        </div>
+        <div class="widget-toggle-item">
+          <span>嵌入（仅 Win10）</span>
+          <button
+            type="button"
+            class="widget-switch"
+            role="switch"
+            aria-label="嵌入任务栏（仅 Win10）"
+            aria-checked={Boolean(config.taskbar.embedInTaskbar)}
+            disabled={controlsDisabled}
+            onclick={() => {
+              const nextEmbed = !config.taskbar.embedInTaskbar;
+              void persist(
+                {
+                  ...config,
+                  taskbar: {
+                    ...config.taskbar,
+                    embedInTaskbar: nextEmbed,
+                    embedGdiChild: nextEmbed ? Boolean(config.taskbar.embedGdiChild) : false,
+                  },
                 },
-              },
-              nextEmbed
-                ? '已开启嵌入模式（Win11 将自动保持安全悬浮）'
-                : '已切换回安全悬浮模式'
-            );
-          }}
-        ><span></span></button>
+                nextEmbed
+                  ? '已开启嵌入模式（Win11 将自动保持安全悬浮）'
+                  : '已切换回安全悬浮模式'
+              );
+            }}
+          ><span></span></button>
+        </div>
       </div>
     </div>
 
@@ -455,6 +653,39 @@
       </div>
 
       <div class="widget-row">
+        <span>自定义标题</span>
+        <input
+          type="text"
+          class="widget-text-input"
+          maxlength="24"
+          placeholder="TokenScope"
+          aria-label="悬浮面板自定义标题"
+          disabled={controlsDisabled}
+          bind:value={config.floating.title}
+          onchange={() => void persist(config)}
+        />
+      </div>
+
+      <div class="widget-row">
+        <span>强调色</span>
+        <div class="accent-swatches" role="group" aria-label="悬浮面板强调色">
+          {#each ACCENT_COLORS as color}
+            <button
+              type="button"
+              class="accent-swatch"
+              class:selected={config.floating.accent === color.key}
+              style={`--swatch: ${color.hex}`}
+              title={color.label}
+              aria-label={`悬浮面板强调色 ${color.label}`}
+              aria-pressed={config.floating.accent === color.key}
+              disabled={controlsDisabled}
+              onclick={() => void persist({ ...config, floating: { ...config.floating, accent: color.key } })}
+            ></button>
+          {/each}
+        </div>
+      </div>
+
+      <div class="widget-row">
         <span>缩放大小</span>
         <div class="widget-slider">
           <input
@@ -488,7 +719,120 @@
         </div>
       </div>
 
+      <div class="widget-row">
+        <span>圆角大小</span>
+        <div class="widget-slider">
+          <input
+            type="range"
+            min="0"
+            max="24"
+            step="1"
+            aria-label="悬浮面板圆角大小"
+            disabled={controlsDisabled}
+            bind:value={config.floating.cornerRadius}
+            onchange={() => void persist(config)}
+          />
+          <span class="slider-val">{config.floating.cornerRadius ?? 14}px</span>
+        </div>
+      </div>
+
+      <div class="widget-row">
+        <span>双击动作</span>
+        <div class="range-capsule" role="group" aria-label="悬浮面板双击动作">
+          {#each FLOATING_CLICK_ACTIONS as act}
+            <button
+              type="button"
+              class="range-btn"
+              class:selected={config.floating.clickAction === act.key}
+              aria-pressed={config.floating.clickAction === act.key}
+              disabled={controlsDisabled}
+              onclick={() => void persist({ ...config, floating: { ...config.floating, clickAction: act.key } })}
+            >{act.label}</button>
+          {/each}
+        </div>
+      </div>
+
       <div class="widget-toggles">
+        <div class="widget-toggle-item">
+          <span>显示标题</span>
+          <button
+            type="button"
+            class="widget-switch"
+            role="switch"
+            aria-label="悬浮面板显示标题"
+            aria-checked={config.floating.showHeader}
+            disabled={controlsDisabled}
+            onclick={() =>
+              void persist({
+                ...config,
+                floating: { ...config.floating, showHeader: !config.floating.showHeader },
+              })}
+          ><span></span></button>
+        </div>
+        <div class="widget-toggle-item">
+          <span>显示边框</span>
+          <button
+            type="button"
+            class="widget-switch"
+            role="switch"
+            aria-label="悬浮面板显示边框"
+            aria-checked={config.floating.showBorder}
+            disabled={controlsDisabled}
+            onclick={() =>
+              void persist({
+                ...config,
+                floating: { ...config.floating, showBorder: !config.floating.showBorder },
+              })}
+          ><span></span></button>
+        </div>
+        <div class="widget-toggle-item">
+          <span>显示阴影</span>
+          <button
+            type="button"
+            class="widget-switch"
+            role="switch"
+            aria-label="悬浮面板显示阴影"
+            aria-checked={config.floating.showShadow}
+            disabled={controlsDisabled}
+            onclick={() =>
+              void persist({
+                ...config,
+                floating: { ...config.floating, showShadow: !config.floating.showShadow },
+              })}
+          ><span></span></button>
+        </div>
+        <div class="widget-toggle-item">
+          <span>边缘吸附</span>
+          <button
+            type="button"
+            class="widget-switch"
+            role="switch"
+            aria-label="边缘吸附"
+            aria-checked={config.floating.snapToEdges}
+            disabled={controlsDisabled}
+            onclick={() =>
+              void persist({
+                ...config,
+                floating: { ...config.floating, snapToEdges: !config.floating.snapToEdges },
+              })}
+          ><span></span></button>
+        </div>
+        <div class="widget-toggle-item">
+          <span>全屏隐藏</span>
+          <button
+            type="button"
+            class="widget-switch"
+            role="switch"
+            aria-label="悬浮面板全屏自动隐藏"
+            aria-checked={config.floating.autoHideFullscreen}
+            disabled={controlsDisabled}
+            onclick={() =>
+              void persist({
+                ...config,
+                floating: { ...config.floating, autoHideFullscreen: !config.floating.autoHideFullscreen },
+              })}
+          ><span></span></button>
+        </div>
         <div class="widget-toggle-item">
           <span>始终置顶</span>
           <button
@@ -755,5 +1099,68 @@
   .widget-reset-btn {
     padding: 5px 10px;
     font-size: 12px;
+  }
+
+  .widget-panel-tools {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    flex-wrap: wrap;
+  }
+
+  .widget-inline-setting {
+    display: inline-flex;
+    align-items: center;
+    gap: 8px;
+    font-size: 12px;
+    color: var(--text-secondary);
+  }
+
+  .accent-swatches {
+    display: inline-flex;
+    align-items: center;
+    gap: 8px;
+  }
+
+  .accent-swatch {
+    width: 20px;
+    height: 20px;
+    border-radius: 999px;
+    border: 2px solid transparent;
+    background: var(--swatch);
+    cursor: pointer;
+    padding: 0;
+    transition: transform 140ms ease, box-shadow 140ms ease;
+  }
+
+  .accent-swatch.selected {
+    transform: scale(1.1);
+    border-color: var(--bg-card);
+    box-shadow: 0 0 0 2px var(--swatch);
+  }
+
+  .accent-swatch:disabled {
+    opacity: 0.45;
+    cursor: not-allowed;
+  }
+
+  .widget-text-input {
+    width: 170px;
+    padding: 5px 9px;
+    border: 1px solid var(--border-subtle);
+    border-radius: var(--radius-sm);
+    background: var(--bg-card);
+    color: var(--text-primary);
+    font-size: 12.5px;
+    outline: none;
+  }
+
+  .widget-text-input:focus {
+    border-color: var(--brand-primary);
+  }
+
+  .widget-text-input:disabled {
+    opacity: 0.55;
+    cursor: not-allowed;
   }
 </style>

@@ -392,6 +392,8 @@ export type WidgetMetric =
 export type TaskbarAnchor = 'tray_left' | 'bar_left' | 'custom_offset';
 export type FloatingLayout = 'compact' | 'standard' | 'minimal';
 export type WidgetThemeMode = 'system_taskbar' | 'follow_app' | 'dark' | 'light';
+export type WidgetAccentColor = 'indigo' | 'emerald' | 'sky' | 'amber' | 'rose';
+export type WidgetClickAction = 'open_app' | 'refresh' | 'toggle_other' | 'none';
 
 export type WidgetCurrencyConfig = {
   code: 'USD' | 'CNY';
@@ -404,8 +406,16 @@ export type TaskbarWidgetConfig = {
   metrics: WidgetMetric[];
   anchor: TaskbarAnchor;
   offsetX: number;
+  offsetY: number;
+  scale: number;
   theme: WidgetThemeMode;
+  accent: WidgetAccentColor;
   opacity: number;
+  cornerRadius: number;
+  showLabels: boolean;
+  showDots: boolean;
+  showBorder: boolean;
+  clickAction: WidgetClickAction;
   autoHideFullscreen: boolean;
   embedInTaskbar: boolean;
   embedGdiChild: boolean;
@@ -420,9 +430,18 @@ export type FloatingWidgetConfig = {
   enabled: boolean;
   layout: FloatingLayout;
   metrics: WidgetMetric[];
+  title: string;
   theme: WidgetThemeMode;
+  accent: WidgetAccentColor;
   opacity: number;
   scale: number;
+  cornerRadius: number;
+  showHeader: boolean;
+  showBorder: boolean;
+  showShadow: boolean;
+  snapToEdges: boolean;
+  autoHideFullscreen: boolean;
+  clickAction: WidgetClickAction;
   alwaysOnTop: boolean;
   clickThrough: boolean;
   locked: boolean;
@@ -432,6 +451,7 @@ export type FloatingWidgetConfig = {
 
 export type WidgetsConfig = {
   version: number;
+  refreshIntervalSec: number;
   taskbar: TaskbarWidgetConfig;
   floating: FloatingWidgetConfig;
   currency: WidgetCurrencyConfig;

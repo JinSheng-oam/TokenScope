@@ -63,6 +63,35 @@ pub(crate) enum WidgetThemeMode {
     Light,
 }
 
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize, Default)]
+#[serde(rename_all = "snake_case")]
+pub(crate) enum WidgetAccentColor {
+    #[default]
+    Indigo,
+    Emerald,
+    Sky,
+    Amber,
+    Rose,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize, Default)]
+#[serde(rename_all = "snake_case")]
+pub(crate) enum WidgetClickAction {
+    #[default]
+    OpenApp,
+    Refresh,
+    ToggleOther,
+    None,
+}
+
+fn sanitize_title(raw: &str) -> String {
+    raw.trim()
+        .chars()
+        .filter(|c| !c.is_control())
+        .take(24)
+        .collect()
+}
+
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase", default)]
 pub(crate) struct WidgetCurrencyConfig {
@@ -88,8 +117,16 @@ pub(crate) struct TaskbarWidgetConfig {
     pub(crate) metrics: Vec<WidgetMetric>,
     pub(crate) anchor: TaskbarAnchor,
     pub(crate) offset_x: i32,
+    pub(crate) offset_y: i32,
+    pub(crate) scale: f32,
     pub(crate) theme: WidgetThemeMode,
+    pub(crate) accent: WidgetAccentColor,
     pub(crate) opacity: f32,
+    pub(crate) corner_radius: u8,
+    pub(crate) show_labels: bool,
+    pub(crate) show_dots: bool,
+    pub(crate) show_border: bool,
+    pub(crate) click_action: WidgetClickAction,
     pub(crate) auto_hide_fullscreen: bool,
     pub(crate) embed_in_taskbar: bool,
     pub(crate) embed_gdi_child: bool,
@@ -107,8 +144,16 @@ impl Default for TaskbarWidgetConfig {
             ],
             anchor: TaskbarAnchor::TrayLeft,
             offset_x: 0,
+            offset_y: 0,
+            scale: 1.0,
             theme: WidgetThemeMode::SystemTaskbar,
+            accent: WidgetAccentColor::Indigo,
             opacity: 0.96,
+            corner_radius: 9,
+            show_labels: true,
+            show_dots: true,
+            show_border: true,
+            click_action: WidgetClickAction::OpenApp,
             auto_hide_fullscreen: true,
             embed_in_taskbar: false,
             embed_gdi_child: false,
@@ -122,9 +167,18 @@ pub(crate) struct FloatingWidgetConfig {
     pub(crate) enabled: bool,
     pub(crate) layout: FloatingLayout,
     pub(crate) metrics: Vec<WidgetMetric>,
+    pub(crate) title: String,
     pub(crate) theme: WidgetThemeMode,
+    pub(crate) accent: WidgetAccentColor,
     pub(crate) opacity: f32,
     pub(crate) scale: f32,
+    pub(crate) corner_radius: u8,
+    pub(crate) show_header: bool,
+    pub(crate) show_border: bool,
+    pub(crate) show_shadow: bool,
+    pub(crate) snap_to_edges: bool,
+    pub(crate) auto_hide_fullscreen: bool,
+    pub(crate) click_action: WidgetClickAction,
     pub(crate) always_on_top: bool,
     pub(crate) click_through: bool,
     pub(crate) locked: bool,
@@ -147,9 +201,18 @@ impl Default for FloatingWidgetConfig {
                 WidgetMetric::LiveSpeed,
                 WidgetMetric::DailyTrend,
             ],
+            title: String::new(),
             theme: WidgetThemeMode::FollowApp,
+            accent: WidgetAccentColor::Indigo,
             opacity: 0.94,
             scale: 1.0,
+            corner_radius: 14,
+            show_header: true,
+            show_border: true,
+            show_shadow: true,
+            snap_to_edges: true,
+            auto_hide_fullscreen: false,
+            click_action: WidgetClickAction::OpenApp,
             always_on_top: true,
             click_through: false,
             locked: false,
@@ -163,6 +226,7 @@ impl Default for FloatingWidgetConfig {
 #[serde(rename_all = "camelCase", default)]
 pub(crate) struct WidgetsConfig {
     pub(crate) version: u32,
+    pub(crate) refresh_interval_sec: u32,
     pub(crate) taskbar: TaskbarWidgetConfig,
     pub(crate) floating: FloatingWidgetConfig,
     pub(crate) currency: WidgetCurrencyConfig,
@@ -172,6 +236,7 @@ impl Default for WidgetsConfig {
     fn default() -> Self {
         Self {
             version: CONFIG_VERSION,
+            refresh_interval_sec: 3,
             taskbar: TaskbarWidgetConfig::default(),
             floating: FloatingWidgetConfig::default(),
             currency: WidgetCurrencyConfig::default(),
@@ -197,12 +262,20 @@ impl WidgetsConfig {
 
     pub(crate) fn sanitize(&mut self) {
         self.version = CONFIG_VERSION;
+        self.refresh_interval_sec = self.refresh_interval_sec.clamp(1, 60);
         self.taskbar.opacity = if self.taskbar.opacity.is_finite() {
             self.taskbar.opacity.clamp(0.4, 1.0)
         } else {
             0.96
         };
+        self.taskbar.scale = if self.taskbar.scale.is_finite() {
+            self.taskbar.scale.clamp(0.8, 1.3)
+        } else {
+            1.0
+        };
         self.taskbar.offset_x = self.taskbar.offset_x.clamp(-4000, 4000);
+        self.taskbar.offset_y = self.taskbar.offset_y.clamp(-24, 24);
+        self.taskbar.corner_radius = self.taskbar.corner_radius.min(20);
         self.taskbar.metrics = dedup_capped(&self.taskbar.metrics, MAX_TASKBAR_METRICS);
         if self.taskbar.metrics.is_empty() {
             self.taskbar.metrics = TaskbarWidgetConfig::default().metrics;
@@ -218,6 +291,8 @@ impl WidgetsConfig {
         } else {
             1.0
         };
+        self.floating.corner_radius = self.floating.corner_radius.min(24);
+        self.floating.title = sanitize_title(&self.floating.title);
         if matches!(self.floating.theme, WidgetThemeMode::SystemTaskbar) {
             self.floating.theme = WidgetThemeMode::FollowApp;
         }
@@ -631,6 +706,53 @@ mod tests {
         fs::write(&path, b"{not-valid-json").unwrap();
         let recovered = load_config_from_path(&path);
         assert_eq!(recovered, WidgetsConfig::default());
+
+        let _ = fs::remove_file(&path);
+    }
+
+    #[test]
+    fn loads_legacy_config_with_new_customization_defaults() {
+        let path = temp_config_path();
+        let legacy = br#"{
+          "version": 1,
+          "taskbar": { "enabled": true, "metrics": ["today_tokens"], "anchor": "tray_left", "offsetX": 0, "theme": "dark", "opacity": 0.9 },
+          "floating": { "enabled": false, "layout": "minimal", "metrics": ["today_tokens"], "theme": "light", "opacity": 0.85, "alwaysOnTop": true, "clickThrough": false, "locked": false, "x": 10, "y": 20 }
+        }"#;
+        fs::write(&path, legacy).unwrap();
+        let loaded = load_config_from_path(&path);
+        assert_eq!(loaded.refresh_interval_sec, 3);
+        assert_eq!(loaded.taskbar.accent, WidgetAccentColor::Indigo);
+        assert_eq!(loaded.taskbar.click_action, WidgetClickAction::OpenApp);
+        assert!(loaded.taskbar.show_labels);
+        assert!(loaded.taskbar.show_dots);
+        assert!(loaded.taskbar.show_border);
+        assert_eq!(loaded.taskbar.corner_radius, 9);
+        assert!((loaded.taskbar.scale - 1.0).abs() < f32::EPSILON);
+        assert_eq!(loaded.floating.accent, WidgetAccentColor::Indigo);
+        assert!(loaded.floating.show_header);
+        assert!(loaded.floating.show_border);
+        assert!(loaded.floating.show_shadow);
+        assert!(loaded.floating.snap_to_edges);
+        assert!(!loaded.floating.auto_hide_fullscreen);
+        assert_eq!(loaded.floating.corner_radius, 14);
+        assert!(loaded.floating.title.is_empty());
+
+        let mut sanitized = loaded;
+        sanitized.refresh_interval_sec = 0;
+        sanitized.taskbar.offset_y = 999;
+        sanitized.taskbar.scale = 5.0;
+        sanitized.taskbar.corner_radius = 99;
+        sanitized.floating.corner_radius = 99;
+        sanitized.floating.title =
+            "  自定义标题\n超过二十四个字符的长度测试一二三四五六七八九十  ".into();
+        sanitized.sanitize();
+        assert_eq!(sanitized.refresh_interval_sec, 1);
+        assert_eq!(sanitized.taskbar.offset_y, 24);
+        assert!((sanitized.taskbar.scale - 1.3).abs() < f32::EPSILON);
+        assert_eq!(sanitized.taskbar.corner_radius, 20);
+        assert_eq!(sanitized.floating.corner_radius, 24);
+        assert!(!sanitized.floating.title.contains('\n'));
+        assert_eq!(sanitized.floating.title.chars().count(), 24);
 
         let _ = fs::remove_file(&path);
     }

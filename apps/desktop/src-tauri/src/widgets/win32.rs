@@ -13,7 +13,7 @@ use super::{
         Hwnd, Point, RenderFrame,
     },
     update_config_in_place, update_floating_position, update_floating_scale, FloatingLayout,
-    WidgetThemeMode, WidgetsConfig,
+    WidgetClickAction, WidgetThemeMode, WidgetsConfig,
 };
 use crate::{lifecycle::show_or_create_main_window, settings};
 use std::{
@@ -665,7 +665,8 @@ impl Runtime {
         let tb_h = tb_rect.height().min(tb_rect.width());
         let (w, h) = measure_taskbar_size(&self.config.taskbar, &self.snap, tb_h, scale, is_dark);
         let offset_px = (self.config.taskbar.offset_x as f32 * scale).round() as i32;
-        let Some(origin) = compute_taskbar_origin(
+        let offset_y_px = (self.config.taskbar.offset_y as f32 * scale).round() as i32;
+        let Some(mut origin) = compute_taskbar_origin(
             tb_rect,
             tray_rect,
             PxSize {
@@ -679,6 +680,7 @@ impl Runtime {
             ShowWindow(self.taskbar_hwnd, SW_HIDE);
             return;
         };
+        origin.y += offset_y_px;
 
         let moved_or_resized =
             origin.x != self.tb_pos.x || origin.y != self.tb_pos.y || (w, h) != self.tb_size;
@@ -717,7 +719,10 @@ impl Runtime {
                     self.tb_lwa_alpha = alpha;
                 }
                 if (w, h) != self.tb_gdi_rgn_size {
-                    let r2 = (((9.0 * scale).min(h as f32 * 0.45)) * 2.0).round() as i32;
+                    let r2 = (((self.config.taskbar.corner_radius as f32 * scale)
+                        .min(h as f32 * 0.49))
+                        * 2.0)
+                        .round() as i32;
                     let rgn = CreateRoundRectRgn(0, 0, w + 1, h + 1, r2, r2);
                     // Defer repaint until after RUNTIME borrow_mut() ends.
                     SetWindowRgn(self.taskbar_hwnd, rgn, 0);
@@ -801,6 +806,12 @@ impl Runtime {
             }
             return;
         }
+        if self.config.floating.auto_hide_fullscreen
+            && is_fullscreen_active(self.taskbar_hwnd, self.floating_hwnd)
+        {
+            ShowWindow(self.floating_hwnd, SW_HIDE);
+            return;
+        }
         let dpi_scale = window_scale(self.floating_hwnd);
         let scale = dpi_scale * self.config.floating.scale.clamp(0.75, 1.6);
         let is_dark = resolve_theme(&self.app, self.config.floating.theme);
@@ -825,6 +836,11 @@ impl Runtime {
                 )
             }
         };
+        let snap_px = if self.config.floating.snap_to_edges {
+            12
+        } else {
+            0
+        };
         let clamped = snap_and_clamp_floating(
             raw_pos,
             PxSize {
@@ -832,7 +848,7 @@ impl Runtime {
                 height: h,
             },
             &work_areas,
-            12,
+            snap_px,
         );
         let size_changed = (w, h) != self.fl_size;
         let pos_changed = clamped.x != self.fl_pos.x || clamped.y != self.fl_pos.y;
@@ -1501,8 +1517,9 @@ unsafe extern "system" fn ctrl_wnd_proc(
                     return;
                 }
                 rt.tick_count = rt.tick_count.wrapping_add(1);
+                let interval = u64::from(rt.config.refresh_interval_sec.clamp(1, 60));
                 let mut needs_render = false;
-                if rt.tick_count % 3 == 0 {
+                if rt.tick_count % interval == 0 {
                     let before_rev = rt.last_revisions;
                     let before_day = rt.last_day.clone();
                     let before_active = rt.snap.active_sessions;
@@ -1665,8 +1682,26 @@ unsafe extern "system" fn taskbar_wnd_proc(
             0
         }
         WM_LBUTTONUP => {
-            if let Some(app) = with_runtime(|rt| rt.app.clone()) {
-                let _ = show_or_create_main_window(&app);
+            if let Some((app, action)) =
+                with_runtime(|rt| (rt.app.clone(), rt.config.taskbar.click_action))
+            {
+                match action {
+                    WidgetClickAction::OpenApp => {
+                        let _ = show_or_create_main_window(&app);
+                    }
+                    WidgetClickAction::Refresh => {
+                        with_runtime_mut(|rt| {
+                            rt.refresh_data(true);
+                            rt.render_all(true);
+                        });
+                    }
+                    WidgetClickAction::ToggleOther => {
+                        let _ = update_config_in_place(&app, |cfg| {
+                            cfg.floating.enabled = !cfg.floating.enabled;
+                        });
+                    }
+                    WidgetClickAction::None => {}
+                }
             }
             0
         }
@@ -1861,7 +1896,15 @@ unsafe extern "system" fn floating_wnd_proc(
                     ReleaseCapture();
                     if moved {
                         let areas = enum_work_areas();
-                        let snapped = snap_and_clamp_floating(pos, size, &areas, 12);
+                        let snap_px = with_runtime(|rt| {
+                            if rt.config.floating.snap_to_edges {
+                                12
+                            } else {
+                                0
+                            }
+                        })
+                        .unwrap_or(12);
+                        let snapped = snap_and_clamp_floating(pos, size, &areas, snap_px);
                         with_runtime_mut(|rt| {
                             rt.fl_pos = Point {
                                 x: snapped.x,
@@ -1917,8 +1960,26 @@ unsafe extern "system" fn floating_wnd_proc(
             0
         }
         WM_LBUTTONDBLCLK => {
-            if let Some(app) = with_runtime(|rt| rt.app.clone()) {
-                let _ = show_or_create_main_window(&app);
+            if let Some((app, action)) =
+                with_runtime(|rt| (rt.app.clone(), rt.config.floating.click_action))
+            {
+                match action {
+                    WidgetClickAction::OpenApp => {
+                        let _ = show_or_create_main_window(&app);
+                    }
+                    WidgetClickAction::Refresh => {
+                        with_runtime_mut(|rt| {
+                            rt.refresh_data(true);
+                            rt.render_all(true);
+                        });
+                    }
+                    WidgetClickAction::ToggleOther => {
+                        let _ = update_config_in_place(&app, |cfg| {
+                            cfg.taskbar.enabled = !cfg.taskbar.enabled;
+                        });
+                    }
+                    WidgetClickAction::None => {}
+                }
             }
             0
         }

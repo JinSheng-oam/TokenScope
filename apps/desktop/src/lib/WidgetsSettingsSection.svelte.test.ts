@@ -15,13 +15,22 @@ vi.mock('./api', () => ({
 
 const sampleConfig: WidgetsConfig = {
   version: 1,
+  refreshIntervalSec: 3,
   taskbar: {
     enabled: false,
     metrics: ['today_tokens'],
     anchor: 'tray_left',
     offsetX: 0,
+    offsetY: 0,
+    scale: 1,
     theme: 'system_taskbar',
+    accent: 'indigo',
     opacity: 0.96,
+    cornerRadius: 9,
+    showLabels: true,
+    showDots: true,
+    showBorder: true,
+    clickAction: 'open_app',
     autoHideFullscreen: true,
     embedInTaskbar: false,
     embedGdiChild: false,
@@ -30,9 +39,18 @@ const sampleConfig: WidgetsConfig = {
     enabled: false,
     layout: 'standard',
     metrics: ['today_tokens', 'today_cost'],
+    title: '',
     theme: 'follow_app',
+    accent: 'indigo',
     opacity: 0.94,
     scale: 1,
+    cornerRadius: 14,
+    showHeader: true,
+    showBorder: true,
+    showShadow: true,
+    snapToEdges: true,
+    autoHideFullscreen: false,
+    clickAction: 'open_app',
     alwaysOnTop: true,
     clickThrough: false,
     locked: false,
@@ -90,5 +108,38 @@ describe('WidgetsSettingsSection', () => {
 
     await fireEvent.click(resetBtn);
     await waitFor(() => expect(api.resetFloatingWidgetPosition).toHaveBeenCalledTimes(1));
+  });
+
+  it('persists refresh interval, accent color, and floating display options', async () => {
+    vi.mocked(api.isWidgetsSupported).mockResolvedValue(true);
+    vi.mocked(api.getWidgetsConfig).mockResolvedValue(sampleConfig);
+    vi.mocked(api.saveWidgetsConfig).mockImplementation(async (cfg) => cfg);
+
+    render(WidgetsSettingsSection, { runtimeAvailable: true });
+
+    const refreshBtn = await screen.findByRole('button', { name: '10s' });
+    await waitFor(() => expect((refreshBtn as HTMLButtonElement).disabled).toBe(false));
+    await fireEvent.click(refreshBtn);
+    await waitFor(() =>
+      expect(api.saveWidgetsConfig).toHaveBeenCalledWith(
+        expect.objectContaining({ refreshIntervalSec: 10 })
+      )
+    );
+
+    const accentBtn = screen.getByRole('button', { name: '悬浮面板强调色 翡翠' });
+    await fireEvent.click(accentBtn);
+    await waitFor(() =>
+      expect(api.saveWidgetsConfig).toHaveBeenCalledWith(
+        expect.objectContaining({ floating: expect.objectContaining({ accent: 'emerald' }) })
+      )
+    );
+
+    const labelsSwitch = screen.getByRole('switch', { name: '任务栏显示标签' });
+    await fireEvent.click(labelsSwitch);
+    await waitFor(() =>
+      expect(api.saveWidgetsConfig).toHaveBeenCalledWith(
+        expect.objectContaining({ taskbar: expect.objectContaining({ showLabels: false }) })
+      )
+    );
   });
 });

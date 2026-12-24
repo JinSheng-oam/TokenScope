@@ -1,7 +1,7 @@
 use super::{is_generating, remembered_active, OutputSpeed, SessionActivity};
 use rusqlite::{Connection, OpenFlags};
 use std::{
-    collections::HashMap,
+    collections::{HashMap, HashSet},
     fs::{self, File},
     io::{BufRead, BufReader, Read, Seek, SeekFrom},
     path::{Path, PathBuf},
@@ -117,6 +117,7 @@ fn codex_thread_titles(home: &Path) -> Arc<HashMap<String, String>> {
 struct TurnObservation {
     active: Option<bool>,
     output_speed: Option<OutputSpeed>,
+    last_completed_speed: Option<OutputSpeed>,
 }
 
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -397,7 +398,7 @@ fn observe_turns(tail: &[u8]) -> TurnObservation {
             ) => {
                 observation.active = Some(false);
                 last_terminal_end = Some(line_end);
-                observation.output_speed = turn.take().and_then(|turn| {
+                let completed = turn.take().and_then(|turn| {
                     if matches!(
                         payload["type"].as_str(),
                         Some("task_complete" | "turn_completed")
@@ -407,6 +408,10 @@ fn observe_turns(tail: &[u8]) -> TurnObservation {
                         None
                     }
                 });
+                if let Some(speed) = completed {
+                    observation.last_completed_speed = Some(speed);
+                }
+                observation.output_speed = completed;
                 turn_base_output = None;
                 saw_turn_usage_record = false;
             }
@@ -517,25 +522,106 @@ pub(super) fn turn_active(tail: &[u8]) -> Option<bool> {
     observe_turns(tail).active
 }
 
-pub(super) fn read_codex_activity(now: u64) -> Result<Vec<SessionActivity>, String> {
-    let Some(home) = std::env::var_os("CODEX_HOME")
+fn effective_modified_ms(file_modified_ms: u64, updated_at_secs: Option<i64>, now_ms: u64) -> u64 {
+    let updated_ms = updated_at_secs
+        .filter(|secs| *secs > 0)
+        .and_then(|secs| u64::try_from(secs).ok())
+        .and_then(|secs| secs.checked_mul(1_000))
+        .map(|ms| ms.min(now_ms))
+        .unwrap_or(0);
+    file_modified_ms.max(updated_ms)
+}
+
+fn codex_home_and_db() -> Option<(PathBuf, PathBuf, PathBuf)> {
+    let home = std::env::var_os("CODEX_HOME")
         .map(std::path::PathBuf::from)
         .or_else(|| {
             std::env::var_os("USERPROFILE")
                 .or_else(|| std::env::var_os("HOME"))
                 .map(|p| std::path::PathBuf::from(p).join(".codex"))
-        })
-    else {
-        return Ok(Vec::new());
-    };
-    let root = match home.join("sessions").canonicalize() {
-        Ok(p) => p,
-        Err(_) => return Ok(Vec::new()),
-    };
+        })?;
+    let root = home.join("sessions").canonicalize().ok()?;
     let db = home.join("state_5.sqlite");
     if !db.is_file() {
-        return Ok(Vec::new());
+        return None;
     }
+    Some((home, root, db))
+}
+
+pub(super) fn read_codex_speeds_for_sessions(
+    targets: &HashSet<String>,
+) -> HashMap<String, OutputSpeed> {
+    let mut result = HashMap::new();
+    if targets.is_empty() {
+        return result;
+    }
+    let Some((_, root, db)) = codex_home_and_db() else {
+        return result;
+    };
+    let Ok(conn) = Connection::open_with_flags(
+        db,
+        OpenFlags::SQLITE_OPEN_READ_ONLY | OpenFlags::SQLITE_OPEN_NO_MUTEX,
+    ) else {
+        return result;
+    };
+    let _ = conn.busy_timeout(std::time::Duration::from_millis(250));
+    let Ok(mut stmt) = conn.prepare(
+        "SELECT id,rollout_path FROM threads WHERE archived=0 ORDER BY updated_at DESC LIMIT 500",
+    ) else {
+        return result;
+    };
+    let Ok(rows) = stmt.query_map([], |r| Ok((r.get::<_, String>(0)?, r.get::<_, String>(1)?)))
+    else {
+        return result;
+    };
+    for (id, raw_path) in rows.flatten() {
+        if result.len() >= targets.len() {
+            break;
+        }
+        let Ok(session_id) = session_key("codex", id.as_bytes()) else {
+            continue;
+        };
+        if !targets.contains(&session_id) {
+            continue;
+        }
+        let path = match Path::new(&raw_path).canonicalize() {
+            Ok(p) if p.starts_with(&root) && p.extension().is_some_and(|v| v == "jsonl") => p,
+            _ => continue,
+        };
+        let Ok(metadata) = fs::metadata(&path) else {
+            continue;
+        };
+        if !metadata.is_file() {
+            continue;
+        }
+        let Ok(modified_at) = metadata.modified() else {
+            continue;
+        };
+        let Some(observation) = observe_file_tail(
+            &path,
+            TailFingerprint {
+                file_len: metadata.len(),
+                modified: modified_at,
+                tail_limit: 2 * 1024 * 1024,
+            },
+        ) else {
+            continue;
+        };
+        if let Some(speed) = observation
+            .output_speed
+            .filter(|speed| speed.kind != "live_turn_est")
+            .or(observation.last_completed_speed)
+        {
+            result.insert(session_id, speed);
+        }
+    }
+    result
+}
+
+pub(super) fn read_codex_activity(now: u64) -> Result<Vec<SessionActivity>, String> {
+    let Some((home, root, db)) = codex_home_and_db() else {
+        return Ok(Vec::new());
+    };
     let conn = match Connection::open_with_flags(
         db,
         OpenFlags::SQLITE_OPEN_READ_ONLY | OpenFlags::SQLITE_OPEN_NO_MUTEX,
@@ -546,7 +632,7 @@ pub(super) fn read_codex_activity(now: u64) -> Result<Vec<SessionActivity>, Stri
     conn.busy_timeout(std::time::Duration::from_millis(250))
         .map_err(|e| e.to_string())?;
     let thread_titles = codex_thread_titles(&home);
-    let mut stmt = conn.prepare("SELECT id,rollout_path,title,model FROM threads WHERE archived=0 ORDER BY updated_at DESC LIMIT 128").map_err(|e| e.to_string())?;
+    let mut stmt = conn.prepare("SELECT id,rollout_path,title,model,updated_at FROM threads WHERE archived=0 ORDER BY updated_at DESC LIMIT 128").map_err(|e| e.to_string())?;
     let rows = stmt
         .query_map([], |r| {
             Ok((
@@ -554,12 +640,13 @@ pub(super) fn read_codex_activity(now: u64) -> Result<Vec<SessionActivity>, Stri
                 r.get::<_, String>(1)?,
                 r.get::<_, Option<String>>(2)?,
                 r.get::<_, Option<String>>(3)?,
+                r.get::<_, Option<i64>>(4)?,
             ))
         })
         .map_err(|e| e.to_string())?;
     let mut result = Vec::new();
     for (index, row) in rows.flatten().enumerate() {
-        let (id, raw_path, display_name, model_id) = row;
+        let (id, raw_path, display_name, model_id, updated_at) = row;
         let Ok(session_id) = session_key("codex", id.as_bytes()) else {
             continue;
         };
@@ -575,10 +662,13 @@ pub(super) fn read_codex_activity(now: u64) -> Result<Vec<SessionActivity>, Stri
             Ok(time) => time,
             Err(_) => continue,
         };
-        let modified = match modified_at.duration_since(UNIX_EPOCH) {
+        let file_modified = match modified_at.duration_since(UNIX_EPOCH) {
             Ok(time) => time.as_millis() as u64,
             Err(_) => continue,
         };
+        // Windows may leave rollout file mtime stale while the handle stays open;
+        // state_5.sqlite updated_at reflects the latest turn accurately.
+        let modified = effective_modified_ms(file_modified, updated_at, now);
         let age = now.saturating_sub(modified);
         let remembered = remembered_active(&session_id, now);
         let initial_recent_candidate = index < 6 && age <= 30 * 60_000;
@@ -691,6 +781,37 @@ mod output_speed_tests {
                 .output_speed
                 .is_none());
         }
+    }
+
+    #[test]
+    fn effective_modified_uses_newer_thread_updated_at_without_exceeding_now() {
+        let now = 1_800_000_000_000u64;
+        let stale_mtime = now - 40 * 60_000;
+        let fresh_secs = ((now - 23 * 60_000) / 1_000) as i64;
+        assert_eq!(
+            super::effective_modified_ms(stale_mtime, Some(fresh_secs), now),
+            (fresh_secs as u64) * 1_000
+        );
+        let future_secs = ((now + 60_000) / 1_000) as i64;
+        assert_eq!(
+            super::effective_modified_ms(stale_mtime, Some(future_secs), now),
+            now
+        );
+        assert_eq!(
+            super::effective_modified_ms(now - 5_000, Some(fresh_secs), now),
+            now - 5_000
+        );
+    }
+
+    #[test]
+    fn preserves_last_completed_speed_when_later_turn_is_aborted_or_active() {
+        let aborted = r#"{"timestamp":"2026-11-11T12:00:05Z","type":"event_msg","payload":{"type":"turn_aborted","turn_id":"t2"}}"#;
+        let start2 = r#"{"timestamp":"2026-11-11T12:00:02Z","type":"event_msg","payload":{"type":"task_started","turn_id":"t2"}}"#;
+        let log = [BASE, START, USAGE, END, start2, aborted].join("\n");
+        let obs = observe_turns(log.as_bytes());
+        assert!(obs.output_speed.is_none());
+        let saved = obs.last_completed_speed.unwrap();
+        assert_eq!((saved.output_tokens, saved.generation_ms, saved.kind), (120, 3000, "decode"));
     }
 
     #[test]

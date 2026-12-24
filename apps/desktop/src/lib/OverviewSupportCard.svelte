@@ -247,7 +247,7 @@
     {/if}
     <span class="recent-session-pending-value">
       用量待更新
-      {#if rate}<small class="session-token-rate" class:is-live={rateLive} title={sessionRateTitle(sessionRates, activity)}>{rate}</small>{/if}
+      {#if rate}<small class="session-token-rate" class:is-live={rateLive} title={sessionRateTitle(sessionRates, activity, $liveMinute)}>{rate}</small>{/if}
     </span>
   </span>
 {/snippet}
@@ -288,7 +288,7 @@
     {/if}
     <span class="recent-session-value tabular">
       <span use:adaptiveFitText={{ candidates: buildTokenCandidates(session.total_tokens) }}></span>
-      {#if rate}<small class="session-token-rate" class:is-live={rateLive} title={sessionRateTitle(sessionRates, session)}>{rate}</small>{/if}
+      {#if rate}<small class="session-token-rate" class:is-live={rateLive} title={sessionRateTitle(sessionRates, session, $liveMinute)}>{rate}</small>{/if}
     </span>
   </span>
 {/snippet}

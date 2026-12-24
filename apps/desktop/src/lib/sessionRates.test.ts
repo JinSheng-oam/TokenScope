@@ -1,5 +1,12 @@
 import { describe, expect, it } from 'vitest';
-import { buildSessionRates, isLiveSessionRate, sessionRateLabel, sessionRateTitle } from './sessionRates';
+import {
+  buildSessionRates,
+  isHistoricalSessionRate,
+  isLiveSessionRate,
+  mergeSessionRates,
+  sessionRateLabel,
+  sessionRateTitle,
+} from './sessionRates';
 import type { SessionActivity } from './types';
 
 describe('sessionRates', () => {
@@ -67,7 +74,7 @@ describe('sessionRates', () => {
     expect(sessionRateTitle(rates, { tool_id: 'pi', session_id: 's-pi' })).toContain('durationMs');
   });
 
-  it('expires stale completed speeds after 30 minutes and live speeds after 20 minutes', () => {
+  it('retains completed historical speeds past 30 minutes while expiring stale live speeds', () => {
     const rates = buildSessionRates([
       {
         tool_id: 'codex',
@@ -88,7 +95,42 @@ describe('sessionRates', () => {
         output_speed: { output_tokens: 100, generation_ms: 2000, completed_at_ms: now - 21 * 60_000, kind: 'live_turn_est' },
       },
     ]);
-    expect(sessionRateLabel(rates, { tool_id: 'codex', session_id: 's-old' }, now)).toBeNull();
+    expect(sessionRateLabel(rates, { tool_id: 'codex', session_id: 's-old' }, now)).toBe('回合 ≈ 50.0 Token/s');
+    expect(isHistoricalSessionRate(rates, { tool_id: 'codex', session_id: 's-old' }, now)).toBe(true);
+    expect(sessionRateTitle(rates, { tool_id: 'codex', session_id: 's-old' }, now)).toContain('已保存历史快照');
     expect(sessionRateLabel(rates, { tool_id: 'codex', session_id: 's-stale-live' }, now)).toBeNull();
+  });
+
+  it('merges saved history with live activity using recency precedence', () => {
+    const merged = mergeSessionRates(
+      [
+        {
+          tool_id: 'codex',
+          session_id: 's-active',
+          state: 'generating',
+          observed_at_ms: now,
+          display_name: null,
+          model_id: null,
+          output_speed: { output_tokens: 160, generation_ms: 4000, completed_at_ms: now - 5_000, kind: 'live_turn_est' },
+        },
+        {
+          tool_id: 'codex',
+          session_id: 's-older',
+          state: 'recent',
+          observed_at_ms: now,
+          display_name: null,
+          model_id: null,
+          output_speed: { output_tokens: 100, generation_ms: 5000, completed_at_ms: now - 60_000, kind: 'decode' },
+        },
+      ],
+      {
+        'codex:s-active': { output_tokens: 200, generation_ms: 4000, completed_at_ms: now - 120_000, kind: 'decode' },
+        'codex:s-older': { output_tokens: 300, generation_ms: 5000, completed_at_ms: now - 10_000, kind: 'turn_est' },
+        'codex:s-saved': { output_tokens: 400, generation_ms: 8000, completed_at_ms: now - 3 * 3600_000, kind: 'decode' },
+      }
+    );
+    expect(sessionRateLabel(merged, { tool_id: 'codex', session_id: 's-active' }, now)).toBe('实时 ≈ 40.0 Token/s');
+    expect(sessionRateLabel(merged, { tool_id: 'codex', session_id: 's-older' }, now)).toBe('回合 ≈ 60.0 Token/s');
+    expect(sessionRateLabel(merged, { tool_id: 'codex', session_id: 's-saved' }, now)).toBe('上次输出 ≈ 50.0 Token/s');
   });
 });

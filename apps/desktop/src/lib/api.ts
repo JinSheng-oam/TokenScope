@@ -42,6 +42,14 @@ export async function getRecentSessionActivity(): Promise<SessionActivity[]> {
   return invoke<SessionActivity[]>('recent_session_activity');
 }
 
+export async function getSessionSpeedHistory(
+  sessions: Array<{ tool_id: string; session_id: string }>
+): Promise<Record<string, NonNullable<SessionActivity['output_speed']>>> {
+  return invoke<Record<string, NonNullable<SessionActivity['output_speed']>>>('get_session_speed_history', {
+    sessions,
+  });
+}
+
 export async function runDiagnostics(): Promise<DiagnosticReport> {
   return invoke<DiagnosticReport>('run_diagnostics');
 }

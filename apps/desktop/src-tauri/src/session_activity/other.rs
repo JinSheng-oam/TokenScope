@@ -782,6 +782,113 @@ pub(super) fn stop_other_watchers() {
     drop(watcher);
 }
 
+fn collect_pi_jsonl_for_backfill(
+    root: &Path,
+    targets: &std::collections::HashSet<String>,
+    remaining: &mut usize,
+    out: &mut Vec<(String, OutputSpeed)>,
+) {
+    if *remaining == 0 {
+        return;
+    }
+    let Ok(entries) = fs::read_dir(root) else {
+        return;
+    };
+    for entry in entries.flatten() {
+        if *remaining == 0 {
+            break;
+        }
+        let Ok(file_type) = entry.file_type() else {
+            continue;
+        };
+        if file_type.is_symlink() {
+            continue;
+        }
+        let path = entry.path();
+        if file_type.is_dir() {
+            collect_pi_jsonl_for_backfill(&path, targets, remaining, out);
+        } else if file_type.is_file() && path.extension().is_some_and(|ext| ext == "jsonl") {
+            let Some(session_id) = jsonl_session_id("pi", &path) else {
+                continue;
+            };
+            if !targets.contains(&session_id) {
+                continue;
+            }
+            if let Some(speed) = read_pi_speed(&path) {
+                out.push((session_id, speed));
+                *remaining = remaining.saturating_sub(1);
+            }
+        }
+    }
+}
+
+pub(super) fn read_other_speeds_for_sessions(
+    ag_targets: &std::collections::HashSet<String>,
+    pi_targets: &std::collections::HashSet<String>,
+) -> Vec<(&'static str, String, OutputSpeed)> {
+    let mut found = Vec::new();
+    if !ag_targets.is_empty() {
+        let mut seen = std::collections::HashSet::new();
+        for (root, tool, _) in active_roots() {
+            if tool != "antigravity-summary" {
+                continue;
+            }
+            let db = root.join("conversation_summaries.db");
+            let Ok(meta) = fs::symlink_metadata(&db) else {
+                continue;
+            };
+            if meta.file_type().is_symlink() || !meta.is_file() {
+                continue;
+            }
+            let Ok(conn) = Connection::open_with_flags(
+                &db,
+                OpenFlags::SQLITE_OPEN_READ_ONLY | OpenFlags::SQLITE_OPEN_NO_MUTEX,
+            ) else {
+                continue;
+            };
+            let _ = conn.busy_timeout(std::time::Duration::from_millis(100));
+            let Ok(mut stmt) = conn.prepare(
+                "SELECT conversation_id FROM conversation_summaries WHERE killed=0 ORDER BY last_modified_time DESC LIMIT 500",
+            ) else {
+                continue;
+            };
+            let Ok(rows) = stmt.query_map([], |row| row.get::<_, String>(0)) else {
+                continue;
+            };
+            for id in rows.flatten() {
+                if seen.len() >= ag_targets.len() {
+                    break;
+                }
+                if id.is_empty() || id.len() > 200 || id.chars().any(char::is_control) {
+                    continue;
+                }
+                let Ok(session_id) = stable_record_id("antigravity", b"conversation", id.as_bytes())
+                else {
+                    continue;
+                };
+                if !ag_targets.contains(&session_id) || seen.contains(&session_id) {
+                    continue;
+                }
+                if let Some(speed) = read_antigravity_speed(&db, &id) {
+                    seen.insert(session_id.clone());
+                    found.push(("antigravity", session_id, speed));
+                }
+            }
+        }
+    }
+    if !pi_targets.is_empty() {
+        if let Some(root) = super::pi_sessions_root().filter(|path| path.is_dir()) {
+            let mut remaining = pi_targets.len();
+            let mut matched = Vec::new();
+            collect_pi_jsonl_for_backfill(&root, pi_targets, &mut remaining, &mut matched);
+            for (session_id, speed) in matched {
+                found.push(("pi", session_id, speed));
+            }
+        }
+    }
+    found
+}
+
 pub(super) fn other_activities(now: u64) -> Vec<SessionActivity> {
     ensure_other_watchers();
     seed_recent_pi_speeds(now);

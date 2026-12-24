@@ -146,6 +146,7 @@ pub fn run() {
             ai_assistant::get_skill_summary,
             ai_assistant::generate_skill_summary,
             session_activity::recent_session_activity,
+            session_activity::get_session_speed_history,
             session_history::get_session_history,
             session_history::save_session_message,
             session_history::remove_source_session,

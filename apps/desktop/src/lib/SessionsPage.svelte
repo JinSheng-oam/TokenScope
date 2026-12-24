@@ -439,7 +439,7 @@
                           <small class="session-entry-precision">精确</small>
                         {/if}
                       </span>
-                      {#if rate}<small class:is-live-rate={rateLive} title={sessionRateTitle(sessionRates, session)}>{rate}</small>{/if}
+                      {#if rate}<small class:is-live-rate={rateLive} title={sessionRateTitle(sessionRates, session, $liveMinute)}>{rate}</small>{/if}
                     </span>
                     <span class="session-entry-metric session-entry-responses">
                       <span>{session.tool_id === 'antigravity' ? '响应 · 来源累计' : '响应次数'}</span>

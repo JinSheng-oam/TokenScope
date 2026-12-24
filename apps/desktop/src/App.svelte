@@ -2,7 +2,7 @@
   import DashboardTopbar from './lib/DashboardTopbar.svelte';
   import HorizontalNav from './lib/HorizontalNav.svelte';
   import WindowControls from './lib/WindowControls.svelte';
-  import { buildSessionRates, type SessionRates } from './lib/sessionRates';
+  import { mergeSessionRates, type SessionRates } from './lib/sessionRates';
   import { dashboardRequestKey } from './lib/dashboardRequests';
   import { createDashboardLoader } from './lib/dashboardLoader';
   import { onMount, tick } from 'svelte';
@@ -22,6 +22,7 @@
   import {
     getDashboardSnapshot,
     getRecentSessionActivity,
+    getSessionSpeedHistory,
     isTauriRuntime,
     refreshAntigravityQuotaNow,
     refreshCodexQuotaNow,
@@ -110,7 +111,11 @@
   let codexQuotaOverride: CodexQuota[] | null = null;
   let antigravityQuotaOverride: AntigravityQuota[] | null = null;
   let sessionActivity: SessionActivity[] = [];
+  let historicalSessionRates: Record<string, NonNullable<SessionActivity['output_speed']>> = {};
+  let requestedSpeedKeys = new Set<string>();
+  let speedHistoryLoading = false;
   let sessionRates: SessionRates | null = null;
+  $: sessionRates = mergeSessionRates(sessionActivity, historicalSessionRates);
   let activityPolling = false;
   let activityTimer: number | undefined;
   let quotaTimer: number | undefined;
@@ -380,15 +385,90 @@
     if (antigravityQuotaOverride && antigravityQuotaCovers(next.antigravity_quota, antigravityQuotaOverride)) antigravityQuotaOverride = null;
   }
 
+  function recordCompletedRates(activities: SessionActivity[]) {
+    let next: Record<string, NonNullable<SessionActivity['output_speed']>> | null = null;
+    for (const activity of activities) {
+      const speed = activity.output_speed;
+      if (!speed || speed.kind === 'live_turn_est' || speed.generation_ms <= 0 || speed.output_tokens <= 0) continue;
+      const key = `${activity.tool_id}:${activity.session_id}`;
+      const existing = (next ?? historicalSessionRates)[key];
+      if (!existing || speed.completed_at_ms > existing.completed_at_ms) {
+        if (!next) next = { ...historicalSessionRates };
+        next[key] = speed;
+      }
+    }
+    if (next) historicalSessionRates = next;
+  }
+
+  function speedHistoryCandidates(): Array<{ tool_id: string; session_id: string }> {
+    const source =
+      activeTab === 'sessions'
+        ? (sessionPage?.sessions ?? [])
+        : activeTab === 'overview'
+          ? (snapshot?.session_usage.sessions ?? [])
+          : [];
+    const seen = new Set<string>();
+    const pending: Array<{ tool_id: string; session_id: string }> = [];
+    for (const session of source) {
+      if (session.tool_id !== 'codex' && session.tool_id !== 'antigravity' && session.tool_id !== 'pi') continue;
+      const key = `${session.tool_id}:${session.session_id}`;
+      if (seen.has(key) || requestedSpeedKeys.has(key) || historicalSessionRates[key]) continue;
+      seen.add(key);
+      pending.push({ tool_id: session.tool_id, session_id: session.session_id });
+    }
+    return pending;
+  }
+
+  async function syncSessionSpeedHistory() {
+    if (!runtimeAvailable || speedHistoryLoading || disposed) return;
+    if (activeTab !== 'overview' && activeTab !== 'sessions') return;
+    const pending = speedHistoryCandidates();
+    if (pending.length === 0) return;
+    const batch = pending.slice(0, 24);
+    for (const item of batch) {
+      requestedSpeedKeys.add(`${item.tool_id}:${item.session_id}`);
+    }
+    speedHistoryLoading = true;
+    try {
+      const fetched = await getSessionSpeedHistory(batch);
+      if (disposed) return;
+      const entries = Object.entries(fetched);
+      if (entries.length > 0) {
+        const next = { ...historicalSessionRates };
+        let changed = false;
+        for (const [key, speed] of entries) {
+          const existing = next[key];
+          if (!existing || speed.completed_at_ms >= existing.completed_at_ms) {
+            next[key] = speed;
+            changed = true;
+          }
+        }
+        if (changed) historicalSessionRates = next;
+      }
+    } catch {
+      // Keep already-loaded live and saved speeds visible if backfill fails.
+    } finally {
+      speedHistoryLoading = false;
+      if (!disposed && speedHistoryCandidates().length > 0) {
+        void syncSessionSpeedHistory();
+      }
+    }
+  }
+
+  $: if (runtimeAvailable && (activeTab === 'overview' || activeTab === 'sessions')) {
+    void snapshot?.session_usage.sessions;
+    void sessionPage?.sessions;
+    void syncSessionSpeedHistory();
+  }
+
   async function pollSessionActivity() {
     if (!runtimeAvailable || (activeTab !== 'overview' && activeTab !== 'sessions') || document.visibilityState !== 'visible' || activityPolling) return;
     activityPolling = true;
     try {
       sessionActivity = await getRecentSessionActivity();
-      sessionRates = buildSessionRates(sessionActivity);
+      recordCompletedRates(sessionActivity);
     } catch {
       sessionActivity = [];
-      sessionRates = null;
     } finally {
       activityPolling = false;
     }

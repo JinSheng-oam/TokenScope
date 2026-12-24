@@ -1,14 +1,17 @@
-use serde::Serialize;
+use serde::{Deserialize, Serialize};
 use std::{
-    collections::HashMap,
+    collections::{HashMap, HashSet},
+    path::PathBuf,
     sync::{Mutex, OnceLock},
     time::{SystemTime, UNIX_EPOCH},
 };
+use tauri::{AppHandle, Manager};
 
 mod codex;
+mod history;
 mod other;
-use codex::read_codex_activity;
-use other::other_activities;
+use codex::{read_codex_activity, read_codex_speeds_for_sessions};
+use other::{other_activities, read_other_speeds_for_sessions};
 
 pub(crate) fn stop_watching() {
     other::stop_other_watchers();
@@ -73,7 +76,7 @@ pub(crate) struct SessionActivity {
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize)]
-struct OutputSpeed {
+pub(crate) struct OutputSpeed {
     output_tokens: u64,
     generation_ms: u64,
     completed_at_ms: i64,
@@ -172,9 +175,98 @@ mod tests {
     }
 }
 
+#[derive(Deserialize)]
+pub(crate) struct SessionSpeedKey {
+    tool_id: String,
+    session_id: String,
+}
+
+fn speed_history_path(app: &AppHandle) -> Option<PathBuf> {
+    app.path()
+        .app_local_data_dir()
+        .ok()
+        .map(|dir| dir.join("session-speed-snapshots.json"))
+}
+
+fn backfill_speeds(missing: &[(String, String)]) -> Vec<(String, String, OutputSpeed)> {
+    let mut codex_targets = HashSet::new();
+    let mut ag_targets = HashSet::new();
+    let mut pi_targets = HashSet::new();
+    for (tool_id, session_id) in missing {
+        match tool_id.as_str() {
+            "codex" => {
+                codex_targets.insert(session_id.clone());
+            }
+            "antigravity" => {
+                ag_targets.insert(session_id.clone());
+            }
+            "pi" => {
+                pi_targets.insert(session_id.clone());
+            }
+            _ => {}
+        }
+    }
+    let mut found = Vec::new();
+    if !codex_targets.is_empty() {
+        for (session_id, speed) in read_codex_speeds_for_sessions(&codex_targets) {
+            found.push(("codex".to_owned(), session_id, speed));
+        }
+    }
+    if !ag_targets.is_empty() || !pi_targets.is_empty() {
+        for (tool_id, session_id, speed) in
+            read_other_speeds_for_sessions(&ag_targets, &pi_targets)
+        {
+            found.push((tool_id.to_owned(), session_id, speed));
+        }
+    }
+    found
+}
+
 #[tauri::command]
-pub(crate) async fn recent_session_activity() -> Result<Vec<SessionActivity>, String> {
-    tauri::async_runtime::spawn_blocking(read_activity)
-        .await
-        .map_err(|e| e.to_string())?
+pub(crate) async fn recent_session_activity(app: AppHandle) -> Result<Vec<SessionActivity>, String> {
+    let history_path = speed_history_path(&app);
+    tauri::async_runtime::spawn_blocking(move || {
+        let activities = read_activity()?;
+        if let Some(path) = history_path.as_deref() {
+            history::record_activities(path, &activities);
+        }
+        Ok(activities)
+    })
+    .await
+    .map_err(|e| e.to_string())?
+}
+
+#[tauri::command]
+pub(crate) async fn get_session_speed_history(
+    app: AppHandle,
+    sessions: Vec<SessionSpeedKey>,
+) -> Result<HashMap<String, OutputSpeed>, String> {
+    let Some(history_path) = speed_history_path(&app) else {
+        return Ok(HashMap::new());
+    };
+    let mut requested = Vec::with_capacity(sessions.len().min(200));
+    for item in sessions.into_iter().take(200) {
+        if !matches!(item.tool_id.as_str(), "codex" | "antigravity" | "pi") {
+            continue;
+        }
+        if item.session_id.is_empty()
+            || item.session_id.len() > 1_024
+            || item.session_id.chars().any(char::is_control)
+        {
+            continue;
+        }
+        requested.push((item.tool_id, item.session_id));
+    }
+    if requested.is_empty() {
+        return Ok(HashMap::new());
+    }
+    tauri::async_runtime::spawn_blocking(move || {
+        Ok(history::lookup_and_backfill(
+            &history_path,
+            &requested,
+            backfill_speeds,
+        ))
+    })
+    .await
+    .map_err(|e| e.to_string())?
 }

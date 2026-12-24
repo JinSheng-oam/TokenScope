@@ -407,6 +407,7 @@ pub(crate) fn get_widgets_config(app: AppHandle) -> Result<WidgetsConfig, String
 #[serde(rename_all = "camelCase")]
 pub(crate) struct WidgetsRuntimeStatus {
     pub(crate) taskbar_mode: String,
+    pub(crate) taskbar_error: Option<String>,
 }
 
 #[tauri::command]
@@ -417,13 +418,14 @@ pub(crate) fn is_widgets_supported() -> bool {
 #[tauri::command]
 pub(crate) fn get_widgets_runtime_status(app: AppHandle) -> WidgetsRuntimeStatus {
     let cfg = current_config(&app);
-    let mode = if !cfg.taskbar.enabled {
-        "off"
+    let (mode, error) = if !cfg.taskbar.enabled {
+        ("off", None)
     } else {
-        platform::taskbar_mode(&cfg)
+        platform::taskbar_status(&cfg)
     };
     WidgetsRuntimeStatus {
         taskbar_mode: mode.into(),
+        taskbar_error: error,
     }
 }
 
@@ -535,8 +537,8 @@ mod platform {
         win32::shutdown();
     }
 
-    pub(crate) fn taskbar_mode(cfg: &WidgetsConfig) -> &'static str {
-        win32::taskbar_mode(cfg)
+    pub(crate) fn taskbar_status(cfg: &WidgetsConfig) -> (&'static str, Option<String>) {
+        win32::taskbar_status(cfg)
     }
 }
 
@@ -549,8 +551,8 @@ mod platform {
     pub(crate) fn notify_theme_changed() {}
     pub(crate) fn notify_data_changed() {}
     pub(crate) fn shutdown() {}
-    pub(crate) fn taskbar_mode(_cfg: &WidgetsConfig) -> &'static str {
-        "overlay"
+    pub(crate) fn taskbar_status(_cfg: &WidgetsConfig) -> (&'static str, Option<String>) {
+        ("overlay", None)
     }
 }
 

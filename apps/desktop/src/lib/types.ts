@@ -413,6 +413,7 @@ export type TaskbarWidgetConfig = {
 
 export type WidgetsRuntimeStatus = {
   taskbarMode: 'off' | 'overlay' | 'layered' | 'gdi' | 'fallback';
+  taskbarError?: string | null;
 };
 
 export type FloatingWidgetConfig = {

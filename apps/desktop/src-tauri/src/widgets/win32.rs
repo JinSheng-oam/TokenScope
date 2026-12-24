@@ -320,6 +320,7 @@ extern "system" {
 #[link(name = "kernel32")]
 extern "system" {
     fn GetModuleHandleW(lp_module_name: *const u16) -> Hinstance;
+    fn GetLastError() -> u32;
 }
 
 #[link(name = "shell32")]
@@ -333,21 +334,30 @@ fn wide(text: &str) -> Vec<u16> {
 
 // 0 = overlay, 1 = layered child, 2 = GDI child, 3 = fallback overlay
 static TASKBAR_MODE_STATE: AtomicU8 = AtomicU8::new(0);
+static TASKBAR_LAST_ERROR: OnceLock<Mutex<Option<String>>> = OnceLock::new();
 
-fn set_taskbar_mode_state(mode: u8) {
+fn set_taskbar_mode_state(mode: u8, err: Option<String>) {
     TASKBAR_MODE_STATE.store(mode, Ordering::Relaxed);
+    if let Ok(mut guard) = TASKBAR_LAST_ERROR.get_or_init(|| Mutex::new(None)).lock() {
+        *guard = err;
+    }
 }
 
-pub(crate) fn taskbar_mode(cfg: &WidgetsConfig) -> &'static str {
+pub(crate) fn taskbar_status(cfg: &WidgetsConfig) -> (&'static str, Option<String>) {
     if !cfg.taskbar.embed_in_taskbar && !cfg.taskbar.embed_gdi_child {
-        return "overlay";
+        return ("overlay", None);
     }
-    match TASKBAR_MODE_STATE.load(Ordering::Relaxed) {
+    let err = TASKBAR_LAST_ERROR
+        .get()
+        .and_then(|m| m.lock().ok())
+        .and_then(|g| g.clone());
+    let mode = match TASKBAR_MODE_STATE.load(Ordering::Relaxed) {
         1 => "layered",
         2 => "gdi",
         3 => "fallback",
         _ => "overlay",
-    }
+    };
+    (mode, err)
 }
 
 struct SharedControl {
@@ -721,8 +731,10 @@ impl Runtime {
             if embedded_parent != 0 && !presented {
                 // Cross-process layered child rendering rejected by this Windows build:
                 // gracefully fall back to safe overlay mode.
+                let err = GetLastError();
+                eprintln!("TokenScope taskbar layered child UpdateLayeredWindow failed: err={err}");
                 self.tb_embed_failed = true;
-                set_taskbar_mode_state(3);
+                set_taskbar_mode_state(3, Some(format!("UpdateLayeredWindow err={err}")));
                 PostMessageW(self.ctrl_hwnd, WM_APP_RECONCILE_EMBED, 0, 0);
                 return;
             }
@@ -1079,33 +1091,58 @@ unsafe fn request_mouse_leave(hwnd: Hwnd) {
     TrackMouseEvent(&mut tme);
 }
 
-unsafe fn attach_taskbar_child(tb_widget: Hwnd, shell_tray: Hwnd, use_gdi: bool) -> bool {
-    if tb_widget == 0 || shell_tray == 0 {
-        return false;
-    }
-    let mut style = GetWindowLongW(tb_widget, GWL_STYLE) as u32;
-    style &= !WS_POPUP;
-    style |= WS_CHILD | WS_CLIPSIBLINGS;
-    SetWindowLongW(tb_widget, GWL_STYLE, style as i32);
-
-    let mut ex = GetWindowLongW(tb_widget, GWL_EXSTYLE) as u32;
-    ex &= !WS_EX_TOPMOST;
-    if use_gdi {
-        ex &= !WS_EX_LAYERED;
+unsafe fn create_taskbar_window(shell_tray: Hwnd, use_gdi: bool) -> Result<Hwnd, u32> {
+    let h_instance = GetModuleHandleW(ptr::null());
+    let tb_cls = wide("TokenScopeTaskbarWidget");
+    let tb_title = wide("TokenScope Taskbar");
+    let (style, ex_style, parent) = if shell_tray != 0 {
+        let ex = if use_gdi {
+            WS_EX_TOOLWINDOW | WS_EX_NOACTIVATE
+        } else {
+            WS_EX_LAYERED | WS_EX_TOOLWINDOW | WS_EX_NOACTIVATE
+        };
+        (WS_CHILD | WS_CLIPSIBLINGS, ex, shell_tray)
     } else {
-        ex |= WS_EX_LAYERED;
+        (
+            WS_POPUP,
+            WS_EX_LAYERED | WS_EX_TOOLWINDOW | WS_EX_TOPMOST | WS_EX_NOACTIVATE,
+            0,
+        )
+    };
+    let hwnd = CreateWindowExW(
+        ex_style,
+        tb_cls.as_ptr(),
+        tb_title.as_ptr(),
+        style,
+        0,
+        0,
+        100,
+        32,
+        parent,
+        0,
+        h_instance,
+        ptr::null_mut(),
+    );
+    if hwnd == 0 {
+        Err(GetLastError())
+    } else {
+        Ok(hwnd)
     }
-    SetWindowLongW(tb_widget, GWL_EXSTYLE, ex as i32);
-    if !use_gdi {
-        SetWindowRgn(tb_widget, 0, 1);
-    }
+}
 
-    let prev = SetParent(tb_widget, shell_tray);
-    if prev == 0 && GetParent(tb_widget) != shell_tray {
-        detach_taskbar_child(tb_widget);
-        return false;
+unsafe fn recreate_taskbar_hwnd(
+    old_hwnd: Hwnd,
+    shell_tray: Hwnd,
+    use_gdi: bool,
+) -> Result<Hwnd, u32> {
+    if old_hwnd != 0 {
+        SetWindowRgn(old_hwnd, 0, 0);
+        if GetParent(old_hwnd) != 0 {
+            SetParent(old_hwnd, 0);
+        }
+        DestroyWindow(old_hwnd);
     }
-    GetParent(tb_widget) == shell_tray
+    create_taskbar_window(shell_tray, use_gdi)
 }
 
 unsafe fn detach_taskbar_child(tb_widget: Hwnd) {
@@ -1114,44 +1151,22 @@ unsafe fn detach_taskbar_child(tb_widget: Hwnd) {
     }
     SetWindowRgn(tb_widget, 0, 1);
     SetParent(tb_widget, 0);
-    let mut style = GetWindowLongW(tb_widget, GWL_STYLE) as u32;
-    style &= !(WS_CHILD | WS_CLIPSIBLINGS);
-    style |= WS_POPUP;
-    SetWindowLongW(tb_widget, GWL_STYLE, style as i32);
-
-    let mut ex = GetWindowLongW(tb_widget, GWL_EXSTYLE) as u32;
-    ex |= WS_EX_TOPMOST | WS_EX_LAYERED;
-    SetWindowLongW(tb_widget, GWL_EXSTYLE, ex as i32);
-
-    SetWindowPos(
-        tb_widget,
-        HWND_TOPMOST,
-        0,
-        0,
-        0,
-        0,
-        SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE | SWP_FRAMECHANGED,
-    );
 }
 
 unsafe fn reconcile_taskbar_embed_detached() {
     let info = with_runtime(|rt| {
-        if rt.taskbar_hwnd == 0 {
-            return None;
-        }
         let want_embed = rt.config.taskbar.enabled
             && (rt.config.taskbar.embed_in_taskbar || rt.config.taskbar.embed_gdi_child)
             && !rt.tb_embed_failed;
-        Some((
+        (
             rt.taskbar_hwnd,
             want_embed,
             rt.config.taskbar.embed_gdi_child,
             rt.tb_embedded_parent,
             rt.tb_embedded_gdi,
             rt.tb_embed_failed,
-        ))
-    })
-    .flatten();
+        )
+    });
     let Some((tb_widget, want_embed, want_gdi, current_parent, current_gdi, embed_failed)) = info
     else {
         return;
@@ -1162,53 +1177,93 @@ unsafe fn reconcile_taskbar_embed_detached() {
         let shell_tray = FindWindowW(cls.as_ptr(), ptr::null());
         if shell_tray == 0 {
             if current_parent != 0 {
-                detach_taskbar_child(tb_widget);
-                with_runtime_mut(|rt| {
-                    rt.tb_embedded_parent = 0;
-                    rt.tb_embedded_gdi = false;
-                    rt.tb_gdi_rgn_size = (0, 0);
-                    rt.tb_hidden_temp = true;
-                });
+                if let Ok(new_hwnd) = recreate_taskbar_hwnd(tb_widget, 0, false) {
+                    with_runtime_mut(|rt| {
+                        rt.taskbar_hwnd = new_hwnd;
+                        rt.tb_embedded_parent = 0;
+                        rt.tb_embedded_gdi = false;
+                        rt.tb_gdi_rgn_size = (0, 0);
+                        rt.tb_hidden_temp = true;
+                    });
+                }
             }
-            set_taskbar_mode_state(0);
+            set_taskbar_mode_state(0, Some("Shell_TrayWnd not found".into()));
             return;
         }
         if current_parent != shell_tray
             || current_gdi != want_gdi
+            || tb_widget == 0
             || GetParent(tb_widget) != shell_tray
         {
-            if attach_taskbar_child(tb_widget, shell_tray, want_gdi) {
-                with_runtime_mut(|rt| {
-                    rt.tb_embedded_parent = shell_tray;
-                    rt.tb_embedded_gdi = want_gdi;
-                    rt.tb_gdi_rgn_size = (0, 0);
-                    rt.tb_hidden_temp = true;
-                });
-                set_taskbar_mode_state(if want_gdi { 2 } else { 1 });
-            } else {
-                with_runtime_mut(|rt| {
-                    rt.tb_embedded_parent = 0;
-                    rt.tb_embedded_gdi = false;
-                    rt.tb_gdi_rgn_size = (0, 0);
-                    rt.tb_embed_failed = true;
-                    rt.tb_hidden_temp = true;
-                });
-                set_taskbar_mode_state(3);
+            // Recreate directly as a WS_CHILD of Shell_TrayWnd to avoid WS_POPUP->WS_CHILD
+            // mutation quirks and WM_WINDOWPOSCHANGING HWND_TOPMOST conflicts during SetParent.
+            match recreate_taskbar_hwnd(tb_widget, shell_tray, want_gdi) {
+                Ok(child_hwnd) if GetParent(child_hwnd) == shell_tray => {
+                    with_runtime_mut(|rt| {
+                        rt.taskbar_hwnd = child_hwnd;
+                        rt.tb_embedded_parent = shell_tray;
+                        rt.tb_embedded_gdi = want_gdi;
+                        rt.tb_gdi_rgn_size = (0, 0);
+                        rt.tb_hidden_temp = true;
+                    });
+                    set_taskbar_mode_state(if want_gdi { 2 } else { 1 }, None);
+                }
+                Ok(bad_hwnd) => {
+                    let msg = format!(
+                        "GetParent mismatch ({} != {shell_tray})",
+                        GetParent(bad_hwnd)
+                    );
+                    eprintln!("TokenScope taskbar embed failed: {msg}");
+                    let fallback_hwnd = recreate_taskbar_hwnd(bad_hwnd, 0, false).unwrap_or(0);
+                    with_runtime_mut(|rt| {
+                        rt.taskbar_hwnd = fallback_hwnd;
+                        rt.tb_embedded_parent = 0;
+                        rt.tb_embedded_gdi = false;
+                        rt.tb_gdi_rgn_size = (0, 0);
+                        rt.tb_embed_failed = true;
+                        rt.tb_hidden_temp = true;
+                    });
+                    set_taskbar_mode_state(3, Some(msg));
+                }
+                Err(err) => {
+                    let msg = format!("CreateWindowExW err={err}");
+                    eprintln!("TokenScope taskbar embed failed: {msg}");
+                    let fallback_hwnd = create_taskbar_window(0, false).unwrap_or(0);
+                    with_runtime_mut(|rt| {
+                        rt.taskbar_hwnd = fallback_hwnd;
+                        rt.tb_embedded_parent = 0;
+                        rt.tb_embedded_gdi = false;
+                        rt.tb_gdi_rgn_size = (0, 0);
+                        rt.tb_embed_failed = true;
+                        rt.tb_hidden_temp = true;
+                    });
+                    set_taskbar_mode_state(3, Some(msg));
+                }
             }
         } else {
-            set_taskbar_mode_state(if current_gdi { 2 } else { 1 });
+            set_taskbar_mode_state(if current_gdi { 2 } else { 1 }, None);
         }
     } else {
         if current_parent != 0 {
-            detach_taskbar_child(tb_widget);
-            with_runtime_mut(|rt| {
-                rt.tb_embedded_parent = 0;
-                rt.tb_embedded_gdi = false;
-                rt.tb_gdi_rgn_size = (0, 0);
-                rt.tb_hidden_temp = true;
-            });
+            if let Ok(overlay_hwnd) = recreate_taskbar_hwnd(tb_widget, 0, false) {
+                with_runtime_mut(|rt| {
+                    rt.taskbar_hwnd = overlay_hwnd;
+                    rt.tb_embedded_parent = 0;
+                    rt.tb_embedded_gdi = false;
+                    rt.tb_gdi_rgn_size = (0, 0);
+                    rt.tb_hidden_temp = true;
+                });
+            }
         }
-        set_taskbar_mode_state(if embed_failed { 3 } else { 0 });
+        let err = if embed_failed {
+            TASKBAR_LAST_ERROR
+                .get()
+                .and_then(|m| m.lock().ok())
+                .and_then(|g| g.clone())
+        } else {
+            None
+        };
+        set_taskbar_mode_state(if embed_failed { 3 } else { 0 }, err);
     }
 }
 
@@ -1452,6 +1507,10 @@ unsafe extern "system" fn taskbar_wnd_proc(
     match msg {
         WM_SYSCOMMAND if (w_param & 0xFFF0) == SC_MINIMIZE => 0,
         WM_WINDOWPOSCHANGING => {
+            let is_child = (GetWindowLongW(hwnd, GWL_STYLE) as u32 & WS_CHILD) != 0;
+            if is_child {
+                return 0;
+            }
             let allow_hide = with_runtime(|rt| {
                 !rt.config.taskbar.enabled || rt.tb_hidden_temp || rt.tb_embedded_parent != 0
             })
@@ -1935,22 +1994,7 @@ fn run_widget_thread(app: AppHandle, initial: WidgetsConfig) {
             return;
         }
 
-        let tb_cls = wide("TokenScopeTaskbarWidget");
-        let tb_title = wide("TokenScope Taskbar");
-        let taskbar_hwnd = CreateWindowExW(
-            WS_EX_LAYERED | WS_EX_TOOLWINDOW | WS_EX_TOPMOST | WS_EX_NOACTIVATE,
-            tb_cls.as_ptr(),
-            tb_title.as_ptr(),
-            WS_POPUP,
-            0,
-            0,
-            100,
-            32,
-            0,
-            0,
-            h_instance,
-            ptr::null_mut(),
-        );
+        let taskbar_hwnd = create_taskbar_window(0, false).unwrap_or(0);
 
         let fl_cls = wide("TokenScopeFloatingWidget");
         let fl_title = wide("TokenScope Monitor");

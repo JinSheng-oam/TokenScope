@@ -73,6 +73,7 @@
   let toastMessage = '';
   let toastRev = 0;
   let taskbarMode: WidgetsRuntimeStatus['taskbarMode'] = 'off';
+  let taskbarError = '';
 
   const TASKBAR_MODE_LABELS: Record<WidgetsRuntimeStatus['taskbarMode'], string> = {
     off: '',
@@ -134,8 +135,10 @@
     try {
       const status = await getWidgetsRuntimeStatus();
       taskbarMode = status.taskbarMode;
+      taskbarError = status.taskbarError ?? '';
     } catch {
       taskbarMode = 'off';
+      taskbarError = '';
     }
   }
 
@@ -221,7 +224,9 @@
           <strong>
             任务栏监控条
             {#if taskbarMode !== 'off' && TASKBAR_MODE_LABELS[taskbarMode]}
-              <span class="widget-mode-badge">{TASKBAR_MODE_LABELS[taskbarMode]}</span>
+              <span class="widget-mode-badge" title={taskbarError || undefined}>
+                {TASKBAR_MODE_LABELS[taskbarMode]}{taskbarError ? ` · ${taskbarError}` : ''}
+              </span>
             {/if}
           </strong>
           <small>低内存原生悬浮条，自动贴合托盘左侧</small>

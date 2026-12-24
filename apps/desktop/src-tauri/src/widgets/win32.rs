@@ -11,8 +11,8 @@ use super::{
         measure_floating_size, measure_taskbar_size, render_floating, render_taskbar,
         GdiplusShutdown, GdiplusStartup, GdiplusStartupInput, Hwnd, Point, RenderFrame,
     },
-    update_config_in_place, update_floating_position, FloatingLayout, WidgetThemeMode,
-    WidgetsConfig,
+    update_config_in_place, update_floating_position, update_floating_scale, FloatingLayout,
+    WidgetThemeMode, WidgetsConfig,
 };
 use crate::{lifecycle::show_or_create_main_window, settings};
 use std::{
@@ -38,6 +38,8 @@ const WM_LBUTTONUP: u32 = 0x0202;
 const WM_LBUTTONDBLCLK: u32 = 0x0203;
 const WM_RBUTTONUP: u32 = 0x0205;
 const WM_MOUSELEAVE: u32 = 0x02A3;
+const WM_CAPTURECHANGED: u32 = 0x0215;
+const WM_SETCURSOR: u32 = 0x0020;
 const WM_NULL: u32 = 0x0000;
 
 const WM_APP_APPLY: u32 = 0x8101;
@@ -244,6 +246,7 @@ extern "system" {
     ) -> i32;
     fn PostQuitMessage(n_exit_code: i32);
     fn LoadCursorW(h_instance: Hinstance, lp_cursor_name: *const u16) -> isize;
+    fn SetCursor(h_cursor: isize) -> isize;
 }
 
 #[link(name = "kernel32")]
@@ -303,9 +306,12 @@ struct Runtime {
     fl_pos: Point,
     fl_size: (i32, i32),
     dragging: bool,
+    resizing: bool,
     drag_moved: bool,
     drag_start_cursor: Point,
     drag_start_win: Point,
+    resize_start_width: i32,
+    resize_start_scale: f32,
     tb_hidden_temp: bool,
 }
 
@@ -605,7 +611,8 @@ impl Runtime {
             }
             return;
         }
-        let scale = window_scale(self.floating_hwnd);
+        let dpi_scale = window_scale(self.floating_hwnd);
+        let scale = dpi_scale * self.config.floating.scale.clamp(0.75, 1.6);
         let is_dark = resolve_theme(&self.app, self.config.floating.theme);
         let (w, h) = measure_floating_size(&self.config.floating, &self.snap, scale, is_dark);
         let work_areas = enum_work_areas();
@@ -638,13 +645,14 @@ impl Runtime {
             12,
         );
         let size_changed = (w, h) != self.fl_size;
+        let pos_changed = clamped.x != self.fl_pos.x || clamped.y != self.fl_pos.y;
         self.fl_pos = Point {
             x: clamped.x,
             y: clamped.y,
         };
         self.fl_size = (w, h);
 
-        if force_render || size_changed {
+        if force_render || size_changed || pos_changed {
             render_floating(
                 self.floating_hwnd,
                 RenderFrame {
@@ -1095,6 +1103,16 @@ unsafe extern "system" fn taskbar_wnd_proc(
     }
 }
 
+unsafe fn in_resize_grip(rt: &Runtime, cursor: Point) -> bool {
+    if rt.config.floating.locked || rt.config.floating.click_through {
+        return false;
+    }
+    let grip = (20.0 * window_scale(rt.floating_hwnd)).round() as i32;
+    let right = rt.fl_pos.x + rt.fl_size.0;
+    let bottom = rt.fl_pos.y + rt.fl_size.1;
+    cursor.x >= right - grip && cursor.x <= right && cursor.y >= bottom - grip && cursor.y <= bottom
+}
+
 unsafe extern "system" fn floating_wnd_proc(
     hwnd: Hwnd,
     msg: u32,
@@ -1102,10 +1120,40 @@ unsafe extern "system" fn floating_wnd_proc(
     l_param: Lparam,
 ) -> Lresult {
     match msg {
+        WM_SETCURSOR => {
+            let mut cur = Point { x: 0, y: 0 };
+            GetCursorPos(&mut cur);
+            let cursor_id = RUNTIME.with(|slot| {
+                let borrow = slot.borrow();
+                let Some(rt) = borrow.as_ref() else {
+                    return 32512usize;
+                };
+                if rt.config.floating.locked || rt.config.floating.click_through {
+                    32512
+                } else if rt.resizing || in_resize_grip(rt, cur) {
+                    32642 // IDC_SIZENWSE
+                } else {
+                    32646 // IDC_SIZEALL
+                }
+            });
+            SetCursor(LoadCursorW(0, cursor_id as *const u16));
+            1
+        }
         WM_MOUSEMOVE => {
             RUNTIME.with(|slot| {
                 if let Some(rt) = slot.borrow_mut().as_mut() {
-                    if rt.dragging {
+                    if rt.resizing {
+                        let mut cur = Point { x: 0, y: 0 };
+                        GetCursorPos(&mut cur);
+                        let dx = cur.x - rt.drag_start_cursor.x;
+                        let base_w = rt.resize_start_width.max(120) as f32;
+                        let ratio = (base_w + dx as f32) / base_w;
+                        let next_scale = (rt.resize_start_scale * ratio).clamp(0.75, 1.6);
+                        if (next_scale - rt.config.floating.scale).abs() >= 0.01 {
+                            rt.config.floating.scale = next_scale;
+                            rt.sync_floating_geometry_and_render(true);
+                        }
+                    } else if rt.dragging {
                         let mut cur = Point { x: 0, y: 0 };
                         GetCursorPos(&mut cur);
                         let dx = cur.x - rt.drag_start_cursor.x;
@@ -1117,6 +1165,8 @@ unsafe extern "system" fn floating_wnd_proc(
                             let nx = rt.drag_start_win.x + dx;
                             let ny = rt.drag_start_win.y + dy;
                             rt.fl_pos = Point { x: nx, y: ny };
+                            rt.config.floating.x = Some(nx);
+                            rt.config.floating.y = Some(ny);
                             SetWindowPos(
                                 hwnd,
                                 0,
@@ -1139,7 +1189,7 @@ unsafe extern "system" fn floating_wnd_proc(
         WM_MOUSELEAVE => {
             RUNTIME.with(|slot| {
                 if let Some(rt) = slot.borrow_mut().as_mut() {
-                    if rt.fl_hovered && !rt.dragging {
+                    if rt.fl_hovered && !rt.dragging && !rt.resizing {
                         rt.fl_hovered = false;
                         rt.sync_floating_geometry_and_render(true);
                     }
@@ -1153,10 +1203,16 @@ unsafe extern "system" fn floating_wnd_proc(
                     if !rt.config.floating.locked && !rt.config.floating.click_through {
                         let mut cur = Point { x: 0, y: 0 };
                         GetCursorPos(&mut cur);
-                        rt.dragging = true;
-                        rt.drag_moved = false;
                         rt.drag_start_cursor = cur;
                         rt.drag_start_win = rt.fl_pos;
+                        rt.drag_moved = false;
+                        if in_resize_grip(rt, cur) {
+                            rt.resizing = true;
+                            rt.resize_start_width = rt.fl_size.0;
+                            rt.resize_start_scale = rt.config.floating.scale;
+                        } else {
+                            rt.dragging = true;
+                        }
                         SetCapture(hwnd);
                     }
                 }
@@ -1166,7 +1222,12 @@ unsafe extern "system" fn floating_wnd_proc(
         WM_LBUTTONUP => {
             RUNTIME.with(|slot| {
                 if let Some(rt) = slot.borrow_mut().as_mut() {
-                    if rt.dragging {
+                    if rt.resizing {
+                        rt.resizing = false;
+                        ReleaseCapture();
+                        let final_scale = rt.config.floating.scale;
+                        update_floating_scale(&rt.app, final_scale);
+                    } else if rt.dragging {
                         rt.dragging = false;
                         ReleaseCapture();
                         if rt.drag_moved {
@@ -1199,6 +1260,23 @@ unsafe extern "system" fn floating_wnd_proc(
                             rt.config.floating.x = Some(snapped.x);
                             rt.config.floating.y = Some(snapped.y);
                             update_floating_position(&rt.app, snapped.x, snapped.y);
+                        }
+                    }
+                }
+            });
+            0
+        }
+        WM_CAPTURECHANGED => {
+            RUNTIME.with(|slot| {
+                if let Some(rt) = slot.borrow_mut().as_mut() {
+                    if rt.resizing {
+                        rt.resizing = false;
+                        update_floating_scale(&rt.app, rt.config.floating.scale);
+                    }
+                    if rt.dragging {
+                        rt.dragging = false;
+                        if rt.drag_moved {
+                            update_floating_position(&rt.app, rt.fl_pos.x, rt.fl_pos.y);
                         }
                     }
                 }
@@ -1405,9 +1483,12 @@ fn run_widget_thread(app: AppHandle, initial: WidgetsConfig) {
             fl_pos: Point { x: 0, y: 0 },
             fl_size: (0, 0),
             dragging: false,
+            resizing: false,
             drag_moved: false,
             drag_start_cursor: Point { x: 0, y: 0 },
             drag_start_win: Point { x: 0, y: 0 },
+            resize_start_width: 0,
+            resize_start_scale: 1.0,
             tb_hidden_temp: false,
         };
         rt.refresh_data(true);

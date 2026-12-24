@@ -120,6 +120,7 @@ pub(crate) struct FloatingWidgetConfig {
     pub(crate) metrics: Vec<WidgetMetric>,
     pub(crate) theme: WidgetThemeMode,
     pub(crate) opacity: f32,
+    pub(crate) scale: f32,
     pub(crate) always_on_top: bool,
     pub(crate) click_through: bool,
     pub(crate) locked: bool,
@@ -144,6 +145,7 @@ impl Default for FloatingWidgetConfig {
             ],
             theme: WidgetThemeMode::FollowApp,
             opacity: 0.94,
+            scale: 1.0,
             always_on_top: true,
             click_through: false,
             locked: false,
@@ -206,6 +208,11 @@ impl WidgetsConfig {
             self.floating.opacity.clamp(0.4, 1.0)
         } else {
             0.94
+        };
+        self.floating.scale = if self.floating.scale.is_finite() {
+            self.floating.scale.clamp(0.75, 1.6)
+        } else {
+            1.0
         };
         if matches!(self.floating.theme, WidgetThemeMode::SystemTaskbar) {
             self.floating.theme = WidgetThemeMode::FollowApp;
@@ -337,6 +344,25 @@ pub(crate) fn update_floating_position(app: &AppHandle, x: i32, y: i32) {
     }
     next.floating.x = Some(x.clamp(-16_000, 16_000));
     next.floating.y = Some(y.clamp(-16_000, 16_000));
+    if let Ok(path) = config_path(app) {
+        let _ = write_config_to_path(&path, &next);
+    }
+    if let Ok(mut guard) = config_cache().lock() {
+        *guard = Some(next);
+    }
+}
+
+pub(crate) fn update_floating_scale(app: &AppHandle, scale: f32) {
+    let clamped = if scale.is_finite() {
+        scale.clamp(0.75, 1.6)
+    } else {
+        1.0
+    };
+    let mut next = current_config(app);
+    if (next.floating.scale - clamped).abs() < 0.005 {
+        return;
+    }
+    next.floating.scale = (clamped * 100.0).round() / 100.0;
     if let Ok(path) = config_path(app) {
         let _ = write_config_to_path(&path, &next);
     }

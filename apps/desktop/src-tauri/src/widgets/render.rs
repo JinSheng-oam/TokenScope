@@ -272,27 +272,29 @@ impl Palette {
     fn for_theme(is_dark: bool, minimal: bool, taskbar: bool) -> Self {
         if is_dark {
             Self {
+                // Keep base background alpha at 255 so the opacity slider directly
+                // controls true transparency (100% slider = genuinely opaque).
                 bg: if minimal {
-                    argb(150, 14, 17, 24)
+                    argb(255, 14, 17, 24)
                 } else if taskbar {
-                    argb(215, 22, 26, 36)
+                    argb(255, 22, 26, 36)
                 } else {
-                    argb(242, 17, 21, 30)
+                    argb(255, 17, 21, 30)
                 },
                 border: if minimal {
-                    argb(28, 255, 255, 255)
+                    argb(40, 255, 255, 255)
                 } else {
-                    argb(38, 255, 255, 255)
+                    argb(46, 255, 255, 255)
                 },
-                border_hover: argb(110, 142, 153, 243),
+                border_hover: argb(140, 142, 153, 243),
                 shadow_rgb: (2, 4, 9),
-                divider: argb(30, 255, 255, 255),
-                track: argb(28, 255, 255, 255),
-                text_primary: argb(250, 243, 245, 248),
-                text_secondary: argb(225, 191, 200, 214),
-                text_muted: argb(200, 138, 150, 168),
+                divider: argb(32, 255, 255, 255),
+                track: argb(30, 255, 255, 255),
+                text_primary: argb(255, 243, 245, 248),
+                text_secondary: argb(235, 198, 206, 220),
+                text_muted: argb(215, 148, 160, 178),
                 accent: argb(255, 142, 153, 243),
-                accent_soft: argb(42, 94, 106, 210),
+                accent_soft: argb(44, 94, 106, 210),
                 accent_end: argb(255, 94, 106, 210),
                 ok: argb(255, 52, 211, 153),
                 warn: argb(255, 251, 191, 36),
@@ -302,26 +304,26 @@ impl Palette {
         } else {
             Self {
                 bg: if minimal {
-                    argb(165, 255, 255, 255)
+                    argb(255, 252, 253, 255)
                 } else if taskbar {
-                    argb(228, 249, 250, 252)
+                    argb(255, 249, 250, 252)
                 } else {
-                    argb(246, 255, 255, 255)
+                    argb(255, 255, 255, 255)
                 },
                 border: if minimal {
-                    argb(26, 15, 23, 42)
-                } else {
                     argb(30, 15, 23, 42)
+                } else {
+                    argb(34, 15, 23, 42)
                 },
-                border_hover: argb(120, 79, 91, 213),
+                border_hover: argb(140, 79, 91, 213),
                 shadow_rgb: (15, 23, 42),
-                divider: argb(24, 15, 23, 42),
-                track: argb(22, 15, 23, 42),
-                text_primary: argb(250, 15, 23, 42),
-                text_secondary: argb(230, 51, 65, 85),
-                text_muted: argb(205, 100, 116, 139),
+                divider: argb(26, 15, 23, 42),
+                track: argb(24, 15, 23, 42),
+                text_primary: argb(255, 15, 23, 42),
+                text_secondary: argb(235, 51, 65, 85),
+                text_muted: argb(215, 94, 108, 128),
                 accent: argb(255, 79, 91, 213),
-                accent_soft: argb(32, 79, 91, 213),
+                accent_soft: argb(34, 79, 91, 213),
                 accent_end: argb(255, 116, 128, 234),
                 ok: argb(255, 5, 150, 105),
                 warn: argb(255, 217, 119, 6),
@@ -1409,33 +1411,39 @@ pub(crate) fn render_floating(
                     surface.fmt_left,
                     palette.text_secondary,
                 );
-                let bar_x = left + 98.0 * scale;
-                let bar_w = inner_w - 172.0 * scale;
-                draw_progress_bar(
-                    surface.graphics,
-                    RectF {
-                        x: bar_x,
-                        y: y + 6.0 * scale,
-                        width: bar_w.max(24.0 * scale),
-                        height: 4.0 * scale,
-                    },
-                    pct / 100.0,
-                    palette.track,
-                    color,
-                );
                 let cd = format_countdown_short(item.reset_at_ms, now_ms);
                 let right_txt = if cd.is_empty() {
                     format!("{pct:.0}%")
                 } else {
                     format!("{pct:.0}% · {cd}")
                 };
+                let right_w = surface
+                    .measure_text(&right_txt, f_row_b)
+                    .max(44.0 * scale)
+                    .min(108.0 * scale)
+                    + 4.0 * scale;
+                let label_w = 94.0 * scale;
+                let bar_x = left + label_w + 4.0 * scale;
+                let bar_w = (inner_w - label_w - right_w - 10.0 * scale).max(20.0 * scale);
+                draw_progress_bar(
+                    surface.graphics,
+                    RectF {
+                        x: bar_x,
+                        y: y + 6.0 * scale,
+                        width: bar_w,
+                        height: 4.0 * scale,
+                    },
+                    pct / 100.0,
+                    palette.track,
+                    color,
+                );
                 surface.draw_text(
                     &right_txt,
                     f_row_b,
                     RectF {
-                        x: bar_x + bar_w + 4.0 * scale,
+                        x: left + inner_w - right_w,
                         y,
-                        width: 70.0 * scale,
+                        width: right_w,
                         height: 16.0 * scale,
                     },
                     surface.fmt_right,
@@ -1592,6 +1600,34 @@ pub(crate) fn render_floating(
                 &snap.daily_7d,
                 palette.accent,
                 palette.accent_soft,
+            );
+        }
+
+        if hovered && !cfg.locked && !cfg.click_through {
+            let gx = pad + cw - 7.0 * scale;
+            let gy = pad + ch - 7.0 * scale;
+            let grip_color = if is_dark {
+                argb(135, 255, 255, 255)
+            } else {
+                argb(120, 15, 23, 42)
+            };
+            draw_line(
+                surface.graphics,
+                gx - 5.0 * scale,
+                gy + 1.0 * scale,
+                gx + 1.0 * scale,
+                gy - 5.0 * scale,
+                1.2 * scale,
+                grip_color,
+            );
+            draw_line(
+                surface.graphics,
+                gx - 1.0 * scale,
+                gy + 1.0 * scale,
+                gx + 1.0 * scale,
+                gy - 1.0 * scale,
+                1.2 * scale,
+                grip_color,
             );
         }
 

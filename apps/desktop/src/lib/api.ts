@@ -401,6 +401,7 @@ const DEFAULT_WIDGETS_CONFIG: WidgetsConfig = {
     ],
     theme: 'follow_app',
     opacity: 0.94,
+    scale: 1,
     alwaysOnTop: true,
     clickThrough: false,
     locked: false,

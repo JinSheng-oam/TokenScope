@@ -97,6 +97,7 @@
       ],
       theme: 'follow_app',
       opacity: 0.94,
+      scale: 1,
       alwaysOnTop: true,
       clickThrough: false,
       locked: false,
@@ -315,21 +316,35 @@
       <div class="widget-group-head">
         <div>
           <strong>桌面悬浮小面板</strong>
-          <small>支持自由拖动、边缘吸附与鼠标穿透</small>
+          <small>支持自由拖动、边缘吸附、右下角缩放与鼠标穿透</small>
         </div>
-        <button
-          type="button"
-          class="widget-switch"
-          role="switch"
-          aria-label="桌面悬浮小面板"
-          aria-checked={config.floating.enabled}
-          disabled={controlsDisabled}
-          onclick={() =>
-            void persist(
-              { ...config, floating: { ...config.floating, enabled: !config.floating.enabled } },
-              !config.floating.enabled ? '已开启桌面悬浮面板' : '已关闭桌面悬浮面板'
-            )}
-        ><span></span></button>
+        <div class="widget-head-actions">
+          {#if config.floating.clickThrough}
+            <button
+              type="button"
+              class="widget-alert-pill"
+              disabled={controlsDisabled}
+              onclick={() =>
+                void persist(
+                  { ...config, floating: { ...config.floating, clickThrough: false } },
+                  '已解除悬浮面板鼠标穿透'
+                )}
+            >穿透中 · 点击解除</button>
+          {/if}
+          <button
+            type="button"
+            class="widget-switch"
+            role="switch"
+            aria-label="桌面悬浮小面板"
+            aria-checked={config.floating.enabled}
+            disabled={controlsDisabled}
+            onclick={() =>
+              void persist(
+                { ...config, floating: { ...config.floating, enabled: !config.floating.enabled } },
+                !config.floating.enabled ? '已开启桌面悬浮面板' : '已关闭桌面悬浮面板'
+              )}
+          ><span></span></button>
+        </div>
       </div>
 
       <div class="widget-row">
@@ -374,6 +389,23 @@
               onclick={() => void persist({ ...config, floating: { ...config.floating, theme: opt.key } })}
             >{opt.label}</button>
           {/each}
+        </div>
+      </div>
+
+      <div class="widget-row">
+        <span>缩放大小</span>
+        <div class="widget-slider">
+          <input
+            type="range"
+            min="0.75"
+            max="1.6"
+            step="0.05"
+            aria-label="悬浮面板缩放大小"
+            disabled={controlsDisabled}
+            bind:value={config.floating.scale}
+            onchange={() => void persist(config)}
+          />
+          <span class="slider-val">{Math.round((config.floating.scale ?? 1) * 100)}%</span>
         </div>
       </div>
 
@@ -624,6 +656,25 @@
     gap: 8px;
     font-size: 12.5px;
     color: var(--text-secondary);
+  }
+
+  .widget-head-actions {
+    display: inline-flex;
+    align-items: center;
+    gap: 8px;
+    flex-shrink: 0;
+  }
+
+  .widget-alert-pill {
+    padding: 3px 8px;
+    border-radius: 999px;
+    border: 1px solid var(--color-estimated-border);
+    background: var(--color-estimated-bg);
+    color: var(--color-estimated);
+    font-size: 11px;
+    font-weight: 600;
+    cursor: pointer;
+    white-space: nowrap;
   }
 
   .widget-reset-btn {

@@ -415,6 +415,7 @@ export type FloatingWidgetConfig = {
   metrics: WidgetMetric[];
   theme: WidgetThemeMode;
   opacity: number;
+  scale: number;
   alwaysOnTop: boolean;
   clickThrough: boolean;
   locked: boolean;

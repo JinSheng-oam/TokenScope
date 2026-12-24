@@ -191,6 +191,7 @@ pub fn run() {
             webdav::migrate_webdav_server,
             webdav::reset_webdav_cursors_and_sync,
             widgets::is_widgets_supported,
+            widgets::get_widgets_runtime_status,
             widgets::get_widgets_config,
             widgets::save_widgets_config,
             widgets::toggle_widget,

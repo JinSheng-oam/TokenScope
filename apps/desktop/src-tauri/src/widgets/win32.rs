@@ -9,7 +9,8 @@ use super::{
     },
     render::{
         measure_floating_size, measure_taskbar_size, render_floating, render_taskbar,
-        GdiplusShutdown, GdiplusStartup, GdiplusStartupInput, Hwnd, Point, RenderFrame,
+        render_taskbar_gdi, GdiplusShutdown, GdiplusStartup, GdiplusStartupInput, Hwnd, Point,
+        RenderFrame,
     },
     update_config_in_place, update_floating_position, update_floating_scale, FloatingLayout,
     WidgetThemeMode, WidgetsConfig,
@@ -20,7 +21,7 @@ use std::{
     ffi::c_void,
     ptr,
     sync::{
-        atomic::{AtomicIsize, Ordering},
+        atomic::{AtomicIsize, AtomicU8, Ordering},
         Mutex, OnceLock,
     },
     thread,
@@ -28,6 +29,8 @@ use std::{
 use tauri::AppHandle;
 
 const WM_DESTROY: u32 = 0x0002;
+const WM_PAINT: u32 = 0x000F;
+const WM_ERASEBKGND: u32 = 0x0014;
 const WM_TIMER: u32 = 0x0113;
 const WM_SETTINGCHANGE: u32 = 0x001A;
 const WM_DISPLAYCHANGE: u32 = 0x007E;
@@ -196,6 +199,16 @@ struct Msg {
     pt: Point,
 }
 
+#[repr(C)]
+struct PaintStruct {
+    hdc: isize,
+    f_erase: i32,
+    rc_paint: Rect,
+    f_restore: i32,
+    f_inc_update: i32,
+    rgb_reserved: [u8; 32],
+}
+
 #[link(name = "user32")]
 extern "system" {
     fn RegisterClassExW(lpwcx: *const WndClassExW) -> u16;
@@ -237,6 +250,11 @@ extern "system" {
     fn GetParent(h_wnd: Hwnd) -> Hwnd;
     fn SetParent(h_wnd_child: Hwnd, h_wnd_new_parent: Hwnd) -> Hwnd;
     fn ScreenToClient(h_wnd: Hwnd, lp_point: *mut Point) -> i32;
+    fn BeginPaint(h_wnd: Hwnd, lp_paint: *mut PaintStruct) -> isize;
+    fn EndPaint(h_wnd: Hwnd, lp_paint: *const PaintStruct) -> i32;
+    fn InvalidateRect(h_wnd: Hwnd, lp_rect: *const Rect, b_erase: i32) -> i32;
+    fn UpdateWindow(h_wnd: Hwnd) -> i32;
+    fn SetWindowRgn(h_wnd: Hwnd, h_rgn: isize, b_redraw: i32) -> i32;
     fn GetWindowLongW(h_wnd: Hwnd, n_index: i32) -> i32;
     fn SetWindowLongW(h_wnd: Hwnd, n_index: i32, dw_new_long: i32) -> i32;
     fn FindWindowW(lp_class_name: *const u16, lp_window_name: *const u16) -> Hwnd;
@@ -294,6 +312,11 @@ extern "system" {
     fn UnhookWinEvent(h_win_event_hook: Hwineventhook) -> i32;
 }
 
+#[link(name = "gdi32")]
+extern "system" {
+    fn CreateRoundRectRgn(x1: i32, y1: i32, x2: i32, y2: i32, w: i32, h: i32) -> isize;
+}
+
 #[link(name = "kernel32")]
 extern "system" {
     fn GetModuleHandleW(lp_module_name: *const u16) -> Hinstance;
@@ -306,6 +329,25 @@ extern "system" {
 
 fn wide(text: &str) -> Vec<u16> {
     text.encode_utf16().chain(std::iter::once(0)).collect()
+}
+
+// 0 = overlay, 1 = layered child, 2 = GDI child, 3 = fallback overlay
+static TASKBAR_MODE_STATE: AtomicU8 = AtomicU8::new(0);
+
+fn set_taskbar_mode_state(mode: u8) {
+    TASKBAR_MODE_STATE.store(mode, Ordering::Relaxed);
+}
+
+pub(crate) fn taskbar_mode(cfg: &WidgetsConfig) -> &'static str {
+    if !cfg.taskbar.embed_in_taskbar && !cfg.taskbar.embed_gdi_child {
+        return "overlay";
+    }
+    match TASKBAR_MODE_STATE.load(Ordering::Relaxed) {
+        1 => "layered",
+        2 => "gdi",
+        3 => "fallback",
+        _ => "overlay",
+    }
 }
 
 struct SharedControl {
@@ -360,7 +402,9 @@ struct Runtime {
     zorder_burst_left: u8,
     tb_hidden_temp: bool,
     tb_embedded_parent: Hwnd,
+    tb_embedded_gdi: bool,
     tb_embed_failed: bool,
+    tb_gdi_rgn_size: (i32, i32),
 }
 
 thread_local! {
@@ -632,10 +676,33 @@ impl Runtime {
         self.tb_size = (w, h);
 
         let embedded_parent = self.tb_embedded_parent;
+        let embedded_gdi = self.tb_embedded_gdi;
         if force_render || moved_or_resized || self.tb_hidden_temp {
             let mut target_pos = self.tb_pos;
             if embedded_parent != 0 {
                 ScreenToClient(embedded_parent, &mut target_pos);
+            }
+            if embedded_parent != 0 && embedded_gdi {
+                if (w, h) != self.tb_gdi_rgn_size {
+                    let r2 = (((9.0 * scale).min(h as f32 * 0.45)) * 2.0).round() as i32;
+                    let rgn = CreateRoundRectRgn(0, 0, w + 1, h + 1, r2, r2);
+                    SetWindowRgn(self.taskbar_hwnd, rgn, 1);
+                    self.tb_gdi_rgn_size = (w, h);
+                }
+                SetWindowPos(
+                    self.taskbar_hwnd,
+                    HWND_TOP,
+                    target_pos.x,
+                    target_pos.y,
+                    w,
+                    h,
+                    SWP_NOACTIVATE,
+                );
+                ShowWindow(self.taskbar_hwnd, SW_SHOWNA);
+                InvalidateRect(self.taskbar_hwnd, ptr::null(), 0);
+                UpdateWindow(self.taskbar_hwnd);
+                self.tb_hidden_temp = false;
+                return;
             }
             let presented = render_taskbar(
                 self.taskbar_hwnd,
@@ -655,6 +722,7 @@ impl Runtime {
                 // Cross-process layered child rendering rejected by this Windows build:
                 // gracefully fall back to safe overlay mode.
                 self.tb_embed_failed = true;
+                set_taskbar_mode_state(3);
                 PostMessageW(self.ctrl_hwnd, WM_APP_RECONCILE_EMBED, 0, 0);
                 return;
             }
@@ -1011,7 +1079,7 @@ unsafe fn request_mouse_leave(hwnd: Hwnd) {
     TrackMouseEvent(&mut tme);
 }
 
-unsafe fn attach_taskbar_child(tb_widget: Hwnd, shell_tray: Hwnd) -> bool {
+unsafe fn attach_taskbar_child(tb_widget: Hwnd, shell_tray: Hwnd, use_gdi: bool) -> bool {
     if tb_widget == 0 || shell_tray == 0 {
         return false;
     }
@@ -1022,7 +1090,15 @@ unsafe fn attach_taskbar_child(tb_widget: Hwnd, shell_tray: Hwnd) -> bool {
 
     let mut ex = GetWindowLongW(tb_widget, GWL_EXSTYLE) as u32;
     ex &= !WS_EX_TOPMOST;
+    if use_gdi {
+        ex &= !WS_EX_LAYERED;
+    } else {
+        ex |= WS_EX_LAYERED;
+    }
     SetWindowLongW(tb_widget, GWL_EXSTYLE, ex as i32);
+    if !use_gdi {
+        SetWindowRgn(tb_widget, 0, 1);
+    }
 
     let prev = SetParent(tb_widget, shell_tray);
     if prev == 0 && GetParent(tb_widget) != shell_tray {
@@ -1036,6 +1112,7 @@ unsafe fn detach_taskbar_child(tb_widget: Hwnd) {
     if tb_widget == 0 {
         return;
     }
+    SetWindowRgn(tb_widget, 0, 1);
     SetParent(tb_widget, 0);
     let mut style = GetWindowLongW(tb_widget, GWL_STYLE) as u32;
     style &= !(WS_CHILD | WS_CLIPSIBLINGS);
@@ -1043,7 +1120,7 @@ unsafe fn detach_taskbar_child(tb_widget: Hwnd) {
     SetWindowLongW(tb_widget, GWL_STYLE, style as i32);
 
     let mut ex = GetWindowLongW(tb_widget, GWL_EXSTYLE) as u32;
-    ex |= WS_EX_TOPMOST;
+    ex |= WS_EX_TOPMOST | WS_EX_LAYERED;
     SetWindowLongW(tb_widget, GWL_EXSTYLE, ex as i32);
 
     SetWindowPos(
@@ -1062,14 +1139,21 @@ unsafe fn reconcile_taskbar_embed_detached() {
         if rt.taskbar_hwnd == 0 {
             return None;
         }
+        let want_embed = rt.config.taskbar.enabled
+            && (rt.config.taskbar.embed_in_taskbar || rt.config.taskbar.embed_gdi_child)
+            && !rt.tb_embed_failed;
         Some((
             rt.taskbar_hwnd,
-            rt.config.taskbar.enabled && rt.config.taskbar.embed_in_taskbar && !rt.tb_embed_failed,
+            want_embed,
+            rt.config.taskbar.embed_gdi_child,
             rt.tb_embedded_parent,
+            rt.tb_embedded_gdi,
+            rt.tb_embed_failed,
         ))
     })
     .flatten();
-    let Some((tb_widget, want_embed, current_parent)) = info else {
+    let Some((tb_widget, want_embed, want_gdi, current_parent, current_gdi, embed_failed)) = info
+    else {
         return;
     };
 
@@ -1081,31 +1165,50 @@ unsafe fn reconcile_taskbar_embed_detached() {
                 detach_taskbar_child(tb_widget);
                 with_runtime_mut(|rt| {
                     rt.tb_embedded_parent = 0;
+                    rt.tb_embedded_gdi = false;
+                    rt.tb_gdi_rgn_size = (0, 0);
                     rt.tb_hidden_temp = true;
                 });
             }
+            set_taskbar_mode_state(0);
             return;
         }
-        if current_parent != shell_tray || GetParent(tb_widget) != shell_tray {
-            if attach_taskbar_child(tb_widget, shell_tray) {
+        if current_parent != shell_tray
+            || current_gdi != want_gdi
+            || GetParent(tb_widget) != shell_tray
+        {
+            if attach_taskbar_child(tb_widget, shell_tray, want_gdi) {
                 with_runtime_mut(|rt| {
                     rt.tb_embedded_parent = shell_tray;
+                    rt.tb_embedded_gdi = want_gdi;
+                    rt.tb_gdi_rgn_size = (0, 0);
                     rt.tb_hidden_temp = true;
                 });
+                set_taskbar_mode_state(if want_gdi { 2 } else { 1 });
             } else {
                 with_runtime_mut(|rt| {
                     rt.tb_embedded_parent = 0;
+                    rt.tb_embedded_gdi = false;
+                    rt.tb_gdi_rgn_size = (0, 0);
                     rt.tb_embed_failed = true;
                     rt.tb_hidden_temp = true;
                 });
+                set_taskbar_mode_state(3);
             }
+        } else {
+            set_taskbar_mode_state(if current_gdi { 2 } else { 1 });
         }
-    } else if current_parent != 0 {
-        detach_taskbar_child(tb_widget);
-        with_runtime_mut(|rt| {
-            rt.tb_embedded_parent = 0;
-            rt.tb_hidden_temp = true;
-        });
+    } else {
+        if current_parent != 0 {
+            detach_taskbar_child(tb_widget);
+            with_runtime_mut(|rt| {
+                rt.tb_embedded_parent = 0;
+                rt.tb_embedded_gdi = false;
+                rt.tb_gdi_rgn_size = (0, 0);
+                rt.tb_hidden_temp = true;
+            });
+        }
+        set_taskbar_mode_state(if embed_failed { 3 } else { 0 });
     }
 }
 
@@ -1218,7 +1321,9 @@ unsafe extern "system" fn ctrl_wnd_proc(
                     rt.app = app;
                     let needs_refresh = rt.config.currency != cfg.currency
                         || rt.config.needs_daily_trend() != cfg.needs_daily_trend();
-                    if rt.config.taskbar.embed_in_taskbar != cfg.taskbar.embed_in_taskbar {
+                    if rt.config.taskbar.embed_in_taskbar != cfg.taskbar.embed_in_taskbar
+                        || rt.config.taskbar.embed_gdi_child != cfg.taskbar.embed_gdi_child
+                    {
                         rt.tb_embed_failed = false;
                     }
                     rt.config = cfg;
@@ -1359,6 +1464,64 @@ unsafe extern "system" fn taskbar_wnd_proc(
                 wp.flags &= !SWP_HIDEWINDOW;
             }
             0
+        }
+        WM_ERASEBKGND => {
+            let gdi_child = with_runtime(|rt| rt.tb_embedded_parent != 0 && rt.tb_embedded_gdi)
+                .unwrap_or(false);
+            if gdi_child {
+                1
+            } else {
+                DefWindowProcW(hwnd, msg, w_param, l_param)
+            }
+        }
+        WM_PAINT => {
+            let paint_data = with_runtime(|rt| {
+                if rt.tb_embedded_parent != 0 && rt.tb_embedded_gdi {
+                    let scale = window_scale(hwnd);
+                    let is_dark = resolve_theme(&rt.app, rt.config.taskbar.theme);
+                    Some((
+                        rt.tb_size,
+                        scale,
+                        is_dark,
+                        rt.tb_hovered,
+                        rt.pulse_phase,
+                        rt.config.taskbar.clone(),
+                        rt.snap.clone(),
+                    ))
+                } else {
+                    None
+                }
+            })
+            .flatten();
+            if let Some(((w, h), scale, is_dark, hovered, pulse_phase, cfg, snap)) = paint_data {
+                let mut ps = PaintStruct {
+                    hdc: 0,
+                    f_erase: 0,
+                    rc_paint: Rect::default(),
+                    f_restore: 0,
+                    f_inc_update: 0,
+                    rgb_reserved: [0; 32],
+                };
+                let hdc = BeginPaint(hwnd, &mut ps);
+                render_taskbar_gdi(
+                    hdc,
+                    RenderFrame {
+                        pos: Point { x: 0, y: 0 },
+                        width: w,
+                        height: h,
+                        scale,
+                        is_dark,
+                        hovered,
+                        pulse_phase,
+                    },
+                    &cfg,
+                    &snap,
+                );
+                EndPaint(hwnd, &ps);
+                0
+            } else {
+                DefWindowProcW(hwnd, msg, w_param, l_param)
+            }
         }
         WM_MOUSEMOVE => {
             with_runtime_mut(|rt| {
@@ -1833,7 +1996,9 @@ fn run_widget_thread(app: AppHandle, initial: WidgetsConfig) {
             zorder_burst_left: 0,
             tb_hidden_temp: false,
             tb_embedded_parent: 0,
+            tb_embedded_gdi: false,
             tb_embed_failed: false,
+            tb_gdi_rgn_size: (0, 0),
         };
         rt.refresh_data(true);
         rt.render_all(true);

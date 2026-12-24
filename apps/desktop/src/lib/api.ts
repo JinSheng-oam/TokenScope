@@ -17,6 +17,7 @@ import type {
   SessionAnalysisResponse,
   SubscriptionPlan,
   WidgetsConfig,
+  WidgetsRuntimeStatus,
 } from './types';
 
 export function isTauriRuntime(): boolean {
@@ -386,6 +387,7 @@ const DEFAULT_WIDGETS_CONFIG: WidgetsConfig = {
     opacity: 0.96,
     autoHideFullscreen: true,
     embedInTaskbar: false,
+    embedGdiChild: false,
   },
   floating: {
     enabled: false,
@@ -419,6 +421,11 @@ const DEFAULT_WIDGETS_CONFIG: WidgetsConfig = {
 export async function isWidgetsSupported(): Promise<boolean> {
   if (!isTauriRuntime()) return false;
   return invoke<boolean>('is_widgets_supported');
+}
+
+export async function getWidgetsRuntimeStatus(): Promise<WidgetsRuntimeStatus> {
+  if (!isTauriRuntime()) return { taskbarMode: 'off' };
+  return invoke<WidgetsRuntimeStatus>('get_widgets_runtime_status');
 }
 
 export async function getWidgetsConfig(): Promise<WidgetsConfig> {

@@ -3,6 +3,7 @@
   import OperationToast from './OperationToast.svelte';
   import {
     getWidgetsConfig,
+    getWidgetsRuntimeStatus,
     isWidgetsSupported,
     resetFloatingWidgetPosition,
     saveWidgetsConfig,
@@ -12,6 +13,7 @@
     TaskbarAnchor,
     WidgetMetric,
     WidgetsConfig,
+    WidgetsRuntimeStatus,
     WidgetThemeMode,
   } from './types';
 
@@ -70,6 +72,15 @@
   let error = '';
   let toastMessage = '';
   let toastRev = 0;
+  let taskbarMode: WidgetsRuntimeStatus['taskbarMode'] = 'off';
+
+  const TASKBAR_MODE_LABELS: Record<WidgetsRuntimeStatus['taskbarMode'], string> = {
+    off: '',
+    overlay: '安全悬浮',
+    layered: '已嵌入 · 分层',
+    gdi: '已嵌入 · GDI',
+    fallback: '已回退悬浮',
+  };
 
   let config: WidgetsConfig = {
     version: 1,
@@ -82,6 +93,7 @@
       opacity: 0.96,
       autoHideFullscreen: true,
       embedInTaskbar: false,
+      embedGdiChild: false,
     },
     floating: {
       enabled: false,
@@ -118,6 +130,15 @@
     void loadWidgets();
   });
 
+  async function refreshStatus() {
+    try {
+      const status = await getWidgetsRuntimeStatus();
+      taskbarMode = status.taskbarMode;
+    } catch {
+      taskbarMode = 'off';
+    }
+  }
+
   async function loadWidgets() {
     error = '';
     try {
@@ -127,6 +148,7 @@
       ]);
       supported = isSup;
       config = loadedCfg;
+      await refreshStatus();
     } catch (err) {
       error = err instanceof Error ? err.message : String(err);
     } finally {
@@ -145,6 +167,7 @@
     error = '';
     try {
       config = await saveWidgetsConfig(next);
+      setTimeout(() => void refreshStatus(), 250);
       if (message) feedback(message);
     } catch (err) {
       error = err instanceof Error ? err.message : String(err);
@@ -195,7 +218,12 @@
     <div class="widget-group">
       <div class="widget-group-head">
         <div>
-          <strong>任务栏监控条</strong>
+          <strong>
+            任务栏监控条
+            {#if taskbarMode !== 'off' && TASKBAR_MODE_LABELS[taskbarMode]}
+              <span class="widget-mode-badge">{TASKBAR_MODE_LABELS[taskbarMode]}</span>
+            {/if}
+          </strong>
           <small>低内存原生悬浮条，自动贴合托盘左侧</small>
         </div>
         <button
@@ -320,16 +348,50 @@
           aria-label="嵌入任务栏（实验性）"
           aria-checked={Boolean(config.taskbar.embedInTaskbar)}
           disabled={controlsDisabled}
-          onclick={() =>
+          onclick={() => {
+            const nextEmbed = !config.taskbar.embedInTaskbar;
             void persist(
               {
                 ...config,
-                taskbar: { ...config.taskbar, embedInTaskbar: !config.taskbar.embedInTaskbar },
+                taskbar: {
+                  ...config.taskbar,
+                  embedInTaskbar: nextEmbed,
+                  embedGdiChild: nextEmbed ? Boolean(config.taskbar.embedGdiChild) : false,
+                },
               },
-              !config.taskbar.embedInTaskbar
+              nextEmbed
                 ? '已开启实验性嵌入模式（异常时自动回退）'
                 : '已切换回安全悬浮模式'
-            )}
+            );
+          }}
+        ><span></span></button>
+      </div>
+
+      <div class="widget-row">
+        <span>非透明 GDI 渲染（防闪烁）</span>
+        <button
+          type="button"
+          class="widget-switch"
+          role="switch"
+          aria-label="非透明 GDI 渲染（防闪烁）"
+          aria-checked={Boolean(config.taskbar.embedGdiChild)}
+          disabled={controlsDisabled}
+          onclick={() => {
+            const nextGdi = !config.taskbar.embedGdiChild;
+            void persist(
+              {
+                ...config,
+                taskbar: {
+                  ...config.taskbar,
+                  embedGdiChild: nextGdi,
+                  embedInTaskbar: nextGdi ? true : config.taskbar.embedInTaskbar,
+                },
+              },
+              nextGdi
+                ? '已启用 GDI 实心子窗口嵌入（圆角贴合任务栏）'
+                : '已关闭 GDI 实心渲染'
+            );
+          }}
         ><span></span></button>
       </div>
     </div>
@@ -537,9 +599,22 @@
   }
 
   .widget-group-head strong {
-    display: block;
+    display: flex;
+    align-items: center;
+    gap: 8px;
     font-size: 13.5px;
     color: var(--text-primary);
+  }
+
+  .widget-mode-badge {
+    display: inline-block;
+    padding: 1px 7px;
+    border-radius: 999px;
+    border: 1px solid var(--border-subtle);
+    background: var(--bg-card);
+    color: var(--text-secondary);
+    font-size: 10.5px;
+    font-weight: 500;
   }
 
   .widget-group-head small {

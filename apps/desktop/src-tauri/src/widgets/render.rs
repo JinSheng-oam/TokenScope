@@ -126,7 +126,20 @@ extern "system" {
     ) -> Hbitmap;
     fn SelectObject(hdc: Hdc, h: Hgdiobj) -> Hgdiobj;
     fn DeleteObject(ho: Hgdiobj) -> i32;
+    fn BitBlt(
+        hdc: Hdc,
+        x: i32,
+        y: i32,
+        cx: i32,
+        cy: i32,
+        hdc_src: Hdc,
+        x1: i32,
+        y1: i32,
+        rop: u32,
+    ) -> i32;
 }
+
+const SRCCOPY: u32 = 0x00CC_0020;
 
 #[link(name = "gdiplus")]
 extern "system" {
@@ -867,109 +880,156 @@ pub(crate) fn render_taskbar(
     cfg: &TaskbarWidgetConfig,
     snap: &WidgetTelemetrySnapshot,
 ) -> bool {
+    unsafe {
+        let Some(surface) = DibSurface::new(frame.width, frame.height) else {
+            return false;
+        };
+        draw_taskbar_surface(&surface, frame, cfg, snap, false);
+        surface.present(hwnd, frame.pos, cfg.opacity)
+    }
+}
+
+pub(crate) fn render_taskbar_gdi(
+    dst_hdc: isize,
+    frame: RenderFrame,
+    cfg: &TaskbarWidgetConfig,
+    snap: &WidgetTelemetrySnapshot,
+) -> bool {
+    if dst_hdc == 0 {
+        return false;
+    }
+    unsafe {
+        let Some(surface) = DibSurface::new(frame.width, frame.height) else {
+            return false;
+        };
+        draw_taskbar_surface(&surface, frame, cfg, snap, true);
+        BitBlt(
+            dst_hdc,
+            0,
+            0,
+            frame.width,
+            frame.height,
+            surface.mem_dc,
+            0,
+            0,
+            SRCCOPY,
+        ) != 0
+    }
+}
+
+unsafe fn draw_taskbar_surface(
+    surface: &DibSurface,
+    frame: RenderFrame,
+    cfg: &TaskbarWidgetConfig,
+    snap: &WidgetTelemetrySnapshot,
+    opaque_gdi: bool,
+) {
     let RenderFrame {
-        pos,
         width,
         height,
         scale,
         is_dark,
         hovered,
         pulse_phase,
+        ..
     } = frame;
-    unsafe {
-        let Some(surface) = DibSurface::new(width, height) else {
-            return false;
-        };
-        let palette = Palette::for_theme(is_dark, false, true);
-        let segments = build_pill_segments(&cfg.metrics, snap, &palette);
-        GdipGraphicsClear(surface.graphics, 0);
+    let palette = Palette::for_theme(is_dark, false, true);
+    let segments = build_pill_segments(&cfg.metrics, snap, &palette);
+    let clear_color = if opaque_gdi {
+        if is_dark {
+            argb(255, 28, 28, 28)
+        } else {
+            argb(255, 238, 238, 238)
+        }
+    } else {
+        0
+    };
+    GdipGraphicsClear(surface.graphics, clear_color);
 
-        let w = width as f32;
-        let h = height as f32;
-        let r = (9.0 * scale).min(h * 0.45);
-        fill_round_rect(surface.graphics, 0.5, 0.5, w - 1.0, h - 1.0, r, palette.bg);
-        stroke_round_rect(
-            surface.graphics,
-            RectF {
-                x: 0.75,
-                y: 0.75,
-                width: w - 1.5,
-                height: h - 1.5,
-            },
-            r,
-            if hovered { 1.25 * scale } else { 0.9 * scale },
-            if hovered {
-                palette.border_hover
+    let w = width as f32;
+    let h = height as f32;
+    let r = (9.0 * scale).min(h * 0.45);
+    fill_round_rect(surface.graphics, 0.5, 0.5, w - 1.0, h - 1.0, r, palette.bg);
+    stroke_round_rect(
+        surface.graphics,
+        RectF {
+            x: 0.75,
+            y: 0.75,
+            width: w - 1.5,
+            height: h - 1.5,
+        },
+        r,
+        if hovered { 1.25 * scale } else { 0.9 * scale },
+        if hovered {
+            palette.border_hover
+        } else {
+            palette.border
+        },
+    );
+
+    let font_val = surface.make_font(12.0 * scale, true);
+    let font_lbl = surface.make_font(10.5 * scale, false);
+    let mut x = 10.0 * scale;
+    let cy = h * 0.5;
+    for (i, seg) in segments.iter().enumerate() {
+        if i > 0 {
+            let div_x = x + 6.0 * scale;
+            draw_line(
+                surface.graphics,
+                div_x,
+                h * 0.28,
+                div_x,
+                h * 0.72,
+                1.0,
+                palette.divider,
+            );
+            x += 13.0 * scale;
+        }
+        if let Some(dot) = seg.dot_color {
+            let dot_r = if dot == palette.live && pulse_phase {
+                3.2 * scale
             } else {
-                palette.border
-            },
-        );
-
-        let font_val = surface.make_font(12.0 * scale, true);
-        let font_lbl = surface.make_font(10.5 * scale, false);
-        let mut x = 10.0 * scale;
-        let cy = h * 0.5;
-        for (i, seg) in segments.iter().enumerate() {
-            if i > 0 {
-                let div_x = x + 6.0 * scale;
-                draw_line(
-                    surface.graphics,
-                    div_x,
-                    h * 0.28,
-                    div_x,
-                    h * 0.72,
-                    1.0,
-                    palette.divider,
-                );
-                x += 13.0 * scale;
-            }
-            if let Some(dot) = seg.dot_color {
-                let dot_r = if dot == palette.live && pulse_phase {
-                    3.2 * scale
-                } else {
-                    2.6 * scale
-                };
-                fill_circle(surface.graphics, x + 3.0 * scale, cy, dot_r, dot);
-                x += 10.0 * scale;
-            }
-            if !seg.label.is_empty() {
-                let lw = surface.measure_text(&seg.label, font_lbl);
-                surface.draw_text(
-                    &seg.label,
-                    font_lbl,
-                    RectF {
-                        x,
-                        y: 0.0,
-                        width: lw + 2.0 * scale,
-                        height: h,
-                    },
-                    surface.fmt_left,
-                    palette.text_muted,
-                );
-                x += lw + 2.0 * scale;
-            }
-            let vw = surface.measure_text(&seg.value, font_val);
+                2.6 * scale
+            };
+            fill_circle(surface.graphics, x + 3.0 * scale, cy, dot_r, dot);
+            x += 10.0 * scale;
+        }
+        if !seg.label.is_empty() {
+            let lw = surface.measure_text(&seg.label, font_lbl);
             surface.draw_text(
-                &seg.value,
-                font_val,
+                &seg.label,
+                font_lbl,
                 RectF {
                     x,
                     y: 0.0,
-                    width: vw + 2.0 * scale,
+                    width: lw + 2.0 * scale,
                     height: h,
                 },
                 surface.fmt_left,
-                seg.value_color,
+                palette.text_muted,
             );
-            x += vw;
+            x += lw + 2.0 * scale;
         }
-        if !font_val.is_null() {
-            GdipDeleteFont(font_val);
-        }
-        if !font_lbl.is_null() {
-            GdipDeleteFont(font_lbl);
-        }
-        surface.present(hwnd, pos, cfg.opacity)
+        let vw = surface.measure_text(&seg.value, font_val);
+        surface.draw_text(
+            &seg.value,
+            font_val,
+            RectF {
+                x,
+                y: 0.0,
+                width: vw + 2.0 * scale,
+                height: h,
+            },
+            surface.fmt_left,
+            seg.value_color,
+        );
+        x += vw;
+    }
+    if !font_val.is_null() {
+        GdipDeleteFont(font_val);
+    }
+    if !font_lbl.is_null() {
+        GdipDeleteFont(font_lbl);
     }
 }
 

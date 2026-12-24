@@ -408,6 +408,11 @@ export type TaskbarWidgetConfig = {
   opacity: number;
   autoHideFullscreen: boolean;
   embedInTaskbar: boolean;
+  embedGdiChild: boolean;
+};
+
+export type WidgetsRuntimeStatus = {
+  taskbarMode: 'off' | 'overlay' | 'layered' | 'gdi' | 'fallback';
 };
 
 export type FloatingWidgetConfig = {

@@ -92,6 +92,7 @@ pub(crate) struct TaskbarWidgetConfig {
     pub(crate) opacity: f32,
     pub(crate) auto_hide_fullscreen: bool,
     pub(crate) embed_in_taskbar: bool,
+    pub(crate) embed_gdi_child: bool,
 }
 
 impl Default for TaskbarWidgetConfig {
@@ -110,6 +111,7 @@ impl Default for TaskbarWidgetConfig {
             opacity: 0.96,
             auto_hide_fullscreen: true,
             embed_in_taskbar: false,
+            embed_gdi_child: false,
         }
     }
 }
@@ -401,9 +403,28 @@ pub(crate) fn get_widgets_config(app: AppHandle) -> Result<WidgetsConfig, String
     Ok(current_config(&app))
 }
 
+#[derive(Clone, Debug, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub(crate) struct WidgetsRuntimeStatus {
+    pub(crate) taskbar_mode: String,
+}
+
 #[tauri::command]
 pub(crate) fn is_widgets_supported() -> bool {
     is_supported_platform()
+}
+
+#[tauri::command]
+pub(crate) fn get_widgets_runtime_status(app: AppHandle) -> WidgetsRuntimeStatus {
+    let cfg = current_config(&app);
+    let mode = if !cfg.taskbar.enabled {
+        "off"
+    } else {
+        platform::taskbar_mode(&cfg)
+    };
+    WidgetsRuntimeStatus {
+        taskbar_mode: mode.into(),
+    }
 }
 
 #[tauri::command]
@@ -513,6 +534,10 @@ mod platform {
     pub(crate) fn shutdown() {
         win32::shutdown();
     }
+
+    pub(crate) fn taskbar_mode(cfg: &WidgetsConfig) -> &'static str {
+        win32::taskbar_mode(cfg)
+    }
 }
 
 #[cfg(not(windows))]
@@ -524,6 +549,9 @@ mod platform {
     pub(crate) fn notify_theme_changed() {}
     pub(crate) fn notify_data_changed() {}
     pub(crate) fn shutdown() {}
+    pub(crate) fn taskbar_mode(_cfg: &WidgetsConfig) -> &'static str {
+        "overlay"
+    }
 }
 
 #[cfg(test)]

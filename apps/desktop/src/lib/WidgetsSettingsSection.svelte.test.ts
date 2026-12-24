@@ -7,6 +7,7 @@ import type { WidgetsConfig } from './types';
 
 vi.mock('./api', () => ({
   isWidgetsSupported: vi.fn(),
+  getWidgetsRuntimeStatus: vi.fn().mockResolvedValue({ taskbarMode: 'off' }),
   getWidgetsConfig: vi.fn(),
   saveWidgetsConfig: vi.fn(),
   resetFloatingWidgetPosition: vi.fn(),
@@ -23,6 +24,7 @@ const sampleConfig: WidgetsConfig = {
     opacity: 0.96,
     autoHideFullscreen: true,
     embedInTaskbar: false,
+    embedGdiChild: false,
   },
   floating: {
     enabled: false,

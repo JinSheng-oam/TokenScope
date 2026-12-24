@@ -61,12 +61,13 @@ pub(crate) struct WidgetTelemetrySnapshot {
 }
 
 impl WidgetTelemetrySnapshot {
-    pub(crate) fn lowest_quota_item(&self) -> Option<&QuotaItem> {
+    pub(crate) fn lowest_quota_with_source(&self) -> Option<(&'static str, &QuotaItem)> {
         self.codex_quotas
             .iter()
-            .chain(self.antigravity_quotas.iter())
-            .filter(|q| q.remaining_percent.is_some())
-            .min_by(|a, b| {
+            .map(|q| ("Codex", q))
+            .chain(self.antigravity_quotas.iter().map(|q| ("AG", q)))
+            .filter(|(_, q)| q.remaining_percent.is_some())
+            .min_by(|(_, a), (_, b)| {
                 a.remaining_percent
                     .unwrap_or(100.0)
                     .partial_cmp(&b.remaining_percent.unwrap_or(100.0))

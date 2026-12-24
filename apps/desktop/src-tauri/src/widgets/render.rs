@@ -730,14 +730,17 @@ fn build_pill_segments(
             WidgetMetric::LowestQuota
             | WidgetMetric::CodexQuota
             | WidgetMetric::AntigravityQuota => {
-                if segs.iter().any(|s| s.label == "额") {
+                if segs
+                    .iter()
+                    .any(|s| matches!(s.label.as_str(), "Codex" | "AG" | "额"))
+                {
                     continue;
                 }
-                if let Some(item) = snap.lowest_quota_item() {
+                if let Some((source, item)) = snap.lowest_quota_with_source() {
                     let pct = item.remaining_percent.unwrap_or(0.0);
                     segs.push(PillSegment {
                         dot_color: Some(palette.quota_color(pct)),
-                        label: "额".into(),
+                        label: source.into(),
                         value: format!("{pct:.0}%"),
                         value_color: palette.quota_color(pct),
                     });
@@ -1035,15 +1038,28 @@ pub(crate) fn measure_floating_size(
         card_h += 38.0;
     }
 
-    let mut quota_rows = 0;
-    if cfg.metrics.contains(&WidgetMetric::CodexQuota) {
-        quota_rows += snap.codex_quotas.len().min(2);
+    let codex_count = if cfg.metrics.contains(&WidgetMetric::CodexQuota) {
+        snap.codex_quotas.len().min(2)
+    } else {
+        0
+    };
+    let ag_count = if cfg.metrics.contains(&WidgetMetric::AntigravityQuota) {
+        snap.antigravity_quotas.len().min(4)
+    } else {
+        0
+    };
+    let mut quota_groups = 0usize;
+    if codex_count > 0 {
+        quota_groups += 1;
     }
-    if cfg.metrics.contains(&WidgetMetric::AntigravityQuota) {
-        quota_rows += snap.antigravity_quotas.len().min(4);
+    if ag_count > 0 {
+        quota_groups += 1;
     }
-    if quota_rows > 0 {
-        card_h += 10.0 + quota_rows as f32 * 22.0;
+    if quota_groups > 0 {
+        card_h += 10.0
+            + (codex_count + ag_count) as f32 * 22.0
+            + quota_groups as f32 * 18.0
+            + if quota_groups == 2 { 4.0 } else { 0.0 };
     }
 
     if cfg.metrics.contains(&WidgetMetric::LiveSpeed)
@@ -1376,15 +1392,25 @@ pub(crate) fn render_floating(
             }
         }
 
-        // Quotas
-        let mut quotas: Vec<&QuotaItem> = Vec::new();
-        if cfg.metrics.contains(&WidgetMetric::CodexQuota) {
-            quotas.extend(snap.codex_quotas.iter().take(2));
+        // Quotas grouped by software with aligned progress bar columns
+        let codex_slice: &[QuotaItem] = if cfg.metrics.contains(&WidgetMetric::CodexQuota) {
+            &snap.codex_quotas[..snap.codex_quotas.len().min(2)]
+        } else {
+            &[]
+        };
+        let ag_slice: &[QuotaItem] = if cfg.metrics.contains(&WidgetMetric::AntigravityQuota) {
+            &snap.antigravity_quotas[..snap.antigravity_quotas.len().min(4)]
+        } else {
+            &[]
+        };
+        let mut groups: Vec<(&str, u32, &[QuotaItem], bool)> = Vec::new();
+        if !codex_slice.is_empty() {
+            groups.push(("Codex 额度", palette.accent, codex_slice, false));
         }
-        if cfg.metrics.contains(&WidgetMetric::AntigravityQuota) {
-            quotas.extend(snap.antigravity_quotas.iter().take(4));
+        if !ag_slice.is_empty() {
+            groups.push(("Antigravity 额度", palette.ok, ag_slice, true));
         }
-        if !quotas.is_empty() {
+        if !groups.is_empty() {
             draw_line(
                 surface.graphics,
                 left,
@@ -1395,61 +1421,108 @@ pub(crate) fn render_floating(
                 palette.divider,
             );
             y += 7.0 * scale;
-            for item in quotas {
-                let pct = item.remaining_percent.unwrap_or(0.0).clamp(0.0, 100.0);
-                let color = palette.quota_color(pct);
-                let label = format!("{} {}", item.label, item.window);
+
+            let max_right_w = groups
+                .iter()
+                .flat_map(|(_, _, items, _)| items.iter())
+                .map(|item| {
+                    let pct = item.remaining_percent.unwrap_or(0.0).clamp(0.0, 100.0);
+                    let cd = format_countdown_short(item.reset_at_ms, now_ms);
+                    let txt = if cd.is_empty() {
+                        format!("{pct:.0}%")
+                    } else {
+                        format!("{pct:.0}% · {cd}")
+                    };
+                    surface.measure_text(&txt, f_row_b)
+                })
+                .fold(44.0 * scale, f32::max)
+                .min(104.0 * scale)
+                + 4.0 * scale;
+            let label_w = if ag_slice.is_empty() {
+                44.0 * scale
+            } else {
+                92.0 * scale
+            };
+            let bar_x = left + label_w + 4.0 * scale;
+            let bar_w = (inner_w - label_w - max_right_w - 10.0 * scale).max(20.0 * scale);
+
+            for (g_idx, (title, dot_color, items, include_pool)) in groups.into_iter().enumerate() {
+                if g_idx > 0 {
+                    y += 4.0 * scale;
+                }
+                fill_circle(
+                    surface.graphics,
+                    left + 3.0 * scale,
+                    y + 7.5 * scale,
+                    2.6 * scale,
+                    dot_color,
+                );
                 surface.draw_text(
-                    &label,
-                    f_row,
+                    title,
+                    f_badge,
                     RectF {
-                        x: left,
+                        x: left + 10.0 * scale,
                         y,
-                        width: 96.0 * scale,
-                        height: 16.0 * scale,
+                        width: inner_w - 10.0 * scale,
+                        height: 15.0 * scale,
                     },
                     surface.fmt_left,
-                    palette.text_secondary,
+                    palette.text_muted,
                 );
-                let cd = format_countdown_short(item.reset_at_ms, now_ms);
-                let right_txt = if cd.is_empty() {
-                    format!("{pct:.0}%")
-                } else {
-                    format!("{pct:.0}% · {cd}")
-                };
-                let right_w = surface
-                    .measure_text(&right_txt, f_row_b)
-                    .max(44.0 * scale)
-                    .min(108.0 * scale)
-                    + 4.0 * scale;
-                let label_w = 94.0 * scale;
-                let bar_x = left + label_w + 4.0 * scale;
-                let bar_w = (inner_w - label_w - right_w - 10.0 * scale).max(20.0 * scale);
-                draw_progress_bar(
-                    surface.graphics,
-                    RectF {
-                        x: bar_x,
-                        y: y + 6.0 * scale,
-                        width: bar_w,
-                        height: 4.0 * scale,
-                    },
-                    pct / 100.0,
-                    palette.track,
-                    color,
-                );
-                surface.draw_text(
-                    &right_txt,
-                    f_row_b,
-                    RectF {
-                        x: left + inner_w - right_w,
-                        y,
-                        width: right_w,
-                        height: 16.0 * scale,
-                    },
-                    surface.fmt_right,
-                    color,
-                );
-                y += 22.0 * scale;
+                y += 18.0 * scale;
+
+                for item in items {
+                    let pct = item.remaining_percent.unwrap_or(0.0).clamp(0.0, 100.0);
+                    let color = palette.quota_color(pct);
+                    let label = if include_pool {
+                        format!("{} {}", item.label, item.window)
+                    } else {
+                        item.window.clone()
+                    };
+                    surface.draw_text(
+                        &label,
+                        f_row,
+                        RectF {
+                            x: left,
+                            y,
+                            width: label_w,
+                            height: 16.0 * scale,
+                        },
+                        surface.fmt_left,
+                        palette.text_secondary,
+                    );
+                    draw_progress_bar(
+                        surface.graphics,
+                        RectF {
+                            x: bar_x,
+                            y: y + 6.0 * scale,
+                            width: bar_w,
+                            height: 4.0 * scale,
+                        },
+                        pct / 100.0,
+                        palette.track,
+                        color,
+                    );
+                    let cd = format_countdown_short(item.reset_at_ms, now_ms);
+                    let right_txt = if cd.is_empty() {
+                        format!("{pct:.0}%")
+                    } else {
+                        format!("{pct:.0}% · {cd}")
+                    };
+                    surface.draw_text(
+                        &right_txt,
+                        f_row_b,
+                        RectF {
+                            x: left + inner_w - max_right_w,
+                            y,
+                            width: max_right_w,
+                            height: 16.0 * scale,
+                        },
+                        surface.fmt_right,
+                        color,
+                    );
+                    y += 22.0 * scale;
+                }
             }
         }
 

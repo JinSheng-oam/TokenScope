@@ -254,7 +254,6 @@ extern "system" {
     fn BeginPaint(h_wnd: Hwnd, lp_paint: *mut PaintStruct) -> isize;
     fn EndPaint(h_wnd: Hwnd, lp_paint: *const PaintStruct) -> i32;
     fn InvalidateRect(h_wnd: Hwnd, lp_rect: *const Rect, b_erase: i32) -> i32;
-    fn UpdateWindow(h_wnd: Hwnd) -> i32;
     fn SetLayeredWindowAttributes(h_wnd: Hwnd, cr_key: u32, b_alpha: u8, dw_flags: u32) -> i32;
     fn SetWindowRgn(h_wnd: Hwnd, h_rgn: isize, b_redraw: i32) -> i32;
     fn GetWindowLongW(h_wnd: Hwnd, n_index: i32) -> i32;
@@ -719,7 +718,8 @@ impl Runtime {
                 if (w, h) != self.tb_gdi_rgn_size {
                     let r2 = (((9.0 * scale).min(h as f32 * 0.45)) * 2.0).round() as i32;
                     let rgn = CreateRoundRectRgn(0, 0, w + 1, h + 1, r2, r2);
-                    SetWindowRgn(self.taskbar_hwnd, rgn, 1);
+                    // Defer repaint until after RUNTIME borrow_mut() ends.
+                    SetWindowRgn(self.taskbar_hwnd, rgn, 0);
                     self.tb_gdi_rgn_size = (w, h);
                 }
                 SetWindowPos(
@@ -732,8 +732,10 @@ impl Runtime {
                     SWP_NOACTIVATE,
                 );
                 ShowWindow(self.taskbar_hwnd, SW_SHOWNA);
+                // Do not call UpdateWindow here: synchronous WM_PAINT would re-enter
+                // taskbar_wnd_proc while RUNTIME is mutably borrowed, causing try_borrow()
+                // to skip render_taskbar_gdi and validate an empty frame via DefWindowProcW.
                 InvalidateRect(self.taskbar_hwnd, ptr::null(), 0);
-                UpdateWindow(self.taskbar_hwnd);
                 self.tb_hidden_temp = false;
                 return;
             }

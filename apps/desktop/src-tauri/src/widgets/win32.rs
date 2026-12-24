@@ -1,0 +1,1497 @@
+use super::{
+    data::{
+        read_db_revisions, refresh_activity_only, refresh_full, refresh_quotas_only,
+        WidgetTelemetrySnapshot,
+    },
+    layout::{
+        compute_taskbar_origin, default_floating_origin, is_rect_fullscreen, is_taskbar_collapsed,
+        snap_and_clamp_floating, PxPoint, PxRect, PxSize,
+    },
+    render::{
+        measure_floating_size, measure_taskbar_size, render_floating, render_taskbar,
+        GdiplusShutdown, GdiplusStartup, GdiplusStartupInput, Hwnd, Point, RenderFrame,
+    },
+    update_config_in_place, update_floating_position, FloatingLayout, WidgetThemeMode,
+    WidgetsConfig,
+};
+use crate::{lifecycle::show_or_create_main_window, settings};
+use std::{
+    cell::RefCell,
+    ffi::c_void,
+    ptr,
+    sync::{
+        atomic::{AtomicIsize, Ordering},
+        Mutex, OnceLock,
+    },
+    thread,
+};
+use tauri::AppHandle;
+
+const WM_DESTROY: u32 = 0x0002;
+const WM_TIMER: u32 = 0x0113;
+const WM_SETTINGCHANGE: u32 = 0x001A;
+const WM_DISPLAYCHANGE: u32 = 0x007E;
+const WM_DPICHANGED: u32 = 0x02E0;
+const WM_MOUSEMOVE: u32 = 0x0200;
+const WM_LBUTTONDOWN: u32 = 0x0201;
+const WM_LBUTTONUP: u32 = 0x0202;
+const WM_LBUTTONDBLCLK: u32 = 0x0203;
+const WM_RBUTTONUP: u32 = 0x0205;
+const WM_MOUSELEAVE: u32 = 0x02A3;
+const WM_NULL: u32 = 0x0000;
+
+const WM_APP_APPLY: u32 = 0x8101;
+const WM_APP_THEME: u32 = 0x8102;
+const WM_APP_DATA: u32 = 0x8103;
+const WM_APP_SHUTDOWN: u32 = 0x8104;
+
+const TIMER_TICK_ID: usize = 41;
+const TIMER_TICK_MS: u32 = 1_000;
+
+const CS_DBLCLKS: u32 = 0x0008;
+const WS_POPUP: u32 = 0x8000_0000;
+const WS_EX_TOPMOST: u32 = 0x0000_0008;
+const WS_EX_TRANSPARENT: u32 = 0x0000_0020;
+const WS_EX_TOOLWINDOW: u32 = 0x0000_0080;
+const WS_EX_LAYERED: u32 = 0x0008_0000;
+const WS_EX_NOACTIVATE: u32 = 0x0800_0000;
+
+const SW_HIDE: i32 = 0;
+const SW_SHOWNA: i32 = 8;
+
+const HWND_TOPMOST: Hwnd = -1;
+const HWND_NOTOPMOST: Hwnd = -2;
+const HWND_MESSAGE: Hwnd = -3;
+const SWP_NOSIZE: u32 = 0x0001;
+const SWP_NOMOVE: u32 = 0x0002;
+const SWP_NOZORDER: u32 = 0x0004;
+const SWP_NOACTIVATE: u32 = 0x0010;
+const SWP_FRAMECHANGED: u32 = 0x0020;
+
+const GWL_EXSTYLE: i32 = -20;
+const MONITOR_DEFAULTTONEAREST: u32 = 0x0000_0002;
+const TME_LEAVE: u32 = 0x0000_0002;
+
+const MF_STRING: u32 = 0x0000;
+const MF_CHECKED: u32 = 0x0008;
+const MF_SEPARATOR: u32 = 0x0800;
+const TPM_RIGHTBUTTON: u32 = 0x0002;
+const TPM_RETURNCMD: u32 = 0x0100;
+const TPM_NONOTIFY: u32 = 0x0080;
+
+const MENU_OPEN_MAIN: usize = 1001;
+const MENU_REFRESH: usize = 1002;
+const MENU_TOGGLE_FLOATING: usize = 1003;
+const MENU_TOGGLE_TASKBAR: usize = 1004;
+const MENU_LAYOUT_COMPACT: usize = 1010;
+const MENU_LAYOUT_STANDARD: usize = 1011;
+const MENU_LAYOUT_MINIMAL: usize = 1012;
+const MENU_TOGGLE_TOPMOST: usize = 1020;
+const MENU_TOGGLE_LOCK: usize = 1021;
+const MENU_TOGGLE_CLICK_THROUGH: usize = 1022;
+const MENU_HIDE_SELF: usize = 1030;
+
+const QUNS_BUSY: i32 = 2;
+const QUNS_RUNNING_D3D_FULL_SCREEN: i32 = 3;
+const QUNS_PRESENTATION_MODE: i32 = 4;
+
+type Wparam = usize;
+type Lparam = isize;
+type Lresult = isize;
+type Hinstance = isize;
+type Hmonitor = isize;
+type Hmenu = isize;
+
+#[repr(C)]
+#[derive(Clone, Copy, Default)]
+struct Rect {
+    left: i32,
+    top: i32,
+    right: i32,
+    bottom: i32,
+}
+
+impl From<Rect> for PxRect {
+    fn from(r: Rect) -> Self {
+        Self {
+            left: r.left,
+            top: r.top,
+            right: r.right,
+            bottom: r.bottom,
+        }
+    }
+}
+
+#[repr(C)]
+struct MonitorInfo {
+    cb_size: u32,
+    rc_monitor: Rect,
+    rc_work: Rect,
+    dw_flags: u32,
+}
+
+#[repr(C)]
+struct TrackMouseEvent {
+    cb_size: u32,
+    dw_flags: u32,
+    hwnd_track: Hwnd,
+    dw_hover_time: u32,
+}
+
+#[repr(C)]
+struct WndClassExW {
+    cb_size: u32,
+    style: u32,
+    lpfn_wnd_proc: Option<unsafe extern "system" fn(Hwnd, u32, Wparam, Lparam) -> Lresult>,
+    cb_cls_extra: i32,
+    cb_wnd_extra: i32,
+    h_instance: Hinstance,
+    h_icon: isize,
+    h_cursor: isize,
+    hbr_background: isize,
+    lpsz_menu_name: *const u16,
+    lpsz_class_name: *const u16,
+    h_icon_sm: isize,
+}
+
+#[repr(C)]
+struct Msg {
+    hwnd: Hwnd,
+    message: u32,
+    w_param: Wparam,
+    l_param: Lparam,
+    time: u32,
+    pt: Point,
+}
+
+#[link(name = "user32")]
+extern "system" {
+    fn RegisterClassExW(lpwcx: *const WndClassExW) -> u16;
+    fn RegisterWindowMessageW(lp_string: *const u16) -> u32;
+    fn CreateWindowExW(
+        dw_ex_style: u32,
+        lp_class_name: *const u16,
+        lp_window_name: *const u16,
+        dw_style: u32,
+        x: i32,
+        y: i32,
+        n_width: i32,
+        n_height: i32,
+        h_wnd_parent: Hwnd,
+        h_menu: isize,
+        h_instance: Hinstance,
+        lp_param: *mut c_void,
+    ) -> Hwnd;
+    fn DestroyWindow(h_wnd: Hwnd) -> i32;
+    fn DefWindowProcW(h_wnd: Hwnd, msg: u32, w_param: Wparam, l_param: Lparam) -> Lresult;
+    fn PostMessageW(h_wnd: Hwnd, msg: u32, w_param: Wparam, l_param: Lparam) -> i32;
+    fn GetMessageW(lp_msg: *mut Msg, h_wnd: Hwnd, min: u32, max: u32) -> i32;
+    fn TranslateMessage(lp_msg: *const Msg) -> i32;
+    fn DispatchMessageW(lp_msg: *const Msg) -> Lresult;
+    fn SetTimer(h_wnd: Hwnd, n_id_event: usize, u_elapse: u32, lp_timer_func: isize) -> usize;
+    fn KillTimer(h_wnd: Hwnd, u_id_event: usize) -> i32;
+    fn ShowWindow(h_wnd: Hwnd, n_cmd_show: i32) -> i32;
+    fn SetWindowPos(
+        h_wnd: Hwnd,
+        h_wnd_insert_after: Hwnd,
+        x: i32,
+        y: i32,
+        cx: i32,
+        cy: i32,
+        u_flags: u32,
+    ) -> i32;
+    fn GetWindowRect(h_wnd: Hwnd, lp_rect: *mut Rect) -> i32;
+    fn GetWindowLongW(h_wnd: Hwnd, n_index: i32) -> i32;
+    fn SetWindowLongW(h_wnd: Hwnd, n_index: i32, dw_new_long: i32) -> i32;
+    fn FindWindowW(lp_class_name: *const u16, lp_window_name: *const u16) -> Hwnd;
+    fn FindWindowExW(
+        h_wnd_parent: Hwnd,
+        h_wnd_child_after: Hwnd,
+        lpsz_class: *const u16,
+        lpsz_window: *const u16,
+    ) -> Hwnd;
+    fn GetForegroundWindow() -> Hwnd;
+    fn GetClassNameW(h_wnd: Hwnd, lp_class_name: *mut u16, n_max_count: i32) -> i32;
+    fn MonitorFromWindow(h_wnd: Hwnd, dw_flags: u32) -> Hmonitor;
+    fn GetMonitorInfoW(h_monitor: Hmonitor, lpmi: *mut MonitorInfo) -> i32;
+    fn EnumDisplayMonitors(
+        hdc: isize,
+        lprc_clip: *const Rect,
+        lpfn_enum: unsafe extern "system" fn(Hmonitor, isize, *mut Rect, Lparam) -> i32,
+        dw_data: Lparam,
+    ) -> i32;
+    fn GetDpiForWindow(hwnd: Hwnd) -> u32;
+    fn GetCursorPos(lp_point: *mut Point) -> i32;
+    fn SetCapture(h_wnd: Hwnd) -> Hwnd;
+    fn ReleaseCapture() -> i32;
+    fn SetForegroundWindow(h_wnd: Hwnd) -> i32;
+    fn TrackMouseEvent(lp_event_track: *mut TrackMouseEvent) -> i32;
+    fn CreatePopupMenu() -> Hmenu;
+    fn DestroyMenu(h_menu: Hmenu) -> i32;
+    fn AppendMenuW(
+        h_menu: Hmenu,
+        u_flags: u32,
+        u_id_new_item: usize,
+        lp_new_item: *const u16,
+    ) -> i32;
+    fn TrackPopupMenu(
+        h_menu: Hmenu,
+        u_flags: u32,
+        x: i32,
+        y: i32,
+        n_reserved: i32,
+        h_wnd: Hwnd,
+        prc_rect: *const Rect,
+    ) -> i32;
+    fn PostQuitMessage(n_exit_code: i32);
+    fn LoadCursorW(h_instance: Hinstance, lp_cursor_name: *const u16) -> isize;
+}
+
+#[link(name = "kernel32")]
+extern "system" {
+    fn GetModuleHandleW(lp_module_name: *const u16) -> Hinstance;
+}
+
+#[link(name = "shell32")]
+extern "system" {
+    fn SHQueryUserNotificationState(pquns: *mut i32) -> i32;
+}
+
+fn wide(text: &str) -> Vec<u16> {
+    text.encode_utf16().chain(std::iter::once(0)).collect()
+}
+
+struct SharedControl {
+    pending: Mutex<Option<(AppHandle, WidgetsConfig)>>,
+    ctrl_hwnd: AtomicIsize,
+    running: Mutex<bool>,
+}
+
+static CONTROL: OnceLock<SharedControl> = OnceLock::new();
+static TASKBAR_CREATED_MSG: OnceLock<u32> = OnceLock::new();
+static CLASSES_REGISTERED: OnceLock<()> = OnceLock::new();
+
+fn control() -> &'static SharedControl {
+    CONTROL.get_or_init(|| SharedControl {
+        pending: Mutex::new(None),
+        ctrl_hwnd: AtomicIsize::new(0),
+        running: Mutex::new(false),
+    })
+}
+
+fn taskbar_created_msg() -> u32 {
+    *TASKBAR_CREATED_MSG.get_or_init(|| unsafe {
+        let name = wide("TaskbarCreated");
+        RegisterWindowMessageW(name.as_ptr())
+    })
+}
+
+struct Runtime {
+    app: AppHandle,
+    config: WidgetsConfig,
+    snap: WidgetTelemetrySnapshot,
+    ctrl_hwnd: Hwnd,
+    taskbar_hwnd: Hwnd,
+    floating_hwnd: Hwnd,
+    last_revisions: Option<(u64, u64)>,
+    last_day: String,
+    tick_count: u64,
+    pulse_phase: bool,
+    tb_hovered: bool,
+    fl_hovered: bool,
+    tb_pos: Point,
+    tb_size: (i32, i32),
+    fl_pos: Point,
+    fl_size: (i32, i32),
+    dragging: bool,
+    drag_moved: bool,
+    drag_start_cursor: Point,
+    drag_start_win: Point,
+    tb_hidden_temp: bool,
+}
+
+thread_local! {
+    static RUNTIME: RefCell<Option<Runtime>> = const { RefCell::new(None) };
+}
+
+fn system_taskbar_is_dark() -> bool {
+    use winreg::{enums::HKEY_CURRENT_USER, RegKey};
+    let Ok(key) = RegKey::predef(HKEY_CURRENT_USER)
+        .open_subkey(r"SOFTWARE\Microsoft\Windows\CurrentVersion\Themes\Personalize")
+    else {
+        return true;
+    };
+    key.get_value::<u32, _>("SystemUsesLightTheme")
+        .map(|v| v == 0)
+        .unwrap_or(true)
+}
+
+fn resolve_theme(app: &AppHandle, mode: WidgetThemeMode) -> bool {
+    match mode {
+        WidgetThemeMode::Dark => true,
+        WidgetThemeMode::Light => false,
+        WidgetThemeMode::SystemTaskbar => system_taskbar_is_dark(),
+        WidgetThemeMode::FollowApp => settings::resolve_is_dark(app),
+    }
+}
+
+unsafe fn window_scale(hwnd: Hwnd) -> f32 {
+    let dpi = GetDpiForWindow(hwnd);
+    if dpi >= 96 {
+        dpi as f32 / 96.0
+    } else {
+        1.0
+    }
+}
+
+unsafe fn enum_work_areas() -> Vec<PxRect> {
+    unsafe extern "system" fn cb(
+        hmon: Hmonitor,
+        _hdc: isize,
+        _rect: *mut Rect,
+        data: Lparam,
+    ) -> i32 {
+        let out = &mut *(data as *mut Vec<PxRect>);
+        let mut info = MonitorInfo {
+            cb_size: std::mem::size_of::<MonitorInfo>() as u32,
+            rc_monitor: Rect::default(),
+            rc_work: Rect::default(),
+            dw_flags: 0,
+        };
+        if GetMonitorInfoW(hmon, &mut info) != 0 {
+            out.push(info.rc_work.into());
+        }
+        1
+    }
+    let mut areas: Vec<PxRect> = Vec::new();
+    EnumDisplayMonitors(
+        0,
+        ptr::null(),
+        cb,
+        (&mut areas as *mut Vec<PxRect>) as Lparam,
+    );
+    areas
+}
+
+unsafe fn taskbar_bounds() -> Option<(PxRect, Option<PxRect>, PxRect)> {
+    let cls = wide("Shell_TrayWnd");
+    let tb_hwnd = FindWindowW(cls.as_ptr(), ptr::null());
+    if tb_hwnd == 0 {
+        return None;
+    }
+    let mut tb_rect = Rect::default();
+    if GetWindowRect(tb_hwnd, &mut tb_rect) == 0 {
+        return None;
+    }
+    let tray_cls = wide("TrayNotifyWnd");
+    let tray_hwnd = FindWindowExW(tb_hwnd, 0, tray_cls.as_ptr(), ptr::null());
+    let tray_rect = if tray_hwnd != 0 {
+        let mut r = Rect::default();
+        if GetWindowRect(tray_hwnd, &mut r) != 0 {
+            Some(PxRect::from(r))
+        } else {
+            None
+        }
+    } else {
+        None
+    };
+
+    let mon = MonitorFromWindow(tb_hwnd, MONITOR_DEFAULTTONEAREST);
+    let mut mon_rect = PxRect {
+        left: tb_rect.left,
+        top: tb_rect.top,
+        right: tb_rect.right,
+        bottom: tb_rect.bottom,
+    };
+    if mon != 0 {
+        let mut info = MonitorInfo {
+            cb_size: std::mem::size_of::<MonitorInfo>() as u32,
+            rc_monitor: Rect::default(),
+            rc_work: Rect::default(),
+            dw_flags: 0,
+        };
+        if GetMonitorInfoW(mon, &mut info) != 0 {
+            mon_rect = info.rc_monitor.into();
+        }
+    }
+    Some((tb_rect.into(), tray_rect, mon_rect))
+}
+
+unsafe fn is_fullscreen_active(self_tb: Hwnd, self_fl: Hwnd) -> bool {
+    let mut state: i32 = 0;
+    if SHQueryUserNotificationState(&mut state) == 0
+        && matches!(
+            state,
+            QUNS_BUSY | QUNS_RUNNING_D3D_FULL_SCREEN | QUNS_PRESENTATION_MODE
+        )
+    {
+        return true;
+    }
+    let fg = GetForegroundWindow();
+    if fg == 0 || fg == self_tb || fg == self_fl {
+        return false;
+    }
+    let mut cls_buf = [0u16; 64];
+    let len = GetClassNameW(fg, cls_buf.as_mut_ptr(), cls_buf.len() as i32);
+    if len > 0 {
+        let cls = String::from_utf16_lossy(&cls_buf[..len as usize]);
+        if matches!(
+            cls.as_str(),
+            "Progman" | "WorkerW" | "Shell_TrayWnd" | "Shell_SecondaryTrayWnd"
+        ) {
+            return false;
+        }
+    }
+    let mut fg_rect = Rect::default();
+    if GetWindowRect(fg, &mut fg_rect) == 0 {
+        return false;
+    }
+    let mon = MonitorFromWindow(fg, MONITOR_DEFAULTTONEAREST);
+    if mon == 0 {
+        return false;
+    }
+    let mut info = MonitorInfo {
+        cb_size: std::mem::size_of::<MonitorInfo>() as u32,
+        rc_monitor: Rect::default(),
+        rc_work: Rect::default(),
+        dw_flags: 0,
+    };
+    if GetMonitorInfoW(mon, &mut info) == 0 {
+        return false;
+    }
+    is_rect_fullscreen(fg_rect.into(), info.rc_monitor.into())
+}
+
+impl Runtime {
+    unsafe fn apply_window_styles(&mut self) {
+        if self.floating_hwnd != 0 {
+            let mut ex = GetWindowLongW(self.floating_hwnd, GWL_EXSTYLE) as u32;
+            if self.config.floating.click_through {
+                ex |= WS_EX_TRANSPARENT;
+            } else {
+                ex &= !WS_EX_TRANSPARENT;
+            }
+            SetWindowLongW(self.floating_hwnd, GWL_EXSTYLE, ex as i32);
+            let z = if self.config.floating.always_on_top {
+                HWND_TOPMOST
+            } else {
+                HWND_NOTOPMOST
+            };
+            SetWindowPos(
+                self.floating_hwnd,
+                z,
+                0,
+                0,
+                0,
+                0,
+                SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE | SWP_FRAMECHANGED,
+            );
+        }
+    }
+
+    unsafe fn refresh_data(&mut self, force_full: bool) {
+        let day = chrono::Local::now().date_naive().to_string();
+        let revs = read_db_revisions(&self.app);
+        let full_changed = force_full
+            || self.last_day != day
+            || revs.map(|r| r.0) != self.last_revisions.map(|r| r.0);
+        let obs_changed = revs.map(|r| r.1) != self.last_revisions.map(|r| r.1);
+
+        if full_changed {
+            self.snap = refresh_full(&self.app, &self.config, &self.snap);
+            self.last_day = day;
+            self.last_revisions = revs;
+        } else if obs_changed {
+            self.snap = refresh_quotas_only(&self.app, &self.snap);
+            self.last_revisions = revs;
+        }
+        if self.config.needs_activity() {
+            refresh_activity_only(&mut self.snap);
+        } else {
+            self.snap.active_sessions = 0;
+            self.snap.featured_speed = None;
+        }
+    }
+
+    unsafe fn sync_taskbar_geometry_and_render(&mut self, force_render: bool) {
+        if !self.config.taskbar.enabled || self.taskbar_hwnd == 0 {
+            if self.taskbar_hwnd != 0 {
+                ShowWindow(self.taskbar_hwnd, SW_HIDE);
+            }
+            return;
+        }
+
+        let Some((tb_rect, tray_rect, mon_rect)) = taskbar_bounds() else {
+            ShowWindow(self.taskbar_hwnd, SW_HIDE);
+            return;
+        };
+        let should_hide = is_taskbar_collapsed(tb_rect, mon_rect)
+            || (self.config.taskbar.auto_hide_fullscreen
+                && is_fullscreen_active(self.taskbar_hwnd, self.floating_hwnd));
+        if should_hide {
+            self.tb_hidden_temp = true;
+            ShowWindow(self.taskbar_hwnd, SW_HIDE);
+            return;
+        }
+
+        let scale = window_scale(self.taskbar_hwnd);
+        let is_dark = resolve_theme(&self.app, self.config.taskbar.theme);
+        let tb_h = tb_rect.height().min(tb_rect.width());
+        let (w, h) = measure_taskbar_size(&self.config.taskbar, &self.snap, tb_h, scale, is_dark);
+        let offset_px = (self.config.taskbar.offset_x as f32 * scale).round() as i32;
+        let Some(origin) = compute_taskbar_origin(
+            tb_rect,
+            tray_rect,
+            PxSize {
+                width: w,
+                height: h,
+            },
+            self.config.taskbar.anchor,
+            offset_px,
+            scale,
+        ) else {
+            ShowWindow(self.taskbar_hwnd, SW_HIDE);
+            return;
+        };
+
+        let moved_or_resized =
+            origin.x != self.tb_pos.x || origin.y != self.tb_pos.y || (w, h) != self.tb_size;
+        self.tb_pos = Point {
+            x: origin.x,
+            y: origin.y,
+        };
+        self.tb_size = (w, h);
+
+        if force_render || moved_or_resized || self.tb_hidden_temp {
+            render_taskbar(
+                self.taskbar_hwnd,
+                RenderFrame {
+                    pos: self.tb_pos,
+                    width: w,
+                    height: h,
+                    scale,
+                    is_dark,
+                    hovered: self.tb_hovered,
+                    pulse_phase: self.pulse_phase,
+                },
+                &self.config.taskbar,
+                &self.snap,
+            );
+            SetWindowPos(
+                self.taskbar_hwnd,
+                HWND_TOPMOST,
+                self.tb_pos.x,
+                self.tb_pos.y,
+                w,
+                h,
+                SWP_NOACTIVATE,
+            );
+            ShowWindow(self.taskbar_hwnd, SW_SHOWNA);
+            self.tb_hidden_temp = false;
+        }
+    }
+
+    unsafe fn sync_floating_geometry_and_render(&mut self, force_render: bool) {
+        if !self.config.floating.enabled || self.floating_hwnd == 0 {
+            if self.floating_hwnd != 0 {
+                ShowWindow(self.floating_hwnd, SW_HIDE);
+            }
+            return;
+        }
+        let scale = window_scale(self.floating_hwnd);
+        let is_dark = resolve_theme(&self.app, self.config.floating.theme);
+        let (w, h) = measure_floating_size(&self.config.floating, &self.snap, scale, is_dark);
+        let work_areas = enum_work_areas();
+        let raw_pos = match (self.config.floating.x, self.config.floating.y) {
+            (Some(x), Some(y)) => PxPoint { x, y },
+            _ => {
+                let primary = work_areas.first().copied().unwrap_or(PxRect {
+                    left: 0,
+                    top: 0,
+                    right: 1920,
+                    bottom: 1080,
+                });
+                default_floating_origin(
+                    primary,
+                    PxSize {
+                        width: w,
+                        height: h,
+                    },
+                    scale,
+                )
+            }
+        };
+        let clamped = snap_and_clamp_floating(
+            raw_pos,
+            PxSize {
+                width: w,
+                height: h,
+            },
+            &work_areas,
+            12,
+        );
+        let size_changed = (w, h) != self.fl_size;
+        self.fl_pos = Point {
+            x: clamped.x,
+            y: clamped.y,
+        };
+        self.fl_size = (w, h);
+
+        if force_render || size_changed {
+            render_floating(
+                self.floating_hwnd,
+                RenderFrame {
+                    pos: self.fl_pos,
+                    width: w,
+                    height: h,
+                    scale,
+                    is_dark,
+                    hovered: self.fl_hovered,
+                    pulse_phase: self.pulse_phase,
+                },
+                &self.config.floating,
+                &self.snap,
+            );
+            let z = if self.config.floating.always_on_top {
+                HWND_TOPMOST
+            } else {
+                HWND_NOTOPMOST
+            };
+            SetWindowPos(
+                self.floating_hwnd,
+                z,
+                self.fl_pos.x,
+                self.fl_pos.y,
+                w,
+                h,
+                SWP_NOACTIVATE,
+            );
+            ShowWindow(self.floating_hwnd, SW_SHOWNA);
+        }
+    }
+
+    unsafe fn render_all(&mut self, force: bool) {
+        self.apply_window_styles();
+        self.sync_taskbar_geometry_and_render(force);
+        self.sync_floating_geometry_and_render(force);
+    }
+
+    unsafe fn handle_menu_command(&mut self, cmd: usize) {
+        match cmd {
+            MENU_OPEN_MAIN => {
+                let _ = show_or_create_main_window(&self.app);
+            }
+            MENU_REFRESH => {
+                crate::tray::refresh_now(&self.app);
+                self.refresh_data(true);
+                self.render_all(true);
+            }
+            MENU_TOGGLE_FLOATING => {
+                let next = !self.config.floating.enabled;
+                if let Ok(cfg) = update_config_in_place(&self.app, |c| c.floating.enabled = next) {
+                    self.config = cfg;
+                }
+            }
+            MENU_TOGGLE_TASKBAR => {
+                let next = !self.config.taskbar.enabled;
+                if let Ok(cfg) = update_config_in_place(&self.app, |c| c.taskbar.enabled = next) {
+                    self.config = cfg;
+                }
+            }
+            MENU_LAYOUT_COMPACT => {
+                if let Ok(cfg) = update_config_in_place(&self.app, |c| {
+                    c.floating.layout = FloatingLayout::Compact;
+                }) {
+                    self.config = cfg;
+                }
+            }
+            MENU_LAYOUT_STANDARD => {
+                if let Ok(cfg) = update_config_in_place(&self.app, |c| {
+                    c.floating.layout = FloatingLayout::Standard;
+                }) {
+                    self.config = cfg;
+                }
+            }
+            MENU_LAYOUT_MINIMAL => {
+                if let Ok(cfg) = update_config_in_place(&self.app, |c| {
+                    c.floating.layout = FloatingLayout::Minimal;
+                }) {
+                    self.config = cfg;
+                }
+            }
+            MENU_TOGGLE_TOPMOST => {
+                let next = !self.config.floating.always_on_top;
+                if let Ok(cfg) =
+                    update_config_in_place(&self.app, |c| c.floating.always_on_top = next)
+                {
+                    self.config = cfg;
+                }
+            }
+            MENU_TOGGLE_LOCK => {
+                let next = !self.config.floating.locked;
+                if let Ok(cfg) = update_config_in_place(&self.app, |c| c.floating.locked = next) {
+                    self.config = cfg;
+                }
+            }
+            MENU_TOGGLE_CLICK_THROUGH => {
+                let next = !self.config.floating.click_through;
+                if let Ok(cfg) =
+                    update_config_in_place(&self.app, |c| c.floating.click_through = next)
+                {
+                    self.config = cfg;
+                }
+            }
+            MENU_HIDE_SELF => {}
+            _ => {}
+        }
+    }
+
+    unsafe fn show_taskbar_menu(&mut self, hwnd: Hwnd) {
+        let menu = CreatePopupMenu();
+        if menu == 0 {
+            return;
+        }
+        append(menu, MF_STRING, MENU_OPEN_MAIN, "打开 TokenScope");
+        append(menu, MF_STRING, MENU_REFRESH, "立即刷新数据");
+        AppendMenuW(menu, MF_SEPARATOR, 0, ptr::null());
+        append(
+            menu,
+            if self.config.floating.enabled {
+                MF_STRING | MF_CHECKED
+            } else {
+                MF_STRING
+            },
+            MENU_TOGGLE_FLOATING,
+            "桌面悬浮面板",
+        );
+        AppendMenuW(menu, MF_SEPARATOR, 0, ptr::null());
+        append(menu, MF_STRING, MENU_HIDE_SELF, "隐藏任务栏监控条");
+        let cmd = popup(hwnd, menu);
+        DestroyMenu(menu);
+        if cmd == MENU_HIDE_SELF {
+            let _ = update_config_in_place(&self.app, |c| c.taskbar.enabled = false);
+        } else {
+            self.handle_menu_command(cmd);
+        }
+    }
+
+    unsafe fn show_floating_menu(&mut self, hwnd: Hwnd) {
+        let menu = CreatePopupMenu();
+        if menu == 0 {
+            return;
+        }
+        append(menu, MF_STRING, MENU_OPEN_MAIN, "打开 TokenScope");
+        append(menu, MF_STRING, MENU_REFRESH, "立即刷新数据");
+        AppendMenuW(menu, MF_SEPARATOR, 0, ptr::null());
+        append(
+            menu,
+            if self.config.floating.layout == FloatingLayout::Compact {
+                MF_STRING | MF_CHECKED
+            } else {
+                MF_STRING
+            },
+            MENU_LAYOUT_COMPACT,
+            "布局：紧凑胶囊",
+        );
+        append(
+            menu,
+            if self.config.floating.layout == FloatingLayout::Standard {
+                MF_STRING | MF_CHECKED
+            } else {
+                MF_STRING
+            },
+            MENU_LAYOUT_STANDARD,
+            "布局：标准卡片",
+        );
+        append(
+            menu,
+            if self.config.floating.layout == FloatingLayout::Minimal {
+                MF_STRING | MF_CHECKED
+            } else {
+                MF_STRING
+            },
+            MENU_LAYOUT_MINIMAL,
+            "布局：极简透明",
+        );
+        AppendMenuW(menu, MF_SEPARATOR, 0, ptr::null());
+        append(
+            menu,
+            if self.config.floating.always_on_top {
+                MF_STRING | MF_CHECKED
+            } else {
+                MF_STRING
+            },
+            MENU_TOGGLE_TOPMOST,
+            "始终置顶",
+        );
+        append(
+            menu,
+            if self.config.floating.locked {
+                MF_STRING | MF_CHECKED
+            } else {
+                MF_STRING
+            },
+            MENU_TOGGLE_LOCK,
+            "锁定位置",
+        );
+        append(
+            menu,
+            if self.config.floating.click_through {
+                MF_STRING | MF_CHECKED
+            } else {
+                MF_STRING
+            },
+            MENU_TOGGLE_CLICK_THROUGH,
+            "鼠标穿透",
+        );
+        append(
+            menu,
+            if self.config.taskbar.enabled {
+                MF_STRING | MF_CHECKED
+            } else {
+                MF_STRING
+            },
+            MENU_TOGGLE_TASKBAR,
+            "任务栏监控条",
+        );
+        AppendMenuW(menu, MF_SEPARATOR, 0, ptr::null());
+        append(menu, MF_STRING, MENU_HIDE_SELF, "隐藏悬浮面板");
+        let cmd = popup(hwnd, menu);
+        DestroyMenu(menu);
+        if cmd == MENU_HIDE_SELF {
+            let _ = update_config_in_place(&self.app, |c| c.floating.enabled = false);
+        } else {
+            self.handle_menu_command(cmd);
+        }
+    }
+}
+
+unsafe fn append(menu: Hmenu, flags: u32, id: usize, label: &str) {
+    let w = wide(label);
+    AppendMenuW(menu, flags, id, w.as_ptr());
+}
+
+unsafe fn popup(hwnd: Hwnd, menu: Hmenu) -> usize {
+    let mut pt = Point { x: 0, y: 0 };
+    GetCursorPos(&mut pt);
+    SetForegroundWindow(hwnd);
+    let cmd = TrackPopupMenu(
+        menu,
+        TPM_RIGHTBUTTON | TPM_RETURNCMD | TPM_NONOTIFY,
+        pt.x,
+        pt.y,
+        0,
+        hwnd,
+        ptr::null(),
+    ) as usize;
+    PostMessageW(hwnd, WM_NULL, 0, 0);
+    cmd
+}
+
+unsafe fn request_mouse_leave(hwnd: Hwnd) {
+    let mut tme = TrackMouseEvent {
+        cb_size: std::mem::size_of::<TrackMouseEvent>() as u32,
+        dw_flags: TME_LEAVE,
+        hwnd_track: hwnd,
+        dw_hover_time: 0,
+    };
+    TrackMouseEvent(&mut tme);
+}
+
+unsafe extern "system" fn ctrl_wnd_proc(
+    hwnd: Hwnd,
+    msg: u32,
+    w_param: Wparam,
+    l_param: Lparam,
+) -> Lresult {
+    if msg == taskbar_created_msg() {
+        RUNTIME.with(|slot| {
+            if let Some(rt) = slot.borrow_mut().as_mut() {
+                rt.tb_hidden_temp = true;
+                rt.sync_taskbar_geometry_and_render(true);
+            }
+        });
+        return 0;
+    }
+
+    match msg {
+        WM_APP_APPLY => {
+            let pending = control().pending.lock().ok().and_then(|mut p| p.take());
+            if let Some((app, cfg)) = pending {
+                if !cfg.any_enabled() {
+                    shutdown_inside_thread();
+                    return 0;
+                }
+                RUNTIME.with(|slot| {
+                    if let Some(rt) = slot.borrow_mut().as_mut() {
+                        rt.app = app;
+                        let needs_refresh = rt.config.currency != cfg.currency
+                            || rt.config.needs_daily_trend() != cfg.needs_daily_trend();
+                        rt.config = cfg;
+                        if needs_refresh {
+                            rt.refresh_data(true);
+                        } else if rt.config.needs_activity() {
+                            refresh_activity_only(&mut rt.snap);
+                        }
+                        rt.render_all(true);
+                    }
+                });
+            }
+            0
+        }
+        WM_APP_THEME => {
+            RUNTIME.with(|slot| {
+                if let Some(rt) = slot.borrow_mut().as_mut() {
+                    rt.render_all(true);
+                }
+            });
+            0
+        }
+        WM_APP_DATA => {
+            RUNTIME.with(|slot| {
+                if let Some(rt) = slot.borrow_mut().as_mut() {
+                    rt.refresh_data(true);
+                    rt.render_all(true);
+                }
+            });
+            0
+        }
+        WM_APP_SHUTDOWN => {
+            shutdown_inside_thread();
+            0
+        }
+        WM_TIMER if w_param == TIMER_TICK_ID => {
+            RUNTIME.with(|slot| {
+                if let Some(rt) = slot.borrow_mut().as_mut() {
+                    rt.tick_count = rt.tick_count.wrapping_add(1);
+                    let mut needs_render = false;
+                    if rt.tick_count % 3 == 0 {
+                        let before_rev = rt.last_revisions;
+                        let before_day = rt.last_day.clone();
+                        let before_active = rt.snap.active_sessions;
+                        let before_speed = rt
+                            .snap
+                            .featured_speed
+                            .as_ref()
+                            .map(|s| (s.is_live, (s.tok_per_sec * 10.0).round() as i64));
+                        rt.refresh_data(false);
+                        let after_speed = rt
+                            .snap
+                            .featured_speed
+                            .as_ref()
+                            .map(|s| (s.is_live, (s.tok_per_sec * 10.0).round() as i64));
+                        needs_render = rt.last_revisions != before_rev
+                            || rt.last_day != before_day
+                            || rt.snap.active_sessions != before_active
+                            || after_speed != before_speed;
+                    }
+                    if rt.tick_count % 30 == 0 {
+                        needs_render = true;
+                    }
+                    if rt.snap.active_sessions > 0 {
+                        rt.pulse_phase = !rt.pulse_phase;
+                        needs_render = true;
+                    } else if rt.pulse_phase {
+                        rt.pulse_phase = false;
+                        needs_render = true;
+                    }
+                    if needs_render {
+                        rt.render_all(true);
+                    } else {
+                        rt.sync_taskbar_geometry_and_render(false);
+                    }
+                }
+            });
+            0
+        }
+        WM_SETTINGCHANGE | WM_DISPLAYCHANGE | WM_DPICHANGED => {
+            RUNTIME.with(|slot| {
+                if let Some(rt) = slot.borrow_mut().as_mut() {
+                    rt.render_all(true);
+                }
+            });
+            0
+        }
+        WM_DESTROY => {
+            KillTimer(hwnd, TIMER_TICK_ID);
+            PostQuitMessage(0);
+            0
+        }
+        _ => DefWindowProcW(hwnd, msg, w_param, l_param),
+    }
+}
+
+unsafe extern "system" fn taskbar_wnd_proc(
+    hwnd: Hwnd,
+    msg: u32,
+    w_param: Wparam,
+    l_param: Lparam,
+) -> Lresult {
+    if msg == taskbar_created_msg() {
+        RUNTIME.with(|slot| {
+            if let Some(rt) = slot.borrow_mut().as_mut() {
+                rt.tb_hidden_temp = true;
+                rt.sync_taskbar_geometry_and_render(true);
+            }
+        });
+        return 0;
+    }
+    match msg {
+        WM_MOUSEMOVE => {
+            RUNTIME.with(|slot| {
+                if let Some(rt) = slot.borrow_mut().as_mut() {
+                    if !rt.tb_hovered {
+                        rt.tb_hovered = true;
+                        request_mouse_leave(hwnd);
+                        rt.sync_taskbar_geometry_and_render(true);
+                    }
+                }
+            });
+            0
+        }
+        WM_MOUSELEAVE => {
+            RUNTIME.with(|slot| {
+                if let Some(rt) = slot.borrow_mut().as_mut() {
+                    if rt.tb_hovered {
+                        rt.tb_hovered = false;
+                        rt.sync_taskbar_geometry_and_render(true);
+                    }
+                }
+            });
+            0
+        }
+        WM_LBUTTONUP => {
+            RUNTIME.with(|slot| {
+                if let Some(rt) = slot.borrow().as_ref() {
+                    let _ = show_or_create_main_window(&rt.app);
+                }
+            });
+            0
+        }
+        WM_RBUTTONUP => {
+            RUNTIME.with(|slot| {
+                if let Some(rt) = slot.borrow_mut().as_mut() {
+                    rt.show_taskbar_menu(hwnd);
+                }
+            });
+            0
+        }
+        WM_DPICHANGED | WM_DISPLAYCHANGE | WM_SETTINGCHANGE => {
+            RUNTIME.with(|slot| {
+                if let Some(rt) = slot.borrow_mut().as_mut() {
+                    rt.sync_taskbar_geometry_and_render(true);
+                }
+            });
+            0
+        }
+        _ => DefWindowProcW(hwnd, msg, w_param, l_param),
+    }
+}
+
+unsafe extern "system" fn floating_wnd_proc(
+    hwnd: Hwnd,
+    msg: u32,
+    w_param: Wparam,
+    l_param: Lparam,
+) -> Lresult {
+    match msg {
+        WM_MOUSEMOVE => {
+            RUNTIME.with(|slot| {
+                if let Some(rt) = slot.borrow_mut().as_mut() {
+                    if rt.dragging {
+                        let mut cur = Point { x: 0, y: 0 };
+                        GetCursorPos(&mut cur);
+                        let dx = cur.x - rt.drag_start_cursor.x;
+                        let dy = cur.y - rt.drag_start_cursor.y;
+                        if dx.abs() > 3 || dy.abs() > 3 {
+                            rt.drag_moved = true;
+                        }
+                        if rt.drag_moved {
+                            let nx = rt.drag_start_win.x + dx;
+                            let ny = rt.drag_start_win.y + dy;
+                            rt.fl_pos = Point { x: nx, y: ny };
+                            SetWindowPos(
+                                hwnd,
+                                0,
+                                nx,
+                                ny,
+                                0,
+                                0,
+                                SWP_NOSIZE | SWP_NOZORDER | SWP_NOACTIVATE,
+                            );
+                        }
+                    } else if !rt.fl_hovered {
+                        rt.fl_hovered = true;
+                        request_mouse_leave(hwnd);
+                        rt.sync_floating_geometry_and_render(true);
+                    }
+                }
+            });
+            0
+        }
+        WM_MOUSELEAVE => {
+            RUNTIME.with(|slot| {
+                if let Some(rt) = slot.borrow_mut().as_mut() {
+                    if rt.fl_hovered && !rt.dragging {
+                        rt.fl_hovered = false;
+                        rt.sync_floating_geometry_and_render(true);
+                    }
+                }
+            });
+            0
+        }
+        WM_LBUTTONDOWN => {
+            RUNTIME.with(|slot| {
+                if let Some(rt) = slot.borrow_mut().as_mut() {
+                    if !rt.config.floating.locked && !rt.config.floating.click_through {
+                        let mut cur = Point { x: 0, y: 0 };
+                        GetCursorPos(&mut cur);
+                        rt.dragging = true;
+                        rt.drag_moved = false;
+                        rt.drag_start_cursor = cur;
+                        rt.drag_start_win = rt.fl_pos;
+                        SetCapture(hwnd);
+                    }
+                }
+            });
+            0
+        }
+        WM_LBUTTONUP => {
+            RUNTIME.with(|slot| {
+                if let Some(rt) = slot.borrow_mut().as_mut() {
+                    if rt.dragging {
+                        rt.dragging = false;
+                        ReleaseCapture();
+                        if rt.drag_moved {
+                            let areas = enum_work_areas();
+                            let snapped = snap_and_clamp_floating(
+                                PxPoint {
+                                    x: rt.fl_pos.x,
+                                    y: rt.fl_pos.y,
+                                },
+                                PxSize {
+                                    width: rt.fl_size.0,
+                                    height: rt.fl_size.1,
+                                },
+                                &areas,
+                                12,
+                            );
+                            rt.fl_pos = Point {
+                                x: snapped.x,
+                                y: snapped.y,
+                            };
+                            SetWindowPos(
+                                hwnd,
+                                0,
+                                snapped.x,
+                                snapped.y,
+                                0,
+                                0,
+                                SWP_NOSIZE | SWP_NOZORDER | SWP_NOACTIVATE,
+                            );
+                            rt.config.floating.x = Some(snapped.x);
+                            rt.config.floating.y = Some(snapped.y);
+                            update_floating_position(&rt.app, snapped.x, snapped.y);
+                        }
+                    }
+                }
+            });
+            0
+        }
+        WM_LBUTTONDBLCLK => {
+            RUNTIME.with(|slot| {
+                if let Some(rt) = slot.borrow().as_ref() {
+                    let _ = show_or_create_main_window(&rt.app);
+                }
+            });
+            0
+        }
+        WM_RBUTTONUP => {
+            RUNTIME.with(|slot| {
+                if let Some(rt) = slot.borrow_mut().as_mut() {
+                    rt.show_floating_menu(hwnd);
+                }
+            });
+            0
+        }
+        WM_DPICHANGED | WM_DISPLAYCHANGE | WM_SETTINGCHANGE => {
+            RUNTIME.with(|slot| {
+                if let Some(rt) = slot.borrow_mut().as_mut() {
+                    rt.sync_floating_geometry_and_render(true);
+                }
+            });
+            0
+        }
+        _ => DefWindowProcW(hwnd, msg, w_param, l_param),
+    }
+}
+
+unsafe fn shutdown_inside_thread() {
+    RUNTIME.with(|slot| {
+        if let Some(rt) = slot.borrow_mut().take() {
+            KillTimer(rt.ctrl_hwnd, TIMER_TICK_ID);
+            if rt.taskbar_hwnd != 0 {
+                DestroyWindow(rt.taskbar_hwnd);
+            }
+            if rt.floating_hwnd != 0 {
+                DestroyWindow(rt.floating_hwnd);
+            }
+            if rt.ctrl_hwnd != 0 {
+                DestroyWindow(rt.ctrl_hwnd);
+            }
+        }
+    });
+}
+
+unsafe fn register_classes(h_instance: Hinstance) {
+    CLASSES_REGISTERED.get_or_init(|| {
+        let arrow = LoadCursorW(0, 32512 as *const u16); // IDC_ARROW
+        let hand = LoadCursorW(0, 32649 as *const u16); // IDC_HAND
+        let size_all = LoadCursorW(0, 32646 as *const u16); // IDC_SIZEALL
+
+        let ctrl_cls = wide("TokenScopeWidgetCtrl");
+        let wc_ctrl = WndClassExW {
+            cb_size: std::mem::size_of::<WndClassExW>() as u32,
+            style: 0,
+            lpfn_wnd_proc: Some(ctrl_wnd_proc),
+            cb_cls_extra: 0,
+            cb_wnd_extra: 0,
+            h_instance,
+            h_icon: 0,
+            h_cursor: arrow,
+            hbr_background: 0,
+            lpsz_menu_name: ptr::null(),
+            lpsz_class_name: ctrl_cls.as_ptr(),
+            h_icon_sm: 0,
+        };
+        RegisterClassExW(&wc_ctrl);
+
+        let tb_cls = wide("TokenScopeTaskbarWidget");
+        let wc_tb = WndClassExW {
+            cb_size: std::mem::size_of::<WndClassExW>() as u32,
+            style: CS_DBLCLKS,
+            lpfn_wnd_proc: Some(taskbar_wnd_proc),
+            cb_cls_extra: 0,
+            cb_wnd_extra: 0,
+            h_instance,
+            h_icon: 0,
+            h_cursor: hand,
+            hbr_background: 0,
+            lpsz_menu_name: ptr::null(),
+            lpsz_class_name: tb_cls.as_ptr(),
+            h_icon_sm: 0,
+        };
+        RegisterClassExW(&wc_tb);
+
+        let fl_cls = wide("TokenScopeFloatingWidget");
+        let wc_fl = WndClassExW {
+            cb_size: std::mem::size_of::<WndClassExW>() as u32,
+            style: CS_DBLCLKS,
+            lpfn_wnd_proc: Some(floating_wnd_proc),
+            cb_cls_extra: 0,
+            cb_wnd_extra: 0,
+            h_instance,
+            h_icon: 0,
+            h_cursor: size_all,
+            hbr_background: 0,
+            lpsz_menu_name: ptr::null(),
+            lpsz_class_name: fl_cls.as_ptr(),
+            h_icon_sm: 0,
+        };
+        RegisterClassExW(&wc_fl);
+    });
+}
+
+fn run_widget_thread(app: AppHandle, initial: WidgetsConfig) {
+    unsafe {
+        let mut token: usize = 0;
+        let startup = GdiplusStartupInput {
+            gdiplus_version: 1,
+            debug_event_callback: ptr::null_mut(),
+            suppress_background_thread: 0,
+            suppress_external_codecs: 0,
+        };
+        if GdiplusStartup(&mut token, &startup, ptr::null_mut()) != 0 {
+            if let Ok(mut running) = control().running.lock() {
+                *running = false;
+            }
+            return;
+        }
+
+        let h_instance = GetModuleHandleW(ptr::null());
+        register_classes(h_instance);
+        let _ = taskbar_created_msg();
+
+        let ctrl_cls = wide("TokenScopeWidgetCtrl");
+        let ctrl_title = wide("TokenScopeWidgetCtrl");
+        let ctrl_hwnd = CreateWindowExW(
+            0,
+            ctrl_cls.as_ptr(),
+            ctrl_title.as_ptr(),
+            0,
+            0,
+            0,
+            0,
+            0,
+            HWND_MESSAGE,
+            0,
+            h_instance,
+            ptr::null_mut(),
+        );
+        if ctrl_hwnd == 0 {
+            GdiplusShutdown(token);
+            if let Ok(mut running) = control().running.lock() {
+                *running = false;
+            }
+            return;
+        }
+
+        let tb_cls = wide("TokenScopeTaskbarWidget");
+        let tb_title = wide("TokenScope Taskbar");
+        let taskbar_hwnd = CreateWindowExW(
+            WS_EX_LAYERED | WS_EX_TOOLWINDOW | WS_EX_TOPMOST | WS_EX_NOACTIVATE,
+            tb_cls.as_ptr(),
+            tb_title.as_ptr(),
+            WS_POPUP,
+            0,
+            0,
+            100,
+            32,
+            0,
+            0,
+            h_instance,
+            ptr::null_mut(),
+        );
+
+        let fl_cls = wide("TokenScopeFloatingWidget");
+        let fl_title = wide("TokenScope Monitor");
+        let floating_hwnd = CreateWindowExW(
+            WS_EX_LAYERED | WS_EX_TOOLWINDOW | WS_EX_TOPMOST | WS_EX_NOACTIVATE,
+            fl_cls.as_ptr(),
+            fl_title.as_ptr(),
+            WS_POPUP,
+            0,
+            0,
+            240,
+            140,
+            0,
+            0,
+            h_instance,
+            ptr::null_mut(),
+        );
+
+        let mut rt = Runtime {
+            app,
+            config: initial,
+            snap: WidgetTelemetrySnapshot::default(),
+            ctrl_hwnd,
+            taskbar_hwnd,
+            floating_hwnd,
+            last_revisions: None,
+            last_day: String::new(),
+            tick_count: 0,
+            pulse_phase: false,
+            tb_hovered: false,
+            fl_hovered: false,
+            tb_pos: Point { x: 0, y: 0 },
+            tb_size: (0, 0),
+            fl_pos: Point { x: 0, y: 0 },
+            fl_size: (0, 0),
+            dragging: false,
+            drag_moved: false,
+            drag_start_cursor: Point { x: 0, y: 0 },
+            drag_start_win: Point { x: 0, y: 0 },
+            tb_hidden_temp: false,
+        };
+        rt.refresh_data(true);
+        rt.render_all(true);
+
+        RUNTIME.with(|slot| *slot.borrow_mut() = Some(rt));
+        control().ctrl_hwnd.store(ctrl_hwnd, Ordering::SeqCst);
+        SetTimer(ctrl_hwnd, TIMER_TICK_ID, TIMER_TICK_MS, 0);
+
+        let mut msg: Msg = std::mem::zeroed();
+        while GetMessageW(&mut msg, 0, 0, 0) > 0 {
+            TranslateMessage(&msg);
+            DispatchMessageW(&msg);
+        }
+
+        control()
+            .ctrl_hwnd
+            .compare_exchange(ctrl_hwnd, 0, Ordering::SeqCst, Ordering::SeqCst)
+            .ok();
+        RUNTIME.with(|slot| {
+            let _ = slot.borrow_mut().take();
+        });
+        GdiplusShutdown(token);
+        if let Ok(mut running) = control().running.lock() {
+            *running = false;
+        }
+    }
+}
+
+pub(crate) fn apply_config(app: AppHandle, config: WidgetsConfig) {
+    let ctrl = control();
+    let hwnd = ctrl.ctrl_hwnd.load(Ordering::SeqCst);
+    if hwnd != 0 {
+        if let Ok(mut pending) = ctrl.pending.lock() {
+            *pending = Some((app, config));
+        }
+        unsafe {
+            PostMessageW(hwnd, WM_APP_APPLY, 0, 0);
+        }
+        return;
+    }
+
+    if !config.any_enabled() {
+        return;
+    }
+    let mut running = match ctrl.running.lock() {
+        Ok(guard) => guard,
+        Err(_) => return,
+    };
+    if *running {
+        if let Ok(mut pending) = ctrl.pending.lock() {
+            *pending = Some((app, config));
+        }
+        return;
+    }
+    *running = true;
+    drop(running);
+
+    let spawned = thread::Builder::new()
+        .name("tokenscope-widgets".into())
+        .spawn(move || run_widget_thread(app, config));
+    if spawned.is_err() {
+        if let Ok(mut guard) = ctrl.running.lock() {
+            *guard = false;
+        }
+    }
+}
+
+pub(crate) fn notify_theme_changed() {
+    let hwnd = control().ctrl_hwnd.load(Ordering::SeqCst);
+    if hwnd != 0 {
+        unsafe {
+            PostMessageW(hwnd, WM_APP_THEME, 0, 0);
+        }
+    }
+}
+
+pub(crate) fn notify_data_changed() {
+    let hwnd = control().ctrl_hwnd.load(Ordering::SeqCst);
+    if hwnd != 0 {
+        unsafe {
+            PostMessageW(hwnd, WM_APP_DATA, 0, 0);
+        }
+    }
+}
+
+pub(crate) fn shutdown() {
+    let hwnd = control().ctrl_hwnd.load(Ordering::SeqCst);
+    if hwnd != 0 {
+        unsafe {
+            PostMessageW(hwnd, WM_APP_SHUTDOWN, 0, 0);
+        }
+    }
+}

@@ -1,0 +1,583 @@
+<script lang="ts">
+  import { onMount } from 'svelte';
+  import OperationToast from './OperationToast.svelte';
+  import {
+    getWidgetsConfig,
+    isWidgetsSupported,
+    resetFloatingWidgetPosition,
+    saveWidgetsConfig,
+  } from './api';
+  import type {
+    FloatingLayout,
+    TaskbarAnchor,
+    WidgetMetric,
+    WidgetsConfig,
+    WidgetThemeMode,
+  } from './types';
+
+  export let runtimeAvailable = false;
+
+  const TASKBAR_METRICS: { key: WidgetMetric; label: string }[] = [
+    { key: 'today_tokens', label: '今日 Token' },
+    { key: 'today_cost', label: '今日费用' },
+    { key: 'lowest_quota', label: '最低额度' },
+    { key: 'live_speed', label: '实时速率' },
+    { key: 'budget', label: '预算进度' },
+    { key: 'cache_hit_rate', label: '缓存命中率' },
+  ];
+
+  const FLOATING_METRICS: { key: WidgetMetric; label: string }[] = [
+    { key: 'today_tokens', label: '今日 Token' },
+    { key: 'today_cost', label: '今日费用' },
+    { key: 'cache_hit_rate', label: '缓存命中率' },
+    { key: 'cache_savings', label: '缓存节省' },
+    { key: 'budget', label: '预算进度' },
+    { key: 'codex_quota', label: 'Codex 额度' },
+    { key: 'antigravity_quota', label: 'Antigravity 额度' },
+    { key: 'live_speed', label: '实时速率' },
+    { key: 'tool_breakdown', label: '工具分布' },
+    { key: 'daily_trend', label: '7 日趋势' },
+  ];
+
+  const TASKBAR_ANCHORS: { key: TaskbarAnchor; label: string }[] = [
+    { key: 'tray_left', label: '托盘左侧' },
+    { key: 'bar_left', label: '任务栏左侧' },
+    { key: 'custom_offset', label: '自定义偏移' },
+  ];
+
+  const TASKBAR_THEMES: { key: WidgetThemeMode; label: string }[] = [
+    { key: 'system_taskbar', label: '跟随任务栏' },
+    { key: 'follow_app', label: '跟随应用' },
+    { key: 'dark', label: '深色' },
+    { key: 'light', label: '浅色' },
+  ];
+
+  const FLOATING_THEMES: { key: WidgetThemeMode; label: string }[] = [
+    { key: 'follow_app', label: '跟随应用' },
+    { key: 'dark', label: '深色' },
+    { key: 'light', label: '浅色' },
+  ];
+
+  const FLOATING_LAYOUTS: { key: FloatingLayout; label: string }[] = [
+    { key: 'compact', label: '紧凑胶囊' },
+    { key: 'standard', label: '标准卡片' },
+    { key: 'minimal', label: '极简透明' },
+  ];
+
+  let supported = false;
+  let loaded = false;
+  let saving = false;
+  let error = '';
+  let toastMessage = '';
+  let toastRev = 0;
+
+  let config: WidgetsConfig = {
+    version: 1,
+    taskbar: {
+      enabled: false,
+      metrics: ['today_tokens', 'today_cost', 'lowest_quota', 'live_speed'],
+      anchor: 'tray_left',
+      offsetX: 0,
+      theme: 'system_taskbar',
+      opacity: 0.96,
+      autoHideFullscreen: true,
+    },
+    floating: {
+      enabled: false,
+      layout: 'standard',
+      metrics: [
+        'today_tokens',
+        'today_cost',
+        'cache_hit_rate',
+        'budget',
+        'codex_quota',
+        'antigravity_quota',
+        'live_speed',
+        'daily_trend',
+      ],
+      theme: 'follow_app',
+      opacity: 0.94,
+      alwaysOnTop: true,
+      clickThrough: false,
+      locked: false,
+      x: null,
+      y: null,
+    },
+    currency: {
+      code: 'USD',
+      exchangeRate: 7.25,
+      decimalPlaces: 2,
+    },
+  };
+
+  $: controlsDisabled = !runtimeAvailable || !supported || !loaded || saving;
+
+  onMount(() => {
+    void loadWidgets();
+  });
+
+  async function loadWidgets() {
+    error = '';
+    try {
+      const [isSup, loadedCfg] = await Promise.all([
+        isWidgetsSupported(),
+        getWidgetsConfig(),
+      ]);
+      supported = isSup;
+      config = loadedCfg;
+    } catch (err) {
+      error = err instanceof Error ? err.message : String(err);
+    } finally {
+      loaded = true;
+    }
+  }
+
+  function feedback(msg: string) {
+    error = '';
+    toastMessage = msg;
+    toastRev += 1;
+  }
+
+  async function persist(next: WidgetsConfig, message?: string) {
+    saving = true;
+    error = '';
+    try {
+      config = await saveWidgetsConfig(next);
+      if (message) feedback(message);
+    } catch (err) {
+      error = err instanceof Error ? err.message : String(err);
+    } finally {
+      saving = false;
+    }
+  }
+
+  function toggleMetric(target: 'taskbar' | 'floating', metric: WidgetMetric) {
+    const list = config[target].metrics;
+    const exists = list.includes(metric);
+    if (exists && list.length <= 1) return;
+    const metrics = exists ? list.filter((item) => item !== metric) : [...list, metric];
+    void persist({
+      ...config,
+      [target]: { ...config[target], metrics },
+    });
+  }
+
+  async function handleResetPosition() {
+    saving = true;
+    error = '';
+    try {
+      config = await resetFloatingWidgetPosition();
+      feedback('已重置悬浮面板位置与穿透状态');
+    } catch (err) {
+      error = err instanceof Error ? err.message : String(err);
+    } finally {
+      saving = false;
+    }
+  }
+</script>
+
+<section id="widgets-settings" class="panel-card settings-card settings-section">
+  <div class="panel-head">
+    <div>
+      <h2>监控小组件</h2>
+    </div>
+    {#if runtimeAvailable && !supported && loaded}
+      <span class="precision-chip aggregate">当前版本仅支持 Windows</span>
+    {:else if !runtimeAvailable}
+      <span class="precision-chip aggregate">仅桌面端可用</span>
+    {/if}
+  </div>
+
+  <div class="widgets-grid">
+    <!-- Taskbar strip -->
+    <div class="widget-group">
+      <div class="widget-group-head">
+        <div>
+          <strong>任务栏监控条</strong>
+          <small>低内存原生悬浮条，自动贴合托盘左侧</small>
+        </div>
+        <button
+          type="button"
+          class="autostart-switch"
+          role="switch"
+          aria-label="任务栏监控条"
+          aria-checked={config.taskbar.enabled}
+          disabled={controlsDisabled}
+          onclick={() =>
+            void persist(
+              { ...config, taskbar: { ...config.taskbar, enabled: !config.taskbar.enabled } },
+              !config.taskbar.enabled ? '已开启任务栏监控条' : '已关闭任务栏监控条'
+            )}
+        ><span></span></button>
+      </div>
+
+      <div class="widget-chips" role="group" aria-label="任务栏监控指标">
+        {#each TASKBAR_METRICS as item}
+          <button
+            type="button"
+            class="widget-chip"
+            class:selected={config.taskbar.metrics.includes(item.key)}
+            aria-pressed={config.taskbar.metrics.includes(item.key)}
+            disabled={controlsDisabled}
+            onclick={() => toggleMetric('taskbar', item.key)}
+          >{item.label}</button>
+        {/each}
+      </div>
+
+      <div class="widget-row">
+        <span>停靠位置</span>
+        <div class="range-capsule" role="group" aria-label="任务栏停靠位置">
+          {#each TASKBAR_ANCHORS as opt}
+            <button
+              type="button"
+              class="range-btn"
+              class:selected={config.taskbar.anchor === opt.key}
+              aria-pressed={config.taskbar.anchor === opt.key}
+              disabled={controlsDisabled}
+              onclick={() => void persist({ ...config, taskbar: { ...config.taskbar, anchor: opt.key } })}
+            >{opt.label}</button>
+          {/each}
+        </div>
+      </div>
+
+      {#if config.taskbar.anchor === 'custom_offset'}
+        <div class="widget-row">
+          <span>水平偏移</span>
+          <div class="widget-slider">
+            <input
+              type="range"
+              min="-800"
+              max="0"
+              step="4"
+              aria-label="任务栏水平偏移"
+              disabled={controlsDisabled}
+              bind:value={config.taskbar.offsetX}
+              onchange={() => void persist(config)}
+            />
+            <span class="slider-val">{config.taskbar.offsetX}px</span>
+          </div>
+        </div>
+      {/if}
+
+      <div class="widget-row">
+        <span>外观主题</span>
+        <div class="range-capsule" role="group" aria-label="任务栏外观主题">
+          {#each TASKBAR_THEMES as opt}
+            <button
+              type="button"
+              class="range-btn"
+              class:selected={config.taskbar.theme === opt.key}
+              aria-pressed={config.taskbar.theme === opt.key}
+              disabled={controlsDisabled}
+              onclick={() => void persist({ ...config, taskbar: { ...config.taskbar, theme: opt.key } })}
+            >{opt.label}</button>
+          {/each}
+        </div>
+      </div>
+
+      <div class="widget-row">
+        <span>不透明度</span>
+        <div class="widget-slider">
+          <input
+            type="range"
+            min="0.4"
+            max="1"
+            step="0.02"
+            aria-label="任务栏监控条不透明度"
+            disabled={controlsDisabled}
+            bind:value={config.taskbar.opacity}
+            onchange={() => void persist(config)}
+          />
+          <span class="slider-val">{Math.round(config.taskbar.opacity * 100)}%</span>
+        </div>
+      </div>
+
+      <div class="widget-row">
+        <span>全屏自动隐藏</span>
+        <button
+          type="button"
+          class="autostart-switch"
+          role="switch"
+          aria-label="全屏自动隐藏"
+          aria-checked={config.taskbar.autoHideFullscreen}
+          disabled={controlsDisabled}
+          onclick={() =>
+            void persist({
+              ...config,
+              taskbar: { ...config.taskbar, autoHideFullscreen: !config.taskbar.autoHideFullscreen },
+            })}
+        ><span></span></button>
+      </div>
+    </div>
+
+    <!-- Floating desktop widget -->
+    <div class="widget-group">
+      <div class="widget-group-head">
+        <div>
+          <strong>桌面悬浮小面板</strong>
+          <small>支持自由拖动、边缘吸附与鼠标穿透</small>
+        </div>
+        <button
+          type="button"
+          class="autostart-switch"
+          role="switch"
+          aria-label="桌面悬浮小面板"
+          aria-checked={config.floating.enabled}
+          disabled={controlsDisabled}
+          onclick={() =>
+            void persist(
+              { ...config, floating: { ...config.floating, enabled: !config.floating.enabled } },
+              !config.floating.enabled ? '已开启桌面悬浮面板' : '已关闭桌面悬浮面板'
+            )}
+        ><span></span></button>
+      </div>
+
+      <div class="widget-row">
+        <span>布局模式</span>
+        <div class="range-capsule" role="group" aria-label="悬浮面板布局模式">
+          {#each FLOATING_LAYOUTS as opt}
+            <button
+              type="button"
+              class="range-btn"
+              class:selected={config.floating.layout === opt.key}
+              aria-pressed={config.floating.layout === opt.key}
+              disabled={controlsDisabled}
+              onclick={() => void persist({ ...config, floating: { ...config.floating, layout: opt.key } })}
+            >{opt.label}</button>
+          {/each}
+        </div>
+      </div>
+
+      <div class="widget-chips" role="group" aria-label="悬浮面板监控指标">
+        {#each FLOATING_METRICS as item}
+          <button
+            type="button"
+            class="widget-chip"
+            class:selected={config.floating.metrics.includes(item.key)}
+            aria-pressed={config.floating.metrics.includes(item.key)}
+            disabled={controlsDisabled}
+            onclick={() => toggleMetric('floating', item.key)}
+          >{item.label}</button>
+        {/each}
+      </div>
+
+      <div class="widget-row">
+        <span>外观主题</span>
+        <div class="range-capsule" role="group" aria-label="悬浮面板外观主题">
+          {#each FLOATING_THEMES as opt}
+            <button
+              type="button"
+              class="range-btn"
+              class:selected={config.floating.theme === opt.key}
+              aria-pressed={config.floating.theme === opt.key}
+              disabled={controlsDisabled}
+              onclick={() => void persist({ ...config, floating: { ...config.floating, theme: opt.key } })}
+            >{opt.label}</button>
+          {/each}
+        </div>
+      </div>
+
+      <div class="widget-row">
+        <span>不透明度</span>
+        <div class="widget-slider">
+          <input
+            type="range"
+            min="0.4"
+            max="1"
+            step="0.02"
+            aria-label="悬浮面板不透明度"
+            disabled={controlsDisabled}
+            bind:value={config.floating.opacity}
+            onchange={() => void persist(config)}
+          />
+          <span class="slider-val">{Math.round(config.floating.opacity * 100)}%</span>
+        </div>
+      </div>
+
+      <div class="widget-toggles">
+        <label class="widget-toggle-item">
+          <span>始终置顶</span>
+          <button
+            type="button"
+            class="autostart-switch"
+            role="switch"
+            aria-label="始终置顶"
+            aria-checked={config.floating.alwaysOnTop}
+            disabled={controlsDisabled}
+            onclick={() =>
+              void persist({
+                ...config,
+                floating: { ...config.floating, alwaysOnTop: !config.floating.alwaysOnTop },
+              })}
+          ><span></span></button>
+        </label>
+        <label class="widget-toggle-item">
+          <span>锁定位置</span>
+          <button
+            type="button"
+            class="autostart-switch"
+            role="switch"
+            aria-label="锁定位置"
+            aria-checked={config.floating.locked}
+            disabled={controlsDisabled}
+            onclick={() =>
+              void persist({
+                ...config,
+                floating: { ...config.floating, locked: !config.floating.locked },
+              })}
+          ><span></span></button>
+        </label>
+        <label class="widget-toggle-item">
+          <span>鼠标穿透</span>
+          <button
+            type="button"
+            class="autostart-switch"
+            role="switch"
+            aria-label="鼠标穿透"
+            aria-checked={config.floating.clickThrough}
+            disabled={controlsDisabled}
+            onclick={() =>
+              void persist({
+                ...config,
+                floating: { ...config.floating, clickThrough: !config.floating.clickThrough },
+              })}
+          ><span></span></button>
+        </label>
+        <button
+          type="button"
+          class="btn-secondary widget-reset-btn"
+          disabled={controlsDisabled}
+          onclick={() => void handleResetPosition()}
+        >重置位置</button>
+      </div>
+    </div>
+  </div>
+
+  <OperationToast message={toastMessage} revision={toastRev} {error} />
+</section>
+
+<style>
+  .widgets-grid {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(320px, 1fr));
+    gap: 14px;
+    margin-top: 10px;
+  }
+
+  .widget-group {
+    display: flex;
+    flex-direction: column;
+    gap: 12px;
+    padding: 14px;
+    border: 1px solid var(--border);
+    border-radius: var(--radius-md);
+    background: var(--bg-inset);
+  }
+
+  .widget-group-head {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 12px;
+  }
+
+  .widget-group-head strong {
+    display: block;
+    font-size: 13.5px;
+    color: var(--text-primary);
+  }
+
+  .widget-group-head small {
+    display: block;
+    margin-top: 2px;
+    font-size: 12px;
+    color: var(--text-muted);
+  }
+
+  .widget-chips {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 6px;
+  }
+
+  .widget-chip {
+    padding: 4px 10px;
+    border-radius: 999px;
+    border: 1px solid var(--border);
+    background: var(--surface);
+    color: var(--text-secondary);
+    font-size: 12px;
+    cursor: pointer;
+    transition: border-color 0.15s ease, background 0.15s ease, color 0.15s ease;
+  }
+
+  .widget-chip:hover:not(:disabled) {
+    border-color: var(--accent);
+    color: var(--text-primary);
+  }
+
+  .widget-chip.selected {
+    border-color: var(--accent);
+    background: var(--accent-soft);
+    color: var(--accent);
+    font-weight: 600;
+  }
+
+  .widget-chip:disabled {
+    opacity: 0.5;
+    cursor: not-allowed;
+  }
+
+  .widget-row {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 10px;
+    font-size: 12.5px;
+    color: var(--text-secondary);
+    flex-wrap: wrap;
+  }
+
+  .widget-slider {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    min-width: 150px;
+  }
+
+  .widget-slider input[type='range'] {
+    flex: 1;
+    accent-color: var(--accent);
+  }
+
+  .slider-val {
+    min-width: 40px;
+    text-align: right;
+    font-variant-numeric: tabular-nums;
+    font-size: 12px;
+    color: var(--text-primary);
+  }
+
+  .widget-toggles {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: space-between;
+    gap: 10px 14px;
+    padding-top: 4px;
+    border-top: 1px solid var(--border);
+  }
+
+  .widget-toggle-item {
+    display: inline-flex;
+    align-items: center;
+    gap: 8px;
+    font-size: 12.5px;
+    color: var(--text-secondary);
+  }
+
+  .widget-reset-btn {
+    padding: 5px 10px;
+    font-size: 12px;
+  }
+</style>

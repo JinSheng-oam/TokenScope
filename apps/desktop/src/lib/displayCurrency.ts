@@ -78,6 +78,21 @@ function update(change: (current: Preference) => Preference) {
 
 export const currencyPreference = { subscribe: preferences.subscribe };
 export const displayCurrency = derived(preferences, resolveDisplayCurrency);
+
+let currencySyncTimer: ReturnType<typeof setTimeout> | undefined;
+if (typeof window !== 'undefined') {
+  displayCurrency.subscribe((value) => {
+    if (!('__TAURI_INTERNALS__' in window)) return;
+    if (currencySyncTimer !== undefined) clearTimeout(currencySyncTimer);
+    currencySyncTimer = setTimeout(() => {
+      void invoke('sync_widget_currency', {
+        code: value.code,
+        exchangeRate: value.multiplier,
+        decimalPlaces: value.costDecimalPlaces,
+      }).catch(() => {});
+    }, 200);
+  });
+}
 const onlineStatus = writable({ refreshing: false, error: '' });
 export const exchangeRateStatus = { subscribe: onlineStatus.subscribe };
 let pendingQuote: Promise<void> | undefined;

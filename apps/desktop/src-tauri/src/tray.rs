@@ -3,14 +3,18 @@ use crate::{
     budgets::{self, BudgetPeriod, QuotaNotificationState},
     lifecycle::{show_or_create_main_window, TRAY_OPEN_MENU_ID, TRAY_QUIT_MENU_ID},
     paths::database_path,
+    widgets::{self, WidgetsConfig},
 };
 use std::{
-    sync::atomic::{AtomicBool, Ordering},
+    sync::{
+        atomic::{AtomicBool, Ordering},
+        Mutex, OnceLock,
+    },
     thread,
     time::Duration,
 };
 use tauri::{
-    menu::{Menu, MenuItem, PredefinedMenuItem},
+    menu::{CheckMenuItem, Menu, MenuItem, PredefinedMenuItem},
     AppHandle, Manager,
 };
 use tokenscope_local_store::{AntigravityQuota, CodexQuota, LocalStore};
@@ -19,6 +23,10 @@ static QUOTA_REFRESHING: AtomicBool = AtomicBool::new(false);
 static ALERT_REFRESHING: AtomicBool = AtomicBool::new(false);
 static COLD_START_PENDING: AtomicBool = AtomicBool::new(true);
 static ALERT_RETRY_PENDING: AtomicBool = AtomicBool::new(false);
+static LAST_TRAY_VALUES: OnceLock<Mutex<(String, String, String)>> = OnceLock::new();
+const TRAY_TASKBAR_WIDGET_ID: &str = "toggle-taskbar-widget";
+const TRAY_FLOATING_WIDGET_ID: &str = "toggle-floating-widget";
+const TRAY_UNLOCK_CLICK_THROUGH_ID: &str = "unlock-floating-click-through";
 const MAX_RETRY_INTERVAL_POLLS: u8 = 16;
 
 struct RetrySchedule {
@@ -504,7 +512,21 @@ fn evaluate_quota_transitions(
     true
 }
 
-fn install_menu(app: &AppHandle, values: &(String, String, String)) -> tauri::Result<()> {
+fn last_tray_values() -> &'static Mutex<(String, String, String)> {
+    LAST_TRAY_VALUES.get_or_init(|| {
+        Mutex::new((
+            "今日：暂无用量".to_string(),
+            "预算：未配置".to_string(),
+            "额度：暂无快照".to_string(),
+        ))
+    })
+}
+
+fn create_menu(
+    app: &AppHandle,
+    values: &(String, String, String),
+    widget_cfg: &WidgetsConfig,
+) -> tauri::Result<Menu<tauri::Wry>> {
     let today = MenuItem::with_id(
         app,
         "tray-summary-today",
@@ -543,25 +565,107 @@ fn install_menu(app: &AppHandle, values: &(String, String, String)) -> tauri::Re
         true,
         None::<&str>,
     )?;
-    let menu = Menu::with_items(
-        app,
-        &[
-            &today,
-            &budget,
-            &quota,
-            &separator,
-            &refresh,
-            &open,
-            &separator2,
-            &quit,
-        ],
-    )?;
+    if widgets::is_supported_platform() {
+        let taskbar_item = CheckMenuItem::with_id(
+            app,
+            TRAY_TASKBAR_WIDGET_ID,
+            "任务栏监控条",
+            true,
+            widget_cfg.taskbar.enabled,
+            None::<&str>,
+        )?;
+        let floating_item = CheckMenuItem::with_id(
+            app,
+            TRAY_FLOATING_WIDGET_ID,
+            "桌面悬浮面板",
+            true,
+            widget_cfg.floating.enabled,
+            None::<&str>,
+        )?;
+        if widget_cfg.floating.click_through {
+            let unlock_item = MenuItem::with_id(
+                app,
+                TRAY_UNLOCK_CLICK_THROUGH_ID,
+                "解除悬浮窗鼠标穿透",
+                true,
+                None::<&str>,
+            )?;
+            Menu::with_items(
+                app,
+                &[
+                    &today,
+                    &budget,
+                    &quota,
+                    &separator,
+                    &refresh,
+                    &taskbar_item,
+                    &floating_item,
+                    &unlock_item,
+                    &open,
+                    &separator2,
+                    &quit,
+                ],
+            )
+        } else {
+            Menu::with_items(
+                app,
+                &[
+                    &today,
+                    &budget,
+                    &quota,
+                    &separator,
+                    &refresh,
+                    &taskbar_item,
+                    &floating_item,
+                    &open,
+                    &separator2,
+                    &quit,
+                ],
+            )
+        }
+    } else {
+        Menu::with_items(
+            app,
+            &[
+                &today,
+                &budget,
+                &quota,
+                &separator,
+                &refresh,
+                &open,
+                &separator2,
+                &quit,
+            ],
+        )
+    }
+}
+
+fn install_menu(
+    app: &AppHandle,
+    values: &(String, String, String),
+    widget_cfg: &WidgetsConfig,
+) -> tauri::Result<()> {
+    let menu = create_menu(app, values, widget_cfg)?;
     if let Some(tray) = app.tray_by_id("main") {
         tray.set_menu(Some(menu))?;
         let tooltip = format_tooltip(&format!("{} · {} · {}", values.0, values.1, values.2));
         tray.set_tooltip(Some(tooltip))?;
     }
     Ok(())
+}
+
+pub(crate) fn sync_widget_menu_state(app: &AppHandle, widget_cfg: &WidgetsConfig) {
+    let values = last_tray_values()
+        .lock()
+        .map(|g| g.clone())
+        .unwrap_or_else(|_| {
+            (
+                "今日：暂无用量".to_string(),
+                "预算：未配置".to_string(),
+                "额度：暂无快照".to_string(),
+            )
+        });
+    let _ = install_menu(app, &values, widget_cfg);
 }
 
 pub(crate) fn build_tray(app: &mut tauri::App) -> Result<(), Box<dyn std::error::Error>> {
@@ -575,57 +679,8 @@ pub(crate) fn build_tray(app: &mut tauri::App) -> Result<(), Box<dyn std::error:
         "预算：未配置".to_string(),
         "额度：暂无快照".to_string(),
     );
-    let today = MenuItem::with_id(
-        app,
-        "tray-summary-today",
-        format_tooltip(&values.0),
-        false,
-        None::<&str>,
-    )?;
-    let budget = MenuItem::with_id(
-        app,
-        "tray-summary-budget",
-        format_tooltip(&values.1),
-        false,
-        None::<&str>,
-    )?;
-    let quota = MenuItem::with_id(
-        app,
-        "tray-summary-quota",
-        format_tooltip(&values.2),
-        false,
-        None::<&str>,
-    )?;
-    let separator = PredefinedMenuItem::separator(app)?;
-    let refresh = MenuItem::with_id(app, "refresh-quota", "立即刷新额度", true, None::<&str>)?;
-    let open = MenuItem::with_id(
-        app,
-        TRAY_OPEN_MENU_ID,
-        "打开 TokenScope",
-        true,
-        None::<&str>,
-    )?;
-    let separator2 = PredefinedMenuItem::separator(app)?;
-    let quit = MenuItem::with_id(
-        app,
-        TRAY_QUIT_MENU_ID,
-        "退出 TokenScope",
-        true,
-        None::<&str>,
-    )?;
-    let menu = Menu::with_items(
-        app,
-        &[
-            &today,
-            &budget,
-            &quota,
-            &separator,
-            &refresh,
-            &open,
-            &separator2,
-            &quit,
-        ],
-    )?;
+    let widget_cfg = widgets::current_config(app.handle());
+    let menu = create_menu(app.handle(), &values, &widget_cfg)?;
     TrayIconBuilder::with_id("main")
         .icon(icon)
         .tooltip(format_tooltip(&format!(
@@ -650,8 +705,35 @@ pub(crate) fn build_tray(app: &mut tauri::App) -> Result<(), Box<dyn std::error:
                 let _ = show_or_create_main_window(app);
             }
             "refresh-quota" => refresh_quotas(app.clone()),
+            TRAY_TASKBAR_WIDGET_ID => {
+                let handle = app.clone();
+                tauri::async_runtime::spawn_blocking(move || {
+                    let current = widgets::current_config(&handle);
+                    let _ = widgets::update_config_in_place(&handle, |cfg| {
+                        cfg.taskbar.enabled = !current.taskbar.enabled;
+                    });
+                });
+            }
+            TRAY_FLOATING_WIDGET_ID => {
+                let handle = app.clone();
+                tauri::async_runtime::spawn_blocking(move || {
+                    let current = widgets::current_config(&handle);
+                    let _ = widgets::update_config_in_place(&handle, |cfg| {
+                        cfg.floating.enabled = !current.floating.enabled;
+                    });
+                });
+            }
+            TRAY_UNLOCK_CLICK_THROUGH_ID => {
+                let handle = app.clone();
+                tauri::async_runtime::spawn_blocking(move || {
+                    let _ = widgets::update_config_in_place(&handle, |cfg| {
+                        cfg.floating.click_through = false;
+                    });
+                });
+            }
             TRAY_QUIT_MENU_ID => {
                 crate::native_splash::close();
+                widgets::shutdown();
                 app.state::<crate::state::AppLifecycle>()
                     .quit_requested
                     .store(true, Ordering::SeqCst);
@@ -697,9 +779,14 @@ fn update_menu(
     if let (Some(codex), Some(antigravity)) = (codex, antigravity) {
         values.2 = quota_summary(codex, antigravity);
     }
-    if let Err(error) = install_menu(app, &values) {
+    if let Ok(mut guard) = last_tray_values().lock() {
+        *guard = values.clone();
+    }
+    let widget_cfg = widgets::current_config(app);
+    if let Err(error) = install_menu(app, &values, &widget_cfg) {
         eprintln!("TokenScope tray menu refresh warning: {error}");
     }
+    widgets::notify_data_changed();
 }
 
 fn refresh_quotas(app: AppHandle) {

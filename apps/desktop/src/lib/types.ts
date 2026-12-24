@@ -375,3 +375,56 @@ export type ExportSaveResult = {
   path: string;
   bytes: number;
 };
+
+export type WidgetMetric =
+  | 'today_tokens'
+  | 'today_cost'
+  | 'cache_hit_rate'
+  | 'cache_savings'
+  | 'lowest_quota'
+  | 'codex_quota'
+  | 'antigravity_quota'
+  | 'budget'
+  | 'live_speed'
+  | 'daily_trend'
+  | 'tool_breakdown';
+
+export type TaskbarAnchor = 'tray_left' | 'bar_left' | 'custom_offset';
+export type FloatingLayout = 'compact' | 'standard' | 'minimal';
+export type WidgetThemeMode = 'system_taskbar' | 'follow_app' | 'dark' | 'light';
+
+export type WidgetCurrencyConfig = {
+  code: 'USD' | 'CNY';
+  exchangeRate: number;
+  decimalPlaces: number;
+};
+
+export type TaskbarWidgetConfig = {
+  enabled: boolean;
+  metrics: WidgetMetric[];
+  anchor: TaskbarAnchor;
+  offsetX: number;
+  theme: WidgetThemeMode;
+  opacity: number;
+  autoHideFullscreen: boolean;
+};
+
+export type FloatingWidgetConfig = {
+  enabled: boolean;
+  layout: FloatingLayout;
+  metrics: WidgetMetric[];
+  theme: WidgetThemeMode;
+  opacity: number;
+  alwaysOnTop: boolean;
+  clickThrough: boolean;
+  locked: boolean;
+  x: number | null;
+  y: number | null;
+};
+
+export type WidgetsConfig = {
+  version: number;
+  taskbar: TaskbarWidgetConfig;
+  floating: FloatingWidgetConfig;
+  currency: WidgetCurrencyConfig;
+};

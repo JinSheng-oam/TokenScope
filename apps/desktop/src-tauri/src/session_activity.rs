@@ -65,26 +65,26 @@ fn remembered_active(session_id: &str, now_ms: u64) -> bool {
 
 #[derive(Clone, Serialize)]
 pub(crate) struct SessionActivity {
-    tool_id: &'static str,
-    session_id: String,
-    state: &'static str,
-    observed_at_ms: u64,
-    display_name: Option<String>,
-    model_id: Option<String>,
+    pub(crate) tool_id: &'static str,
+    pub(crate) session_id: String,
+    pub(crate) state: &'static str,
+    pub(crate) observed_at_ms: u64,
+    pub(crate) display_name: Option<String>,
+    pub(crate) model_id: Option<String>,
     #[serde(skip_serializing_if = "Option::is_none")]
-    output_speed: Option<OutputSpeed>,
+    pub(crate) output_speed: Option<OutputSpeed>,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize)]
 pub(crate) struct OutputSpeed {
-    output_tokens: u64,
-    generation_ms: u64,
-    completed_at_ms: i64,
-    kind: &'static str,
+    pub(crate) output_tokens: u64,
+    pub(crate) generation_ms: u64,
+    pub(crate) completed_at_ms: i64,
+    pub(crate) kind: &'static str,
     #[serde(skip_serializing_if = "Option::is_none")]
-    request_count: Option<u32>,
+    pub(crate) request_count: Option<u32>,
     #[serde(skip_serializing_if = "Option::is_none")]
-    ttft_ms: Option<u64>,
+    pub(crate) ttft_ms: Option<u64>,
 }
 
 pub(crate) fn pi_sessions_root() -> Option<std::path::PathBuf> {
@@ -105,7 +105,7 @@ pub(crate) fn tool_home(env_name: &str, default_dir: &str) -> Option<std::path::
         })
 }
 
-fn read_activity() -> Result<Vec<SessionActivity>, String> {
+pub(crate) fn read_activity() -> Result<Vec<SessionActivity>, String> {
     let now = SystemTime::now()
         .duration_since(UNIX_EPOCH)
         .map_err(|e| e.to_string())?
@@ -213,8 +213,7 @@ fn backfill_speeds(missing: &[(String, String)]) -> Vec<(String, String, OutputS
         }
     }
     if !ag_targets.is_empty() || !pi_targets.is_empty() {
-        for (tool_id, session_id, speed) in
-            read_other_speeds_for_sessions(&ag_targets, &pi_targets)
+        for (tool_id, session_id, speed) in read_other_speeds_for_sessions(&ag_targets, &pi_targets)
         {
             found.push((tool_id.to_owned(), session_id, speed));
         }
@@ -223,7 +222,9 @@ fn backfill_speeds(missing: &[(String, String)]) -> Vec<(String, String, OutputS
 }
 
 #[tauri::command]
-pub(crate) async fn recent_session_activity(app: AppHandle) -> Result<Vec<SessionActivity>, String> {
+pub(crate) async fn recent_session_activity(
+    app: AppHandle,
+) -> Result<Vec<SessionActivity>, String> {
     let history_path = speed_history_path(&app);
     tauri::async_runtime::spawn_blocking(move || {
         let activities = read_activity()?;

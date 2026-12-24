@@ -16,6 +16,7 @@ import type {
   SessionAnalysisPage,
   SessionAnalysisResponse,
   SubscriptionPlan,
+  WidgetsConfig,
 } from './types';
 
 export function isTauriRuntime(): boolean {
@@ -229,6 +230,7 @@ export async function disconnectHubDevice(hubUrl: string): Promise<boolean> {
 
 const PREVIEW_BUDGET_KEY = 'tokenscope.preview.budgetAlertConfig';
 const PREVIEW_SUBSCRIPTIONS_KEY = 'tokenscope.preview.subscriptionPlans';
+const PREVIEW_WIDGETS_KEY = 'tokenscope.preview.widgetsConfig';
 
 const DEFAULT_BUDGET_ALERT_CONFIG: BudgetAlertConfig = {
   quotaAlertsEnabled: true,
@@ -371,4 +373,98 @@ export async function saveShareImage(filename: string, pngBase64: string): Promi
     return { path: filename, bytes: bytes.byteLength };
   }
   return invoke<ExportSaveResult>('save_share_image', { filename, pngBase64: cleaned });
+}
+
+const DEFAULT_WIDGETS_CONFIG: WidgetsConfig = {
+  version: 1,
+  taskbar: {
+    enabled: false,
+    metrics: ['today_tokens', 'today_cost', 'lowest_quota', 'live_speed'],
+    anchor: 'tray_left',
+    offsetX: 0,
+    theme: 'system_taskbar',
+    opacity: 0.96,
+    autoHideFullscreen: true,
+  },
+  floating: {
+    enabled: false,
+    layout: 'standard',
+    metrics: [
+      'today_tokens',
+      'today_cost',
+      'cache_hit_rate',
+      'budget',
+      'codex_quota',
+      'antigravity_quota',
+      'live_speed',
+      'daily_trend',
+    ],
+    theme: 'follow_app',
+    opacity: 0.94,
+    alwaysOnTop: true,
+    clickThrough: false,
+    locked: false,
+    x: null,
+    y: null,
+  },
+  currency: {
+    code: 'USD',
+    exchangeRate: 7.25,
+    decimalPlaces: 2,
+  },
+};
+
+export async function isWidgetsSupported(): Promise<boolean> {
+  if (!isTauriRuntime()) return false;
+  return invoke<boolean>('is_widgets_supported');
+}
+
+export async function getWidgetsConfig(): Promise<WidgetsConfig> {
+  if (!isTauriRuntime()) {
+    return readPreviewJson(PREVIEW_WIDGETS_KEY, DEFAULT_WIDGETS_CONFIG);
+  }
+  return invoke<WidgetsConfig>('get_widgets_config');
+}
+
+export async function saveWidgetsConfig(config: WidgetsConfig): Promise<WidgetsConfig> {
+  if (!isTauriRuntime()) {
+    writePreviewJson(PREVIEW_WIDGETS_KEY, config);
+    return config;
+  }
+  return invoke<WidgetsConfig>('save_widgets_config', { config });
+}
+
+export async function toggleWidget(kind: 'taskbar' | 'floating', enabled: boolean): Promise<WidgetsConfig> {
+  if (!isTauriRuntime()) {
+    const current = readPreviewJson(PREVIEW_WIDGETS_KEY, DEFAULT_WIDGETS_CONFIG);
+    const next: WidgetsConfig = {
+      ...current,
+      [kind]: { ...current[kind], enabled },
+    };
+    writePreviewJson(PREVIEW_WIDGETS_KEY, next);
+    return next;
+  }
+  return invoke<WidgetsConfig>('toggle_widget', { kind, enabled });
+}
+
+export async function syncWidgetCurrency(
+  code: 'USD' | 'CNY',
+  exchangeRate: number,
+  decimalPlaces: number
+): Promise<void> {
+  if (!isTauriRuntime()) return;
+  await invoke<void>('sync_widget_currency', { code, exchangeRate, decimalPlaces });
+}
+
+export async function resetFloatingWidgetPosition(): Promise<WidgetsConfig> {
+  if (!isTauriRuntime()) {
+    const current = readPreviewJson(PREVIEW_WIDGETS_KEY, DEFAULT_WIDGETS_CONFIG);
+    const next: WidgetsConfig = {
+      ...current,
+      floating: { ...current.floating, x: null, y: null, clickThrough: false, locked: false },
+    };
+    writePreviewJson(PREVIEW_WIDGETS_KEY, next);
+    return next;
+  }
+  return invoke<WidgetsConfig>('reset_floating_widget_position');
 }

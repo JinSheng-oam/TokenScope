@@ -3,6 +3,7 @@
   import ContentSkeleton from './ContentSkeleton.svelte';
   import { onDestroy, onMount } from 'svelte';
   import ProjectAbout from './ProjectAbout.svelte';
+  import WidgetsSettingsSection from './WidgetsSettingsSection.svelte';
   import { pendingProjectUpdate } from './projectUpdateState';
   import CustomSelect from './CustomSelect.svelte';
   import { formatCost, formatNumber, formatToolLabel } from '../lib/format';
@@ -489,6 +490,8 @@
     </div>
     <OperationToast error={autostartError} />
   </section>
+
+  <WidgetsSettingsSection {runtimeAvailable} />
 
   <section id="budget-settings" class="panel-card settings-card settings-section" aria-busy={budgetLoading || budgetSaving}>
     <div class="panel-head">

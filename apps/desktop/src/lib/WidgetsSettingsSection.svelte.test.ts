@@ -1,0 +1,90 @@
+// @vitest-environment happy-dom
+import { describe, expect, it, vi } from 'vitest';
+import { fireEvent, render, screen, waitFor } from '@testing-library/svelte';
+import WidgetsSettingsSection from './WidgetsSettingsSection.svelte';
+import * as api from './api';
+import type { WidgetsConfig } from './types';
+
+vi.mock('./api', () => ({
+  isWidgetsSupported: vi.fn(),
+  getWidgetsConfig: vi.fn(),
+  saveWidgetsConfig: vi.fn(),
+  resetFloatingWidgetPosition: vi.fn(),
+}));
+
+const sampleConfig: WidgetsConfig = {
+  version: 1,
+  taskbar: {
+    enabled: false,
+    metrics: ['today_tokens'],
+    anchor: 'tray_left',
+    offsetX: 0,
+    theme: 'system_taskbar',
+    opacity: 0.96,
+    autoHideFullscreen: true,
+  },
+  floating: {
+    enabled: false,
+    layout: 'standard',
+    metrics: ['today_tokens', 'today_cost'],
+    theme: 'follow_app',
+    opacity: 0.94,
+    alwaysOnTop: true,
+    clickThrough: false,
+    locked: false,
+    x: 100,
+    y: 120,
+  },
+  currency: { code: 'USD', exchangeRate: 7.25, decimalPlaces: 2 },
+};
+
+describe('WidgetsSettingsSection', () => {
+  it('toggles taskbar widget and keeps at least one metric enabled', async () => {
+    vi.mocked(api.isWidgetsSupported).mockResolvedValue(true);
+    vi.mocked(api.getWidgetsConfig).mockResolvedValue(sampleConfig);
+    vi.mocked(api.saveWidgetsConfig).mockImplementation(async (cfg) => cfg);
+
+    render(WidgetsSettingsSection, { runtimeAvailable: true });
+
+    const taskbarSwitch = await screen.findByRole('switch', { name: '任务栏监控条' });
+    await waitFor(() => expect((taskbarSwitch as HTMLButtonElement).disabled).toBe(false));
+
+    await fireEvent.click(taskbarSwitch);
+    await waitFor(() =>
+      expect(api.saveWidgetsConfig).toHaveBeenCalledWith(
+        expect.objectContaining({ taskbar: expect.objectContaining({ enabled: true }) })
+      )
+    );
+
+    const callsBefore = vi.mocked(api.saveWidgetsConfig).mock.calls.length;
+    const onlyMetric = screen.getAllByRole('button', { name: '今日 Token' })[0];
+    await fireEvent.click(onlyMetric);
+    expect(vi.mocked(api.saveWidgetsConfig).mock.calls.length).toBe(callsBefore);
+  });
+
+  it('shows unsupported notice and disables controls on non-Windows runtime', async () => {
+    vi.mocked(api.isWidgetsSupported).mockResolvedValue(false);
+    vi.mocked(api.getWidgetsConfig).mockResolvedValue(sampleConfig);
+
+    render(WidgetsSettingsSection, { runtimeAvailable: true });
+
+    expect(await screen.findByText('当前版本仅支持 Windows')).toBeTruthy();
+    expect((screen.getByRole('switch', { name: '桌面悬浮小面板' }) as HTMLButtonElement).disabled).toBe(true);
+  });
+
+  it('resets floating position and clears click-through', async () => {
+    vi.mocked(api.isWidgetsSupported).mockResolvedValue(true);
+    vi.mocked(api.getWidgetsConfig).mockResolvedValue(sampleConfig);
+    vi.mocked(api.resetFloatingWidgetPosition).mockResolvedValue({
+      ...sampleConfig,
+      floating: { ...sampleConfig.floating, x: null, y: null, clickThrough: false, locked: false },
+    });
+
+    render(WidgetsSettingsSection, { runtimeAvailable: true });
+    const resetBtn = await screen.findByRole('button', { name: '重置位置' });
+    await waitFor(() => expect((resetBtn as HTMLButtonElement).disabled).toBe(false));
+
+    await fireEvent.click(resetBtn);
+    await waitFor(() => expect(api.resetFloatingWidgetPosition).toHaveBeenCalledTimes(1));
+  });
+});

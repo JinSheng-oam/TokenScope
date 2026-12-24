@@ -89,14 +89,18 @@ pub(crate) async fn set_theme_preference(app: AppHandle, mode: String) -> Result
     if let Some(window) = app.get_webview_window("main") {
         let _ = window.set_background_color(Some(canvas_color(is_dark)));
     }
-    tauri::async_runtime::spawn_blocking(move || {
+    let res = tauri::async_runtime::spawn_blocking(move || {
         if let Some(parent) = path.parent() {
             fs::create_dir_all(parent).map_err(|e| format!("创建主题配置目录失败：{e}"))?;
         }
         fs::write(&path, value).map_err(|e| format!("保存主题设置失败：{e}"))
     })
     .await
-    .map_err(|e| format!("保存主题设置任务失败：{e}"))?
+    .map_err(|e| format!("保存主题设置任务失败：{e}"))?;
+    if res.is_ok() {
+        crate::widgets::notify_theme_changed();
+    }
+    res
 }
 
 #[cfg(windows)]

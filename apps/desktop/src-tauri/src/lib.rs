@@ -24,6 +24,7 @@ mod subscriptions;
 mod tray;
 mod update_network;
 mod webdav;
+mod widgets;
 
 use agent::{start_agent_inner, stop_agent_inner};
 use dashboard::spawn_dashboard_watch;
@@ -54,6 +55,7 @@ pub fn run() {
             spawn_dashboard_watch(app.handle().clone());
             instruction_sync::start_polling(app.handle().clone());
             tray::start_monitor(app.handle().clone());
+            widgets::init(app.handle().clone());
             // Login autostart runs the collector and tray only. No WebView is
             // created until the user chooses Open, keeping idle memory lower.
             let is_bg = env::args().any(|arg| arg == "--background");
@@ -187,7 +189,13 @@ pub fn run() {
             webdav::sync_webdav_now,
             webdav::get_webdav_local_sync_stats,
             webdav::migrate_webdav_server,
-            webdav::reset_webdav_cursors_and_sync
+            webdav::reset_webdav_cursors_and_sync,
+            widgets::is_widgets_supported,
+            widgets::get_widgets_config,
+            widgets::save_widgets_config,
+            widgets::toggle_widget,
+            widgets::sync_widget_currency,
+            widgets::reset_floating_widget_position
         ])
         .build(tauri::generate_context!())
         .expect("TokenScope desktop initialization failed");
@@ -210,6 +218,7 @@ pub fn run() {
                 .state::<AppLifecycle>()
                 .quit_requested
                 .store(true, Ordering::SeqCst);
+            widgets::shutdown();
             let process = app_handle.state::<AgentProcess>();
             let _ = stop_agent_inner(app_handle, process.inner());
         }

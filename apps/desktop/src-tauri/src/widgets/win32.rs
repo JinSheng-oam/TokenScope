@@ -52,11 +52,16 @@ const WM_APP_RAISE_TASKBAR: u32 = 0x8105;
 
 const SC_MINIMIZE: usize = 0xF020;
 const EVENT_SYSTEM_FOREGROUND: u32 = 0x0003;
+const EVENT_SYSTEM_MINIMIZESTART: u32 = 0x0016;
+const EVENT_SYSTEM_MINIMIZEEND: u32 = 0x0017;
 const WINEVENT_OUTOFCONTEXT: u32 = 0x0000;
 const WINEVENT_SKIPOWNPROCESS: u32 = 0x0002;
+const GW_HWNDPREV: u32 = 3;
 
 const TIMER_TICK_ID: usize = 41;
 const TIMER_TICK_MS: u32 = 1_000;
+const TIMER_ZORDER_ID: usize = 42;
+const TIMER_ZORDER_MS: u32 = 60;
 
 const CS_DBLCLKS: u32 = 0x0008;
 const WS_POPUP: u32 = 0x8000_0000;
@@ -223,6 +228,7 @@ extern "system" {
         u_flags: u32,
     ) -> i32;
     fn GetWindowRect(h_wnd: Hwnd, lp_rect: *mut Rect) -> i32;
+    fn GetWindow(h_wnd: Hwnd, u_cmd: u32) -> Hwnd;
     fn GetWindowLongW(h_wnd: Hwnd, n_index: i32) -> i32;
     fn SetWindowLongW(h_wnd: Hwnd, n_index: i32, dw_new_long: i32) -> i32;
     fn FindWindowW(lp_class_name: *const u16, lp_window_name: *const u16) -> Hwnd;
@@ -343,6 +349,7 @@ struct Runtime {
     drag_start_win: Point,
     resize_start_width: i32,
     resize_start_scale: f32,
+    zorder_burst_left: u8,
     tb_hidden_temp: bool,
 }
 
@@ -640,8 +647,8 @@ impl Runtime {
             );
             ShowWindow(self.taskbar_hwnd, SW_SHOWNA);
             self.tb_hidden_temp = false;
-        } else {
-            // Keep strip above Shell_TrayWnd after Windows 11 taskbar clicks without re-rendering.
+        } else if !is_taskbar_strip_above_shell_tray(self.taskbar_hwnd) {
+            // Keep strip above Shell_TrayWnd after Windows 11 taskbar clicks or Win+D.
             SetWindowPos(
                 self.taskbar_hwnd,
                 HWND_TOPMOST,
@@ -977,6 +984,66 @@ unsafe fn request_mouse_leave(hwnd: Hwnd) {
     TrackMouseEvent(&mut tme);
 }
 
+unsafe fn is_taskbar_strip_above_shell_tray(tb_widget: Hwnd) -> bool {
+    let cls = wide("Shell_TrayWnd");
+    let shell_tray = FindWindowW(cls.as_ptr(), ptr::null());
+    if shell_tray == 0 || tb_widget == 0 {
+        return true;
+    }
+    let mut cur = GetWindow(shell_tray, GW_HWNDPREV);
+    for _ in 0..64 {
+        if cur == 0 {
+            return false;
+        }
+        if cur == tb_widget {
+            return true;
+        }
+        cur = GetWindow(cur, GW_HWNDPREV);
+    }
+    false
+}
+
+unsafe fn raise_taskbar_if_needed(ctrl_hwnd: Hwnd, arm_burst: bool) {
+    let raise_target = with_runtime_mut(|rt| {
+        if arm_burst {
+            rt.zorder_burst_left = 8;
+        }
+        if rt.config.taskbar.enabled && !rt.tb_hidden_temp && rt.taskbar_hwnd != 0 {
+            Some((
+                rt.taskbar_hwnd,
+                rt.floating_hwnd,
+                rt.config.taskbar.auto_hide_fullscreen,
+            ))
+        } else {
+            None
+        }
+    })
+    .flatten();
+    if let Some((tb_hwnd, fl_hwnd, auto_hide_fs)) = raise_target {
+        if auto_hide_fs && is_fullscreen_active(tb_hwnd, fl_hwnd) {
+            with_runtime_mut(|rt| rt.tb_hidden_temp = true);
+            ShowWindow(tb_hwnd, SW_HIDE);
+            KillTimer(ctrl_hwnd, TIMER_ZORDER_ID);
+            return;
+        }
+        if !is_taskbar_strip_above_shell_tray(tb_hwnd) {
+            SetWindowPos(
+                tb_hwnd,
+                HWND_TOPMOST,
+                0,
+                0,
+                0,
+                0,
+                SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE,
+            );
+            ShowWindow(tb_hwnd, SW_SHOWNA);
+        }
+    }
+    if arm_burst {
+        SetTimer(ctrl_hwnd, TIMER_ZORDER_ID, TIMER_ZORDER_MS, 0);
+    }
+}
+
 unsafe extern "system" fn foreground_event_proc(
     _hook: Hwineventhook,
     _event: u32,
@@ -1047,34 +1114,18 @@ unsafe extern "system" fn ctrl_wnd_proc(
             0
         }
         WM_APP_RAISE_TASKBAR => {
-            let raise_target = with_runtime(|rt| {
-                if rt.config.taskbar.enabled && !rt.tb_hidden_temp && rt.taskbar_hwnd != 0 {
-                    Some((
-                        rt.taskbar_hwnd,
-                        rt.floating_hwnd,
-                        rt.config.taskbar.auto_hide_fullscreen,
-                    ))
-                } else {
-                    None
-                }
+            raise_taskbar_if_needed(hwnd, true);
+            0
+        }
+        WM_TIMER if w_param == TIMER_ZORDER_ID => {
+            raise_taskbar_if_needed(hwnd, false);
+            let done = with_runtime_mut(|rt| {
+                rt.zorder_burst_left = rt.zorder_burst_left.saturating_sub(1);
+                rt.zorder_burst_left == 0 || !rt.config.taskbar.enabled || rt.tb_hidden_temp
             })
-            .flatten();
-            if let Some((tb_hwnd, fl_hwnd, auto_hide_fs)) = raise_target {
-                if auto_hide_fs && is_fullscreen_active(tb_hwnd, fl_hwnd) {
-                    with_runtime_mut(|rt| rt.tb_hidden_temp = true);
-                    ShowWindow(tb_hwnd, SW_HIDE);
-                } else {
-                    SetWindowPos(
-                        tb_hwnd,
-                        HWND_TOPMOST,
-                        0,
-                        0,
-                        0,
-                        0,
-                        SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE,
-                    );
-                    ShowWindow(tb_hwnd, SW_SHOWNA);
-                }
+            .unwrap_or(true);
+            if done {
+                KillTimer(hwnd, TIMER_ZORDER_ID);
             }
             0
         }
@@ -1129,6 +1180,7 @@ unsafe extern "system" fn ctrl_wnd_proc(
         }
         WM_DESTROY => {
             KillTimer(hwnd, TIMER_TICK_ID);
+            KillTimer(hwnd, TIMER_ZORDER_ID);
             PostQuitMessage(0);
             0
         }
@@ -1456,6 +1508,7 @@ unsafe fn shutdown_inside_thread() {
     let taken = RUNTIME.with(|slot| slot.try_borrow_mut().ok().and_then(|mut g| g.take()));
     if let Some(rt) = taken {
         KillTimer(rt.ctrl_hwnd, TIMER_TICK_ID);
+        KillTimer(rt.ctrl_hwnd, TIMER_ZORDER_ID);
         if rt.taskbar_hwnd != 0 {
             DestroyWindow(rt.taskbar_hwnd);
         }
@@ -1629,6 +1682,7 @@ fn run_widget_thread(app: AppHandle, initial: WidgetsConfig) {
             drag_start_win: Point { x: 0, y: 0 },
             resize_start_width: 0,
             resize_start_scale: 1.0,
+            zorder_burst_left: 0,
             tb_hidden_temp: false,
         };
         rt.refresh_data(true);
@@ -1649,6 +1703,15 @@ fn run_widget_thread(app: AppHandle, initial: WidgetsConfig) {
             0,
             WINEVENT_OUTOFCONTEXT | WINEVENT_SKIPOWNPROCESS,
         );
+        let min_hook = SetWinEventHook(
+            EVENT_SYSTEM_MINIMIZESTART,
+            EVENT_SYSTEM_MINIMIZEEND,
+            0,
+            foreground_event_proc,
+            0,
+            0,
+            WINEVENT_OUTOFCONTEXT | WINEVENT_SKIPOWNPROCESS,
+        );
 
         let mut msg: Msg = std::mem::zeroed();
         while GetMessageW(&mut msg, 0, 0, 0) > 0 {
@@ -1656,6 +1719,9 @@ fn run_widget_thread(app: AppHandle, initial: WidgetsConfig) {
             DispatchMessageW(&msg);
         }
 
+        if min_hook != 0 {
+            UnhookWinEvent(min_hook);
+        }
         if fg_hook != 0 {
             UnhookWinEvent(fg_hook);
         }

@@ -198,7 +198,7 @@
         </div>
         <button
           type="button"
-          class="autostart-switch"
+          class="widget-switch"
           role="switch"
           aria-label="任务栏监控条"
           aria-checked={config.taskbar.enabled}
@@ -296,7 +296,7 @@
         <span>全屏自动隐藏</span>
         <button
           type="button"
-          class="autostart-switch"
+          class="widget-switch"
           role="switch"
           aria-label="全屏自动隐藏"
           aria-checked={config.taskbar.autoHideFullscreen}
@@ -319,7 +319,7 @@
         </div>
         <button
           type="button"
-          class="autostart-switch"
+          class="widget-switch"
           role="switch"
           aria-label="桌面悬浮小面板"
           aria-checked={config.floating.enabled}
@@ -395,11 +395,11 @@
       </div>
 
       <div class="widget-toggles">
-        <label class="widget-toggle-item">
+        <div class="widget-toggle-item">
           <span>始终置顶</span>
           <button
             type="button"
-            class="autostart-switch"
+            class="widget-switch"
             role="switch"
             aria-label="始终置顶"
             aria-checked={config.floating.alwaysOnTop}
@@ -410,12 +410,12 @@
                 floating: { ...config.floating, alwaysOnTop: !config.floating.alwaysOnTop },
               })}
           ><span></span></button>
-        </label>
-        <label class="widget-toggle-item">
+        </div>
+        <div class="widget-toggle-item">
           <span>锁定位置</span>
           <button
             type="button"
-            class="autostart-switch"
+            class="widget-switch"
             role="switch"
             aria-label="锁定位置"
             aria-checked={config.floating.locked}
@@ -426,12 +426,12 @@
                 floating: { ...config.floating, locked: !config.floating.locked },
               })}
           ><span></span></button>
-        </label>
-        <label class="widget-toggle-item">
+        </div>
+        <div class="widget-toggle-item">
           <span>鼠标穿透</span>
           <button
             type="button"
-            class="autostart-switch"
+            class="widget-switch"
             role="switch"
             aria-label="鼠标穿透"
             aria-checked={config.floating.clickThrough}
@@ -442,7 +442,7 @@
                 floating: { ...config.floating, clickThrough: !config.floating.clickThrough },
               })}
           ><span></span></button>
-        </label>
+        </div>
         <button
           type="button"
           class="btn-secondary widget-reset-btn"
@@ -469,9 +469,9 @@
     flex-direction: column;
     gap: 12px;
     padding: 14px;
-    border: 1px solid var(--border);
+    border: 1px solid var(--border-subtle);
     border-radius: var(--radius-md);
-    background: var(--bg-inset);
+    background: var(--bg-secondary);
   }
 
   .widget-group-head {
@@ -494,6 +494,56 @@
     color: var(--text-muted);
   }
 
+  .widget-switch {
+    display: flex;
+    align-items: center;
+    flex-shrink: 0;
+    width: 42px;
+    height: 24px;
+    padding: 2px;
+    border: 1px solid var(--border-strong);
+    border-radius: 999px;
+    background: var(--bg-card);
+    cursor: pointer;
+    transition: border-color 150ms ease, background-color 150ms ease;
+  }
+
+  .widget-switch span {
+    display: block;
+    width: 18px;
+    height: 18px;
+    border-radius: 50%;
+    background: var(--text-muted);
+    transition: transform 150ms ease, background-color 150ms ease;
+  }
+
+  .widget-switch[aria-checked='true'] {
+    border-color: var(--brand-strong);
+    background: var(--brand-strong);
+  }
+
+  .widget-switch[aria-checked='true'] span {
+    background: #fff;
+    transform: translateX(18px);
+  }
+
+  .widget-switch:focus-visible {
+    outline: 2px solid var(--brand-primary);
+    outline-offset: 2px;
+  }
+
+  .widget-switch:disabled {
+    cursor: not-allowed;
+    opacity: 0.55;
+  }
+
+  @media (prefers-reduced-motion: reduce) {
+    .widget-switch,
+    .widget-switch span {
+      transition: none;
+    }
+  }
+
   .widget-chips {
     display: flex;
     flex-wrap: wrap;
@@ -503,23 +553,23 @@
   .widget-chip {
     padding: 4px 10px;
     border-radius: 999px;
-    border: 1px solid var(--border);
-    background: var(--surface);
+    border: 1px solid var(--border-subtle);
+    background: var(--bg-card);
     color: var(--text-secondary);
     font-size: 12px;
     cursor: pointer;
-    transition: border-color 0.15s ease, background 0.15s ease, color 0.15s ease;
+    transition: border-color 0.15s ease, background-color 0.15s ease, color 0.15s ease;
   }
 
   .widget-chip:hover:not(:disabled) {
-    border-color: var(--accent);
+    border-color: var(--brand-border);
     color: var(--text-primary);
   }
 
   .widget-chip.selected {
-    border-color: var(--accent);
-    background: var(--accent-soft);
-    color: var(--accent);
+    border-color: var(--brand-border);
+    background: var(--brand-subtle);
+    color: var(--brand-primary);
     font-weight: 600;
   }
 
@@ -547,7 +597,7 @@
 
   .widget-slider input[type='range'] {
     flex: 1;
-    accent-color: var(--accent);
+    accent-color: var(--brand-primary);
   }
 
   .slider-val {
@@ -564,8 +614,8 @@
     align-items: center;
     justify-content: space-between;
     gap: 10px 14px;
-    padding-top: 4px;
-    border-top: 1px solid var(--border);
+    padding-top: 10px;
+    border-top: 1px solid var(--border-subtle);
   }
 
   .widget-toggle-item {

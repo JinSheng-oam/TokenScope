@@ -91,7 +91,6 @@ const MENU_TOGGLE_LOCK: usize = 1021;
 const MENU_TOGGLE_CLICK_THROUGH: usize = 1022;
 const MENU_HIDE_SELF: usize = 1030;
 
-const QUNS_BUSY: i32 = 2;
 const QUNS_RUNNING_D3D_FULL_SCREEN: i32 = 3;
 const QUNS_PRESENTATION_MODE: i32 = 4;
 
@@ -420,10 +419,7 @@ unsafe fn taskbar_bounds() -> Option<(PxRect, Option<PxRect>, PxRect)> {
 unsafe fn is_fullscreen_active(self_tb: Hwnd, self_fl: Hwnd) -> bool {
     let mut state: i32 = 0;
     if SHQueryUserNotificationState(&mut state) == 0
-        && matches!(
-            state,
-            QUNS_BUSY | QUNS_RUNNING_D3D_FULL_SCREEN | QUNS_PRESENTATION_MODE
-        )
+        && matches!(state, QUNS_RUNNING_D3D_FULL_SCREEN | QUNS_PRESENTATION_MODE)
     {
         return true;
     }
@@ -588,6 +584,17 @@ impl Runtime {
             );
             ShowWindow(self.taskbar_hwnd, SW_SHOWNA);
             self.tb_hidden_temp = false;
+        } else {
+            // Keep strip above Shell_TrayWnd after Windows 11 taskbar clicks without re-rendering.
+            SetWindowPos(
+                self.taskbar_hwnd,
+                HWND_TOPMOST,
+                0,
+                0,
+                0,
+                0,
+                SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE,
+            );
         }
     }
 
@@ -1408,6 +1415,9 @@ fn run_widget_thread(app: AppHandle, initial: WidgetsConfig) {
 
         RUNTIME.with(|slot| *slot.borrow_mut() = Some(rt));
         control().ctrl_hwnd.store(ctrl_hwnd, Ordering::SeqCst);
+        if control().pending.lock().ok().is_some_and(|p| p.is_some()) {
+            PostMessageW(ctrl_hwnd, WM_APP_APPLY, 0, 0);
+        }
         SetTimer(ctrl_hwnd, TIMER_TICK_ID, TIMER_TICK_MS, 0);
 
         let mut msg: Msg = std::mem::zeroed();

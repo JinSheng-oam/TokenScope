@@ -76,6 +76,7 @@ const WS_EX_TRANSPARENT: u32 = 0x0000_0020;
 const WS_EX_TOOLWINDOW: u32 = 0x0000_0080;
 const WS_EX_LAYERED: u32 = 0x0008_0000;
 const WS_EX_NOACTIVATE: u32 = 0x0800_0000;
+const LWA_ALPHA: u32 = 0x0000_0002;
 
 const SW_HIDE: i32 = 0;
 const SW_SHOWNA: i32 = 8;
@@ -254,6 +255,7 @@ extern "system" {
     fn EndPaint(h_wnd: Hwnd, lp_paint: *const PaintStruct) -> i32;
     fn InvalidateRect(h_wnd: Hwnd, lp_rect: *const Rect, b_erase: i32) -> i32;
     fn UpdateWindow(h_wnd: Hwnd) -> i32;
+    fn SetLayeredWindowAttributes(h_wnd: Hwnd, cr_key: u32, b_alpha: u8, dw_flags: u32) -> i32;
     fn SetWindowRgn(h_wnd: Hwnd, h_rgn: isize, b_redraw: i32) -> i32;
     fn GetWindowLongW(h_wnd: Hwnd, n_index: i32) -> i32;
     fn SetWindowLongW(h_wnd: Hwnd, n_index: i32, dw_new_long: i32) -> i32;
@@ -415,6 +417,7 @@ struct Runtime {
     tb_embedded_gdi: bool,
     tb_embed_failed: bool,
     tb_gdi_rgn_size: (i32, i32),
+    tb_lwa_alpha: u8,
 }
 
 thread_local! {
@@ -693,6 +696,26 @@ impl Runtime {
                 ScreenToClient(embedded_parent, &mut target_pos);
             }
             if embedded_parent != 0 && embedded_gdi {
+                let alpha = (self.config.taskbar.opacity.clamp(0.1, 1.0) * 255.0).round() as u8;
+                if alpha != self.tb_lwa_alpha || force_render || self.tb_hidden_temp {
+                    // Win11 XAML taskbar (DesktopWindowContentBridge) composites non-layered
+                    // GDI children and ULW children underneath its Acrylic surface; LWA_ALPHA
+                    // keeps the child window in a DWM layer above the bridge.
+                    if SetLayeredWindowAttributes(self.taskbar_hwnd, 0, alpha, LWA_ALPHA) == 0 {
+                        let err = GetLastError();
+                        eprintln!(
+                            "TokenScope taskbar SetLayeredWindowAttributes failed: err={err}"
+                        );
+                        self.tb_embed_failed = true;
+                        set_taskbar_mode_state(
+                            3,
+                            Some(format!("SetLayeredWindowAttributes err={err}")),
+                        );
+                        PostMessageW(self.ctrl_hwnd, WM_APP_RECONCILE_EMBED, 0, 0);
+                        return;
+                    }
+                    self.tb_lwa_alpha = alpha;
+                }
                 if (w, h) != self.tb_gdi_rgn_size {
                     let r2 = (((9.0 * scale).min(h as f32 * 0.45)) * 2.0).round() as i32;
                     let rgn = CreateRoundRectRgn(0, 0, w + 1, h + 1, r2, r2);
@@ -1091,17 +1114,23 @@ unsafe fn request_mouse_leave(hwnd: Hwnd) {
     TrackMouseEvent(&mut tme);
 }
 
-unsafe fn create_taskbar_window(shell_tray: Hwnd, use_gdi: bool) -> Result<Hwnd, u32> {
+unsafe fn shell_tray_has_xaml_bridge(shell_tray: Hwnd) -> bool {
+    let cls = wide("Windows.UI.Composition.DesktopWindowContentBridge");
+    FindWindowExW(shell_tray, 0, cls.as_ptr(), ptr::null()) != 0
+}
+
+unsafe fn create_taskbar_window(shell_tray: Hwnd, _use_gdi: bool) -> Result<Hwnd, u32> {
     let h_instance = GetModuleHandleW(ptr::null());
     let tb_cls = wide("TokenScopeTaskbarWidget");
     let tb_title = wide("TokenScope Taskbar");
     let (style, ex_style, parent) = if shell_tray != 0 {
-        let ex = if use_gdi {
-            WS_EX_TOOLWINDOW | WS_EX_NOACTIVATE
-        } else {
-            WS_EX_LAYERED | WS_EX_TOOLWINDOW | WS_EX_NOACTIVATE
-        };
-        (WS_CHILD | WS_CLIPSIBLINGS, ex, shell_tray)
+        // Always include WS_EX_LAYERED on embedded WS_CHILD windows so LWA_ALPHA
+        // promotes them above Win11's DesktopWindowContentBridge.
+        (
+            WS_CHILD | WS_CLIPSIBLINGS,
+            WS_EX_LAYERED | WS_EX_TOOLWINDOW | WS_EX_NOACTIVATE,
+            shell_tray,
+        )
     } else {
         (
             WS_POPUP,
@@ -1183,6 +1212,7 @@ unsafe fn reconcile_taskbar_embed_detached() {
                         rt.tb_embedded_parent = 0;
                         rt.tb_embedded_gdi = false;
                         rt.tb_gdi_rgn_size = (0, 0);
+                        rt.tb_lwa_alpha = 0;
                         rt.tb_hidden_temp = true;
                     });
                 }
@@ -1190,20 +1220,25 @@ unsafe fn reconcile_taskbar_embed_detached() {
             set_taskbar_mode_state(0, Some("Shell_TrayWnd not found".into()));
             return;
         }
+        // On Win11 XAML taskbars, UpdateLayeredWindow on a WS_CHILD is composited behind
+        // DesktopWindowContentBridge even when it returns TRUE. Force the LWA_ALPHA + GDI
+        // paint path whenever the bridge is present so both embedded toggles stay visible.
+        let effective_gdi = want_gdi || shell_tray_has_xaml_bridge(shell_tray);
         if current_parent != shell_tray
-            || current_gdi != want_gdi
+            || current_gdi != effective_gdi
             || tb_widget == 0
             || GetParent(tb_widget) != shell_tray
         {
             // Recreate directly as a WS_CHILD of Shell_TrayWnd to avoid WS_POPUP->WS_CHILD
             // mutation quirks and WM_WINDOWPOSCHANGING HWND_TOPMOST conflicts during SetParent.
-            match recreate_taskbar_hwnd(tb_widget, shell_tray, want_gdi) {
+            match recreate_taskbar_hwnd(tb_widget, shell_tray, effective_gdi) {
                 Ok(child_hwnd) if GetParent(child_hwnd) == shell_tray => {
                     with_runtime_mut(|rt| {
                         rt.taskbar_hwnd = child_hwnd;
                         rt.tb_embedded_parent = shell_tray;
-                        rt.tb_embedded_gdi = want_gdi;
+                        rt.tb_embedded_gdi = effective_gdi;
                         rt.tb_gdi_rgn_size = (0, 0);
+                        rt.tb_lwa_alpha = 0;
                         rt.tb_hidden_temp = true;
                     });
                     set_taskbar_mode_state(if want_gdi { 2 } else { 1 }, None);
@@ -1220,6 +1255,7 @@ unsafe fn reconcile_taskbar_embed_detached() {
                         rt.tb_embedded_parent = 0;
                         rt.tb_embedded_gdi = false;
                         rt.tb_gdi_rgn_size = (0, 0);
+                        rt.tb_lwa_alpha = 0;
                         rt.tb_embed_failed = true;
                         rt.tb_hidden_temp = true;
                     });
@@ -1234,6 +1270,7 @@ unsafe fn reconcile_taskbar_embed_detached() {
                         rt.tb_embedded_parent = 0;
                         rt.tb_embedded_gdi = false;
                         rt.tb_gdi_rgn_size = (0, 0);
+                        rt.tb_lwa_alpha = 0;
                         rt.tb_embed_failed = true;
                         rt.tb_hidden_temp = true;
                     });
@@ -1241,7 +1278,7 @@ unsafe fn reconcile_taskbar_embed_detached() {
                 }
             }
         } else {
-            set_taskbar_mode_state(if current_gdi { 2 } else { 1 }, None);
+            set_taskbar_mode_state(if want_gdi { 2 } else { 1 }, None);
         }
     } else {
         if current_parent != 0 {
@@ -1251,6 +1288,7 @@ unsafe fn reconcile_taskbar_embed_detached() {
                     rt.tb_embedded_parent = 0;
                     rt.tb_embedded_gdi = false;
                     rt.tb_gdi_rgn_size = (0, 0);
+                    rt.tb_lwa_alpha = 0;
                     rt.tb_hidden_temp = true;
                 });
             }
@@ -2043,6 +2081,7 @@ fn run_widget_thread(app: AppHandle, initial: WidgetsConfig) {
             tb_embedded_gdi: false,
             tb_embed_failed: false,
             tb_gdi_rgn_size: (0, 0),
+            tb_lwa_alpha: 0,
         };
         rt.refresh_data(true);
         rt.render_all(true);

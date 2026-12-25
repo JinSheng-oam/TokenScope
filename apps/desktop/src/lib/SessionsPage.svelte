@@ -18,7 +18,7 @@
     type SessionSortDirection,
     type SessionSortField,
   } from '../lib/dashboardView';
-  import { isLiveSessionRate, sessionRateLabel, sessionRateTitle, type SessionRates } from './sessionRates';
+  import { isLiveSessionRate, sessionRateLabel, sessionRateTitle, speedRateMode, type SessionRates } from './sessionRates';
   import { liveMinute } from '../lib/liveClock';
   import { SESSION_PAGE_SIZES } from '../lib/sessionController';
   import type {
@@ -405,7 +405,7 @@
                   : sessionProjectLabels(session, getSessionProjectLabel)}
                 {@const visibleTitle = $privacyMode ? maskSessionTitle(session.display_name, session.session_id) : (session.display_name ?? '未命名会话')}
                 {@const state = resolveSessionActivityState(session, sessionActivity, $liveMinute)}
-                {@const rate = sessionRateLabel(sessionRates, session, $liveMinute)}
+                {@const rate = sessionRateLabel(sessionRates, session, $liveMinute, $speedRateMode)}
                 {@const rateLive = isLiveSessionRate(sessionRates, session, $liveMinute)}
                 {@const eventTime = sessionEventTime(session)}
                 <li>
@@ -439,7 +439,7 @@
                           <small class="session-entry-precision">精确</small>
                         {/if}
                       </span>
-                      {#if rate}<small class:is-live-rate={rateLive} title={sessionRateTitle(sessionRates, session, $liveMinute)}>{rate}</small>{/if}
+                      {#if rate}<small class:is-live-rate={rateLive} title={sessionRateTitle(sessionRates, session, $liveMinute, $speedRateMode)}>{rate}</small>{/if}
                     </span>
                     <span class="session-entry-metric session-entry-responses">
                       <span>{session.tool_id === 'antigravity' ? '响应 · 来源累计' : '响应次数'}</span>

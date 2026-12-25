@@ -1,4 +1,5 @@
-import { describe, expect, it } from 'vitest';
+import { get } from 'svelte/store';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import {
   buildSessionRates,
   isHistoricalSessionRate,
@@ -6,6 +7,9 @@ import {
   mergeSessionRates,
   sessionRateLabel,
   sessionRateTitle,
+  setSpeedRateMode,
+  SPEED_RATE_MODE_STORAGE_KEY,
+  speedRateMode,
 } from './sessionRates';
 import type { SessionActivity } from './types';
 
@@ -145,5 +149,58 @@ describe('sessionRates', () => {
     expect(sessionRateLabel(merged, { tool_id: 'codex', session_id: 's-active' }, now)).toBe('实时 ≈ 40.0 Token/s');
     expect(sessionRateLabel(merged, { tool_id: 'codex', session_id: 's-older' }, now)).toBe('回合 ≈ 60.0 Token/s');
     expect(sessionRateLabel(merged, { tool_id: 'codex', session_id: 's-saved' }, now)).toBe('上次输出 ≈ 50.0 Token/s');
+  });
+
+  afterEach(() => {
+    vi.unstubAllGlobals();
+  });
+
+  it('includes TTFT in end-to-end mode and persists the selected preference', () => {
+    const store = new Map<string, string>();
+    vi.stubGlobal('localStorage', {
+      getItem: (key: string) => store.get(key) ?? null,
+      setItem: (key: string, value: string) => { store.set(key, value); },
+      removeItem: (key: string) => { store.delete(key); },
+    });
+    const rates = buildSessionRates([
+      {
+        tool_id: 'antigravity',
+        session_id: 's-ag',
+        state: 'generating',
+        observed_at_ms: now,
+        display_name: null,
+        model_id: null,
+        output_speed: { output_tokens: 15_948, generation_ms: 47_033, completed_at_ms: now - 5_000, kind: 'ag_decode', request_count: 7, ttft_ms: 6_838 },
+      },
+      {
+        tool_id: 'codex',
+        session_id: 's-codex',
+        state: 'recent',
+        observed_at_ms: now,
+        display_name: null,
+        model_id: null,
+        output_speed: { output_tokens: 120, generation_ms: 3_000, completed_at_ms: now - 5_000, kind: 'decode', request_count: 1, ttft_ms: 3_000 },
+      },
+      {
+        tool_id: 'codex',
+        session_id: 's-live',
+        state: 'generating',
+        observed_at_ms: now,
+        display_name: null,
+        model_id: null,
+        output_speed: { output_tokens: 160, generation_ms: 4_000, completed_at_ms: now - 5_000, kind: 'live_turn_est', request_count: 2 },
+      },
+    ]);
+    expect(sessionRateLabel(rates, { tool_id: 'antigravity', session_id: 's-ag' }, now, 'total')).toBe('端到端 ≈ 296 Token/s');
+    expect(sessionRateTitle(rates, { tool_id: 'antigravity', session_id: 's-ag' }, now, 'total')).toContain('总计 53.9s');
+    expect(sessionRateLabel(rates, { tool_id: 'codex', session_id: 's-codex' }, now, 'total')).toBe('上次端到端 ≈ 20.0 Token/s');
+    expect(sessionRateLabel(rates, { tool_id: 'codex', session_id: 's-live' }, now, 'total')).toBe('实时 ≈ 40.0 Token/s');
+
+    setSpeedRateMode('total');
+    expect(get(speedRateMode)).toBe('total');
+    expect(localStorage.getItem(SPEED_RATE_MODE_STORAGE_KEY)).toBe('total');
+    setSpeedRateMode('decode');
+    expect(get(speedRateMode)).toBe('decode');
+    expect(localStorage.getItem(SPEED_RATE_MODE_STORAGE_KEY)).toBe('decode');
   });
 });

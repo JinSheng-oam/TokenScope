@@ -10,6 +10,7 @@
   import type { ThemeMode } from '../lib/theme';
   import { icons } from '../lib/icons';
   import { displayCurrency } from '../lib/displayCurrency';
+  import { setSpeedRateMode, speedRateMode } from '../lib/sessionRates';
   import { sendTestNotification } from '../lib/api';
   import {
     budgetConfigStore,
@@ -420,6 +421,28 @@
             aria-pressed={cardStyle === 'visual'}
             onclick={() => onSetCardStyle('visual')}
           >数据图表</button>
+        </div>
+      </div>
+      <div class="setting-row rolling-setting">
+        <div>
+          <strong>Token 速率口径</strong>
+          <p>选择纯解码速度（不含首字等待）或端到端速度（含首字等待）。</p>
+        </div>
+        <div class="range-capsule" role="group" aria-label="Token 速率口径">
+          <button
+            type="button"
+            class="range-btn"
+            class:selected={$speedRateMode === 'decode'}
+            aria-pressed={$speedRateMode === 'decode'}
+            onclick={() => setSpeedRateMode('decode')}
+          >纯解码</button>
+          <button
+            type="button"
+            class="range-btn"
+            class:selected={$speedRateMode === 'total'}
+            aria-pressed={$speedRateMode === 'total'}
+            onclick={() => setSpeedRateMode('total')}
+          >含首字</button>
         </div>
       </div>
       <div class="setting-row rolling-setting">

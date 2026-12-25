@@ -67,6 +67,19 @@ describe('sessionRates', () => {
     expect(sessionRateTitle(rates, { tool_id: 'codex', session_id: 's-turn' })).toContain('共 4 次请求');
     expect(sessionRateLabel(rates, { tool_id: 'antigravity', session_id: 's-ag' }, now)).toBe('输出 ≈ 351 Token/s');
     expect(sessionRateTitle(rates, { tool_id: 'antigravity', session_id: 's-ag' })).toContain('TTFT 11.6s');
+    const agMedianRates = buildSessionRates([
+      {
+        tool_id: 'antigravity',
+        session_id: 's-ag-med',
+        state: 'generating',
+        observed_at_ms: now,
+        display_name: null,
+        model_id: null,
+        output_speed: { output_tokens: 15948, generation_ms: 47033, completed_at_ms: now - 5_000, kind: 'ag_decode', request_count: 7, ttft_ms: 6_838 },
+      },
+    ]);
+    expect(sessionRateLabel(agMedianRates, { tool_id: 'antigravity', session_id: 's-ag-med' }, now)).toBe('输出 ≈ 339 Token/s');
+    expect(sessionRateTitle(agMedianRates, { tool_id: 'antigravity', session_id: 's-ag-med' })).toContain('近 7 次有效响应');
     expect(sessionRateLabel(rates, { tool_id: 'codex', session_id: 's-live' }, now)).toBe('实时 ≈ 40.0 Token/s');
     expect(isLiveSessionRate(rates, { tool_id: 'codex', session_id: 's-live' }, now)).toBe(true);
     expect(isLiveSessionRate(rates, { tool_id: 'codex', session_id: 's-turn' }, now)).toBe(false);

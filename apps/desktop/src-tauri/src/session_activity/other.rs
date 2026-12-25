@@ -495,7 +495,7 @@ fn ag_timestamp_ms(data: &[u8]) -> Option<i64> {
         .checked_add(i64::try_from(nanos / 1_000_000).ok()?)
 }
 
-fn parse_antigravity_step_speed(metadata: &[u8]) -> Option<OutputSpeed> {
+fn parse_antigravity_step_sample(metadata: &[u8]) -> Option<(Option<u64>, OutputSpeed)> {
     if metadata.is_empty() || metadata.len() > MAX_AG_PROTO_BYTES {
         return None;
     }
@@ -526,14 +526,75 @@ fn parse_antigravity_step_speed(metadata: &[u8]) -> Option<OutputSpeed> {
     let ttft_ms = started_ms
         .filter(|start| first_token_ms >= *start)
         .and_then(|start| u64::try_from(first_token_ms - start).ok());
-    Some(OutputSpeed {
-        output_tokens,
-        generation_ms,
-        completed_at_ms: completed_ms,
-        kind: "ag_decode",
-        request_count: Some(1),
-        ttft_ms,
-    })
+    let model_enum = ag_proto_varint(metadata, 11);
+    Some((
+        model_enum,
+        OutputSpeed {
+            output_tokens,
+            generation_ms,
+            completed_at_ms: completed_ms,
+            kind: "ag_decode",
+            request_count: Some(1),
+            ttft_ms,
+        },
+    ))
+}
+
+#[cfg(test)]
+fn parse_antigravity_step_speed(metadata: &[u8]) -> Option<OutputSpeed> {
+    parse_antigravity_step_sample(metadata).map(|(_, speed)| speed)
+}
+
+fn aggregate_antigravity_speeds(samples: &[(Option<u64>, OutputSpeed)]) -> Option<OutputSpeed> {
+    let latest_model = samples.iter().find_map(|(model, _)| *model);
+    let same_model: Vec<OutputSpeed> = samples
+        .iter()
+        .filter(|(model, _)| match (latest_model, *model) {
+            (Some(target), Some(current)) => current == target,
+            _ => true,
+        })
+        .map(|(_, speed)| *speed)
+        .collect();
+    if same_model.is_empty() {
+        return None;
+    }
+    let latest_completed_at_ms = same_model
+        .iter()
+        .map(|s| s.completed_at_ms)
+        .max()
+        .unwrap_or(same_model[0].completed_at_ms);
+
+    // Filter out steps whose first-token timestamp was delayed by server-side
+    // tool-call buffering (inflated TTFT shrinks the measured decode window and
+    // artificially spikes output tokens/sec).
+    let mut ttfts: Vec<u64> = same_model.iter().filter_map(|s| s.ttft_ms).collect();
+    let mut used = if ttfts.len() >= 3 {
+        ttfts.sort_unstable();
+        let med_ttft = ttfts[(ttfts.len() - 1) / 2];
+        let ttft_limit = (med_ttft.saturating_mul(3) / 2).max(med_ttft.saturating_add(2_000));
+        let unbuffered: Vec<OutputSpeed> = same_model
+            .iter()
+            .copied()
+            .filter(|s| s.ttft_ms.is_none_or(|t| t <= ttft_limit))
+            .collect();
+        if unbuffered.len() >= 3 {
+            unbuffered
+        } else {
+            same_model
+        }
+    } else {
+        same_model
+    };
+
+    used.sort_unstable_by(|a, b| {
+        let lhs = (a.output_tokens as u128).saturating_mul(b.generation_ms as u128);
+        let rhs = (b.output_tokens as u128).saturating_mul(a.generation_ms as u128);
+        lhs.cmp(&rhs)
+    });
+    let mut median = used[(used.len() - 1) / 2];
+    median.completed_at_ms = latest_completed_at_ms;
+    median.request_count = Some(used.len() as u32);
+    Some(median)
 }
 
 fn read_antigravity_speed(summary_db: &Path, conversation_id: &str) -> Option<OutputSpeed> {
@@ -560,17 +621,18 @@ fn read_antigravity_speed(summary_db: &Path, conversation_id: &str) -> Option<Ou
     conn.busy_timeout(std::time::Duration::from_millis(100))
         .ok()?;
     let mut stmt = conn
-        .prepare("SELECT metadata FROM steps WHERE step_type=15 AND metadata IS NOT NULL ORDER BY idx DESC LIMIT 20")
+        .prepare("SELECT metadata FROM steps WHERE step_type=15 AND metadata IS NOT NULL ORDER BY idx DESC LIMIT 40")
         .ok()?;
     let mut rows = stmt.query([]).ok()?;
+    let mut samples = Vec::new();
     while let Ok(Some(row)) = rows.next() {
         if let Ok(blob) = row.get::<_, Vec<u8>>(0) {
-            if let Some(speed) = parse_antigravity_step_speed(&blob) {
-                return Some(speed);
+            if let Some(sample) = parse_antigravity_step_sample(&blob) {
+                samples.push(sample);
             }
         }
     }
-    None
+    aggregate_antigravity_speeds(&samples)
 }
 
 fn read_antigravity_active(db: &Path, now: u64) -> Option<Vec<SessionActivity>> {
@@ -1121,5 +1183,43 @@ mod tests {
         encode_field_bytes(7, &encode_ts(1_797_994_008, 131_000_000), &mut short_burst);
         encode_field_bytes(9, &burst_usage, &mut short_burst);
         assert!(super::parse_antigravity_step_speed(&short_burst).is_none());
+    }
+
+    #[test]
+    fn aggregates_antigravity_median_and_filters_buffered_outliers_and_other_models() {
+        let mk = |completed_at_ms: i64, output_tokens: u64, generation_ms: u64, ttft_ms: u64| {
+            super::OutputSpeed {
+                output_tokens,
+                generation_ms,
+                completed_at_ms,
+                kind: "ag_decode",
+                request_count: Some(1),
+                ttft_ms: Some(ttft_ms),
+            }
+        };
+        let samples = vec![
+            // Latest step: tool-call buffered outlier (562 tok/s, inflated TTFT 11.3s).
+            (Some(1556), mk(5_000, 1_967, 3_501, 11_261)),
+            (Some(1556), mk(4_000, 15_948, 47_033, 6_838)),
+            (Some(1556), mk(3_000, 917, 2_604, 7_136)),
+            (Some(1556), mk(2_000, 1_042, 3_480, 5_264)),
+            // Different model enum should be excluded.
+            (Some(1532), mk(1_000, 4_000, 20_000, 7_000)),
+        ];
+        let agg = super::aggregate_antigravity_speeds(&samples).unwrap();
+        let tps = (agg.output_tokens as f64 * 1_000.0) / agg.generation_ms as f64;
+        assert!((tps - 339.1).abs() < 1.0, "unexpected median tps={tps}");
+        assert_eq!(agg.request_count, Some(3));
+        assert_eq!(agg.completed_at_ms, 5_000);
+
+        // Two-sample fallback picks the slower conservative rate.
+        let pair = vec![
+            (Some(1530), mk(2_000, 1_696, 4_670, 5_850)),
+            (Some(1530), mk(1_000, 2_419, 7_427, 5_850)),
+        ];
+        let pair_agg = super::aggregate_antigravity_speeds(&pair).unwrap();
+        assert_eq!(pair_agg.output_tokens, 2_419);
+        assert_eq!(pair_agg.completed_at_ms, 2_000);
+        assert_eq!(pair_agg.request_count, Some(2));
     }
 }

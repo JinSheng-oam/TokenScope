@@ -1,6 +1,6 @@
 <div align="center">
 
-<img src="apps/desktop/src-tauri/icons/tokenscope-v1/128x128.png" width="88" height="88" alt="TokenScope Logo" />
+<img src="./apps/desktop/src-tauri/icons/tokenscope-v1/128x128.png" width="88" height="88" alt="TokenScope Logo" />
 
 # TokenScope
 
@@ -22,9 +22,7 @@
 
 > 以下界面截图均使用**模拟测试数据**生成，不含任何真实个人项目或会话信息。
 
-<p align="center">
-  <img src="assets/screenshots/overview-light.png" alt="TokenScope 使用总览（浅色模式）" width="100%" />
-</p>
+![TokenScope 使用总览（浅色模式）](./assets/screenshots/overview-light.png)
 
 ## 核心优势
 
@@ -48,45 +46,24 @@
 ### 深色模式 & 自定义活跃热力图
 支持自定义时间范围、颜色方案与档位阈值，清晰呈现长期 AI 编码活跃趋势。
 
-<p align="center">
-  <img src="assets/screenshots/overview-dark.png" alt="TokenScope 深色模式与热力图" width="100%" />
-</p>
+![TokenScope 深色模式与热力图](./assets/screenshots/overview-dark.png)
 
 ### 会话分析 · 额度活动 · 模型定价
 
-<table>
-  <tr>
-    <td width="50%">
-      <strong>会话分析</strong><br/>
-      <sub>按时间线聚合每次对话，展示项目、工具、模型、缓存命中率与响应次数</sub>
-      <img src="assets/screenshots/sessions.png" alt="会话分析" />
-    </td>
-    <td width="50%">
-      <strong>额度活动</strong><br/>
-      <sub>集中追踪 Codex 与 Antigravity 剩余额度及重置顺序</sub>
-      <img src="assets/screenshots/quota.png" alt="额度活动" />
-    </td>
-  </tr>
-  <tr>
-    <td colspan="2">
-      <strong>模型定价</strong><br/>
-      <sub>自动同步 Models.dev 公开费率（断网时自动启用内置离线目录），支持手动定价与美元 / 人民币切换</sub>
-      <img src="assets/screenshots/pricing.png" alt="模型定价" />
-    </td>
-  </tr>
-  <tr>
-    <td width="50%">
-      <strong>分享图工坊</strong><br/>
-      <sub>按时间与设备范围生成高清 PNG 分享卡片，支持多排版、主题配色与模块开关</sub>
-      <img src="assets/screenshots/share-studio.png" alt="分享图工坊" />
-    </td>
-    <td width="50%">
-      <strong>监控小组件设置</strong><br/>
-      <sub>配置 Windows 任务栏监控条与桌面悬浮小面板的指标、布局、外观与同步选项</sub>
-      <img src="assets/screenshots/widgets-settings.png" alt="监控小组件设置" />
-    </td>
-  </tr>
-</table>
+| 会话分析 | 额度活动 |
+| :---: | :---: |
+| ![会话分析](./assets/screenshots/sessions.png) | ![额度活动](./assets/screenshots/quota.png) |
+| <sub>按时间线聚合每次对话，展示项目、工具、模型、缓存命中率与响应次数</sub> | <sub>集中追踪 Codex 与 Antigravity 剩余额度及重置顺序</sub> |
+
+#### 模型定价
+自动同步 Models.dev 公开费率（断网时自动启用内置离线目录），支持手动定价与美元 / 人民币切换。
+
+![模型定价](./assets/screenshots/pricing.png)
+
+| 分享图工坊 | 监控小组件设置 |
+| :---: | :---: |
+| ![分享图工坊](./assets/screenshots/share-studio.png) | ![监控小组件设置](./assets/screenshots/widgets-settings.png) |
+| <sub>按时间与设备范围生成高清 PNG 分享卡片，支持多排版、主题配色与模块开关</sub> | <sub>配置 Windows 任务栏监控条与桌面悬浮小面板的指标、布局、外观与同步选项</sub> |
 
 > 注：费用为基于公开或手动费率的估算值，不等于服务商实际账单；额度重置时间仅反映配额窗口，不代表订阅续费或到期日期。
 

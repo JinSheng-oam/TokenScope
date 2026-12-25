@@ -16,6 +16,7 @@ vi.mock('./api', () => ({
 const sampleConfig: WidgetsConfig = {
   version: 1,
   refreshIntervalSec: 3,
+  includeTtft: false,
   taskbar: {
     enabled: false,
     metrics: ['today_tokens'],

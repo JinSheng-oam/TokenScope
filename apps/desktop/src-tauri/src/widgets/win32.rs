@@ -631,7 +631,7 @@ impl Runtime {
             self.last_revisions = revs;
         }
         if self.config.needs_activity() {
-            refresh_activity_only(&mut self.snap);
+            refresh_activity_only(&mut self.snap, self.config.include_ttft);
         } else {
             self.snap.active_sessions = 0;
             self.snap.featured_speed = None;
@@ -1467,7 +1467,7 @@ unsafe extern "system" fn ctrl_wnd_proc(
                     if needs_refresh {
                         rt.refresh_data(true);
                     } else if rt.config.needs_activity() {
-                        refresh_activity_only(&mut rt.snap);
+                        refresh_activity_only(&mut rt.snap, rt.config.include_ttft);
                     }
                 });
                 reconcile_taskbar_embed_detached();

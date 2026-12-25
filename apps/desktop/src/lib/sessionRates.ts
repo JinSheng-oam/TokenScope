@@ -1,3 +1,4 @@
+import { invoke } from '@tauri-apps/api/core';
 import { writable } from 'svelte/store';
 import { formatCompactTokens } from './dashboardView';
 import type { SessionActivity, SessionUsage } from './types';
@@ -21,6 +22,17 @@ function readStoredSpeedRateMode(): SpeedRateMode {
 }
 
 export const speedRateMode = writable<SpeedRateMode>(readStoredSpeedRateMode());
+
+let speedModeSyncTimer: ReturnType<typeof setTimeout> | undefined;
+if (typeof window !== 'undefined') {
+  speedRateMode.subscribe((mode) => {
+    if (!('__TAURI_INTERNALS__' in window)) return;
+    if (speedModeSyncTimer !== undefined) clearTimeout(speedModeSyncTimer);
+    speedModeSyncTimer = setTimeout(() => {
+      void invoke('sync_widget_speed_mode', { includeTtft: mode === 'total' }).catch(() => {});
+    }, 100);
+  });
+}
 
 export function setSpeedRateMode(mode: SpeedRateMode): void {
   const next: SpeedRateMode = mode === 'total' ? 'total' : 'decode';

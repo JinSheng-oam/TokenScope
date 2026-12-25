@@ -112,6 +112,7 @@
   let config: WidgetsConfig = {
     version: 1,
     refreshIntervalSec: 3,
+    includeTtft: false,
     taskbar: {
       enabled: false,
       metrics: ['today_tokens', 'today_cost', 'lowest_quota', 'live_speed'],

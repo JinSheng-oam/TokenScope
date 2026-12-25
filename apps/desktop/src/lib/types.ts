@@ -452,6 +452,7 @@ export type FloatingWidgetConfig = {
 export type WidgetsConfig = {
   version: number;
   refreshIntervalSec: number;
+  includeTtft: boolean;
   taskbar: TaskbarWidgetConfig;
   floating: FloatingWidgetConfig;
   currency: WidgetCurrencyConfig;

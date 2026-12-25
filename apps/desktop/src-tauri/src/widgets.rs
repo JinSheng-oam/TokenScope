@@ -227,6 +227,7 @@ impl Default for FloatingWidgetConfig {
 pub(crate) struct WidgetsConfig {
     pub(crate) version: u32,
     pub(crate) refresh_interval_sec: u32,
+    pub(crate) include_ttft: bool,
     pub(crate) taskbar: TaskbarWidgetConfig,
     pub(crate) floating: FloatingWidgetConfig,
     pub(crate) currency: WidgetCurrencyConfig,
@@ -237,6 +238,7 @@ impl Default for WidgetsConfig {
         Self {
             version: CONFIG_VERSION,
             refresh_interval_sec: 3,
+            include_ttft: false,
             taskbar: TaskbarWidgetConfig::default(),
             floating: FloatingWidgetConfig::default(),
             currency: WidgetCurrencyConfig::default(),
@@ -576,6 +578,24 @@ pub(crate) async fn sync_widget_currency(
 }
 
 #[tauri::command]
+pub(crate) async fn sync_widget_speed_mode(
+    app: AppHandle,
+    include_ttft: bool,
+) -> Result<(), String> {
+    tauri::async_runtime::spawn_blocking(move || {
+        let current = current_config(&app);
+        if current.include_ttft == include_ttft {
+            return Ok(());
+        }
+        let mut next = current;
+        next.include_ttft = include_ttft;
+        persist_and_apply(&app, next).map(|_| ())
+    })
+    .await
+    .map_err(|e| format!("同步小组件速率口径失败：{e}"))?
+}
+
+#[tauri::command]
 pub(crate) async fn reset_floating_widget_position(
     app: AppHandle,
 ) -> Result<WidgetsConfig, String> {
@@ -721,6 +741,7 @@ mod tests {
         fs::write(&path, legacy).unwrap();
         let loaded = load_config_from_path(&path);
         assert_eq!(loaded.refresh_interval_sec, 3);
+        assert!(!loaded.include_ttft);
         assert_eq!(loaded.taskbar.accent, WidgetAccentColor::Indigo);
         assert_eq!(loaded.taskbar.click_action, WidgetClickAction::OpenApp);
         assert!(loaded.taskbar.show_labels);

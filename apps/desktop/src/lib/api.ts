@@ -379,6 +379,7 @@ export async function saveShareImage(filename: string, pngBase64: string): Promi
 const DEFAULT_WIDGETS_CONFIG: WidgetsConfig = {
   version: 1,
   refreshIntervalSec: 3,
+  includeTtft: false,
   taskbar: {
     enabled: false,
     metrics: ['today_tokens', 'today_cost', 'lowest_quota', 'live_speed'],

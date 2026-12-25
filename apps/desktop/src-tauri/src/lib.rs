@@ -196,6 +196,7 @@ pub fn run() {
             widgets::save_widgets_config,
             widgets::toggle_widget,
             widgets::sync_widget_currency,
+            widgets::sync_widget_speed_mode,
             widgets::reset_floating_widget_position
         ])
         .build(tauri::generate_context!())

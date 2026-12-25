@@ -291,29 +291,68 @@ pub(crate) fn map_active_antigravity_quotas(rows: &[AntigravityQuota]) -> Vec<Qu
         .collect()
 }
 
-fn speed_kind_label(kind: &str) -> &'static str {
+fn has_separate_ttft(speed: &OutputSpeed) -> bool {
+    speed.ttft_ms.is_some_and(|t| t > 0)
+        && speed.kind != "live_turn_est"
+        && speed.kind != "request_est"
+}
+
+fn speed_kind_label(kind: &str, include_ttft: bool) -> &'static str {
     match kind {
         "live_turn_est" => "实时",
-        "ag_decode" => "输出",
-        "turn_est" => "回合",
+        "ag_decode" => {
+            if include_ttft {
+                "端到端"
+            } else {
+                "输出"
+            }
+        }
+        "turn_est" => {
+            if include_ttft {
+                "端到端"
+            } else {
+                "回合"
+            }
+        }
         "request_est" => "请求",
-        _ => "解码",
+        _ => {
+            if include_ttft {
+                "端到端"
+            } else {
+                "解码"
+            }
+        }
     }
 }
 
-fn valid_speed(speed: &OutputSpeed, now_ms: i64) -> Option<f64> {
+fn valid_speed(speed: &OutputSpeed, now_ms: i64, include_ttft: bool) -> Option<(f64, bool)> {
     if speed.generation_ms == 0 || speed.output_tokens == 0 {
         return None;
     }
     if speed.kind == "live_turn_est" && now_ms - speed.completed_at_ms > 20 * 60_000 {
         return None;
     }
-    Some((speed.output_tokens as f64 * 1000.0) / speed.generation_ms as f64)
+    let used_ttft = include_ttft && has_separate_ttft(speed);
+    let denom_ms = if used_ttft {
+        speed
+            .generation_ms
+            .saturating_add(speed.ttft_ms.unwrap_or(0))
+    } else {
+        speed.generation_ms
+    };
+    if denom_ms == 0 {
+        return None;
+    }
+    Some((
+        (speed.output_tokens as f64 * 1000.0) / denom_ms as f64,
+        used_ttft,
+    ))
 }
 
 pub(crate) fn summarize_activity(
     activities: &[SessionActivity],
     now_ms: i64,
+    include_ttft: bool,
 ) -> (usize, Option<SpeedSummary>) {
     let active_sessions = activities
         .iter()
@@ -323,26 +362,28 @@ pub(crate) fn summarize_activity(
         .iter()
         .filter_map(|item| {
             let speed = item.output_speed.as_ref()?;
-            let tok_per_sec = valid_speed(speed, now_ms)?;
+            let (tok_per_sec, used_ttft) = valid_speed(speed, now_ms, include_ttft)?;
             let is_live = speed.kind == "live_turn_est";
             let is_active = item.state == "generating";
             let rank = (is_live, is_active, speed.completed_at_ms);
-            Some((rank, item, speed, tok_per_sec, is_live))
+            Some((rank, item, speed, tok_per_sec, used_ttft, is_live))
         })
         .max_by_key(|(rank, ..)| *rank)
-        .map(|(_, item, speed, tok_per_sec, is_live)| SpeedSummary {
-            tool_label: tool_display_name(item.tool_id),
-            model_label: item
-                .model_id
-                .as_deref()
-                .unwrap_or("")
-                .chars()
-                .take(18)
-                .collect(),
-            kind_label: speed_kind_label(speed.kind).into(),
-            tok_per_sec,
-            is_live,
-        });
+        .map(
+            |(_, item, speed, tok_per_sec, used_ttft, is_live)| SpeedSummary {
+                tool_label: tool_display_name(item.tool_id),
+                model_label: item
+                    .model_id
+                    .as_deref()
+                    .unwrap_or("")
+                    .chars()
+                    .take(18)
+                    .collect(),
+                kind_label: speed_kind_label(speed.kind, used_ttft).into(),
+                tok_per_sec,
+                is_live,
+            },
+        );
     (active_sessions, best)
 }
 
@@ -502,12 +543,15 @@ fn refresh_quotas_into(store: &LocalStore, target: &mut WidgetTelemetrySnapshot)
     }
 }
 
-pub(crate) fn refresh_activity_only(snap: &mut WidgetTelemetrySnapshot) -> bool {
+pub(crate) fn refresh_activity_only(
+    snap: &mut WidgetTelemetrySnapshot,
+    include_ttft: bool,
+) -> bool {
     let now_ms = chrono::Utc::now().timestamp_millis();
     let Ok(activities) = session_activity::read_activity() else {
         return false;
     };
-    let (active, speed) = summarize_activity(&activities, now_ms);
+    let (active, speed) = summarize_activity(&activities, now_ms, include_ttft);
     let changed = snap.active_sessions != active
         || snap.featured_speed.as_ref().map(|s| {
             (
@@ -645,7 +689,7 @@ mod tests {
                 }),
             },
         ];
-        let (active, best) = summarize_activity(&activities, now);
+        let (active, best) = summarize_activity(&activities, now, false);
         assert_eq!(active, 1);
         let best = best.unwrap();
         assert!(best.is_live);
@@ -668,7 +712,33 @@ mod tests {
                 ttft_ms: None,
             }),
         }];
-        let (_, expired_best) = summarize_activity(&expired_activities, now);
+        let (_, expired_best) = summarize_activity(&expired_activities, now, false);
         assert!(expired_best.is_none());
+
+        let ag_activities = vec![SessionActivity {
+            tool_id: "antigravity",
+            session_id: "ag".into(),
+            state: "generating",
+            observed_at_ms: now as u64,
+            display_name: None,
+            model_id: None,
+            output_speed: Some(OutputSpeed {
+                output_tokens: 15_948,
+                generation_ms: 47_033,
+                completed_at_ms: now - 1_000,
+                kind: "ag_decode",
+                request_count: Some(7),
+                ttft_ms: Some(6_838),
+            }),
+        }];
+        let (_, decode_best) = summarize_activity(&ag_activities, now, false);
+        let decode_best = decode_best.unwrap();
+        assert_eq!(decode_best.kind_label, "输出");
+        assert!((decode_best.tok_per_sec - 339.081).abs() < 0.1);
+
+        let (_, total_best) = summarize_activity(&ag_activities, now, true);
+        let total_best = total_best.unwrap();
+        assert_eq!(total_best.kind_label, "端到端");
+        assert!((total_best.tok_per_sec - 296.040).abs() < 0.1);
     }
 }

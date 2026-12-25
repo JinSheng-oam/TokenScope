@@ -96,11 +96,11 @@ function writeNavLayout(layout: NavLayoutMode): void {
 }
 
 function readCardStyle(): CardStyleMode {
-  if (typeof window === 'undefined') return 'classic';
+  if (typeof window === 'undefined') return 'visual';
   try {
-    return window.localStorage.getItem(CARD_STYLE_STORAGE_KEY) === 'visual' ? 'visual' : 'classic';
+    return window.localStorage.getItem(CARD_STYLE_STORAGE_KEY) === 'classic' ? 'classic' : 'visual';
   } catch {
-    return 'classic';
+    return 'visual';
   }
 }
 

@@ -114,7 +114,7 @@
   export let heatmapCalendar: HeatmapCalendar;
   export let topToolTotal: number;
   export let onSwitchTrendView: (mode: TrendViewMode) => void;
-  export let cardStyle: CardStyleMode = 'classic';
+  export let cardStyle: CardStyleMode = 'visual';
   export let onNavigateTools: () => void;
   export let onNavigateSessions: () => void;
   export let onNavigateModels: () => void = () => {};

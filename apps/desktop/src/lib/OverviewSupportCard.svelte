@@ -25,7 +25,7 @@
   let {
     cardId,
     cardRows = 5,
-    cardStyle = 'classic',
+    cardStyle = 'visual',
     snapshot,
     deviceScope = 'local',
     chartValues = [],

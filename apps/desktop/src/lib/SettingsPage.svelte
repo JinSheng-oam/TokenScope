@@ -48,7 +48,7 @@
   export let onToggleAgentToolbox: () => void = () => {};
   export let navLayout: NavLayoutMode = 'sidebar';
   export let onSetNavLayout: (layout: NavLayoutMode) => void = () => {};
-  export let cardStyle: CardStyleMode = 'classic';
+  export let cardStyle: CardStyleMode = 'visual';
   export let onSetCardStyle: (style: CardStyleMode) => void = () => {};
   export let refreshIntervalMs = 300_000;
   export let onSetRefreshInterval: (intervalMs: number) => void = () => {};

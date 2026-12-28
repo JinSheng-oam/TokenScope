@@ -572,11 +572,19 @@ pub(crate) fn get_widgets_runtime_status(app: AppHandle) -> WidgetsRuntimeStatus
 #[tauri::command]
 pub(crate) async fn save_widgets_config(
     app: AppHandle,
-    config: WidgetsConfig,
+    mut config: WidgetsConfig,
 ) -> Result<WidgetsConfig, String> {
-    tauri::async_runtime::spawn_blocking(move || persist_and_apply(&app, config))
-        .await
-        .map_err(|e| format!("保存小组件配置任务失败：{e}"))?
+    tauri::async_runtime::spawn_blocking(move || {
+        // The Settings UI never edits floating x/y directly; preserve the latest
+        // native drag position so changing backdrop/theme/etc. never snaps the
+        // floating panel back to a stale coordinate.
+        let current = current_config(&app);
+        config.floating.x = current.floating.x;
+        config.floating.y = current.floating.y;
+        persist_and_apply(&app, config)
+    })
+    .await
+    .map_err(|e| format!("保存小组件配置任务失败：{e}"))?
 }
 
 #[tauri::command]

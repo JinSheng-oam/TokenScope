@@ -203,5 +203,15 @@ describe('WidgetsSettingsSection', () => {
         })
       )
     );
+
+    const floatingSmallCorner = screen.getAllByRole('button', { name: '小圆角' })[1];
+    await fireEvent.click(floatingSmallCorner);
+    await waitFor(() =>
+      expect(api.saveWidgetsConfig).toHaveBeenCalledWith(
+        expect.objectContaining({
+          floating: expect.objectContaining({ cornerRadius: 4 }),
+        })
+      )
+    );
   });
 });

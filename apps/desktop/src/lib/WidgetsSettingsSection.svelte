@@ -85,6 +85,18 @@
     { key: 'mica_alt', label: '云母Alt' },
   ];
 
+  const BACKDROP_CORNER_OPTIONS: { value: number; label: string }[] = [
+    { value: 0, label: '直角' },
+    { value: 4, label: '小圆角' },
+    { value: 8, label: '标准圆角' },
+  ];
+
+  function backdropCornerBucket(radius: number): number {
+    if (radius === 0) return 0;
+    if (radius <= 5) return 4;
+    return 8;
+  }
+
   const TASKBAR_CLICK_ACTIONS: { key: WidgetClickAction; label: string }[] = [
     { key: 'open_app', label: '打开主窗' },
     { key: 'refresh', label: '刷新数据' },
@@ -461,25 +473,38 @@
 
       <div class="widget-row">
         <span>圆角大小</span>
-        <div class="widget-slider">
-          <input
-            type="range"
-            min="0"
-            max="20"
-            step="1"
-            aria-label="任务栏监控条圆角大小"
-            disabled={controlsDisabled}
-            bind:value={config.taskbar.cornerRadius}
-            onchange={() => void persist(config)}
-          />
-          <span class="slider-val">
-            {#if (config.taskbar.backdrop ?? (config.taskbar.blurBackground ? 'blur' : 'none')) !== 'none'}
-              {(config.taskbar.cornerRadius ?? 9) === 0 ? '直角' : (config.taskbar.cornerRadius ?? 9) <= 5 ? '4px' : '8px'}
-            {:else}
-              {config.taskbar.cornerRadius ?? 9}px
-            {/if}
-          </span>
-        </div>
+        {#if (config.taskbar.backdrop ?? (config.taskbar.blurBackground ? 'blur' : 'none')) !== 'none'}
+          <div class="range-capsule" role="group" aria-label="任务栏监控条圆角档位">
+            {#each BACKDROP_CORNER_OPTIONS as opt}
+              <button
+                type="button"
+                class="range-btn"
+                class:selected={backdropCornerBucket(config.taskbar.cornerRadius ?? 9) === opt.value}
+                aria-pressed={backdropCornerBucket(config.taskbar.cornerRadius ?? 9) === opt.value}
+                disabled={controlsDisabled}
+                onclick={() =>
+                  void persist({
+                    ...config,
+                    taskbar: { ...config.taskbar, cornerRadius: opt.value },
+                  })}
+              >{opt.label}</button>
+            {/each}
+          </div>
+        {:else}
+          <div class="widget-slider">
+            <input
+              type="range"
+              min="0"
+              max="20"
+              step="1"
+              aria-label="任务栏监控条圆角大小"
+              disabled={controlsDisabled}
+              bind:value={config.taskbar.cornerRadius}
+              onchange={() => void persist(config)}
+            />
+            <span class="slider-val">{config.taskbar.cornerRadius ?? 9}px</span>
+          </div>
+        {/if}
       </div>
 
       <div class="widget-row">
@@ -776,25 +801,38 @@
 
       <div class="widget-row">
         <span>圆角大小</span>
-        <div class="widget-slider">
-          <input
-            type="range"
-            min="0"
-            max="24"
-            step="1"
-            aria-label="悬浮面板圆角大小"
-            disabled={controlsDisabled}
-            bind:value={config.floating.cornerRadius}
-            onchange={() => void persist(config)}
-          />
-          <span class="slider-val">
-            {#if (config.floating.backdrop ?? (config.floating.blurBackground ? 'blur' : 'none')) !== 'none'}
-              {(config.floating.cornerRadius ?? 14) === 0 ? '直角' : (config.floating.cornerRadius ?? 14) <= 5 ? '4px' : '8px'}
-            {:else}
-              {config.floating.cornerRadius ?? 14}px
-            {/if}
-          </span>
-        </div>
+        {#if (config.floating.backdrop ?? (config.floating.blurBackground ? 'blur' : 'none')) !== 'none'}
+          <div class="range-capsule" role="group" aria-label="悬浮面板圆角档位">
+            {#each BACKDROP_CORNER_OPTIONS as opt}
+              <button
+                type="button"
+                class="range-btn"
+                class:selected={backdropCornerBucket(config.floating.cornerRadius ?? 14) === opt.value}
+                aria-pressed={backdropCornerBucket(config.floating.cornerRadius ?? 14) === opt.value}
+                disabled={controlsDisabled}
+                onclick={() =>
+                  void persist({
+                    ...config,
+                    floating: { ...config.floating, cornerRadius: opt.value },
+                  })}
+              >{opt.label}</button>
+            {/each}
+          </div>
+        {:else}
+          <div class="widget-slider">
+            <input
+              type="range"
+              min="0"
+              max="24"
+              step="1"
+              aria-label="悬浮面板圆角大小"
+              disabled={controlsDisabled}
+              bind:value={config.floating.cornerRadius}
+              onchange={() => void persist(config)}
+            />
+            <span class="slider-val">{config.floating.cornerRadius ?? 14}px</span>
+          </div>
+        {/if}
       </div>
 
       <div class="widget-row">

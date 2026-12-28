@@ -1241,25 +1241,25 @@ pub(crate) fn measure_floating_size(
     if cfg.layout == FloatingLayout::Compact {
         let palette = Palette::for_theme_with_accent(is_dark, false, false, cfg.accent);
         let segments = build_pill_segments(&cfg.metrics, snap, &palette);
-        let height = (38.0 * scale).round() as i32;
+        let height = (36.0 * scale).round() as i32;
         unsafe {
             let Some(surface) = SurfaceGuard::acquire(SurfaceSlot::Measure, 8, 8) else {
                 return ((260.0 * scale).round() as i32, height);
             };
             let font_val = surface.make_font(12.5 * scale, true);
-            let font_lbl = surface.make_font(10.5 * scale, false);
-            let mut width = 28.0 * scale;
+            let font_lbl = surface.make_font(10.0 * scale, false);
+            let mut content_w = 0.0_f32;
             for (i, seg) in segments.iter().take(4).enumerate() {
                 if i > 0 {
-                    width += 14.0 * scale;
+                    content_w += 16.0 * scale;
                 }
                 if seg.dot_color.is_some() {
-                    width += 10.0 * scale;
+                    content_w += 8.5 * scale;
                 }
                 if !seg.label.is_empty() {
-                    width += surface.measure_text(&seg.label, font_lbl) + 2.0 * scale;
+                    content_w += surface.measure_text(&seg.label, font_lbl) + 3.0 * scale;
                 }
-                width += surface.measure_text(&seg.value, font_val);
+                content_w += surface.measure_text(&seg.value, font_val);
             }
             if !font_val.is_null() {
                 GdipDeleteFont(font_val);
@@ -1267,18 +1267,28 @@ pub(crate) fn measure_floating_size(
             if !font_lbl.is_null() {
                 GdipDeleteFont(font_lbl);
             }
+            let total_w = content_w + 28.0 * scale;
             return (
-                (width.ceil() as i32)
+                (total_w.ceil() as i32)
                     .max((132.0 * scale).round() as i32)
-                    .min((420.0 * scale).round() as i32),
+                    .min((480.0 * scale).round() as i32),
                 height,
             );
         }
     }
 
-    let shadow_pad = if cfg.blur_background { 0.0 } else { 10.0 };
-    let card_w = 272.0;
-    let mut card_h = if cfg.show_header { 38.0 } else { 12.0 };
+    let minimal = cfg.layout == FloatingLayout::Minimal;
+    let shadow_pad = if cfg.blur_background || minimal {
+        0.0
+    } else {
+        10.0
+    };
+    let card_w = if minimal { 238.0 } else { 272.0 };
+    let mut card_h = if !minimal && cfg.show_header {
+        38.0
+    } else {
+        12.0
+    };
 
     let has_tokens = cfg.metrics.contains(&WidgetMetric::TodayTokens);
     let has_cost = cfg.metrics.contains(&WidgetMetric::TodayCost);
@@ -1332,7 +1342,7 @@ pub(crate) fn measure_floating_size(
     }
 
     if cfg.metrics.contains(&WidgetMetric::DailyTrend) && snap.daily_7d.len() >= 2 {
-        card_h += 54.0;
+        card_h += if minimal { 34.0 } else { 54.0 };
     }
 
     card_h += 12.0; // bottom padding
@@ -1367,7 +1377,17 @@ pub(crate) fn render_floating(
     let palette = Palette::for_theme_with_accent(is_dark, minimal, false, cfg.accent);
     let now_ms = chrono::Utc::now().timestamp_millis();
 
-    let (bg_alpha, present_opacity) = blur_opacity_split(cfg.backdrop, cfg.opacity);
+    let (mut bg_alpha, mut present_opacity) = blur_opacity_split(cfg.backdrop, cfg.opacity);
+    if minimal {
+        // Minimal HUD: genuinely translucent background surface while keeping text/bars crisp.
+        let base_alpha = if cfg.backdrop.is_enabled() {
+            bg_alpha as f32
+        } else {
+            cfg.opacity.clamp(0.4, 1.0) * 255.0
+        };
+        bg_alpha = (base_alpha * 0.42).clamp(32.0, 150.0).round() as u8;
+        present_opacity = 1.0;
+    }
 
     unsafe {
         let Some(surface) = SurfaceGuard::acquire(SurfaceSlot::Floating, width, height) else {
@@ -1375,7 +1395,7 @@ pub(crate) fn render_floating(
         };
         GdipGraphicsClear(surface.graphics, 0);
 
-        let pad = if cfg.blur_background {
+        let pad = if cfg.blur_background || minimal {
             0.0
         } else {
             10.0 * scale
@@ -1444,11 +1464,12 @@ pub(crate) fn render_floating(
         let f_row = surface.make_font(10.5 * scale, false);
         let f_row_b = surface.make_font(10.5 * scale, true);
 
-        let left = pad + 14.0 * scale;
-        let inner_w = cw - 28.0 * scale;
+        let inset_x = if minimal { 12.0 * scale } else { 14.0 * scale };
+        let left = pad + inset_x;
+        let inner_w = cw - inset_x * 2.0;
         let mut y = pad + 11.0 * scale;
 
-        if cfg.show_header {
+        if !minimal && cfg.show_header {
             // Header bar: mini equalizer mark + brand + active pill
             let mark_x = left;
             let mark_cy = y + 9.0 * scale;
@@ -1817,26 +1838,44 @@ pub(crate) fn render_floating(
         if cfg.metrics.contains(&WidgetMetric::LiveSpeed)
             && (snap.featured_speed.is_some() || snap.active_sessions > 0)
         {
-            fill_round_rect(
-                surface.graphics,
-                left,
-                y,
-                inner_w,
-                22.0 * scale,
-                6.0 * scale,
-                palette.accent_soft,
-            );
+            if !minimal {
+                fill_round_rect(
+                    surface.graphics,
+                    left,
+                    y,
+                    inner_w,
+                    22.0 * scale,
+                    6.0 * scale,
+                    palette.accent_soft,
+                );
+            }
+            let text_inset = if minimal { 0.0 } else { 8.0 * scale };
             if let Some(speed) = &snap.featured_speed {
                 let left_txt = if speed.model_label.is_empty() {
                     speed.tool_label.clone()
                 } else {
                     format!("{} · {}", speed.tool_label, speed.model_label)
                 };
+                let mut left_x = left + text_inset;
+                if minimal && speed.is_live {
+                    fill_circle(
+                        surface.graphics,
+                        left_x + 3.0 * scale,
+                        y + 11.0 * scale,
+                        if pulse_phase {
+                            3.0 * scale
+                        } else {
+                            2.3 * scale
+                        },
+                        palette.live,
+                    );
+                    left_x += 9.0 * scale;
+                }
                 surface.draw_text(
                     &left_txt,
                     f_row,
                     RectF {
-                        x: left + 8.0 * scale,
+                        x: left_x,
                         y,
                         width: inner_w * 0.56,
                         height: 22.0 * scale,
@@ -1855,7 +1894,7 @@ pub(crate) fn render_floating(
                     RectF {
                         x: left + inner_w * 0.5,
                         y,
-                        width: inner_w * 0.5 - 8.0 * scale,
+                        width: inner_w * 0.5 - text_inset,
                         height: 22.0 * scale,
                     },
                     surface.fmt_right,
@@ -1870,9 +1909,9 @@ pub(crate) fn render_floating(
                     &format!("{} 个会话正在生成", snap.active_sessions),
                     f_row,
                     RectF {
-                        x: left + 8.0 * scale,
+                        x: left + text_inset,
                         y,
-                        width: inner_w - 16.0 * scale,
+                        width: inner_w - text_inset * 2.0,
                         height: 22.0 * scale,
                     },
                     surface.fmt_left,
@@ -1884,15 +1923,17 @@ pub(crate) fn render_floating(
 
         // Tool breakdown
         if cfg.metrics.contains(&WidgetMetric::ToolBreakdown) && !snap.top_tools.is_empty() {
-            draw_line(
-                surface.graphics,
-                left,
-                y,
-                left + inner_w,
-                y,
-                1.0,
-                palette.divider,
-            );
+            if !minimal {
+                draw_line(
+                    surface.graphics,
+                    left,
+                    y,
+                    left + inner_w,
+                    y,
+                    1.0,
+                    palette.divider,
+                );
+            }
             y += 6.0 * scale;
             for tool in snap.top_tools.iter().take(3) {
                 surface.draw_text(
@@ -1937,25 +1978,31 @@ pub(crate) fn render_floating(
 
         // 7-day sparkline
         if cfg.metrics.contains(&WidgetMetric::DailyTrend) && snap.daily_7d.len() >= 2 {
-            surface.draw_text(
-                "近 7 日趋势",
-                f_kpi_lbl,
-                RectF {
-                    x: left,
-                    y: y + 2.0 * scale,
-                    width: 80.0 * scale,
-                    height: 14.0 * scale,
-                },
-                surface.fmt_left,
-                palette.text_muted,
-            );
+            if !minimal {
+                surface.draw_text(
+                    "近 7 日趋势",
+                    f_kpi_lbl,
+                    RectF {
+                        x: left,
+                        y: y + 2.0 * scale,
+                        width: 80.0 * scale,
+                        height: 14.0 * scale,
+                    },
+                    surface.fmt_left,
+                    palette.text_muted,
+                );
+            }
             draw_sparkline(
                 surface.graphics,
                 RectF {
                     x: left,
-                    y: y + 18.0 * scale,
+                    y: if minimal {
+                        y + 2.0 * scale
+                    } else {
+                        y + 18.0 * scale
+                    },
                     width: inner_w,
-                    height: 30.0 * scale,
+                    height: if minimal { 26.0 * scale } else { 30.0 * scale },
                 },
                 &snap.daily_7d,
                 palette.accent,
@@ -2046,16 +2093,17 @@ fn render_floating_compact(
             backdrop_bg_color(palette.bg, cfg.backdrop, is_dark, bg_alpha),
         );
         if cfg.show_border || hovered {
+            let inset = if cfg.blur_background { 0.5 } else { 1.0 };
             stroke_round_rect(
                 surface.graphics,
                 RectF {
-                    x: 1.0,
-                    y: 1.0,
-                    width: w - 2.0,
-                    height: h - 2.0,
+                    x: inset,
+                    y: inset,
+                    width: w - inset * 2.0,
+                    height: h - inset * 2.0,
                 },
                 r,
-                if hovered { 1.3 * scale } else { 1.0 * scale },
+                if hovered { 1.25 * scale } else { 1.0 * scale },
                 if hovered {
                     palette.border_hover
                 } else {
@@ -2065,30 +2113,48 @@ fn render_floating_compact(
         }
 
         let font_val = surface.make_font(12.5 * scale, true);
-        let font_lbl = surface.make_font(10.5 * scale, false);
-        let mut x = 14.0 * scale;
+        let font_lbl = surface.make_font(10.0 * scale, false);
+        let mut content_w = 0.0_f32;
+        for (i, seg) in segments.iter().enumerate() {
+            if i > 0 {
+                content_w += 16.0 * scale;
+            }
+            if seg.dot_color.is_some() {
+                content_w += 8.5 * scale;
+            }
+            if !seg.label.is_empty() {
+                content_w += surface.measure_text(&seg.label, font_lbl) + 3.0 * scale;
+            }
+            content_w += surface.measure_text(&seg.value, font_val);
+        }
+        let divider_color = if is_dark {
+            argb(52, 255, 255, 255)
+        } else {
+            argb(56, 15, 23, 42)
+        };
+        let mut x = ((w - content_w) * 0.5).max(12.0 * scale);
         let cy = h * 0.5;
         for (i, seg) in segments.iter().enumerate() {
             if i > 0 {
                 draw_line(
                     surface.graphics,
-                    x + 6.5 * scale,
-                    h * 0.28,
-                    x + 6.5 * scale,
-                    h * 0.72,
+                    x + 8.0 * scale,
+                    h * 0.30,
+                    x + 8.0 * scale,
+                    h * 0.70,
                     1.0,
-                    palette.divider,
+                    divider_color,
                 );
-                x += 14.0 * scale;
+                x += 16.0 * scale;
             }
             if let Some(dot) = seg.dot_color {
                 let dr = if dot == palette.live && pulse_phase {
-                    3.2 * scale
+                    3.1 * scale
                 } else {
-                    2.6 * scale
+                    2.5 * scale
                 };
-                fill_circle(surface.graphics, x + 3.0 * scale, cy, dr, dot);
-                x += 10.0 * scale;
+                fill_circle(surface.graphics, x + 2.8 * scale, cy, dr, dot);
+                x += 8.5 * scale;
             }
             if !seg.label.is_empty() {
                 let lw = surface.measure_text(&seg.label, font_lbl);
@@ -2097,14 +2163,14 @@ fn render_floating_compact(
                     font_lbl,
                     RectF {
                         x,
-                        y: 0.0,
+                        y: 0.5 * scale,
                         width: lw + 2.0 * scale,
                         height: h,
                     },
                     surface.fmt_left,
                     palette.text_muted,
                 );
-                x += lw + 2.0 * scale;
+                x += lw + 3.0 * scale;
             }
             let vw = surface.measure_text(&seg.value, font_val);
             surface.draw_text(

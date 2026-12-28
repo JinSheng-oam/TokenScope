@@ -424,6 +424,8 @@ struct Runtime {
     tb_embed_failed: bool,
     tb_gdi_rgn_size: (i32, i32),
     tb_lwa_alpha: u8,
+    pending_data_refresh: bool,
+    pending_theme_refresh: bool,
     store_cache: WidgetStoreCache,
 }
 
@@ -942,17 +944,35 @@ impl Runtime {
                 &self.config.floating,
                 &self.snap,
             );
-            let z = floating_z_order(&self.config.floating);
-            SetWindowPos(
-                self.floating_hwnd,
-                z,
-                self.fl_pos.x,
-                self.fl_pos.y,
-                w,
-                h,
-                SWP_NOACTIVATE,
-            );
-            ShowWindow(self.floating_hwnd, SW_SHOWNA);
+            if !self.resizing {
+                let z = floating_z_order(&self.config.floating);
+                SetWindowPos(
+                    self.floating_hwnd,
+                    z,
+                    self.fl_pos.x,
+                    self.fl_pos.y,
+                    w,
+                    h,
+                    SWP_NOACTIVATE,
+                );
+                ShowWindow(self.floating_hwnd, SW_SHOWNA);
+            }
+        }
+    }
+
+    unsafe fn flush_pending_refresh(&mut self) {
+        if self.dragging || self.resizing {
+            return;
+        }
+        let data = self.pending_data_refresh;
+        let theme = self.pending_theme_refresh;
+        self.pending_data_refresh = false;
+        self.pending_theme_refresh = false;
+        if data {
+            self.refresh_data(true);
+            self.render_all(true);
+        } else if theme {
+            self.render_all(true);
         }
     }
 
@@ -1579,13 +1599,23 @@ unsafe extern "system" fn ctrl_wnd_proc(
             0
         }
         WM_APP_THEME => {
-            with_runtime_mut(|rt| rt.render_all(true));
+            with_runtime_mut(|rt| {
+                if rt.dragging || rt.resizing {
+                    rt.pending_theme_refresh = true;
+                } else {
+                    rt.render_all(true);
+                }
+            });
             0
         }
         WM_APP_DATA => {
             with_runtime_mut(|rt| {
-                rt.refresh_data(true);
-                rt.render_all(true);
+                if rt.dragging || rt.resizing {
+                    rt.pending_data_refresh = true;
+                } else {
+                    rt.refresh_data(true);
+                    rt.render_all(true);
+                }
             });
             0
         }
@@ -1617,6 +1647,10 @@ unsafe extern "system" fn ctrl_wnd_proc(
         WM_TIMER if w_param == TIMER_TICK_ID => {
             with_runtime_mut(|rt| {
                 if rt.dragging || rt.resizing {
+                    return;
+                }
+                if rt.pending_data_refresh || rt.pending_theme_refresh {
+                    rt.flush_pending_refresh();
                     return;
                 }
                 rt.tick_count = rt.tick_count.wrapping_add(1);
@@ -1838,19 +1872,26 @@ unsafe extern "system" fn floating_wnd_proc(
 ) -> Lresult {
     match msg {
         WM_SETCURSOR => {
-            let mut cur = Point { x: 0, y: 0 };
-            GetCursorPos(&mut cur);
             let cursor_id = with_runtime(|rt| {
+                if rt.dragging || rt.resizing {
+                    return None;
+                }
                 if rt.config.floating.locked || rt.config.floating.click_through {
-                    32512usize
-                } else if rt.resizing || in_resize_grip(rt, cur) {
-                    32642 // IDC_SIZENWSE
+                    Some(32512usize)
                 } else {
-                    32646 // IDC_SIZEALL
+                    let mut cur = Point { x: 0, y: 0 };
+                    GetCursorPos(&mut cur);
+                    if in_resize_grip(rt, cur) {
+                        Some(32642) // IDC_SIZENWSE
+                    } else {
+                        Some(32646) // IDC_SIZEALL
+                    }
                 }
             })
-            .unwrap_or(32512);
-            SetCursor(LoadCursorW(0, cursor_id as *const u16));
+            .flatten();
+            if let Some(id) = cursor_id {
+                SetCursor(LoadCursorW(0, id as *const u16));
+            }
             1
         }
         WM_MOUSEMOVE => {
@@ -1876,10 +1917,14 @@ unsafe extern "system" fn floating_wnd_proc(
                     if rt.drag_moved {
                         let nx = rt.drag_start_win.x + dx;
                         let ny = rt.drag_start_win.y + dy;
-                        rt.fl_pos = Point { x: nx, y: ny };
-                        rt.config.floating.x = Some(nx);
-                        rt.config.floating.y = Some(ny);
-                        Some((nx, ny))
+                        if nx != rt.fl_pos.x || ny != rt.fl_pos.y {
+                            rt.fl_pos = Point { x: nx, y: ny };
+                            rt.config.floating.x = Some(nx);
+                            rt.config.floating.y = Some(ny);
+                            Some((nx, ny))
+                        } else {
+                            None
+                        }
                     } else {
                         None
                     }
@@ -2030,6 +2075,7 @@ unsafe extern "system" fn floating_wnd_proc(
                 }
                 UpAction::None => {}
             }
+            with_runtime_mut(|rt| rt.flush_pending_refresh());
             0
         }
         WM_CAPTURECHANGED => {
@@ -2060,6 +2106,7 @@ unsafe extern "system" fn floating_wnd_proc(
                 Persist::Pos(app, x, y) => update_floating_position(&app, x, y),
                 Persist::None => {}
             }
+            with_runtime_mut(|rt| rt.flush_pending_refresh());
             0
         }
         WM_LBUTTONDBLCLK => {
@@ -2271,6 +2318,8 @@ fn run_widget_thread(app: AppHandle, initial: WidgetsConfig) {
             tb_embed_failed: false,
             tb_gdi_rgn_size: (0, 0),
             tb_lwa_alpha: 0,
+            pending_data_refresh: false,
+            pending_theme_refresh: false,
             store_cache: WidgetStoreCache::default(),
         };
         rt.refresh_data(true);

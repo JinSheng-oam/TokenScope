@@ -382,9 +382,29 @@ pub(crate) fn write_config_to_path(path: &Path, config: &WidgetsConfig) -> Resul
 }
 
 static CACHED_CONFIG: OnceLock<Mutex<Option<WidgetsConfig>>> = OnceLock::new();
+static CONFIG_WRITE_LOCK: OnceLock<Mutex<()>> = OnceLock::new();
 
 fn config_cache() -> &'static Mutex<Option<WidgetsConfig>> {
     CACHED_CONFIG.get_or_init(|| Mutex::new(None))
+}
+
+fn config_write_lock() -> &'static Mutex<()> {
+    CONFIG_WRITE_LOCK.get_or_init(|| Mutex::new(()))
+}
+
+fn write_config_async(path: PathBuf, config: WidgetsConfig) {
+    std::thread::spawn(move || {
+        let _guard = config_write_lock()
+            .lock()
+            .unwrap_or_else(|e| e.into_inner());
+        // Skip stale snapshots superseded by a newer update before this thread ran.
+        let latest = config_cache()
+            .lock()
+            .ok()
+            .and_then(|g| g.clone())
+            .unwrap_or(config);
+        let _ = write_config_to_path(&path, &latest);
+    });
 }
 
 pub(crate) fn current_config(app: &AppHandle) -> WidgetsConfig {
@@ -405,7 +425,12 @@ pub(crate) fn current_config(app: &AppHandle) -> WidgetsConfig {
 fn persist_and_apply(app: &AppHandle, mut config: WidgetsConfig) -> Result<WidgetsConfig, String> {
     config.sanitize();
     let path = config_path(app)?;
-    write_config_to_path(&path, &config)?;
+    {
+        let _guard = config_write_lock()
+            .lock()
+            .unwrap_or_else(|e| e.into_inner());
+        write_config_to_path(&path, &config)?;
+    }
     if let Ok(mut guard) = config_cache().lock() {
         *guard = Some(config.clone());
     }
@@ -430,11 +455,11 @@ pub(crate) fn update_floating_position(app: &AppHandle, x: i32, y: i32) {
     }
     next.floating.x = Some(x.clamp(-16_000, 16_000));
     next.floating.y = Some(y.clamp(-16_000, 16_000));
-    if let Ok(path) = config_path(app) {
-        let _ = write_config_to_path(&path, &next);
-    }
     if let Ok(mut guard) = config_cache().lock() {
-        *guard = Some(next);
+        *guard = Some(next.clone());
+    }
+    if let Ok(path) = config_path(app) {
+        write_config_async(path, next);
     }
 }
 
@@ -449,11 +474,11 @@ pub(crate) fn update_floating_scale(app: &AppHandle, scale: f32) {
         return;
     }
     next.floating.scale = (clamped * 100.0).round() / 100.0;
-    if let Ok(path) = config_path(app) {
-        let _ = write_config_to_path(&path, &next);
-    }
     if let Ok(mut guard) = config_cache().lock() {
-        *guard = Some(next);
+        *guard = Some(next.clone());
+    }
+    if let Ok(path) = config_path(app) {
+        write_config_async(path, next);
     }
 }
 

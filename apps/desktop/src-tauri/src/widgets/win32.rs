@@ -21,10 +21,11 @@ use std::{
     ffi::c_void,
     ptr,
     sync::{
-        atomic::{AtomicIsize, AtomicU8, Ordering},
-        Mutex, OnceLock,
+        atomic::{AtomicBool, AtomicIsize, AtomicU8, Ordering},
+        Condvar, Mutex, OnceLock,
     },
     thread,
+    time::Duration,
 };
 use tauri::AppHandle;
 
@@ -532,6 +533,9 @@ struct SharedControl {
     pending: Mutex<Option<(AppHandle, WidgetsConfig)>>,
     ctrl_hwnd: AtomicIsize,
     running: Mutex<bool>,
+    shutdown_requested: AtomicBool,
+    join_handle: Mutex<Option<thread::JoinHandle<()>>>,
+    exited: (Mutex<bool>, Condvar),
 }
 
 static CONTROL: OnceLock<SharedControl> = OnceLock::new();
@@ -543,7 +547,22 @@ fn control() -> &'static SharedControl {
         pending: Mutex::new(None),
         ctrl_hwnd: AtomicIsize::new(0),
         running: Mutex::new(false),
+        shutdown_requested: AtomicBool::new(false),
+        join_handle: Mutex::new(None),
+        exited: (Mutex::new(true), Condvar::new()),
     })
+}
+
+fn mark_widget_thread_exited() {
+    let ctrl = control();
+    if let Ok(mut running) = ctrl.running.lock() {
+        *running = false;
+    }
+    let (lock, cvar) = &ctrl.exited;
+    if let Ok(mut done) = lock.lock() {
+        *done = true;
+        cvar.notify_all();
+    }
 }
 
 fn taskbar_created_msg() -> u32 {
@@ -2437,9 +2456,7 @@ fn run_widget_thread(app: AppHandle, initial: WidgetsConfig) {
             suppress_external_codecs: 0,
         };
         if GdiplusStartup(&mut token, &startup, ptr::null_mut()) != 0 {
-            if let Ok(mut running) = control().running.lock() {
-                *running = false;
-            }
+            mark_widget_thread_exited();
             return;
         }
 
@@ -2465,9 +2482,7 @@ fn run_widget_thread(app: AppHandle, initial: WidgetsConfig) {
         );
         if ctrl_hwnd == 0 {
             GdiplusShutdown(token);
-            if let Ok(mut running) = control().running.lock() {
-                *running = false;
-            }
+            mark_widget_thread_exited();
             return;
         }
 
@@ -2532,6 +2547,9 @@ fn run_widget_thread(app: AppHandle, initial: WidgetsConfig) {
 
         RUNTIME.with(|slot| *slot.borrow_mut() = Some(rt));
         control().ctrl_hwnd.store(ctrl_hwnd, Ordering::SeqCst);
+        if control().shutdown_requested.load(Ordering::SeqCst) {
+            PostMessageW(ctrl_hwnd, WM_APP_SHUTDOWN, 0, 0);
+        }
         reconcile_taskbar_embed_detached();
         with_runtime_mut(|rt| rt.sync_taskbar_geometry_and_render(true));
         if control().pending.lock().ok().is_some_and(|p| p.is_some()) {
@@ -2579,9 +2597,7 @@ fn run_widget_thread(app: AppHandle, initial: WidgetsConfig) {
         });
         clear_surface_cache();
         GdiplusShutdown(token);
-        if let Ok(mut running) = control().running.lock() {
-            *running = false;
-        }
+        mark_widget_thread_exited();
     }
 }
 
@@ -2612,14 +2628,23 @@ pub(crate) fn apply_config(app: AppHandle, config: WidgetsConfig) {
         return;
     }
     *running = true;
+    ctrl.shutdown_requested.store(false, Ordering::SeqCst);
+    if let Ok(mut done) = ctrl.exited.0.lock() {
+        *done = false;
+    }
     drop(running);
 
-    let spawned = thread::Builder::new()
+    match thread::Builder::new()
         .name("tokenscope-widgets".into())
-        .spawn(move || run_widget_thread(app, config));
-    if spawned.is_err() {
-        if let Ok(mut guard) = ctrl.running.lock() {
-            *guard = false;
+        .spawn(move || run_widget_thread(app, config))
+    {
+        Ok(handle) => {
+            if let Ok(mut slot) = ctrl.join_handle.lock() {
+                *slot = Some(handle);
+            }
+        }
+        Err(_) => {
+            mark_widget_thread_exited();
         }
     }
 }
@@ -2643,10 +2668,22 @@ pub(crate) fn notify_data_changed() {
 }
 
 pub(crate) fn shutdown() {
-    let hwnd = control().ctrl_hwnd.load(Ordering::SeqCst);
+    let ctrl = control();
+    ctrl.shutdown_requested.store(true, Ordering::SeqCst);
+    let hwnd = ctrl.ctrl_hwnd.load(Ordering::SeqCst);
     if hwnd != 0 {
         unsafe {
             PostMessageW(hwnd, WM_APP_SHUTDOWN, 0, 0);
+        }
+    }
+    let handle = ctrl.join_handle.lock().ok().and_then(|mut s| s.take());
+    if let Some(handle) = handle {
+        let (lock, cvar) = &ctrl.exited;
+        if let Ok(guard) = lock.lock() {
+            let _ = cvar.wait_timeout_while(guard, Duration::from_secs(2), |done| !*done);
+        }
+        if handle.is_finished() {
+            let _ = handle.join();
         }
     }
 }

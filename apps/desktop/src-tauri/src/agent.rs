@@ -1,7 +1,7 @@
 use crate::{
     paths::{
-        agent_is_running, database_path, resolve_agent, rotate_agent_log, shutdown_path,
-        sync_config_path, validate_time_zone, webdav_config_path,
+        agent_is_running, database_path, read_pipe_bounded, resolve_agent, rotate_agent_log,
+        shutdown_path, sync_config_path, validate_time_zone, webdav_config_path,
     },
     state::{AgentProcess, AgentStatus, AppLifecycle},
 };
@@ -208,30 +208,40 @@ fn query_agent_quota<T: DeserializeOwned>(
     let mut child = command
         .spawn()
         .map_err(|e| format!("启动 {provider} 额度查询失败：{e}"))?;
+    let stdout = child.stdout.take().ok_or("Agent stdout 管道不可用")?;
+    let stderr = child.stderr.take().ok_or("Agent stderr 管道不可用")?;
+    let stdout_reader = thread::spawn(move || read_pipe_bounded(stdout, 4 * 1024 * 1024));
+    let stderr_reader = thread::spawn(move || read_pipe_bounded(stderr, 256 * 1024));
     let deadline = Instant::now() + QUOTA_QUERY_TIMEOUT;
-    loop {
-        if child
+    let status = loop {
+        if let Some(status) = child
             .try_wait()
             .map_err(|e| format!("等待 {provider} 额度查询失败：{e}"))?
-            .is_some()
         {
-            break;
+            break status;
         }
         if Instant::now() >= deadline {
             let _ = child.kill();
             let _ = child.wait();
+            let _ = stdout_reader.join();
+            let _ = stderr_reader.join();
             return Err(format!(
                 "{provider} 额度查询超过 {} 秒未完成，请确认对应客户端正在运行后重试",
                 QUOTA_QUERY_TIMEOUT.as_secs()
             ));
         }
         thread::sleep(Duration::from_millis(50));
-    }
-    let output = child
-        .wait_with_output()
-        .map_err(|e| format!("读取 {provider} 额度查询结果失败：{e}"))?;
-    if !output.status.success() {
-        let detail = String::from_utf8_lossy(&output.stderr);
+    };
+    let stdout = stdout_reader
+        .join()
+        .map_err(|_| format!("读取 {provider} 额度输出线程异常"))?
+        .map_err(|e| format!("读取 {provider} 额度输出失败：{e}"))?;
+    let stderr = stderr_reader
+        .join()
+        .map_err(|_| format!("读取 {provider} 额度错误输出线程异常"))?
+        .map_err(|e| format!("读取 {provider} 额度错误输出失败：{e}"))?;
+    if !status.success() {
+        let detail = String::from_utf8_lossy(&stderr);
         let detail = detail.trim();
         let detail = detail.strip_prefix("TokenScope: ").unwrap_or(detail);
         return Err(format!(
@@ -243,7 +253,7 @@ fn query_agent_quota<T: DeserializeOwned>(
             }
         ));
     }
-    let snapshots: Vec<T> = serde_json::from_slice(&output.stdout)
+    let snapshots: Vec<T> = serde_json::from_slice(&stdout)
         .map_err(|e| format!("解析 {provider} 额度数据失败：{e}"))?;
     if snapshots.is_empty() {
         return Err(empty_message.into());

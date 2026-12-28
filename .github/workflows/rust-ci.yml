@@ -5,6 +5,7 @@ on:
   pull_request:
     paths: ['crates/**', 'Cargo.toml', 'Cargo.lock', 'rust-toolchain.toml', 'fixtures/domain/**', 'fixtures/codex/**', 'fixtures/codex-test-home/**', 'fixtures/claude/**', 'fixtures/antigravity/**', 'tools/verify_domain_vectors.py', 'tools/verify_local_store_sql.py', 'tools/verify_codex_semantics.py', 'scripts/verify_m005.py', 'scripts/verify_m006.py', 'scripts/verify_m007.py', 'scripts/verify_m008.py', 'scripts/verify_m009.py', 'scripts/verify_m010.py', 'scripts/verify_m102.py', 'scripts/verify_m104.py', 'scripts/verify_m105.py', 'scripts/verify_m106.py', 'scripts/verify_m107.py', '.github/workflows/rust-ci.yml']
   workflow_dispatch:
+  workflow_call:
 env:
   PYTHONUTF8: '1'
 jobs:

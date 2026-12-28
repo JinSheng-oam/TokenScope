@@ -58,15 +58,23 @@ jobs:
           PY
           echo "commit=$(git rev-parse HEAD)" >> "$GITHUB_OUTPUT"
 
-  build:
+  rust-ci:
     needs: validate
+    uses: ./.github/workflows/rust-ci.yml
+
+  hub-ci:
+    needs: validate
+    uses: ./.github/workflows/hub-ci.yml
+
+  build:
+    needs: [validate, rust-ci, hub-ci]
     uses: ./.github/workflows/desktop-ci.yml
     secrets:
       TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
       TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY_PASSWORD }}
 
   draft:
-    needs: [validate, build]
+    needs: [validate, rust-ci, hub-ci, build]
     runs-on: ubuntu-24.04
     permissions:
       contents: write
@@ -151,5 +159,5 @@ jobs:
             exit 1
           fi
           gh release create "$RELEASE_TAG" release-assets/* \
-            --repo "$GITHUB_REPOSITORY" --verify-tag --latest --generate-notes \
+            --repo "$GITHUB_REPOSITORY" --verify-tag --draft --generate-notes \
             --title "TokenScope $RELEASE_TAG"

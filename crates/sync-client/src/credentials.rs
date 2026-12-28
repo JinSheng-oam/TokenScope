@@ -109,6 +109,37 @@ impl SecretStore for KeyringCredentialStore {
     }
 }
 
+const AI_SERVICE_NAME: &str = "dev.tokenscope.desktop.ai";
+const AI_API_KEY_ACCOUNT: &str = "openai-api-key";
+
+fn ai_api_key_entry() -> Result<keyring::Entry, String> {
+    keyring::Entry::new(AI_SERVICE_NAME, AI_API_KEY_ACCOUNT)
+        .map_err(|e| format!("无法访问系统安全凭据库：{e}"))
+}
+
+pub fn save_ai_api_key(api_key: &str) -> Result<(), String> {
+    ai_api_key_entry()?
+        .set_password(api_key)
+        .map_err(|e| format!("写入 AI API Key 到系统凭据库失败：{e}"))
+}
+
+pub fn load_ai_api_key() -> Result<Option<Zeroizing<String>>, String> {
+    match ai_api_key_entry()?.get_password() {
+        Ok(value) if value.is_empty() => Ok(None),
+        Ok(value) => Ok(Some(Zeroizing::new(value))),
+        Err(keyring::Error::NoEntry) => Ok(None),
+        Err(e) => Err(format!("读取 AI API Key 失败：{e}")),
+    }
+}
+
+pub fn delete_ai_api_key() -> Result<bool, String> {
+    match ai_api_key_entry()?.delete_credential() {
+        Ok(()) => Ok(true),
+        Err(keyring::Error::NoEntry) => Ok(false),
+        Err(e) => Err(format!("删除 AI API Key 失败：{e}")),
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

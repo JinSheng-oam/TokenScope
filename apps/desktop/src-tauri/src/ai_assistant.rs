@@ -18,6 +18,7 @@ use std::{
     time::{Duration, Instant, SystemTime, UNIX_EPOCH},
 };
 use tauri::{AppHandle, Manager};
+use tokenscope_sync_client::credentials::{delete_ai_api_key, load_ai_api_key, save_ai_api_key};
 
 pub(crate) const SUMMARY_FILE: &str = ".tokenscope-ai-summary.json";
 const CODEX_RESPONSE_LIMIT: u64 = 1024 * 1024;
@@ -30,10 +31,39 @@ pub(crate) struct AiConfig {
     pub(crate) mode: String,
     #[serde(default)]
     pub(crate) api_url: String,
-    #[serde(default)]
+    #[serde(default, skip_serializing)]
     pub(crate) api_key: String,
     #[serde(default)]
     pub(crate) model: String,
+    #[serde(default, skip_deserializing)]
+    pub(crate) has_api_key: bool,
+    #[serde(default, skip_serializing)]
+    pub(crate) clear_api_key: bool,
+}
+
+fn validate_ai_api_url(raw: &str) -> Result<String, String> {
+    let normalized = normalize_api_url(raw);
+    if normalized.is_empty() {
+        return Ok(String::new());
+    }
+    let parsed = Url::parse(&normalized).map_err(|e| format!("无效的 AI API 地址：{e}"))?;
+    match parsed.scheme() {
+        "https" => Ok(normalized),
+        "http" => {
+            let is_loopback = parsed
+                .host_str()
+                .map(|host| {
+                    host.eq_ignore_ascii_case("localhost") || host == "127.0.0.1" || host == "::1"
+                })
+                .unwrap_or(false);
+            if is_loopback {
+                Ok(normalized)
+            } else {
+                Err("为保护 API Key，非本机地址必须使用 HTTPS".into())
+            }
+        }
+        _ => Err("仅支持 HTTPS 或本机 HTTP 地址".into()),
+    }
 }
 
 fn is_codex_mode(mode: &str) -> bool {
@@ -60,6 +90,7 @@ fn shared_http_client() -> Result<&'static reqwest::Client, String> {
         .get_or_init(|| {
             reqwest::Client::builder()
                 .timeout(Duration::from_secs(60))
+                .redirect(reqwest::redirect::Policy::none())
                 .build()
                 .map_err(|e| format!("创建 HTTP 客户端失败：{e}"))
         })
@@ -152,11 +183,27 @@ fn ai_config_path(app: &AppHandle) -> Result<PathBuf, String> {
 
 pub(crate) fn read_ai_config(app: &AppHandle) -> Result<AiConfig, String> {
     let path = ai_config_path(app)?;
-    if !path.is_file() {
-        return Ok(AiConfig::default());
+    let mut cfg = if path.is_file() {
+        let data = fs::read(&path).map_err(|e| format!("读取 AI 配置失败：{e}"))?;
+        serde_json::from_slice::<AiConfig>(&data).map_err(|e| format!("解析 AI 配置失败：{e}"))?
+    } else {
+        AiConfig::default()
+    };
+
+    // Migrate legacy plaintext api_key from ai-config.json into OS keyring once.
+    let legacy_key = cfg.api_key.trim().to_string();
+    if !legacy_key.is_empty() {
+        save_ai_api_key(&legacy_key)?;
+        cfg.api_key.clear();
+        if let Ok(cleaned) = serde_json::to_vec_pretty(&cfg) {
+            let _ = fs::write(&path, cleaned);
+        }
+        cfg.has_api_key = true;
+    } else {
+        cfg.api_key.clear();
+        cfg.has_api_key = load_ai_api_key()?.is_some();
     }
-    let data = fs::read(&path).map_err(|e| format!("读取 AI 配置失败：{e}"))?;
-    serde_json::from_slice(&data).map_err(|e| format!("解析 AI 配置失败：{e}"))
+    Ok(cfg)
 }
 
 pub(crate) fn write_ai_config(app: &AppHandle, mut config: AiConfig) -> Result<(), String> {
@@ -164,9 +211,18 @@ pub(crate) fn write_ai_config(app: &AppHandle, mut config: AiConfig) -> Result<(
         config.mode = "codex".into();
     } else {
         config.mode = "openai".into();
-        config.api_url = normalize_api_url(&config.api_url);
+        config.api_url = validate_ai_api_url(&config.api_url)?;
     }
     config.model = config.model.trim().to_string();
+
+    if config.clear_api_key {
+        delete_ai_api_key()?;
+    } else if !config.api_key.trim().is_empty() {
+        save_ai_api_key(config.api_key.trim())?;
+    }
+    config.api_key.clear();
+    config.clear_api_key = false;
+
     let path = ai_config_path(app)?;
     let data = serde_json::to_vec_pretty(&config).map_err(|e| format!("序列化配置失败：{e}"))?;
     fs::write(&path, data).map_err(|e| format!("保存 AI 配置失败：{e}"))
@@ -544,12 +600,13 @@ fn analyze_with_codex_sync(model: &str, prompt: &str) -> Result<String, String> 
 }
 
 pub(crate) async fn fetch_models(api_url: &str, api_key: &str) -> Result<Vec<String>, String> {
-    let base = normalize_api_url(api_url);
+    let base = validate_ai_api_url(api_url)?;
     if base.is_empty() {
         return Err("请输入 API 地址".into());
     }
     let client = reqwest::Client::builder()
         .timeout(Duration::from_secs(15))
+        .redirect(reqwest::redirect::Policy::none())
         .build()
         .map_err(|e| format!("创建 HTTP 客户端失败：{e}"))?;
 
@@ -755,8 +812,9 @@ pub(crate) async fn analyze_skill(
         .map_err(|_| "本地 Codex 分析任务失败".to_string())??;
         (text, display_model)
     } else {
-        let base = normalize_api_url(&cfg.api_url);
+        let base = validate_ai_api_url(&cfg.api_url)?;
         let client = shared_http_client()?;
+        let stored_key = load_ai_api_key()?;
 
         let messages = serde_json::json!([
             { "role": "system", "content": system_prompt },
@@ -771,8 +829,10 @@ pub(crate) async fn analyze_skill(
 
         let endpoint = format!("{base}/chat/completions");
         let mut req = client.post(&endpoint).json(&body);
-        if !cfg.api_key.trim().is_empty() {
-            req = req.bearer_auth(cfg.api_key.trim());
+        if let Some(key) = stored_key.as_deref() {
+            if !key.trim().is_empty() {
+                req = req.bearer_auth(key.trim());
+            }
         }
 
         let resp = req
@@ -827,12 +887,16 @@ pub(crate) async fn analyze_skill(
 
 #[tauri::command]
 pub(crate) async fn get_ai_config(app: AppHandle) -> Result<AiConfig, String> {
-    read_ai_config(&app)
+    tauri::async_runtime::spawn_blocking(move || read_ai_config(&app))
+        .await
+        .map_err(|_| "读取 AI 配置任务异常".to_string())?
 }
 
 #[tauri::command]
 pub(crate) async fn save_ai_config(app: AppHandle, config: AiConfig) -> Result<(), String> {
-    write_ai_config(&app, config)
+    tauri::async_runtime::spawn_blocking(move || write_ai_config(&app, config))
+        .await
+        .map_err(|_| "保存 AI 配置任务异常".to_string())?
 }
 
 #[tauri::command]
@@ -846,7 +910,18 @@ pub(crate) async fn fetch_ai_models(
             .await
             .map_err(|_| "拉取本地 Codex 模型失败".to_string())?;
     }
-    fetch_models(&api_url, &api_key).await
+    let effective_key = if !api_key.trim().is_empty() {
+        Some(zeroize::Zeroizing::new(api_key.trim().to_string()))
+    } else {
+        tauri::async_runtime::spawn_blocking(load_ai_api_key)
+            .await
+            .map_err(|_| "读取系统凭据库失败".to_string())??
+    };
+    fetch_models(
+        &api_url,
+        effective_key.as_deref().map(String::as_str).unwrap_or(""),
+    )
+    .await
 }
 
 #[tauri::command]

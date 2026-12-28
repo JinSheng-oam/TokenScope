@@ -1,4 +1,25 @@
-use std::{fmt, time::Duration};
+use std::{fmt, io::Read, time::Duration};
+
+const MAX_WEBDAV_RESPONSE_BYTES: usize = 16 * 1024 * 1024;
+
+fn read_response_limited(
+    response: reqwest::blocking::Response,
+    limit: usize,
+    label: &str,
+) -> Result<Vec<u8>, WebDavClientError> {
+    let mut bytes = Vec::new();
+    response
+        .take(limit as u64 + 1)
+        .read_to_end(&mut bytes)
+        .map_err(|e| WebDavClientError::Transport(e.to_string()))?;
+    if bytes.len() > limit {
+        return Err(WebDavClientError::Serialization(format!(
+            "{label} 超过大小限制（{} MiB）",
+            limit / (1024 * 1024)
+        )));
+    }
+    Ok(bytes)
+}
 
 use reqwest::{blocking::Client, Method, StatusCode};
 use serde::{de::DeserializeOwned, Serialize};
@@ -55,6 +76,7 @@ impl WebDavClient {
         let http = Client::builder()
             .timeout(Duration::from_secs(20))
             .connect_timeout(Duration::from_secs(10))
+            .no_proxy()
             .redirect(reqwest::redirect::Policy::none())
             .build()
             .map_err(|e| WebDavClientError::Transport(e.to_string()))?;
@@ -214,9 +236,7 @@ impl WebDavClient {
                 Err(WebDavClientError::Unauthorized)
             }
             s if s.is_success() => {
-                let bytes = resp
-                    .bytes()
-                    .map_err(|e| WebDavClientError::Transport(e.to_string()))?;
+                let bytes = read_response_limited(resp, MAX_WEBDAV_RESPONSE_BYTES, relative_path)?;
                 let val: T = serde_json::from_slice(&bytes)
                     .map_err(|e| WebDavClientError::Serialization(e.to_string()))?;
                 Ok(Some(val))
@@ -251,9 +271,9 @@ impl WebDavClient {
                 Err(WebDavClientError::Unauthorized)
             }
             s if s == StatusCode::MULTI_STATUS || s.is_success() => {
-                let xml = resp
-                    .text()
-                    .map_err(|e| WebDavClientError::Transport(e.to_string()))?;
+                let bytes = read_response_limited(resp, MAX_WEBDAV_RESPONSE_BYTES, "devices/")?;
+                let xml = String::from_utf8(bytes)
+                    .map_err(|e| WebDavClientError::Serialization(e.to_string()))?;
                 Ok(parse_propfind_filenames(&xml))
             }
             s => Err(WebDavClientError::ServerRejected(

@@ -12,7 +12,14 @@
   export let notice: string;
 
   type AiMode = 'openai' | 'codex';
-  type AiConfig = { mode?: string; api_url: string; api_key: string; model: string };
+  type AiConfig = {
+    mode?: string;
+    api_url: string;
+    api_key: string;
+    model: string;
+    has_api_key?: boolean;
+    clear_api_key?: boolean;
+  };
   const aiPresets = [
     { label: 'DeepSeek', url: 'https://api.deepseek.com/v1', defaultModel: 'deepseek-chat' },
     { label: 'OpenAI', url: 'https://api.openai.com/v1', defaultModel: 'gpt-4o-mini' },
@@ -22,7 +29,7 @@
     { label: 'Ollama', url: 'http://localhost:11434/v1', defaultModel: 'llama3' },
   ];
 
-  let aiConfig: AiConfig = { mode: 'openai', api_url: '', api_key: '', model: '' };
+  let aiConfig: AiConfig = { mode: 'openai', api_url: '', api_key: '', model: '', has_api_key: false, clear_api_key: false };
   let availableModels: string[] = [];
   let codexModels: string[] = [];
   let fetchingModels = false;
@@ -34,7 +41,7 @@
   $: activeModels = isCodexMode ? codexModels : availableModels;
   $: hasAiConfig = isCodexMode
     ? true
-    : Boolean(aiConfig.api_url.trim() && (aiConfig.api_key.trim() || /localhost|127\.0\.0\.1/i.test(aiConfig.api_url)));
+    : Boolean(aiConfig.api_url.trim() && (aiConfig.has_api_key || aiConfig.api_key.trim() || /localhost|127\.0\.0\.1/i.test(aiConfig.api_url)));
 
   function isPresetActive(preset: typeof aiPresets[0]): boolean {
     if (!aiConfig.api_url) return false;
@@ -90,8 +97,10 @@
         aiConfig = {
           mode: cfg.mode?.toLowerCase() === 'codex' ? 'codex' : 'openai',
           api_url: cfg.api_url ?? '',
-          api_key: cfg.api_key ?? '',
+          api_key: '',
           model: cfg.model ?? '',
+          has_api_key: Boolean(cfg.has_api_key),
+          clear_api_key: false,
         };
       }
     } catch (e) {
@@ -118,8 +127,13 @@
       const payload: AiConfig = isCodexMode
         ? { ...aiConfig, mode: 'codex', model: aiConfig.model.trim() }
         : { ...aiConfig, mode: 'openai', api_url: normalizeApiUrl(aiConfig.api_url), model: aiConfig.model.trim() };
-      aiConfig = payload;
       await invoke('save_ai_config', { config: payload });
+      aiConfig = {
+        ...payload,
+        has_api_key: payload.clear_api_key ? false : Boolean(payload.has_api_key || payload.api_key.trim()),
+        api_key: '',
+        clear_api_key: false,
+      };
       notice = 'AI 助手配置已保存。';
       showAiConfig = false;
     } catch (e) {
@@ -264,7 +278,8 @@
             <input
               type="password"
               bind:value={aiConfig.api_key}
-              placeholder="sk-..."
+              oninput={() => { if (aiConfig.api_key) aiConfig.clear_api_key = false; }}
+              placeholder={aiConfig.has_api_key && !aiConfig.clear_api_key ? '已保存在系统凭据库（留空保持不变）' : 'sk-...'}
             />
           </label>
         {/if}

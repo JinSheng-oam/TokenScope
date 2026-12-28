@@ -415,6 +415,7 @@ export type TaskbarWidgetConfig = {
   showLabels: boolean;
   showDots: boolean;
   showBorder: boolean;
+  blurBackground: boolean;
   clickAction: WidgetClickAction;
   autoHideFullscreen: boolean;
   embedInTaskbar: boolean;
@@ -439,6 +440,7 @@ export type FloatingWidgetConfig = {
   showHeader: boolean;
   showBorder: boolean;
   showShadow: boolean;
+  blurBackground: boolean;
   snapToEdges: boolean;
   autoHideFullscreen: boolean;
   clickAction: WidgetClickAction;

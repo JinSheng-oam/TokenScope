@@ -122,6 +122,28 @@ const MENU_HIDE_SELF: usize = 1030;
 const QUNS_RUNNING_D3D_FULL_SCREEN: i32 = 3;
 const QUNS_PRESENTATION_MODE: i32 = 4;
 
+const WCA_ACCENT_POLICY: u32 = 19;
+const ACCENT_DISABLED: u32 = 0;
+const ACCENT_ENABLE_BLURBEHIND: u32 = 3;
+
+#[repr(C)]
+struct AccentPolicy {
+    accent_state: u32,
+    accent_flags: u32,
+    gradient_color: u32,
+    animation_id: u32,
+}
+
+#[repr(C)]
+struct WindowCompositionAttribData {
+    attrib: u32,
+    pv_data: *mut c_void,
+    cb_data: usize,
+}
+
+type SetWindowCompositionAttributeFn =
+    unsafe extern "system" fn(Hwnd, *mut WindowCompositionAttribData) -> i32;
+
 type Wparam = usize;
 type Lparam = isize;
 type Lresult = isize;
@@ -328,7 +350,65 @@ extern "system" {
 #[link(name = "kernel32")]
 extern "system" {
     fn GetModuleHandleW(lp_module_name: *const u16) -> Hinstance;
+    fn GetProcAddress(h_module: Hinstance, lp_proc_name: *const u8) -> *const c_void;
     fn GetLastError() -> u32;
+}
+
+unsafe fn set_window_blur_behind(hwnd: Hwnd, enabled: bool) {
+    static FN_PTR: OnceLock<Option<SetWindowCompositionAttributeFn>> = OnceLock::new();
+    let Some(func) = *FN_PTR.get_or_init(|| {
+        let user32 = wide("user32.dll");
+        let module = GetModuleHandleW(user32.as_ptr());
+        if module == 0 {
+            return None;
+        }
+        let proc = GetProcAddress(module, b"SetWindowCompositionAttribute\0".as_ptr());
+        if proc.is_null() {
+            return None;
+        }
+        Some(std::mem::transmute::<
+            *const c_void,
+            SetWindowCompositionAttributeFn,
+        >(proc))
+    }) else {
+        return;
+    };
+    let mut policy = AccentPolicy {
+        accent_state: if enabled {
+            ACCENT_ENABLE_BLURBEHIND
+        } else {
+            ACCENT_DISABLED
+        },
+        accent_flags: 0,
+        gradient_color: 0,
+        animation_id: 0,
+    };
+    let mut data = WindowCompositionAttribData {
+        attrib: WCA_ACCENT_POLICY,
+        pv_data: (&mut policy as *mut AccentPolicy).cast(),
+        cb_data: std::mem::size_of::<AccentPolicy>(),
+    };
+    let _ = func(hwnd, &mut data);
+}
+
+unsafe fn apply_blur_region(
+    hwnd: Hwnd,
+    enabled: bool,
+    x1: i32,
+    y1: i32,
+    x2: i32,
+    y2: i32,
+    radius_px: i32,
+) {
+    if enabled {
+        let r2 = (radius_px * 2).max(0);
+        let rgn = CreateRoundRectRgn(x1, y1, x2, y2, r2, r2);
+        SetWindowRgn(hwnd, rgn, 0);
+        set_window_blur_behind(hwnd, true);
+    } else {
+        set_window_blur_behind(hwnd, false);
+        SetWindowRgn(hwnd, 0, 0);
+    }
 }
 
 #[link(name = "shell32")]
@@ -424,6 +504,8 @@ struct Runtime {
     tb_embed_failed: bool,
     tb_gdi_rgn_size: (i32, i32),
     tb_lwa_alpha: u8,
+    tb_blur_key: Option<(bool, i32, i32, i32)>,
+    fl_blur_key: Option<(bool, i32, i32, i32, i32)>,
     pending_data_refresh: bool,
     pending_theme_refresh: bool,
     store_cache: WidgetStoreCache,
@@ -830,6 +912,23 @@ impl Runtime {
                 &self.config.taskbar,
                 &self.snap,
             );
+            let tb_blur_on = embedded_parent == 0 && self.config.taskbar.blur_background;
+            let tb_radius_px = (self.config.taskbar.corner_radius as f32 * scale)
+                .min(h as f32 * 0.49)
+                .round() as i32;
+            let tb_key = (tb_blur_on, w, h, tb_radius_px);
+            if self.tb_blur_key != Some(tb_key) {
+                apply_blur_region(
+                    self.taskbar_hwnd,
+                    tb_blur_on,
+                    1,
+                    1,
+                    w - 1,
+                    h - 1,
+                    tb_radius_px,
+                );
+                self.tb_blur_key = Some(tb_key);
+            }
             if embedded_parent != 0 && !presented {
                 // Cross-process layered child rendering rejected by this Windows build:
                 // gracefully fall back to safe overlay mode.
@@ -944,6 +1043,36 @@ impl Runtime {
                 &self.config.floating,
                 &self.snap,
             );
+            let fl_blur_on = self.config.floating.blur_background;
+            let is_compact = self.config.floating.layout == FloatingLayout::Compact;
+            let pad_px = if is_compact {
+                1
+            } else {
+                (10.0 * scale).round() as i32
+            };
+            let ch_f = (h - pad_px * 2).max(1) as f32;
+            let fl_radius_px = if is_compact {
+                (self.config.floating.corner_radius as f32 * scale)
+                    .min(h as f32 * 0.49)
+                    .round() as i32
+            } else {
+                (self.config.floating.corner_radius as f32 * scale)
+                    .min(ch_f * 0.45)
+                    .round() as i32
+            };
+            let fl_key = (fl_blur_on, w, h, pad_px, fl_radius_px);
+            if self.fl_blur_key != Some(fl_key) {
+                apply_blur_region(
+                    self.floating_hwnd,
+                    fl_blur_on,
+                    pad_px,
+                    pad_px,
+                    w - pad_px + if is_compact { 0 } else { 1 },
+                    h - pad_px + if is_compact { 0 } else { 1 },
+                    fl_radius_px,
+                );
+                self.fl_blur_key = Some(fl_key);
+            }
             if !self.resizing {
                 let z = floating_z_order(&self.config.floating);
                 SetWindowPos(
@@ -2318,6 +2447,8 @@ fn run_widget_thread(app: AppHandle, initial: WidgetsConfig) {
             tb_embed_failed: false,
             tb_gdi_rgn_size: (0, 0),
             tb_lwa_alpha: 0,
+            tb_blur_key: None,
+            fl_blur_key: None,
             pending_data_refresh: false,
             pending_theme_refresh: false,
             store_cache: WidgetStoreCache::default(),

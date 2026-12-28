@@ -31,6 +31,7 @@ const sampleConfig: WidgetsConfig = {
     showLabels: true,
     showDots: true,
     showBorder: true,
+    blurBackground: false,
     clickAction: 'open_app',
     autoHideFullscreen: true,
     embedInTaskbar: false,
@@ -49,6 +50,7 @@ const sampleConfig: WidgetsConfig = {
     showHeader: true,
     showBorder: true,
     showShadow: true,
+    blurBackground: false,
     snapToEdges: true,
     autoHideFullscreen: false,
     clickAction: 'open_app',
@@ -159,6 +161,35 @@ describe('WidgetsSettingsSection', () => {
       expect(api.saveWidgetsConfig).toHaveBeenCalledWith(
         expect.objectContaining({
           floating: expect.objectContaining({ pinToDesktop: true, alwaysOnTop: false }),
+        })
+      )
+    );
+  });
+
+  it('toggles blurBackground on taskbar and floating widgets', async () => {
+    vi.mocked(api.isWidgetsSupported).mockResolvedValue(true);
+    vi.mocked(api.getWidgetsConfig).mockResolvedValue(sampleConfig);
+    vi.mocked(api.saveWidgetsConfig).mockImplementation(async (cfg) => cfg);
+
+    render(WidgetsSettingsSection, { runtimeAvailable: true });
+
+    const taskbarBlur = await screen.findByRole('switch', { name: '任务栏高斯模糊' });
+    await waitFor(() => expect((taskbarBlur as HTMLButtonElement).disabled).toBe(false));
+    await fireEvent.click(taskbarBlur);
+    await waitFor(() =>
+      expect(api.saveWidgetsConfig).toHaveBeenCalledWith(
+        expect.objectContaining({
+          taskbar: expect.objectContaining({ blurBackground: true }),
+        })
+      )
+    );
+
+    const floatingBlur = screen.getByRole('switch', { name: '悬浮面板高斯模糊' });
+    await fireEvent.click(floatingBlur);
+    await waitFor(() =>
+      expect(api.saveWidgetsConfig).toHaveBeenCalledWith(
+        expect.objectContaining({
+          floating: expect.objectContaining({ blurBackground: true }),
         })
       )
     );

@@ -127,6 +127,7 @@
       showLabels: true,
       showDots: true,
       showBorder: true,
+      blurBackground: false,
       clickAction: 'open_app',
       autoHideFullscreen: true,
       embedInTaskbar: false,
@@ -154,6 +155,7 @@
       showHeader: true,
       showBorder: true,
       showShadow: true,
+      blurBackground: false,
       snapToEdges: true,
       autoHideFullscreen: false,
       clickAction: 'open_app',
@@ -527,6 +529,22 @@
               })}
           ><span></span></button>
         </div>
+        <div class="widget-toggle-item" title="开启后背景呈现毛玻璃模糊（可配合不透明度使用，文字保持清晰）">
+          <span>高斯模糊</span>
+          <button
+            type="button"
+            class="widget-switch"
+            role="switch"
+            aria-label="任务栏高斯模糊"
+            aria-checked={Boolean(config.taskbar.blurBackground)}
+            disabled={controlsDisabled}
+            onclick={() =>
+              void persist({
+                ...config,
+                taskbar: { ...config.taskbar, blurBackground: !config.taskbar.blurBackground },
+              })}
+          ><span></span></button>
+        </div>
         <div class="widget-toggle-item">
           <span>全屏隐藏</span>
           <button
@@ -800,6 +818,22 @@
               void persist({
                 ...config,
                 floating: { ...config.floating, showShadow: !config.floating.showShadow },
+              })}
+          ><span></span></button>
+        </div>
+        <div class="widget-toggle-item" title="开启后背景呈现毛玻璃模糊（可配合不透明度使用，文字保持清晰）">
+          <span>高斯模糊</span>
+          <button
+            type="button"
+            class="widget-switch"
+            role="switch"
+            aria-label="悬浮面板高斯模糊"
+            aria-checked={Boolean(config.floating.blurBackground)}
+            disabled={controlsDisabled}
+            onclick={() =>
+              void persist({
+                ...config,
+                floating: { ...config.floating, blurBackground: !config.floating.blurBackground },
               })}
           ><span></span></button>
         </div>

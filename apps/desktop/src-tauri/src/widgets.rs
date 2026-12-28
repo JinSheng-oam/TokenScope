@@ -126,6 +126,7 @@ pub(crate) struct TaskbarWidgetConfig {
     pub(crate) show_labels: bool,
     pub(crate) show_dots: bool,
     pub(crate) show_border: bool,
+    pub(crate) blur_background: bool,
     pub(crate) click_action: WidgetClickAction,
     pub(crate) auto_hide_fullscreen: bool,
     pub(crate) embed_in_taskbar: bool,
@@ -153,6 +154,7 @@ impl Default for TaskbarWidgetConfig {
             show_labels: true,
             show_dots: true,
             show_border: true,
+            blur_background: false,
             click_action: WidgetClickAction::OpenApp,
             auto_hide_fullscreen: true,
             embed_in_taskbar: false,
@@ -176,6 +178,7 @@ pub(crate) struct FloatingWidgetConfig {
     pub(crate) show_header: bool,
     pub(crate) show_border: bool,
     pub(crate) show_shadow: bool,
+    pub(crate) blur_background: bool,
     pub(crate) snap_to_edges: bool,
     pub(crate) auto_hide_fullscreen: bool,
     pub(crate) click_action: WidgetClickAction,
@@ -211,6 +214,7 @@ impl Default for FloatingWidgetConfig {
             show_header: true,
             show_border: true,
             show_shadow: true,
+            blur_background: false,
             snap_to_edges: true,
             auto_hide_fullscreen: false,
             click_action: WidgetClickAction::OpenApp,
@@ -777,12 +781,14 @@ mod tests {
         assert!(loaded.taskbar.show_labels);
         assert!(loaded.taskbar.show_dots);
         assert!(loaded.taskbar.show_border);
+        assert!(!loaded.taskbar.blur_background);
         assert_eq!(loaded.taskbar.corner_radius, 9);
         assert!((loaded.taskbar.scale - 1.0).abs() < f32::EPSILON);
         assert_eq!(loaded.floating.accent, WidgetAccentColor::Indigo);
         assert!(loaded.floating.show_header);
         assert!(loaded.floating.show_border);
         assert!(loaded.floating.show_shadow);
+        assert!(!loaded.floating.blur_background);
         assert!(loaded.floating.snap_to_edges);
         assert!(!loaded.floating.auto_hide_fullscreen);
         assert!(!loaded.floating.pin_to_desktop);

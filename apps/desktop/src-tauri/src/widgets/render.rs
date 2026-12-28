@@ -987,6 +987,20 @@ pub(crate) struct RenderFrame {
     pub(crate) pulse_phase: bool,
 }
 
+fn with_alpha(color: u32, alpha: u8) -> u32 {
+    (color & 0x00FF_FFFF) | ((alpha as u32) << 24)
+}
+
+/// When blur is enabled, apply opacity only to the background fill so text/charts stay crisp.
+fn blur_opacity_split(blur_enabled: bool, opacity: f32) -> (u8, f32) {
+    let clamped = opacity.clamp(0.4, 1.0);
+    if blur_enabled {
+        ((clamped * 255.0).round() as u8, 1.0)
+    } else {
+        (255, clamped)
+    }
+}
+
 pub(crate) fn render_taskbar(
     hwnd: Hwnd,
     frame: RenderFrame,
@@ -998,8 +1012,9 @@ pub(crate) fn render_taskbar(
         else {
             return false;
         };
-        draw_taskbar_surface(&surface, frame, cfg, snap, false);
-        surface.present(hwnd, frame.pos, cfg.opacity)
+        let (bg_alpha, present_opacity) = blur_opacity_split(cfg.blur_background, cfg.opacity);
+        draw_taskbar_surface(&surface, frame, cfg, snap, false, bg_alpha);
+        surface.present(hwnd, frame.pos, present_opacity)
     }
 }
 
@@ -1017,7 +1032,7 @@ pub(crate) fn render_taskbar_gdi(
         else {
             return false;
         };
-        draw_taskbar_surface(&surface, frame, cfg, snap, true);
+        draw_taskbar_surface(&surface, frame, cfg, snap, true, 255);
         BitBlt(
             dst_hdc,
             0,
@@ -1038,6 +1053,7 @@ unsafe fn draw_taskbar_surface(
     cfg: &TaskbarWidgetConfig,
     snap: &WidgetTelemetrySnapshot,
     opaque_gdi: bool,
+    bg_alpha: u8,
 ) {
     let RenderFrame {
         width,
@@ -1065,7 +1081,12 @@ unsafe fn draw_taskbar_surface(
     let w = width as f32;
     let h = height as f32;
     let r = (cfg.corner_radius as f32 * scale).min(h * 0.49);
-    fill_round_rect(surface.graphics, 0.5, 0.5, w - 1.0, h - 1.0, r, palette.bg);
+    let bg_color = if opaque_gdi {
+        palette.bg
+    } else {
+        with_alpha(palette.bg, bg_alpha)
+    };
+    fill_round_rect(surface.graphics, 0.5, 0.5, w - 1.0, h - 1.0, r, bg_color);
     if cfg.show_border || hovered {
         stroke_round_rect(
             surface.graphics,
@@ -1287,6 +1308,8 @@ pub(crate) fn render_floating(
     let palette = Palette::for_theme_with_accent(is_dark, minimal, false, cfg.accent);
     let now_ms = chrono::Utc::now().timestamp_millis();
 
+    let (bg_alpha, present_opacity) = blur_opacity_split(cfg.blur_background, cfg.opacity);
+
     unsafe {
         let Some(surface) = SurfaceGuard::acquire(SurfaceSlot::Floating, width, height) else {
             return;
@@ -1298,7 +1321,7 @@ pub(crate) fn render_floating(
         let ch = height as f32 - pad * 2.0;
         let radius = (cfg.corner_radius as f32 * scale).min(ch * 0.45);
 
-        if !minimal && cfg.show_shadow {
+        if !minimal && cfg.show_shadow && !cfg.blur_background {
             let (sr, sg, sb) = palette.shadow_rgb;
             for layer in 0..3 {
                 let expand = (3 - layer) as f32 * 2.4 * scale;
@@ -1319,7 +1342,15 @@ pub(crate) fn render_floating(
             }
         }
 
-        fill_round_rect(surface.graphics, pad, pad, cw, ch, radius, palette.bg);
+        fill_round_rect(
+            surface.graphics,
+            pad,
+            pad,
+            cw,
+            ch,
+            radius,
+            with_alpha(palette.bg, bg_alpha),
+        );
         if cfg.show_border || hovered {
             stroke_round_rect(
                 surface.graphics,
@@ -1899,7 +1930,7 @@ pub(crate) fn render_floating(
             }
         }
 
-        surface.present(hwnd, pos, cfg.opacity);
+        surface.present(hwnd, pos, present_opacity);
     }
 }
 
@@ -1929,10 +1960,19 @@ fn render_floating_compact(
             .collect();
         GdipGraphicsClear(surface.graphics, 0);
 
+        let (bg_alpha, present_opacity) = blur_opacity_split(cfg.blur_background, cfg.opacity);
         let w = width as f32;
         let h = height as f32;
         let r = (cfg.corner_radius as f32 * scale).min(h * 0.49);
-        fill_round_rect(surface.graphics, 1.0, 1.0, w - 2.0, h - 2.0, r, palette.bg);
+        fill_round_rect(
+            surface.graphics,
+            1.0,
+            1.0,
+            w - 2.0,
+            h - 2.0,
+            r,
+            with_alpha(palette.bg, bg_alpha),
+        );
         if cfg.show_border || hovered {
             stroke_round_rect(
                 surface.graphics,
@@ -2015,7 +2055,7 @@ fn render_floating_compact(
         if !font_lbl.is_null() {
             GdipDeleteFont(font_lbl);
         }
-        surface.present(hwnd, pos, cfg.opacity);
+        surface.present(hwnd, pos, present_opacity);
     }
 }
 

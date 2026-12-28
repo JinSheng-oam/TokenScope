@@ -59,7 +59,8 @@
   export let onRenameLocalDevice: (displayName: string) => Promise<string> = async (name) => name;
 
   let syncTab: 'webdav' | 'hub' = 'webdav';
-  $: if (hubPaired && !webdavEnabled) {
+  let syncTabUserSelected = false;
+  $: if (!syncTabUserSelected && hubPaired && !webdavEnabled) {
     syncTab = 'hub';
   }
 
@@ -411,7 +412,10 @@
       <button type="button"
         class="sync-tab-btn"
         class:active={syncTab === 'webdav'}
-        onclick={() => (syncTab = 'webdav')}
+        onclick={() => {
+          syncTabUserSelected = true;
+          syncTab = 'webdav';
+        }}
       >
         {@html icons.cloud} WebDAV 云盘同步
         {#if webdavEnabled}
@@ -421,7 +425,10 @@
       <button type="button"
         class="sync-tab-btn"
         class:active={syncTab === 'hub'}
-        onclick={() => (syncTab = 'hub')}
+        onclick={() => {
+          syncTabUserSelected = true;
+          syncTab = 'hub';
+        }}
       >
         {@html icons.shield} 自建 Hub 配对
         {#if hubPaired}

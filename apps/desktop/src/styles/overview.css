@@ -253,9 +253,10 @@
 }
 
 .fit-viewport .overview-layout {
+  --overview-gap: 12px;
   display: flex;
   flex-direction: column;
-  gap: 12px;
+  gap: var(--overview-gap);
   width: 100%;
 }
 

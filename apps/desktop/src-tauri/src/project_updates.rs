@@ -92,10 +92,42 @@ fn update_target(app: &AppHandle) -> Option<(String, &'static str)> {
     ))
 }
 
+#[derive(Deserialize)]
+struct LatestManifest {
+    version: String,
+}
+
 #[tauri::command]
 pub(crate) async fn check_project_update(app: AppHandle) -> Result<Option<ProjectUpdate>, String> {
     let network = crate::update_network::load_config(&app);
     let client = crate::update_network::build_update_check_client(&network)?;
+    let current = app.package_info().version.clone();
+    let install_supported = update_target(&app).is_some();
+
+    // Prefer direct latest.json asset download to avoid unauthenticated GitHub API rate limits (60/h).
+    if let Ok(manifest_resp) = client
+        .get(format!("{RELEASES}/latest/download/{UPDATE_MANIFEST}"))
+        .send()
+        .await
+    {
+        if manifest_resp.status().is_success() {
+            if let Ok(manifest) = manifest_resp.json::<LatestManifest>().await {
+                let raw = manifest.version.strip_prefix('v').unwrap_or(&manifest.version);
+                if let Ok(latest) = Version::parse(raw) {
+                    let update_available = latest.cmp_precedence(&current).is_gt();
+                    return Ok(Some(ProjectUpdate {
+                        latest_version: latest.to_string(),
+                        update_available,
+                        can_install: update_available
+                            && install_supported
+                            && latest.pre.is_empty()
+                            && latest.build.is_empty(),
+                    }));
+                }
+            }
+        }
+    }
+
     let response = client
         .get(format!("{API_REPOSITORY}/releases/latest"))
         .send()

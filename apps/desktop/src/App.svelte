@@ -461,7 +461,10 @@
         if (changed) historicalSessionRates = next;
       }
     } catch {
-      // Keep already-loaded live and saved speeds visible if backfill fails.
+      // Allow retrying failed session speed backfill on a subsequent pass.
+      for (const item of batch) {
+        requestedSpeedKeys.delete(`${item.tool_id}:${item.session_id}`);
+      }
     } finally {
       speedHistoryLoading = false;
       if (!disposed && speedHistoryCandidates().length > 0) {

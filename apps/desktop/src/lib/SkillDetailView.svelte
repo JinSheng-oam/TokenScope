@@ -257,7 +257,7 @@
   <div class="detail-top">
     <div class="detail-header-main">
       <div class="detail-title-row">
-        <h1>{item.name}</h1>
+        <h2>{item.name}</h2>
         <span class="detail-status-pill" class:enabled={item.enabled}>
           <span class="dot"></span>
           {item.enabled ? '已启用' : '已停用'}
@@ -859,7 +859,7 @@
     flex-wrap: wrap;
   }
 
-  .detail-title-row h1 {
+  .detail-title-row h2 {
     margin: 0;
     font-size: 1.25rem;
     font-weight: 700;

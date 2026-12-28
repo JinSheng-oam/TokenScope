@@ -3,7 +3,8 @@ use super::{
         compact_tokens, format_countdown_short, format_money, format_rate, QuotaItem,
         WidgetTelemetrySnapshot,
     },
-    FloatingLayout, FloatingWidgetConfig, TaskbarWidgetConfig, WidgetAccentColor, WidgetMetric,
+    FloatingLayout, FloatingWidgetConfig, TaskbarWidgetConfig, WidgetAccentColor, WidgetBackdrop,
+    WidgetMetric,
 };
 use std::{cell::RefCell, ffi::c_void, ops::Deref, ptr};
 
@@ -987,18 +988,32 @@ pub(crate) struct RenderFrame {
     pub(crate) pulse_phase: bool,
 }
 
-fn with_alpha(color: u32, alpha: u8) -> u32 {
-    (color & 0x00FF_FFFF) | ((alpha as u32) << 24)
+/// When a backdrop material is active, apply opacity only to the background fill
+/// so text, icons, and charts stay crisp.
+fn blur_opacity_split(backdrop: WidgetBackdrop, opacity: f32) -> (u8, f32) {
+    let clamped = opacity.clamp(0.4, 1.0);
+    let factor = match backdrop {
+        WidgetBackdrop::None => return (255, clamped),
+        WidgetBackdrop::Blur => 0.85,
+        WidgetBackdrop::Acrylic => 0.45,
+        WidgetBackdrop::Mica => 0.90,
+        WidgetBackdrop::MicaAlt => 0.94,
+    };
+    (
+        ((clamped * factor).clamp(0.18, 1.0) * 255.0).round() as u8,
+        1.0,
+    )
 }
 
-/// When blur is enabled, apply opacity only to the background fill so text/charts stay crisp.
-fn blur_opacity_split(blur_enabled: bool, opacity: f32) -> (u8, f32) {
-    let clamped = opacity.clamp(0.4, 1.0);
-    if blur_enabled {
-        ((clamped * 255.0).round() as u8, 1.0)
-    } else {
-        (255, clamped)
-    }
+fn backdrop_bg_color(base: u32, backdrop: WidgetBackdrop, is_dark: bool, alpha: u8) -> u32 {
+    let rgb = match (backdrop, is_dark) {
+        (WidgetBackdrop::Mica, false) => 0x00EE_F2_F9,
+        (WidgetBackdrop::Mica, true) => 0x0020_23_2C,
+        (WidgetBackdrop::MicaAlt, false) => 0x00DC_E2_EE,
+        (WidgetBackdrop::MicaAlt, true) => 0x0014_16_1C,
+        _ => base & 0x00FF_FFFF,
+    };
+    rgb | ((alpha as u32) << 24)
 }
 
 pub(crate) fn render_taskbar(
@@ -1012,7 +1027,7 @@ pub(crate) fn render_taskbar(
         else {
             return false;
         };
-        let (bg_alpha, present_opacity) = blur_opacity_split(cfg.blur_background, cfg.opacity);
+        let (bg_alpha, present_opacity) = blur_opacity_split(cfg.backdrop, cfg.opacity);
         draw_taskbar_surface(&surface, frame, cfg, snap, false, bg_alpha);
         surface.present(hwnd, frame.pos, present_opacity)
     }
@@ -1084,7 +1099,7 @@ unsafe fn draw_taskbar_surface(
     let bg_color = if opaque_gdi {
         palette.bg
     } else {
-        with_alpha(palette.bg, bg_alpha)
+        backdrop_bg_color(palette.bg, cfg.backdrop, is_dark, bg_alpha)
     };
     fill_round_rect(
         surface.graphics,
@@ -1336,7 +1351,7 @@ pub(crate) fn render_floating(
     let palette = Palette::for_theme_with_accent(is_dark, minimal, false, cfg.accent);
     let now_ms = chrono::Utc::now().timestamp_millis();
 
-    let (bg_alpha, present_opacity) = blur_opacity_split(cfg.blur_background, cfg.opacity);
+    let (bg_alpha, present_opacity) = blur_opacity_split(cfg.backdrop, cfg.opacity);
 
     unsafe {
         let Some(surface) = SurfaceGuard::acquire(SurfaceSlot::Floating, width, height) else {
@@ -1391,7 +1406,7 @@ pub(crate) fn render_floating(
             cw,
             ch,
             if cfg.blur_background { 0.0 } else { radius },
-            with_alpha(palette.bg, bg_alpha),
+            backdrop_bg_color(palette.bg, cfg.backdrop, is_dark, bg_alpha),
         );
         if cfg.show_border || hovered {
             stroke_round_rect(
@@ -2002,7 +2017,7 @@ fn render_floating_compact(
             .collect();
         GdipGraphicsClear(surface.graphics, 0);
 
-        let (bg_alpha, present_opacity) = blur_opacity_split(cfg.blur_background, cfg.opacity);
+        let (bg_alpha, present_opacity) = blur_opacity_split(cfg.backdrop, cfg.opacity);
         let w = width as f32;
         let h = height as f32;
         let r = (cfg.corner_radius as f32 * scale).min(h * 0.49);
@@ -2013,7 +2028,7 @@ fn render_floating_compact(
             if cfg.blur_background { w } else { w - 2.0 },
             if cfg.blur_background { h } else { h - 2.0 },
             if cfg.blur_background { 0.0 } else { r },
-            with_alpha(palette.bg, bg_alpha),
+            backdrop_bg_color(palette.bg, cfg.backdrop, is_dark, bg_alpha),
         );
         if cfg.show_border || hovered {
             stroke_round_rect(

@@ -134,10 +134,7 @@ const DWMWCP_DEFAULT: u32 = 0;
 const DWMWCP_DONOTROUND: u32 = 1;
 const DWMWCP_ROUND: u32 = 2;
 const DWMWCP_ROUNDSMALL: u32 = 3;
-const DWMSBT_AUTO: u32 = 0;
 const DWMSBT_NONE: u32 = 1;
-const DWMSBT_MAINWINDOW: u32 = 2;
-const DWMSBT_TABBEDWINDOW: u32 = 4;
 
 #[repr(C)]
 struct AccentPolicy {
@@ -420,6 +417,10 @@ unsafe fn set_dwm_u32(hwnd: Hwnd, attr: u32, value: u32) -> i32 {
 }
 
 unsafe fn apply_backdrop(hwnd: Hwnd, backdrop: WidgetBackdrop, corner_radius: u8, is_dark: bool) {
+    // Always reset system backdrop to NONE on UpdateLayeredWindow windows: toggling
+    // DWMWA_SYSTEMBACKDROP_TYPE (Mica/MicaAlt) conflicts with ULW rounded corners in Win11.
+    let _ = set_dwm_u32(hwnd, DWMWA_SYSTEMBACKDROP_TYPE, DWMSBT_NONE);
+
     let corner_pref: u32 = if !backdrop.is_enabled() {
         DWMWCP_DEFAULT
     } else if corner_radius == 0 {
@@ -429,41 +430,37 @@ unsafe fn apply_backdrop(hwnd: Hwnd, backdrop: WidgetBackdrop, corner_radius: u8
     } else {
         DWMWCP_ROUND
     };
-    let _ = set_dwm_u32(hwnd, DWMWA_WINDOW_CORNER_PREFERENCE, corner_pref);
     let _ = set_dwm_u32(hwnd, DWMWA_USE_IMMERSIVE_DARK_MODE, u32::from(is_dark));
+    let _ = set_dwm_u32(hwnd, DWMWA_WINDOW_CORNER_PREFERENCE, corner_pref);
 
     match backdrop {
         WidgetBackdrop::None => {
-            let _ = set_dwm_u32(hwnd, DWMWA_SYSTEMBACKDROP_TYPE, DWMSBT_AUTO);
             set_window_accent(hwnd, ACCENT_DISABLED, 0);
         }
-        WidgetBackdrop::Blur => {
-            let _ = set_dwm_u32(hwnd, DWMWA_SYSTEMBACKDROP_TYPE, DWMSBT_NONE);
+        WidgetBackdrop::Blur | WidgetBackdrop::Mica | WidgetBackdrop::MicaAlt => {
             set_window_accent(hwnd, ACCENT_ENABLE_BLURBEHIND, 0);
         }
         WidgetBackdrop::Acrylic => {
-            let _ = set_dwm_u32(hwnd, DWMWA_SYSTEMBACKDROP_TYPE, DWMSBT_NONE);
-            // Non-zero alpha prevents Win10/11 acrylic from collapsing to black or disabled.
+            // Distinct translucent acrylic tint (AABBGGRR format).
             let tint = if is_dark {
-                0x01_20_17_12
+                0x55_26_1E_18
             } else {
-                0x01_FF_FF_FF
+                0x45_FA_F7_F4
             };
             set_window_accent(hwnd, ACCENT_ENABLE_ACRYLICBLURBEHIND, tint);
         }
-        WidgetBackdrop::Mica => {
-            set_window_accent(hwnd, ACCENT_DISABLED, 0);
-            if set_dwm_u32(hwnd, DWMWA_SYSTEMBACKDROP_TYPE, DWMSBT_MAINWINDOW) != 0 {
-                set_window_accent(hwnd, ACCENT_ENABLE_BLURBEHIND, 0);
-            }
-        }
-        WidgetBackdrop::MicaAlt => {
-            set_window_accent(hwnd, ACCENT_DISABLED, 0);
-            if set_dwm_u32(hwnd, DWMWA_SYSTEMBACKDROP_TYPE, DWMSBT_TABBEDWINDOW) != 0 {
-                set_window_accent(hwnd, ACCENT_ENABLE_BLURBEHIND, 0);
-            }
-        }
     }
+
+    // Force DWM to rebuild the rounded composition frame after switching accent state.
+    SetWindowPos(
+        hwnd,
+        0,
+        0,
+        0,
+        0,
+        0,
+        SWP_NOMOVE | SWP_NOSIZE | SWP_NOZORDER | SWP_NOACTIVATE | SWP_FRAMECHANGED,
+    );
 }
 
 #[link(name = "shell32")]

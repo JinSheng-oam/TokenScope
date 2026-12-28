@@ -11,7 +11,7 @@
   import { icons } from '../lib/icons';
   import { displayCurrency } from '../lib/displayCurrency';
   import { setSpeedRateMode, speedRateMode } from '../lib/sessionRates';
-  import { sendTestNotification } from '../lib/api';
+  import { getLowMemoryMode, sendTestNotification, setLowMemoryMode } from '../lib/api';
   import {
     budgetConfigStore,
     budgetStatusStore,
@@ -98,10 +98,44 @@
   let ruleAmountInput = '';
   let ruleEnabled = true;
 
+  let lowMemoryEnabled = true;
+  let lowMemoryLoaded = false;
+  let lowMemoryBusy = false;
+  let lowMemoryError = '';
+
   onMount(() => {
     void onRefreshAutostart();
+    void loadLowMemoryMode();
     void loadBudgetSection();
   });
+
+  async function loadLowMemoryMode() {
+    if (!runtimeAvailable) {
+      lowMemoryLoaded = true;
+      return;
+    }
+    lowMemoryError = '';
+    try {
+      lowMemoryEnabled = await getLowMemoryMode();
+    } catch (err) {
+      lowMemoryError = err instanceof Error ? err.message : String(err);
+    } finally {
+      lowMemoryLoaded = true;
+    }
+  }
+
+  async function handleToggleLowMemoryMode() {
+    if (lowMemoryBusy || !runtimeAvailable) return;
+    lowMemoryBusy = true;
+    lowMemoryError = '';
+    try {
+      lowMemoryEnabled = await setLowMemoryMode(!lowMemoryEnabled);
+    } catch (err) {
+      lowMemoryError = err instanceof Error ? err.message : String(err);
+    } finally {
+      lowMemoryBusy = false;
+    }
+  }
 
   async function loadBudgetSection() {
     budgetLoading = true;
@@ -512,6 +546,28 @@
       </div>
     </div>
     <OperationToast error={autostartError} />
+    <div class="autostart-row autostart-row-divider">
+      <div class="autostart-copy">
+        <h2>低内存模式</h2>
+        <p>关闭窗口收到托盘时销毁界面以释放内存；关闭后仅隐藏窗口，重开更快。</p>
+      </div>
+      <div class="autostart-control">
+        <span id="low-memory-status" class="autostart-status" aria-live="polite">
+          {!runtimeAvailable ? '仅桌面端可用' : lowMemoryBusy ? '处理中…' : !lowMemoryLoaded ? '状态未知' : lowMemoryEnabled ? '已开启' : '已关闭'}
+        </span>
+        <button
+          type="button"
+          class="autostart-switch"
+          role="switch"
+          aria-label="低内存模式"
+          aria-describedby="low-memory-status"
+          aria-checked={lowMemoryEnabled}
+          disabled={lowMemoryBusy || !lowMemoryLoaded || !runtimeAvailable}
+          onclick={() => void handleToggleLowMemoryMode()}
+        ><span></span></button>
+      </div>
+    </div>
+    <OperationToast error={lowMemoryError} />
   </section>
 
   <WidgetsSettingsSection {runtimeAvailable} />
@@ -1022,6 +1078,12 @@
     justify-content: space-between;
     flex-wrap: wrap;
     gap: 12px 20px;
+  }
+
+  .autostart-row-divider {
+    margin-top: 14px;
+    padding-top: 14px;
+    border-top: 1px solid var(--border-subtle);
   }
 
   .autostart-copy h2 {

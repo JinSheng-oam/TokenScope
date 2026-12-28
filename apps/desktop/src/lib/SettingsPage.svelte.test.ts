@@ -21,11 +21,13 @@ vi.mock('./api', async (importOriginal) => {
       timeZone: 'Asia/Shanghai',
       rules: [],
     }),
+    getLowMemoryMode: vi.fn().mockResolvedValue(true),
+    setLowMemoryMode: vi.fn(async (enabled: boolean) => enabled),
     sendTestNotification: vi.fn().mockResolvedValue(undefined),
   };
 });
 
-import { saveBudgetAlertConfig, sendTestNotification } from './api';
+import { saveBudgetAlertConfig, sendTestNotification, setLowMemoryMode } from './api';
 
 describe('SettingsPage.svelte', () => {
   afterEach(() => {
@@ -97,5 +99,15 @@ describe('SettingsPage.svelte', () => {
         }),
       ),
     );
+  });
+
+  it('toggles low memory mode switch', async () => {
+    const { findByRole } = render(SettingsPage, { props: baseProps });
+    const lowMemSwitch = await findByRole('switch', { name: '低内存模式' });
+    await waitFor(() => expect((lowMemSwitch as HTMLButtonElement).disabled).toBe(false));
+    expect(lowMemSwitch.getAttribute('aria-checked')).toBe('true');
+
+    await fireEvent.click(lowMemSwitch);
+    await waitFor(() => expect(setLowMemoryMode).toHaveBeenCalledWith(false));
   });
 });

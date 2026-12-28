@@ -78,25 +78,30 @@ pub fn run() {
         .on_window_event(|window, event| {
             if let tauri::WindowEvent::CloseRequested { api, .. } = event {
                 native_splash::close();
-                // Destroy the WebView instead of merely hiding it. The tray
-                // process and Agent remain alive; opening the app recreates it.
-                window
-                    .app_handle()
-                    .state::<AppLifecycle>()
-                    .keep_alive_after_window_close
-                    .store(true, Ordering::SeqCst);
                 api.prevent_close();
                 let app_handle = window.app_handle().clone();
-                let _ = window.destroy();
-                // Clear a stale keep-alive marker if this platform does not
-                // emit ExitRequested when the final WebView is destroyed.
-                thread::spawn(move || {
-                    thread::sleep(Duration::from_secs(1));
+                if settings::low_memory_mode_enabled(&app_handle) {
+                    // Destroy the WebView instead of merely hiding it. The tray
+                    // process and Agent remain alive; opening the app recreates it.
                     app_handle
                         .state::<AppLifecycle>()
                         .keep_alive_after_window_close
-                        .store(false, Ordering::SeqCst);
-                });
+                        .store(true, Ordering::SeqCst);
+                    let _ = window.destroy();
+                    // Clear a stale keep-alive marker if this platform does not
+                    // emit ExitRequested when the final WebView is destroyed.
+                    thread::spawn(move || {
+                        thread::sleep(Duration::from_secs(1));
+                        app_handle
+                            .state::<AppLifecycle>()
+                            .keep_alive_after_window_close
+                            .store(false, Ordering::SeqCst);
+                    });
+                } else {
+                    // Keep the WebView alive when low-memory mode is turned off
+                    // so reopening from the tray is instant.
+                    let _ = window.hide();
+                }
             }
         })
         .invoke_handler(tauri::generate_handler![
@@ -165,6 +170,8 @@ pub fn run() {
             update_network::test_update_network_config,
             settings::get_autostart_enabled,
             settings::set_autostart_enabled,
+            settings::get_low_memory_mode,
+            settings::set_low_memory_mode,
             settings::set_theme_preference,
             budgets::get_budget_alert_config,
             budgets::save_budget_alert_config,

@@ -1,8 +1,15 @@
-use std::{fs, path::PathBuf};
+use std::{
+    fs,
+    path::PathBuf,
+    sync::atomic::{AtomicU8, Ordering},
+};
 use tauri::{window::Color, AppHandle, Manager};
 use tauri_plugin_autostart::ManagerExt as AutostartManagerExt;
 
 const THEME_PREFERENCE_FILE: &str = "theme-preference.txt";
+const LOW_MEMORY_MODE_FILE: &str = "low-memory-mode.txt";
+// 0 = unset, 1 = disabled, 2 = enabled
+static LOW_MEMORY_CACHE: AtomicU8 = AtomicU8::new(0);
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum ThemePreference {
@@ -62,6 +69,57 @@ fn theme_preference_path(app: &AppHandle) -> Result<PathBuf, String> {
         .app_local_data_dir()
         .map_err(|e| format!("无法获取应用本地数据目录：{e}"))?;
     Ok(dir.join(THEME_PREFERENCE_FILE))
+}
+
+fn low_memory_mode_path(app: &AppHandle) -> Result<PathBuf, String> {
+    let dir = app
+        .path()
+        .app_local_data_dir()
+        .map_err(|e| format!("无法获取应用本地数据目录：{e}"))?;
+    Ok(dir.join(LOW_MEMORY_MODE_FILE))
+}
+
+fn parse_low_memory_mode(raw: &str) -> bool {
+    !matches!(
+        raw.trim().to_ascii_lowercase().as_str(),
+        "0" | "false" | "off"
+    )
+}
+
+pub(crate) fn low_memory_mode_enabled(app: &AppHandle) -> bool {
+    match LOW_MEMORY_CACHE.load(Ordering::SeqCst) {
+        1 => return false,
+        2 => return true,
+        _ => {}
+    }
+    let enabled = low_memory_mode_path(app)
+        .ok()
+        .and_then(|path| fs::read_to_string(path).ok())
+        .map(|raw| parse_low_memory_mode(&raw))
+        .unwrap_or(true);
+    LOW_MEMORY_CACHE.store(if enabled { 2 } else { 1 }, Ordering::SeqCst);
+    enabled
+}
+
+#[tauri::command]
+pub(crate) fn get_low_memory_mode(app: AppHandle) -> bool {
+    low_memory_mode_enabled(&app)
+}
+
+#[tauri::command]
+pub(crate) async fn set_low_memory_mode(app: AppHandle, enabled: bool) -> Result<bool, String> {
+    let path = low_memory_mode_path(&app)?;
+    let value = if enabled { "1" } else { "0" };
+    tauri::async_runtime::spawn_blocking(move || {
+        if let Some(parent) = path.parent() {
+            fs::create_dir_all(parent).map_err(|e| format!("创建低内存配置目录失败：{e}"))?;
+        }
+        fs::write(&path, value).map_err(|e| format!("保存低内存模式失败：{e}"))
+    })
+    .await
+    .map_err(|e| format!("保存低内存模式任务失败：{e}"))??;
+    LOW_MEMORY_CACHE.store(if enabled { 2 } else { 1 }, Ordering::SeqCst);
+    Ok(enabled)
 }
 
 pub(crate) fn resolve_is_dark(app: &AppHandle) -> bool {
@@ -311,9 +369,22 @@ pub(crate) async fn rename_local_device(
 mod tests {
     #[cfg(windows)]
     use super::quoted_windows_executable;
-    use super::{parse_theme_preference, resolve_theme_darkness, ThemePreference};
+    use super::{
+        parse_low_memory_mode, parse_theme_preference, resolve_theme_darkness, ThemePreference,
+    };
     #[cfg(windows)]
     use std::path::Path;
+
+    #[test]
+    fn low_memory_mode_defaults_to_true_and_parses_false_values() {
+        assert!(parse_low_memory_mode(""));
+        assert!(parse_low_memory_mode("1"));
+        assert!(parse_low_memory_mode("true"));
+        assert!(parse_low_memory_mode("unknown"));
+        assert!(!parse_low_memory_mode("0"));
+        assert!(!parse_low_memory_mode("false"));
+        assert!(!parse_low_memory_mode("OFF"));
+    }
 
     #[test]
     fn theme_preference_resolves_dark_light_and_system() {

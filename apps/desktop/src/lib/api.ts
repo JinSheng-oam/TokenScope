@@ -109,6 +109,15 @@ export async function setAutostartEnabled(enabled: boolean): Promise<boolean> {
   return invoke<boolean>('set_autostart_enabled', { enabled });
 }
 
+export async function getLowMemoryMode(): Promise<boolean> {
+  if (!isTauriRuntime()) return true;
+  return invoke<boolean>('get_low_memory_mode');
+}
+
+export async function setLowMemoryMode(enabled: boolean): Promise<boolean> {
+  return invoke<boolean>('set_low_memory_mode', { enabled });
+}
+
 export async function setThemePreference(mode: 'dark' | 'light' | 'system'): Promise<void> {
   return invoke<void>('set_theme_preference', { mode });
 }

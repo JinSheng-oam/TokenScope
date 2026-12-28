@@ -91,7 +91,11 @@ mod tests {
     };
     use zeroize::Zeroizing;
 
-    fn serve_once(status_line: &str, headers: &str, body: &str) -> (String, thread::JoinHandle<String>) {
+    fn serve_once(
+        status_line: &str,
+        headers: &str,
+        body: &str,
+    ) -> (String, thread::JoinHandle<String>) {
         let listener = TcpListener::bind("127.0.0.1:0").expect("bind loopback");
         let port = listener.local_addr().expect("local addr").port();
         let response = format!(
@@ -126,7 +130,10 @@ mod tests {
             .write_versioned_document("instructions.json", "{}".into(), Some("\"v1\""))
             .expect_err("412 must fail");
         let req = handle.join().expect("server thread").to_ascii_lowercase();
-        assert!(req.contains("if-match: \"v1\""), "request missing If-Match: {req}");
+        assert!(
+            req.contains("if-match: \"v1\""),
+            "request missing If-Match: {req}"
+        );
         match err {
             WebDavClientError::ServerRejected(412, msg) => assert!(msg.contains("版本已变化")),
             other => panic!("unexpected error: {other:?}"),
@@ -140,7 +147,10 @@ mod tests {
             .write_versioned_document("instructions.json", "{}".into(), None)
             .expect("201 should succeed");
         let req = handle.join().expect("server thread").to_ascii_lowercase();
-        assert!(req.contains("if-none-match: *"), "request missing If-None-Match: {req}");
+        assert!(
+            req.contains("if-none-match: *"),
+            "request missing If-None-Match: {req}"
+        );
     }
 
     #[test]

@@ -107,7 +107,9 @@ fn collect_claude_with_policy(
         report.revised += result.applied.revised;
         report.unchanged_records += result.applied.unchanged;
     }
-    if config_dir.join("projects").is_dir() && report.pending_files == 0 && report.skipped_files == 0
+    if config_dir.join("projects").is_dir()
+        && report.pending_files == 0
+        && report.skipped_files == 0
     {
         report.deleted += store.reconcile_missing_sources("claude", &present_sources, now_ms()?)?;
     }

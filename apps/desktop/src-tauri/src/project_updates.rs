@@ -112,7 +112,10 @@ pub(crate) async fn check_project_update(app: AppHandle) -> Result<Option<Projec
     {
         if manifest_resp.status().is_success() {
             if let Ok(manifest) = manifest_resp.json::<LatestManifest>().await {
-                let raw = manifest.version.strip_prefix('v').unwrap_or(&manifest.version);
+                let raw = manifest
+                    .version
+                    .strip_prefix('v')
+                    .unwrap_or(&manifest.version);
                 if let Ok(latest) = Version::parse(raw) {
                     let update_available = latest.cmp_precedence(&current).is_gt();
                     return Ok(Some(ProjectUpdate {

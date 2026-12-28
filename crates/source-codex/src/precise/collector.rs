@@ -168,7 +168,10 @@ fn collect_codex_precise_with_policy(
     for file in &files {
         let parsed = read_session_header_metadata(file);
         if let Ok(ref header) = parsed {
-            groups.entry(header.id.clone()).or_default().push(file.clone());
+            groups
+                .entry(header.id.clone())
+                .or_default()
+                .push(file.clone());
         }
         cached_headers.insert(file.clone(), parsed);
     }

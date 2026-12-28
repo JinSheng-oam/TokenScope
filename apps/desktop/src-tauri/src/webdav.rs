@@ -223,7 +223,7 @@ pub(crate) async fn get_webdav_local_sync_stats(
 ) -> Result<WebDavLocalSyncStats, String> {
     tauri::async_runtime::spawn_blocking(move || {
         let db_file = database_path(&app)?;
-        let store = tokenscope_local_store::LocalStore::open(&db_file)
+        let store = tokenscope_local_store::LocalStore::open_readonly(&db_file)
             .map_err(|e| format!("打开本地数据库失败：{e}"))?;
         store
             .webdav_local_sync_stats()

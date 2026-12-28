@@ -163,9 +163,11 @@ pub(super) fn run(
             break;
         }
         if options.sync_enabled {
+            let mut hub_active = false;
             // 1. Hub Sync
             match sync::resolve_sync_hub_url(options.sync_hub_url, options.sync_config_path) {
                 Ok(Some(raw_url)) => {
+                    hub_active = true;
                     match sync::prepare_hub_session(&raw_url, device, &mut cached_hub_client) {
                         Ok((client, token)) => {
                             match sync::push_hub_session(store, &client, &token) {
@@ -198,28 +200,33 @@ pub(super) fn run(
                 break;
             }
 
-            // 2. WebDAV Sync
-            match sync::resolve_webdav_config(options.sync_webdav_config_path) {
-                Ok(Some(config)) => {
-                    let identity = store.identity().unwrap_or(None);
-                    let display_name = identity
-                        .as_ref()
-                        .map(|i| i.display_name.as_str())
-                        .unwrap_or("This device");
-                    let time_zone = identity
-                        .as_ref()
-                        .map(|i| i.time_zone.as_str())
-                        .unwrap_or("UTC");
-                    match sync::sync_webdav_device_once(
-                        store,
-                        &config,
-                        device,
-                        display_name,
-                        time_zone,
-                    ) {
-                        Ok((report, devices)) => {
-                            if report.uploaded_records > 0 || report.pulled_records > 0 {
-                                println!(
+            // 2. WebDAV Sync (mutually exclusive with active Hub sync because both share sync_outbox)
+            if hub_active {
+                if let Ok(Some(_)) = sync::resolve_webdav_config(options.sync_webdav_config_path) {
+                    eprintln!("TokenScope WebDAV sync paused while Hub sync is active (shared sync_outbox)");
+                }
+            } else {
+                match sync::resolve_webdav_config(options.sync_webdav_config_path) {
+                    Ok(Some(config)) => {
+                        let identity = store.identity().unwrap_or(None);
+                        let display_name = identity
+                            .as_ref()
+                            .map(|i| i.display_name.as_str())
+                            .unwrap_or("This device");
+                        let time_zone = identity
+                            .as_ref()
+                            .map(|i| i.time_zone.as_str())
+                            .unwrap_or("UTC");
+                        match sync::sync_webdav_device_once(
+                            store,
+                            &config,
+                            device,
+                            display_name,
+                            time_zone,
+                        ) {
+                            Ok((report, devices)) => {
+                                if report.uploaded_records > 0 || report.pulled_records > 0 {
+                                    println!(
                                     "webdav sync uploaded_records={} uploaded_batches={} pulled_records={} pulled_batches={} remaining_due={} remote_devices={}",
                                     report.uploaded_records,
                                     report.uploaded_batches,
@@ -228,13 +235,14 @@ pub(super) fn run(
                                     report.remaining_due,
                                     devices.len()
                                 );
+                                }
                             }
+                            Err(err) => eprintln!("TokenScope WebDAV sync deferred: {err}"),
                         }
-                        Err(err) => eprintln!("TokenScope WebDAV sync deferred: {err}"),
                     }
+                    Ok(None) => {} // WebDAV not configured or disabled
+                    Err(err) => eprintln!("TokenScope WebDAV configuration invalid: {err}"),
                 }
-                Ok(None) => {} // WebDAV not configured or disabled
-                Err(err) => eprintln!("TokenScope WebDAV configuration invalid: {err}"),
             }
         }
         let backoff = if consecutive_failures == 0 {

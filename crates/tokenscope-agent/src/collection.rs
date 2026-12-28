@@ -1,7 +1,7 @@
 use std::path::Path;
 use tokenscope_local_store::LocalStore;
 use tokenscope_source_antigravity::{collect_antigravity_cached, AntigravityReadCache};
-use tokenscope_source_claude::collect_claude;
+use tokenscope_source_claude::collect_claude_tolerant;
 use tokenscope_source_codex::collect_codex_precise_tolerant;
 use tokenscope_source_deepseek_harness::collect_deepseek_harness;
 
@@ -50,14 +50,15 @@ pub(super) fn collect_once(
         }
     }
     if options.claude {
-        match collect_claude(options.claude_root, store, options.device_id) {
+        match collect_claude_tolerant(options.claude_root, store, options.device_id) {
             Ok(report) => {
                 succeeded += 1;
                 println!(
-            "claude scanned={} cached={} pending={} inserted={} revised={} deleted={} lines={}",
+            "claude scanned={} cached={} pending={} skipped={} inserted={} revised={} deleted={} lines={}",
             report.files,
             report.unchanged_files,
             report.pending_files,
+            report.skipped_files,
             report.inserted,
             report.revised,
             report.deleted,

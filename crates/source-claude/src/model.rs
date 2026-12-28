@@ -53,6 +53,7 @@ pub struct ClaudeReport {
     pub files: usize,
     pub unchanged_files: usize,
     pub pending_files: usize,
+    pub skipped_files: usize,
     pub parsed_lines: usize,
     pub inserted: usize,
     pub revised: usize,

@@ -14,7 +14,7 @@ mod usage;
 pub const MODULE_ID: &str = "source-claude";
 pub const PARSER_VERSION: u32 = 2;
 
-pub use collector::collect_claude;
+pub use collector::{collect_claude, collect_claude_tolerant};
 pub use metadata::discover_claude_files;
 pub use model::{ClaudeError, ClaudeReport, ClaudeScan};
 pub use scanner::scan_claude_file;

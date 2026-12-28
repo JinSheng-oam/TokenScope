@@ -290,6 +290,11 @@ func (s *Server) pushUsageBatch(w http.ResponseWriter, r *http.Request) {
 	device := deviceFromContext(r)
 	var req hub.UsageBatchRequest
 	if err := decodeJSON(w, r, &req); err != nil {
+		var maxBytesErr *http.MaxBytesError
+		if errors.As(err, &maxBytesErr) {
+			writeError(w, http.StatusRequestEntityTooLarge, "request_too_large")
+			return
+		}
 		writeError(w, http.StatusBadRequest, "invalid_json")
 		return
 	}

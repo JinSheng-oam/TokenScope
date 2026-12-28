@@ -80,7 +80,8 @@ pub fn sync_outbox_once(
         match client.push_usage_batch(token, &batch_id, &records) {
             Ok(response) => break response,
             Err(HubClientError::RequestTooLarge) if records.len() > 1 => {
-                records.pop();
+                let next_len = (records.len() / 2).max(1);
+                records.truncate(next_len);
             }
             Err(error) => {
                 if retryable(&error) {

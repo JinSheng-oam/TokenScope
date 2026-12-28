@@ -305,6 +305,10 @@ fn collect_codex_precise_with_policy(
                 Err(e) => return Err(e),
             };
             if rebuilt.pending_line {
+                if tolerant {
+                    report.pending += 1;
+                    continue;
+                }
                 return Err(CodexError::PendingHeader);
             }
             if let Some(old) = prior.as_ref() {

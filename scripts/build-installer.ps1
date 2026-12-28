@@ -41,7 +41,6 @@ foreach ($tool in @('npm.cmd', 'cargo.exe', 'rustc.exe')) {
 
 if (-not (Get-Command 'cl.exe' -ErrorAction SilentlyContinue)) {
     $vsShellCandidates = [System.Collections.Generic.List[string]]::new()
-    $vsShellCandidates.Add('D:\BuildTools\VS2022\Common7\Tools\Launch-VsDevShell.ps1')
 
     $programFilesX86 = [Environment]::GetFolderPath('ProgramFilesX86')
     $vswhere = Join-Path $programFilesX86 'Microsoft Visual Studio\Installer\vswhere.exe'

@@ -1,9 +1,9 @@
-// Package about reports the deliberately unimplemented Hub bootstrap state.
+// Package about reports TokenScope Hub version metadata.
 package about
 
-const Version = "0.1.0"
-const Stage = "M0-01"
+const Version = "0.8.0"
+const Stage = "M1"
 
 func Banner() string {
-	return "TokenScope Hub " + Version + " scaffold (" + Stage + "); HTTP and sync not implemented"
+	return "TokenScope Hub " + Version + " (" + Stage + ")"
 }

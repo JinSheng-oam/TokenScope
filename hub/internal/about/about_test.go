@@ -5,9 +5,9 @@ import (
 	"testing"
 )
 
-func TestBannerStatesNotImplemented(t *testing.T) {
+func TestBannerReportsVersionAndStage(t *testing.T) {
 	banner := Banner()
-	if !strings.Contains(banner, "not implemented") {
-		t.Fatalf("must not imply Hub is operational: %s", banner)
+	if !strings.Contains(banner, Version) || !strings.Contains(banner, Stage) {
+		t.Fatalf("banner missing version or stage: %s", banner)
 	}
 }

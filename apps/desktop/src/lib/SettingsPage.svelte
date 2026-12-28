@@ -121,10 +121,64 @@
   ];
 
   let activeSection: SettingsSectionId = 'settings-appearance';
-  let sectionObserver: IntersectionObserver | null = null;
+  let settingsRoot: HTMLDivElement | null = null;
+  let scrollHost: HTMLElement | Window | null = null;
+  let scrollRaf = 0;
+  let jumpLockUntil = 0;
+
+  function resolveScrollHost(node: HTMLElement | null): HTMLElement | Window {
+    let cur = node?.parentElement ?? null;
+    while (cur) {
+      const style = window.getComputedStyle(cur);
+      if (style.overflowY === 'auto' || style.overflowY === 'scroll') {
+        return cur;
+      }
+      cur = cur.parentElement;
+    }
+    return window;
+  }
+
+  function syncActiveSection() {
+    if (Date.now() < jumpLockUntil) return;
+    const isWindow = !scrollHost || scrollHost === window;
+    const containerTop = isWindow ? 0 : (scrollHost as HTMLElement).getBoundingClientRect().top;
+    if (!isWindow) {
+      const host = scrollHost as HTMLElement;
+      if (host.scrollHeight > host.clientHeight + 4 && host.scrollTop + host.clientHeight >= host.scrollHeight - 24) {
+        activeSection = NAV_SECTIONS[NAV_SECTIONS.length - 1].id;
+        return;
+      }
+    } else if (
+      document.documentElement.scrollHeight > window.innerHeight + 4 &&
+      window.scrollY + window.innerHeight >= document.documentElement.scrollHeight - 24
+    ) {
+      activeSection = NAV_SECTIONS[NAV_SECTIONS.length - 1].id;
+      return;
+    }
+
+    const threshold = containerTop + 96;
+    let current: SettingsSectionId = NAV_SECTIONS[0].id;
+    for (const sec of NAV_SECTIONS) {
+      const el = document.getElementById(sec.id);
+      if (!el) continue;
+      if (el.getBoundingClientRect().top <= threshold) {
+        current = sec.id;
+      }
+    }
+    activeSection = current;
+  }
+
+  function handleScrollSpy() {
+    if (scrollRaf) return;
+    scrollRaf = window.requestAnimationFrame(() => {
+      scrollRaf = 0;
+      syncActiveSection();
+    });
+  }
 
   function jumpToSection(id: SettingsSectionId) {
     activeSection = id;
+    jumpLockUntil = Date.now() + 420;
     const el = document.getElementById(id);
     if (el) {
       el.scrollIntoView({ behavior: 'smooth', block: 'start' });
@@ -135,28 +189,20 @@
     void onRefreshAutostart();
     void loadLowMemoryMode();
     void loadBudgetSection();
-    if (typeof IntersectionObserver !== 'undefined') {
-      sectionObserver = new IntersectionObserver(
-        (entries) => {
-          const visible = entries
-            .filter((entry) => entry.isIntersecting)
-            .sort((a, b) => a.boundingClientRect.top - b.boundingClientRect.top);
-          if (visible[0]?.target?.id) {
-            activeSection = visible[0].target.id as SettingsSectionId;
-          }
-        },
-        { rootMargin: '-12% 0px -68% 0px', threshold: 0 },
-      );
-      for (const sec of NAV_SECTIONS) {
-        const node = document.getElementById(sec.id);
-        if (node) sectionObserver.observe(node);
-      }
-    }
+    scrollHost = resolveScrollHost(settingsRoot);
+    scrollHost.addEventListener('scroll', handleScrollSpy, { passive: true });
+    window.addEventListener('resize', handleScrollSpy, { passive: true });
+    syncActiveSection();
   });
 
   onDestroy(() => {
-    sectionObserver?.disconnect();
-    sectionObserver = null;
+    if (scrollRaf) {
+      window.cancelAnimationFrame(scrollRaf);
+      scrollRaf = 0;
+    }
+    scrollHost?.removeEventListener('scroll', handleScrollSpy);
+    window.removeEventListener('resize', handleScrollSpy);
+    scrollHost = null;
   });
 
   async function loadLowMemoryMode() {
@@ -389,7 +435,7 @@
   }
 </script>
 
-<div class="settings-page">
+<div class="settings-page" bind:this={settingsRoot}>
   <div class="page-header settings-header">
     <h1>系统设置</h1>
     {#if $pendingProjectUpdate}

@@ -109,6 +109,7 @@ describe('WidgetsSettingsSection', () => {
     });
 
     render(WidgetsSettingsSection, { runtimeAvailable: true });
+    await fireEvent.click(await screen.findByRole('tab', { name: /桌面悬浮小面板/ }));
     const resetBtn = await screen.findByRole('button', { name: '重置位置' });
     await waitFor(() => expect((resetBtn as HTMLButtonElement).disabled).toBe(false));
 
@@ -132,19 +133,20 @@ describe('WidgetsSettingsSection', () => {
       )
     );
 
-    const accentBtn = screen.getByRole('button', { name: '悬浮面板强调色 翡翠' });
-    await fireEvent.click(accentBtn);
-    await waitFor(() =>
-      expect(api.saveWidgetsConfig).toHaveBeenCalledWith(
-        expect.objectContaining({ floating: expect.objectContaining({ accent: 'emerald' }) })
-      )
-    );
-
     const labelsSwitch = screen.getByRole('switch', { name: '任务栏显示标签' });
     await fireEvent.click(labelsSwitch);
     await waitFor(() =>
       expect(api.saveWidgetsConfig).toHaveBeenCalledWith(
         expect.objectContaining({ taskbar: expect.objectContaining({ showLabels: false }) })
+      )
+    );
+
+    await fireEvent.click(screen.getByRole('tab', { name: /桌面悬浮小面板/ }));
+    const accentBtn = screen.getByRole('button', { name: '悬浮面板强调色 翡翠' });
+    await fireEvent.click(accentBtn);
+    await waitFor(() =>
+      expect(api.saveWidgetsConfig).toHaveBeenCalledWith(
+        expect.objectContaining({ floating: expect.objectContaining({ accent: 'emerald' }) })
       )
     );
   });
@@ -156,6 +158,7 @@ describe('WidgetsSettingsSection', () => {
 
     render(WidgetsSettingsSection, { runtimeAvailable: true });
 
+    await fireEvent.click(await screen.findByRole('tab', { name: /桌面悬浮小面板/ }));
     const pinSwitch = await screen.findByRole('switch', { name: '固定在桌面' });
     await waitFor(() => expect((pinSwitch as HTMLButtonElement).disabled).toBe(false));
     await fireEvent.click(pinSwitch);
@@ -175,9 +178,9 @@ describe('WidgetsSettingsSection', () => {
 
     render(WidgetsSettingsSection, { runtimeAvailable: true });
 
-    const taskbarAcrylic = await screen.findAllByRole('button', { name: '亚克力' });
-    await waitFor(() => expect((taskbarAcrylic[0] as HTMLButtonElement).disabled).toBe(false));
-    await fireEvent.click(taskbarAcrylic[0]);
+    const taskbarAcrylic = await screen.findByRole('button', { name: '亚克力' });
+    await waitFor(() => expect((taskbarAcrylic as HTMLButtonElement).disabled).toBe(false));
+    await fireEvent.click(taskbarAcrylic);
     await waitFor(() =>
       expect(api.saveWidgetsConfig).toHaveBeenCalledWith(
         expect.objectContaining({
@@ -190,7 +193,8 @@ describe('WidgetsSettingsSection', () => {
       )
     );
 
-    const floatingMicaAlt = screen.getAllByRole('button', { name: '云母Alt' })[1];
+    await fireEvent.click(screen.getByRole('tab', { name: /桌面悬浮小面板/ }));
+    const floatingMicaAlt = screen.getByRole('button', { name: '云母Alt' });
     await fireEvent.click(floatingMicaAlt);
     await waitFor(() =>
       expect(api.saveWidgetsConfig).toHaveBeenCalledWith(
@@ -204,7 +208,7 @@ describe('WidgetsSettingsSection', () => {
       )
     );
 
-    const floatingSmallCorner = screen.getAllByRole('button', { name: '小圆角' })[1];
+    const floatingSmallCorner = screen.getByRole('button', { name: '小圆角' });
     await fireEvent.click(floatingSmallCorner);
     await waitFor(() =>
       expect(api.saveWidgetsConfig).toHaveBeenCalledWith(

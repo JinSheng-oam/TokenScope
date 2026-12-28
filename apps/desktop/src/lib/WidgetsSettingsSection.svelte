@@ -113,6 +113,7 @@
 
   const REFRESH_INTERVALS = [1, 3, 5, 10, 30];
 
+  let activeTab: 'taskbar' | 'floating' = 'taskbar';
   let supported = false;
   let loaded = false;
   let saving = false;
@@ -197,6 +198,8 @@
   };
 
   $: controlsDisabled = !runtimeAvailable || !supported || !loaded || saving;
+  $: taskbarBackdrop = config.taskbar.backdrop ?? (config.taskbar.blurBackground ? 'blur' : 'none');
+  $: floatingBackdrop = config.floating.backdrop ?? (config.floating.blurBackground ? 'blur' : 'none');
 
   onMount(() => {
     void loadWidgets();
@@ -222,6 +225,9 @@
       ]);
       supported = isSup;
       config = loadedCfg;
+      if (loadedCfg.floating.enabled && !loadedCfg.taskbar.enabled) {
+        activeTab = 'floating';
+      }
       await refreshStatus();
     } catch (err) {
       error = err instanceof Error ? err.message : String(err);
@@ -294,10 +300,8 @@
 </script>
 
 <section id="widgets-settings" class="panel-card settings-card settings-section">
-  <div class="panel-head">
-    <div>
-      <h2>监控小组件</h2>
-    </div>
+  <div class="widget-section-head">
+    <h2>监控小组件</h2>
     <div class="widget-panel-tools">
       {#if supported && loaded}
         <div class="widget-inline-setting">
@@ -324,51 +328,121 @@
     </div>
   </div>
 
-  <div class="widgets-grid">
-    <!-- Taskbar strip -->
-    <div class="widget-group">
-      <div class="widget-group-head">
-        <div>
-          <strong>
-            任务栏监控条
-            {#if taskbarMode !== 'off' && TASKBAR_MODE_LABELS[taskbarMode]}
-              <span class="widget-mode-badge" title={taskbarError || undefined}>
-                {TASKBAR_MODE_LABELS[taskbarMode]}{taskbarError ? ` · ${taskbarError}` : ''}
-              </span>
-            {/if}
-          </strong>
-          <small>低内存原生悬浮条，自动贴合托盘左侧</small>
-        </div>
+  <!-- 2-card selector with inline master switches -->
+  <div class="widget-selector-grid" role="tablist" aria-label="选择小组件配置">
+    <div
+      class="widget-selector-card"
+      class:selected={activeTab === 'taskbar'}
+      role="presentation"
+    >
+      <button
+        type="button"
+        class="widget-selector-trigger"
+        role="tab"
+        aria-selected={activeTab === 'taskbar'}
+        aria-controls="widget-panel-taskbar"
+        onclick={() => (activeTab = 'taskbar')}
+      >
+        <span class="widget-selector-title">
+          <strong>任务栏监控条</strong>
+          {#if taskbarMode !== 'off' && TASKBAR_MODE_LABELS[taskbarMode]}
+            <span class="widget-mode-badge" title={taskbarError || undefined}>
+              {TASKBAR_MODE_LABELS[taskbarMode]}{taskbarError ? ` · ${taskbarError}` : ''}
+            </span>
+          {/if}
+        </span>
+        <small>贴合任务栏托盘左侧的低内存原生条</small>
+      </button>
+      <button
+        type="button"
+        class="widget-switch"
+        role="switch"
+        aria-label="任务栏监控条"
+        aria-checked={config.taskbar.enabled}
+        disabled={controlsDisabled}
+        onclick={() => {
+          const next = !config.taskbar.enabled;
+          if (next) activeTab = 'taskbar';
+          void persist(
+            { ...config, taskbar: { ...config.taskbar, enabled: next } },
+            next ? '已开启任务栏监控条' : '已关闭任务栏监控条'
+          );
+        }}
+      ><span></span></button>
+    </div>
+
+    <div
+      class="widget-selector-card"
+      class:selected={activeTab === 'floating'}
+      role="presentation"
+    >
+      <button
+        type="button"
+        class="widget-selector-trigger"
+        role="tab"
+        aria-selected={activeTab === 'floating'}
+        aria-controls="widget-panel-floating"
+        onclick={() => (activeTab = 'floating')}
+      >
+        <span class="widget-selector-title">
+          <strong>桌面悬浮小面板</strong>
+        </span>
+        <small>自由拖动、边缘吸附、缩放与鼠标穿透</small>
+      </button>
+      <div class="widget-head-actions">
+        {#if config.floating.clickThrough}
+          <button
+            type="button"
+            class="widget-alert-pill"
+            disabled={controlsDisabled}
+            onclick={() =>
+              void persist(
+                { ...config, floating: { ...config.floating, clickThrough: false } },
+                '已解除悬浮面板鼠标穿透'
+              )}
+          >穿透中 · 解除</button>
+        {/if}
         <button
           type="button"
           class="widget-switch"
           role="switch"
-          aria-label="任务栏监控条"
-          aria-checked={config.taskbar.enabled}
+          aria-label="桌面悬浮小面板"
+          aria-checked={config.floating.enabled}
           disabled={controlsDisabled}
-          onclick={() =>
+          onclick={() => {
+            const next = !config.floating.enabled;
+            if (next) activeTab = 'floating';
             void persist(
-              { ...config, taskbar: { ...config.taskbar, enabled: !config.taskbar.enabled } },
-              !config.taskbar.enabled ? '已开启任务栏监控条' : '已关闭任务栏监控条'
-            )}
+              { ...config, floating: { ...config.floating, enabled: next } },
+              next ? '已开启桌面悬浮面板' : '已关闭桌面悬浮面板'
+            );
+          }}
         ><span></span></button>
       </div>
+    </div>
+  </div>
 
-      <div class="widget-chips" role="group" aria-label="任务栏监控指标">
-        {#each TASKBAR_METRICS as item}
-          <button
-            type="button"
-            class="widget-chip"
-            class:selected={config.taskbar.metrics.includes(item.key)}
-            aria-pressed={config.taskbar.metrics.includes(item.key)}
-            disabled={controlsDisabled}
-            onclick={() => toggleMetric('taskbar', item.key)}
-          >{item.label}</button>
-        {/each}
+  <!-- Full-width detail panel for the selected widget -->
+  {#if activeTab === 'taskbar'}
+    <div id="widget-panel-taskbar" class="widget-detail-panel" role="tabpanel">
+      <div class="widget-pref-row widget-pref-row-stack">
+        <span class="widget-pref-label">显示指标</span>
+        <div class="widget-chips" role="group" aria-label="任务栏监控指标">
+          {#each TASKBAR_METRICS as item}
+            <button
+              type="button"
+              class="widget-chip"
+              class:selected={config.taskbar.metrics.includes(item.key)}
+              aria-pressed={config.taskbar.metrics.includes(item.key)}
+              disabled={controlsDisabled}
+              onclick={() => toggleMetric('taskbar', item.key)}
+            >{item.label}</button>
+          {/each}
+        </div>
       </div>
 
-      <div class="widget-row">
-        <span>停靠位置</span>
+      <div class="widget-pref-row">
+        <span class="widget-pref-label">停靠位置</span>
         <div class="range-capsule" role="group" aria-label="任务栏停靠位置">
           {#each TASKBAR_ANCHORS as opt}
             <button
@@ -384,8 +458,8 @@
       </div>
 
       {#if config.taskbar.anchor === 'custom_offset'}
-        <div class="widget-row">
-          <span>水平偏移</span>
+        <div class="widget-pref-row">
+          <span class="widget-pref-label">水平偏移</span>
           <div class="widget-slider">
             <input
               type="range"
@@ -402,8 +476,8 @@
         </div>
       {/if}
 
-      <div class="widget-row">
-        <span>外观主题</span>
+      <div class="widget-pref-row">
+        <span class="widget-pref-label">外观主题</span>
         <div class="range-capsule" role="group" aria-label="任务栏外观主题">
           {#each TASKBAR_THEMES as opt}
             <button
@@ -418,8 +492,8 @@
         </div>
       </div>
 
-      <div class="widget-row">
-        <span>强调色</span>
+      <div class="widget-pref-row">
+        <span class="widget-pref-label">强调色</span>
         <div class="accent-swatches" role="group" aria-label="任务栏监控条强调色">
           {#each ACCENT_COLORS as color}
             <button
@@ -437,43 +511,25 @@
         </div>
       </div>
 
-      <div class="widget-row">
-        <span>缩放大小</span>
-        <div class="widget-slider">
-          <input
-            type="range"
-            min="0.8"
-            max="1.3"
-            step="0.05"
-            aria-label="任务栏监控条缩放大小"
-            disabled={controlsDisabled}
-            bind:value={config.taskbar.scale}
-            onchange={() => void persist(config)}
-          />
-          <span class="slider-val">{Math.round((config.taskbar.scale ?? 1) * 100)}%</span>
+      <div class="widget-pref-row">
+        <span class="widget-pref-label">背景材质</span>
+        <div class="range-capsule" role="group" aria-label="任务栏背景材质">
+          {#each BACKDROP_OPTIONS as opt}
+            <button
+              type="button"
+              class="range-btn"
+              class:selected={taskbarBackdrop === opt.key}
+              aria-pressed={taskbarBackdrop === opt.key}
+              disabled={controlsDisabled}
+              onclick={() => setBackdrop('taskbar', opt.key)}
+            >{opt.label}</button>
+          {/each}
         </div>
       </div>
 
-      <div class="widget-row">
-        <span>不透明度</span>
-        <div class="widget-slider">
-          <input
-            type="range"
-            min="0.4"
-            max="1"
-            step="0.02"
-            aria-label="任务栏监控条不透明度"
-            disabled={controlsDisabled}
-            bind:value={config.taskbar.opacity}
-            onchange={() => void persist(config)}
-          />
-          <span class="slider-val">{Math.round(config.taskbar.opacity * 100)}%</span>
-        </div>
-      </div>
-
-      <div class="widget-row">
-        <span>圆角大小</span>
-        {#if (config.taskbar.backdrop ?? (config.taskbar.blurBackground ? 'blur' : 'none')) !== 'none'}
+      <div class="widget-pref-row">
+        <span class="widget-pref-label">圆角大小</span>
+        {#if taskbarBackdrop !== 'none'}
           <div class="range-capsule" role="group" aria-label="任务栏监控条圆角档位">
             {#each BACKDROP_CORNER_OPTIONS as opt}
               <button
@@ -507,8 +563,42 @@
         {/if}
       </div>
 
-      <div class="widget-row">
-        <span>垂直偏移</span>
+      <div class="widget-pref-row">
+        <span class="widget-pref-label">缩放与透明度</span>
+        <div class="widget-dual-sliders">
+          <label class="widget-slider">
+            <span class="slider-tag">缩放</span>
+            <input
+              type="range"
+              min="0.8"
+              max="1.3"
+              step="0.05"
+              aria-label="任务栏监控条缩放大小"
+              disabled={controlsDisabled}
+              bind:value={config.taskbar.scale}
+              onchange={() => void persist(config)}
+            />
+            <span class="slider-val">{Math.round((config.taskbar.scale ?? 1) * 100)}%</span>
+          </label>
+          <label class="widget-slider">
+            <span class="slider-tag">不透明</span>
+            <input
+              type="range"
+              min="0.4"
+              max="1"
+              step="0.02"
+              aria-label="任务栏监控条不透明度"
+              disabled={controlsDisabled}
+              bind:value={config.taskbar.opacity}
+              onchange={() => void persist(config)}
+            />
+            <span class="slider-val">{Math.round(config.taskbar.opacity * 100)}%</span>
+          </label>
+        </div>
+      </div>
+
+      <div class="widget-pref-row">
+        <span class="widget-pref-label">垂直偏移</span>
         <div class="widget-slider">
           <input
             type="range"
@@ -524,24 +614,8 @@
         </div>
       </div>
 
-      <div class="widget-row">
-        <span>背景材质</span>
-        <div class="range-capsule" role="group" aria-label="任务栏背景材质">
-          {#each BACKDROP_OPTIONS as opt}
-            <button
-              type="button"
-              class="range-btn"
-              class:selected={(config.taskbar.backdrop ?? (config.taskbar.blurBackground ? 'blur' : 'none')) === opt.key}
-              aria-pressed={(config.taskbar.backdrop ?? (config.taskbar.blurBackground ? 'blur' : 'none')) === opt.key}
-              disabled={controlsDisabled}
-              onclick={() => setBackdrop('taskbar', opt.key)}
-            >{opt.label}</button>
-          {/each}
-        </div>
-      </div>
-
-      <div class="widget-row">
-        <span>单击动作</span>
+      <div class="widget-pref-row">
+        <span class="widget-pref-label">单击动作</span>
         <div class="range-capsule" role="group" aria-label="任务栏单击动作">
           {#each TASKBAR_CLICK_ACTIONS as act}
             <button
@@ -556,7 +630,7 @@
         </div>
       </div>
 
-      <div class="widget-toggles">
+      <div class="widget-toggle-grid">
         <div class="widget-toggle-item">
           <span>显示标签</span>
           <button
@@ -622,7 +696,7 @@
           ><span></span></button>
         </div>
         <div class="widget-toggle-item">
-          <span>嵌入（仅 Win10）</span>
+          <span>嵌入任务栏（仅 Win10）</span>
           <button
             type="button"
             class="widget-switch"
@@ -650,45 +724,10 @@
         </div>
       </div>
     </div>
-
-    <!-- Floating desktop widget -->
-    <div class="widget-group">
-      <div class="widget-group-head">
-        <div>
-          <strong>桌面悬浮小面板</strong>
-          <small>支持自由拖动、边缘吸附、右下角缩放与鼠标穿透</small>
-        </div>
-        <div class="widget-head-actions">
-          {#if config.floating.clickThrough}
-            <button
-              type="button"
-              class="widget-alert-pill"
-              disabled={controlsDisabled}
-              onclick={() =>
-                void persist(
-                  { ...config, floating: { ...config.floating, clickThrough: false } },
-                  '已解除悬浮面板鼠标穿透'
-                )}
-            >穿透中 · 点击解除</button>
-          {/if}
-          <button
-            type="button"
-            class="widget-switch"
-            role="switch"
-            aria-label="桌面悬浮小面板"
-            aria-checked={config.floating.enabled}
-            disabled={controlsDisabled}
-            onclick={() =>
-              void persist(
-                { ...config, floating: { ...config.floating, enabled: !config.floating.enabled } },
-                !config.floating.enabled ? '已开启桌面悬浮面板' : '已关闭桌面悬浮面板'
-              )}
-          ><span></span></button>
-        </div>
-      </div>
-
-      <div class="widget-row">
-        <span>布局模式</span>
+  {:else}
+    <div id="widget-panel-floating" class="widget-detail-panel" role="tabpanel">
+      <div class="widget-pref-row">
+        <span class="widget-pref-label">布局模式</span>
         <div class="range-capsule" role="group" aria-label="悬浮面板布局模式">
           {#each FLOATING_LAYOUTS as opt}
             <button
@@ -703,21 +742,24 @@
         </div>
       </div>
 
-      <div class="widget-chips" role="group" aria-label="悬浮面板监控指标">
-        {#each FLOATING_METRICS as item}
-          <button
-            type="button"
-            class="widget-chip"
-            class:selected={config.floating.metrics.includes(item.key)}
-            aria-pressed={config.floating.metrics.includes(item.key)}
-            disabled={controlsDisabled}
-            onclick={() => toggleMetric('floating', item.key)}
-          >{item.label}</button>
-        {/each}
+      <div class="widget-pref-row widget-pref-row-stack">
+        <span class="widget-pref-label">显示指标</span>
+        <div class="widget-chips" role="group" aria-label="悬浮面板监控指标">
+          {#each FLOATING_METRICS as item}
+            <button
+              type="button"
+              class="widget-chip"
+              class:selected={config.floating.metrics.includes(item.key)}
+              aria-pressed={config.floating.metrics.includes(item.key)}
+              disabled={controlsDisabled}
+              onclick={() => toggleMetric('floating', item.key)}
+            >{item.label}</button>
+          {/each}
+        </div>
       </div>
 
-      <div class="widget-row">
-        <span>外观主题</span>
+      <div class="widget-pref-row">
+        <span class="widget-pref-label">外观主题</span>
         <div class="range-capsule" role="group" aria-label="悬浮面板外观主题">
           {#each FLOATING_THEMES as opt}
             <button
@@ -732,8 +774,8 @@
         </div>
       </div>
 
-      <div class="widget-row">
-        <span>自定义标题</span>
+      <div class="widget-pref-row">
+        <span class="widget-pref-label">自定义标题</span>
         <input
           type="text"
           class="widget-text-input"
@@ -746,8 +788,8 @@
         />
       </div>
 
-      <div class="widget-row">
-        <span>强调色</span>
+      <div class="widget-pref-row">
+        <span class="widget-pref-label">强调色</span>
         <div class="accent-swatches" role="group" aria-label="悬浮面板强调色">
           {#each ACCENT_COLORS as color}
             <button
@@ -765,43 +807,25 @@
         </div>
       </div>
 
-      <div class="widget-row">
-        <span>缩放大小</span>
-        <div class="widget-slider">
-          <input
-            type="range"
-            min="0.75"
-            max="1.6"
-            step="0.05"
-            aria-label="悬浮面板缩放大小"
-            disabled={controlsDisabled}
-            bind:value={config.floating.scale}
-            onchange={() => void persist(config)}
-          />
-          <span class="slider-val">{Math.round((config.floating.scale ?? 1) * 100)}%</span>
+      <div class="widget-pref-row">
+        <span class="widget-pref-label">背景材质</span>
+        <div class="range-capsule" role="group" aria-label="悬浮面板背景材质">
+          {#each BACKDROP_OPTIONS as opt}
+            <button
+              type="button"
+              class="range-btn"
+              class:selected={floatingBackdrop === opt.key}
+              aria-pressed={floatingBackdrop === opt.key}
+              disabled={controlsDisabled}
+              onclick={() => setBackdrop('floating', opt.key)}
+            >{opt.label}</button>
+          {/each}
         </div>
       </div>
 
-      <div class="widget-row">
-        <span>不透明度</span>
-        <div class="widget-slider">
-          <input
-            type="range"
-            min="0.4"
-            max="1"
-            step="0.02"
-            aria-label="悬浮面板不透明度"
-            disabled={controlsDisabled}
-            bind:value={config.floating.opacity}
-            onchange={() => void persist(config)}
-          />
-          <span class="slider-val">{Math.round(config.floating.opacity * 100)}%</span>
-        </div>
-      </div>
-
-      <div class="widget-row">
-        <span>圆角大小</span>
-        {#if (config.floating.backdrop ?? (config.floating.blurBackground ? 'blur' : 'none')) !== 'none'}
+      <div class="widget-pref-row">
+        <span class="widget-pref-label">圆角大小</span>
+        {#if floatingBackdrop !== 'none'}
           <div class="range-capsule" role="group" aria-label="悬浮面板圆角档位">
             {#each BACKDROP_CORNER_OPTIONS as opt}
               <button
@@ -835,24 +859,42 @@
         {/if}
       </div>
 
-      <div class="widget-row">
-        <span>背景材质</span>
-        <div class="range-capsule" role="group" aria-label="悬浮面板背景材质">
-          {#each BACKDROP_OPTIONS as opt}
-            <button
-              type="button"
-              class="range-btn"
-              class:selected={(config.floating.backdrop ?? (config.floating.blurBackground ? 'blur' : 'none')) === opt.key}
-              aria-pressed={(config.floating.backdrop ?? (config.floating.blurBackground ? 'blur' : 'none')) === opt.key}
+      <div class="widget-pref-row">
+        <span class="widget-pref-label">缩放与透明度</span>
+        <div class="widget-dual-sliders">
+          <label class="widget-slider">
+            <span class="slider-tag">缩放</span>
+            <input
+              type="range"
+              min="0.75"
+              max="1.6"
+              step="0.05"
+              aria-label="悬浮面板缩放大小"
               disabled={controlsDisabled}
-              onclick={() => setBackdrop('floating', opt.key)}
-            >{opt.label}</button>
-          {/each}
+              bind:value={config.floating.scale}
+              onchange={() => void persist(config)}
+            />
+            <span class="slider-val">{Math.round((config.floating.scale ?? 1) * 100)}%</span>
+          </label>
+          <label class="widget-slider">
+            <span class="slider-tag">不透明</span>
+            <input
+              type="range"
+              min="0.4"
+              max="1"
+              step="0.02"
+              aria-label="悬浮面板不透明度"
+              disabled={controlsDisabled}
+              bind:value={config.floating.opacity}
+              onchange={() => void persist(config)}
+            />
+            <span class="slider-val">{Math.round(config.floating.opacity * 100)}%</span>
+          </label>
         </div>
       </div>
 
-      <div class="widget-row">
-        <span>双击动作</span>
+      <div class="widget-pref-row">
+        <span class="widget-pref-label">双击动作</span>
         <div class="range-capsule" role="group" aria-label="悬浮面板双击动作">
           {#each FLOATING_CLICK_ACTIONS as act}
             <button
@@ -867,7 +909,7 @@
         </div>
       </div>
 
-      <div class="widget-toggles">
+      <div class="widget-toggle-grid">
         <div class="widget-toggle-item">
           <span>显示标题</span>
           <button
@@ -1027,50 +1069,128 @@
               })}
           ><span></span></button>
         </div>
+      </div>
+
+      <div class="widget-footer-actions">
         <button
           type="button"
-          class="btn-secondary widget-reset-btn"
+          class="btn-secondary btn-sm"
           disabled={controlsDisabled}
           onclick={() => void handleResetPosition()}
         >重置位置</button>
       </div>
     </div>
-  </div>
+  {/if}
 
   <OperationToast message={toastMessage} revision={toastRev} {error} />
 </section>
 
 <style>
-  .widgets-grid {
-    display: grid;
-    grid-template-columns: repeat(auto-fit, minmax(320px, 1fr));
-    gap: 14px;
-    margin-top: 10px;
+  .settings-section {
+    scroll-margin-top: 14px;
   }
 
-  .widget-group {
-    display: flex;
-    flex-direction: column;
-    gap: 12px;
-    padding: 14px;
-    border: 1px solid var(--border-subtle);
-    border-radius: var(--radius-md);
-    background: var(--bg-secondary);
-  }
-
-  .widget-group-head {
+  .widget-section-head {
     display: flex;
     align-items: center;
     justify-content: space-between;
     gap: 12px;
+    flex-wrap: wrap;
+    margin-bottom: 14px;
   }
 
-  .widget-group-head strong {
+  .widget-section-head h2 {
+    margin: 0;
+    font-size: 0.875rem;
+    font-weight: 600;
+    color: var(--text-primary);
+    letter-spacing: -0.01em;
+  }
+
+  .widget-panel-tools {
     display: flex;
     align-items: center;
+    gap: 10px;
+    flex-wrap: wrap;
+  }
+
+  .widget-inline-setting {
+    display: inline-flex;
+    align-items: center;
     gap: 8px;
-    font-size: 13.5px;
+    font-size: 0.71875rem;
+    color: var(--text-secondary);
+  }
+
+  .widget-selector-grid {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 10px;
+    margin-bottom: 14px;
+  }
+
+  .widget-selector-card {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 10px;
+    padding: 10px 12px;
+    border: 1px solid var(--border-subtle);
+    border-radius: var(--radius-sm);
+    background: var(--bg-secondary);
+    transition: border-color 150ms ease, background-color 150ms ease;
+  }
+
+  .widget-selector-card:hover {
+    border-color: var(--border-strong);
+  }
+
+  .widget-selector-card.selected {
+    border-color: var(--brand-border);
+    background: var(--brand-subtle);
+  }
+
+  .widget-selector-trigger {
+    flex: 1;
+    min-width: 0;
+    display: flex;
+    flex-direction: column;
+    align-items: flex-start;
+    gap: 2px;
+    padding: 0;
+    border: 0;
+    background: transparent;
+    text-align: left;
+    cursor: pointer;
+  }
+
+  .widget-selector-trigger:focus-visible {
+    outline: 2px solid var(--brand-primary);
+    outline-offset: 2px;
+    border-radius: 4px;
+  }
+
+  .widget-selector-title {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    flex-wrap: wrap;
+  }
+
+  .widget-selector-title strong {
+    font-size: 0.78125rem;
+    font-weight: 600;
     color: var(--text-primary);
+  }
+
+  .widget-selector-card.selected .widget-selector-title strong {
+    color: var(--brand-primary);
+  }
+
+  .widget-selector-trigger small {
+    font-size: 0.6875rem;
+    color: var(--text-muted);
+    line-height: 1.35;
   }
 
   .widget-mode-badge {
@@ -1080,82 +1200,56 @@
     border: 1px solid var(--border-subtle);
     background: var(--bg-card);
     color: var(--text-secondary);
-    font-size: 10.5px;
+    font-size: 0.65625rem;
     font-weight: 500;
   }
 
-  .widget-group-head small {
-    display: block;
-    margin-top: 2px;
-    font-size: 12px;
-    color: var(--text-muted);
+  .widget-detail-panel {
+    display: flex;
+    flex-direction: column;
+    border-top: 1px solid var(--border-subtle);
   }
 
-  .widget-switch {
+  .widget-pref-row {
     display: flex;
     align-items: center;
+    justify-content: space-between;
+    gap: 14px;
+    padding: 10px 0;
+    border-bottom: 1px solid var(--border-subtle);
+    font-size: 0.75rem;
+    color: var(--text-secondary);
+    flex-wrap: wrap;
+  }
+
+  .widget-pref-row-stack {
+    align-items: flex-start;
+  }
+
+  .widget-pref-label {
+    color: var(--text-primary);
+    font-size: 0.75rem;
+    font-weight: 500;
     flex-shrink: 0;
-    width: 42px;
-    height: 24px;
-    padding: 2px;
-    border: 1px solid var(--border-strong);
-    border-radius: 999px;
-    background: var(--bg-card);
-    cursor: pointer;
-    transition: border-color 150ms ease, background-color 150ms ease;
-  }
-
-  .widget-switch span {
-    display: block;
-    width: 18px;
-    height: 18px;
-    border-radius: 50%;
-    background: var(--text-muted);
-    transition: transform 150ms ease, background-color 150ms ease;
-  }
-
-  .widget-switch[aria-checked='true'] {
-    border-color: var(--brand-strong);
-    background: var(--brand-strong);
-  }
-
-  .widget-switch[aria-checked='true'] span {
-    background: #fff;
-    transform: translateX(18px);
-  }
-
-  .widget-switch:focus-visible {
-    outline: 2px solid var(--brand-primary);
-    outline-offset: 2px;
-  }
-
-  .widget-switch:disabled {
-    cursor: not-allowed;
-    opacity: 0.55;
-  }
-
-  @media (prefers-reduced-motion: reduce) {
-    .widget-switch,
-    .widget-switch span {
-      transition: none;
-    }
   }
 
   .widget-chips {
     display: flex;
     flex-wrap: wrap;
     gap: 6px;
+    flex: 1;
+    justify-content: flex-end;
   }
 
   .widget-chip {
     padding: 4px 10px;
     border-radius: 999px;
     border: 1px solid var(--border-subtle);
-    background: var(--bg-card);
+    background: var(--bg-secondary);
     color: var(--text-secondary);
-    font-size: 12px;
+    font-size: 0.71875rem;
     cursor: pointer;
-    transition: border-color 0.15s ease, background-color 0.15s ease, color 0.15s ease;
+    transition: border-color 150ms ease, background-color 150ms ease, color 150ms ease;
   }
 
   .widget-chip:hover:not(:disabled) {
@@ -1175,52 +1269,116 @@
     cursor: not-allowed;
   }
 
-  .widget-row {
+  .widget-dual-sliders {
     display: flex;
     align-items: center;
-    justify-content: space-between;
-    gap: 10px;
-    font-size: 12.5px;
-    color: var(--text-secondary);
+    gap: 16px;
     flex-wrap: wrap;
   }
 
   .widget-slider {
-    display: flex;
+    display: inline-flex;
     align-items: center;
     gap: 8px;
-    min-width: 150px;
+    min-width: 170px;
+  }
+
+  .slider-tag {
+    font-size: 0.6875rem;
+    color: var(--text-muted);
+    white-space: nowrap;
   }
 
   .widget-slider input[type='range'] {
     flex: 1;
+    min-width: 96px;
     accent-color: var(--brand-primary);
   }
 
   .slider-val {
-    min-width: 40px;
+    min-width: 38px;
     text-align: right;
     font-variant-numeric: tabular-nums;
-    font-size: 12px;
+    font-size: 0.71875rem;
     color: var(--text-primary);
   }
 
-  .widget-toggles {
-    display: flex;
-    flex-wrap: wrap;
-    align-items: center;
-    justify-content: space-between;
-    gap: 10px 14px;
-    padding-top: 10px;
-    border-top: 1px solid var(--border-subtle);
+  .widget-toggle-grid {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 8px 12px;
+    padding-top: 12px;
   }
 
   .widget-toggle-item {
-    display: inline-flex;
+    display: flex;
     align-items: center;
-    gap: 8px;
-    font-size: 12.5px;
+    justify-content: space-between;
+    gap: 10px;
+    padding: 8px 11px;
+    border: 1px solid var(--border-subtle);
+    border-radius: var(--radius-sm);
+    background: var(--bg-secondary);
+    font-size: 0.75rem;
     color: var(--text-secondary);
+  }
+
+  .widget-footer-actions {
+    display: flex;
+    justify-content: flex-end;
+    padding-top: 12px;
+  }
+
+  .widget-switch {
+    display: flex;
+    align-items: center;
+    flex-shrink: 0;
+    width: 38px;
+    height: 22px;
+    padding: 2px;
+    border: 1px solid var(--border-strong);
+    border-radius: 999px;
+    background: var(--bg-card);
+    cursor: pointer;
+    transition: border-color 150ms ease, background-color 150ms ease;
+  }
+
+  .widget-switch span {
+    display: block;
+    width: 16px;
+    height: 16px;
+    border-radius: 50%;
+    background: var(--text-muted);
+    transition: transform 150ms ease, background-color 150ms ease;
+  }
+
+  .widget-switch[aria-checked='true'] {
+    border-color: var(--brand-strong);
+    background: var(--brand-strong);
+  }
+
+  .widget-switch[aria-checked='true'] span {
+    background: #fff;
+    transform: translateX(16px);
+  }
+
+  .widget-switch:focus-visible {
+    outline: 2px solid var(--brand-primary);
+    outline-offset: 2px;
+  }
+
+  .widget-switch:disabled {
+    cursor: not-allowed;
+    opacity: 0.55;
+  }
+
+  @media (prefers-reduced-motion: reduce) {
+    .widget-switch,
+    .widget-switch span,
+    .widget-selector-card,
+    .widget-chip {
+      transition: none;
+    }
   }
 
   .widget-head-actions {
@@ -1236,30 +1394,10 @@
     border: 1px solid var(--color-estimated-border);
     background: var(--color-estimated-bg);
     color: var(--color-estimated);
-    font-size: 11px;
+    font-size: 0.6875rem;
     font-weight: 600;
     cursor: pointer;
     white-space: nowrap;
-  }
-
-  .widget-reset-btn {
-    padding: 5px 10px;
-    font-size: 12px;
-  }
-
-  .widget-panel-tools {
-    display: flex;
-    align-items: center;
-    gap: 10px;
-    flex-wrap: wrap;
-  }
-
-  .widget-inline-setting {
-    display: inline-flex;
-    align-items: center;
-    gap: 8px;
-    font-size: 12px;
-    color: var(--text-secondary);
   }
 
   .accent-swatches {
@@ -1291,22 +1429,34 @@
   }
 
   .widget-text-input {
-    width: 170px;
-    padding: 5px 9px;
+    width: 200px;
+    padding: 5px 10px;
     border: 1px solid var(--border-subtle);
     border-radius: var(--radius-sm);
-    background: var(--bg-card);
+    background: var(--bg-secondary);
     color: var(--text-primary);
-    font-size: 12.5px;
+    font-size: 0.75rem;
     outline: none;
   }
 
   .widget-text-input:focus {
     border-color: var(--brand-primary);
+    background: var(--bg-card);
   }
 
   .widget-text-input:disabled {
     opacity: 0.55;
     cursor: not-allowed;
+  }
+
+  @media (max-width: 680px) {
+    .widget-selector-grid,
+    .widget-toggle-grid {
+      grid-template-columns: 1fr;
+    }
+
+    .widget-chips {
+      justify-content: flex-start;
+    }
   }
 </style>

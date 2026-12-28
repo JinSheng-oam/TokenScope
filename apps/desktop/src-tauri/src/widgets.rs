@@ -180,6 +180,7 @@ pub(crate) struct FloatingWidgetConfig {
     pub(crate) auto_hide_fullscreen: bool,
     pub(crate) click_action: WidgetClickAction,
     pub(crate) always_on_top: bool,
+    pub(crate) pin_to_desktop: bool,
     pub(crate) click_through: bool,
     pub(crate) locked: bool,
     pub(crate) x: Option<i32>,
@@ -214,6 +215,7 @@ impl Default for FloatingWidgetConfig {
             auto_hide_fullscreen: false,
             click_action: WidgetClickAction::OpenApp,
             always_on_top: true,
+            pin_to_desktop: false,
             click_through: false,
             locked: false,
             x: None,
@@ -301,6 +303,9 @@ impl WidgetsConfig {
         self.floating.metrics = dedup_capped(&self.floating.metrics, MAX_FLOATING_METRICS);
         if self.floating.metrics.is_empty() {
             self.floating.metrics = FloatingWidgetConfig::default().metrics;
+        }
+        if self.floating.pin_to_desktop {
+            self.floating.always_on_top = false;
         }
         if let Some(x) = self.floating.x {
             self.floating.x = Some(x.clamp(-16_000, 16_000));
@@ -755,6 +760,7 @@ mod tests {
         assert!(loaded.floating.show_shadow);
         assert!(loaded.floating.snap_to_edges);
         assert!(!loaded.floating.auto_hide_fullscreen);
+        assert!(!loaded.floating.pin_to_desktop);
         assert_eq!(loaded.floating.corner_radius, 14);
         assert!(loaded.floating.title.is_empty());
 
@@ -774,6 +780,12 @@ mod tests {
         assert_eq!(sanitized.floating.corner_radius, 24);
         assert!(!sanitized.floating.title.contains('\n'));
         assert_eq!(sanitized.floating.title.chars().count(), 24);
+
+        sanitized.floating.pin_to_desktop = true;
+        sanitized.floating.always_on_top = true;
+        sanitized.sanitize();
+        assert!(sanitized.floating.pin_to_desktop);
+        assert!(!sanitized.floating.always_on_top);
 
         let _ = fs::remove_file(&path);
     }

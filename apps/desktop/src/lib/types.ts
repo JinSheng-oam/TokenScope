@@ -443,6 +443,7 @@ export type FloatingWidgetConfig = {
   autoHideFullscreen: boolean;
   clickAction: WidgetClickAction;
   alwaysOnTop: boolean;
+  pinToDesktop: boolean;
   clickThrough: boolean;
   locked: boolean;
   x: number | null;

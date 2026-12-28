@@ -53,6 +53,7 @@ const sampleConfig: WidgetsConfig = {
     autoHideFullscreen: false,
     clickAction: 'open_app',
     alwaysOnTop: true,
+    pinToDesktop: false,
     clickThrough: false,
     locked: false,
     x: 100,
@@ -140,6 +141,25 @@ describe('WidgetsSettingsSection', () => {
     await waitFor(() =>
       expect(api.saveWidgetsConfig).toHaveBeenCalledWith(
         expect.objectContaining({ taskbar: expect.objectContaining({ showLabels: false }) })
+      )
+    );
+  });
+
+  it('toggles pinToDesktop and turns off alwaysOnTop when enabled', async () => {
+    vi.mocked(api.isWidgetsSupported).mockResolvedValue(true);
+    vi.mocked(api.getWidgetsConfig).mockResolvedValue(sampleConfig);
+    vi.mocked(api.saveWidgetsConfig).mockImplementation(async (cfg) => cfg);
+
+    render(WidgetsSettingsSection, { runtimeAvailable: true });
+
+    const pinSwitch = await screen.findByRole('switch', { name: '固定在桌面' });
+    await waitFor(() => expect((pinSwitch as HTMLButtonElement).disabled).toBe(false));
+    await fireEvent.click(pinSwitch);
+    await waitFor(() =>
+      expect(api.saveWidgetsConfig).toHaveBeenCalledWith(
+        expect.objectContaining({
+          floating: expect.objectContaining({ pinToDesktop: true, alwaysOnTop: false }),
+        })
       )
     );
   });

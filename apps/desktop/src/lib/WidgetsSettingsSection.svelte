@@ -158,6 +158,7 @@
       autoHideFullscreen: false,
       clickAction: 'open_app',
       alwaysOnTop: true,
+      pinToDesktop: false,
       clickThrough: false,
       locked: false,
       x: null,
@@ -843,11 +844,42 @@
             aria-label="始终置顶"
             aria-checked={config.floating.alwaysOnTop}
             disabled={controlsDisabled}
-            onclick={() =>
+            onclick={() => {
+              const nextTop = !config.floating.alwaysOnTop;
               void persist({
                 ...config,
-                floating: { ...config.floating, alwaysOnTop: !config.floating.alwaysOnTop },
-              })}
+                floating: {
+                  ...config.floating,
+                  alwaysOnTop: nextTop,
+                  pinToDesktop: nextTop ? false : config.floating.pinToDesktop,
+                },
+              });
+            }}
+          ><span></span></button>
+        </div>
+        <div class="widget-toggle-item" title="固定在桌面层，Win+D 显示桌面时不会隐藏">
+          <span>固定在桌面</span>
+          <button
+            type="button"
+            class="widget-switch"
+            role="switch"
+            aria-label="固定在桌面"
+            aria-checked={Boolean(config.floating.pinToDesktop)}
+            disabled={controlsDisabled}
+            onclick={() => {
+              const nextPin = !config.floating.pinToDesktop;
+              void persist(
+                {
+                  ...config,
+                  floating: {
+                    ...config.floating,
+                    pinToDesktop: nextPin,
+                    alwaysOnTop: nextPin ? false : config.floating.alwaysOnTop,
+                  },
+                },
+                nextPin ? '已固定在桌面（Win+D 不会隐藏）' : '已取消固定在桌面'
+              );
+            }}
           ><span></span></button>
         </div>
         <div class="widget-toggle-item">

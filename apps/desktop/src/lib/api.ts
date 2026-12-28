@@ -425,6 +425,7 @@ const DEFAULT_WIDGETS_CONFIG: WidgetsConfig = {
     autoHideFullscreen: false,
     clickAction: 'open_app',
     alwaysOnTop: true,
+    pinToDesktop: false,
     clickThrough: false,
     locked: false,
     x: null,

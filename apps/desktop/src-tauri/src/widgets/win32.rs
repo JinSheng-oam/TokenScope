@@ -13,7 +13,7 @@ use super::{
         Hwnd, Point, RenderFrame,
     },
     update_config_in_place, update_floating_position, update_floating_scale, FloatingLayout,
-    WidgetClickAction, WidgetThemeMode, WidgetsConfig,
+    FloatingWidgetConfig, WidgetClickAction, WidgetThemeMode, WidgetsConfig,
 };
 use crate::{lifecycle::show_or_create_main_window, settings};
 use std::{
@@ -82,6 +82,7 @@ const SW_HIDE: i32 = 0;
 const SW_SHOWNA: i32 = 8;
 
 const HWND_TOP: Hwnd = 0;
+const HWND_BOTTOM: Hwnd = 1;
 const HWND_TOPMOST: Hwnd = -1;
 const HWND_NOTOPMOST: Hwnd = -2;
 const HWND_MESSAGE: Hwnd = -3;
@@ -94,6 +95,7 @@ const SWP_HIDEWINDOW: u32 = 0x0080;
 
 const GWL_STYLE: i32 = -16;
 const GWL_EXSTYLE: i32 = -20;
+const GWLP_HWNDPARENT: i32 = -8;
 const MONITOR_DEFAULTTONEAREST: u32 = 0x0000_0002;
 const TME_LEAVE: u32 = 0x0000_0002;
 
@@ -114,6 +116,7 @@ const MENU_LAYOUT_MINIMAL: usize = 1012;
 const MENU_TOGGLE_TOPMOST: usize = 1020;
 const MENU_TOGGLE_LOCK: usize = 1021;
 const MENU_TOGGLE_CLICK_THROUGH: usize = 1022;
+const MENU_TOGGLE_PIN_DESKTOP: usize = 1023;
 const MENU_HIDE_SELF: usize = 1030;
 
 const QUNS_RUNNING_D3D_FULL_SCREEN: i32 = 3;
@@ -258,6 +261,10 @@ extern "system" {
     fn SetWindowRgn(h_wnd: Hwnd, h_rgn: isize, b_redraw: i32) -> i32;
     fn GetWindowLongW(h_wnd: Hwnd, n_index: i32) -> i32;
     fn SetWindowLongW(h_wnd: Hwnd, n_index: i32, dw_new_long: i32) -> i32;
+    #[cfg(target_pointer_width = "64")]
+    fn GetWindowLongPtrW(h_wnd: Hwnd, n_index: i32) -> isize;
+    #[cfg(target_pointer_width = "64")]
+    fn SetWindowLongPtrW(h_wnd: Hwnd, n_index: i32, dw_new_long: isize) -> isize;
     fn FindWindowW(lp_class_name: *const u16, lp_window_name: *const u16) -> Hwnd;
     fn FindWindowExW(
         h_wnd_parent: Hwnd,
@@ -587,6 +594,63 @@ unsafe fn is_fullscreen_active(self_tb: Hwnd, self_fl: Hwnd) -> bool {
     is_rect_fullscreen(fg_rect.into(), info.rc_monitor.into())
 }
 
+unsafe fn get_window_owner(hwnd: Hwnd) -> Hwnd {
+    #[cfg(target_pointer_width = "64")]
+    {
+        GetWindowLongPtrW(hwnd, GWLP_HWNDPARENT)
+    }
+    #[cfg(not(target_pointer_width = "64"))]
+    {
+        GetWindowLongW(hwnd, GWLP_HWNDPARENT) as isize
+    }
+}
+
+unsafe fn set_window_owner(hwnd: Hwnd, owner: Hwnd) {
+    #[cfg(target_pointer_width = "64")]
+    {
+        SetWindowLongPtrW(hwnd, GWLP_HWNDPARENT, owner);
+    }
+    #[cfg(not(target_pointer_width = "64"))]
+    {
+        SetWindowLongW(hwnd, GWLP_HWNDPARENT, owner as i32);
+    }
+}
+
+/// Find the desktop shell window that hosts `SHELLDLL_DefView` (either
+/// `Progman` on Win11 24H2+ / default Win10, or a top-level `WorkerW`).
+/// Owning the floating popup to this window keeps it visible during `Win+D`.
+unsafe fn find_desktop_host_hwnd() -> Hwnd {
+    let progman_cls = wide("Progman");
+    let defview_cls = wide("SHELLDLL_DefView");
+    let worker_cls = wide("WorkerW");
+    let progman = FindWindowW(progman_cls.as_ptr(), ptr::null());
+    if progman != 0 && FindWindowExW(progman, 0, defview_cls.as_ptr(), ptr::null()) != 0 {
+        return progman;
+    }
+    let mut prev = 0;
+    for _ in 0..128 {
+        let worker = FindWindowExW(0, prev, worker_cls.as_ptr(), ptr::null());
+        if worker == 0 {
+            break;
+        }
+        if FindWindowExW(worker, 0, defview_cls.as_ptr(), ptr::null()) != 0 {
+            return worker;
+        }
+        prev = worker;
+    }
+    progman
+}
+
+fn floating_z_order(cfg: &FloatingWidgetConfig) -> Hwnd {
+    if cfg.always_on_top {
+        HWND_TOPMOST
+    } else if cfg.pin_to_desktop {
+        HWND_BOTTOM
+    } else {
+        HWND_NOTOPMOST
+    }
+}
+
 impl Runtime {
     unsafe fn apply_window_styles(&mut self) {
         if self.floating_hwnd != 0 {
@@ -597,11 +661,16 @@ impl Runtime {
                 ex &= !WS_EX_TRANSPARENT;
             }
             SetWindowLongW(self.floating_hwnd, GWL_EXSTYLE, ex as i32);
-            let z = if self.config.floating.always_on_top {
-                HWND_TOPMOST
-            } else {
-                HWND_NOTOPMOST
-            };
+            let desired_owner =
+                if self.config.floating.pin_to_desktop && !self.config.floating.always_on_top {
+                    find_desktop_host_hwnd()
+                } else {
+                    0
+                };
+            if get_window_owner(self.floating_hwnd) != desired_owner {
+                set_window_owner(self.floating_hwnd, desired_owner);
+            }
+            let z = floating_z_order(&self.config.floating);
             SetWindowPos(
                 self.floating_hwnd,
                 z,
@@ -873,11 +942,7 @@ impl Runtime {
                 &self.config.floating,
                 &self.snap,
             );
-            let z = if self.config.floating.always_on_top {
-                HWND_TOPMOST
-            } else {
-                HWND_NOTOPMOST
-            };
+            let z = floating_z_order(&self.config.floating);
             SetWindowPos(
                 self.floating_hwnd,
                 z,
@@ -939,9 +1004,23 @@ impl Runtime {
             }
             MENU_TOGGLE_TOPMOST => {
                 let next = !self.config.floating.always_on_top;
-                if let Ok(cfg) =
-                    update_config_in_place(&self.app, |c| c.floating.always_on_top = next)
-                {
+                if let Ok(cfg) = update_config_in_place(&self.app, |c| {
+                    c.floating.always_on_top = next;
+                    if next {
+                        c.floating.pin_to_desktop = false;
+                    }
+                }) {
+                    self.config = cfg;
+                }
+            }
+            MENU_TOGGLE_PIN_DESKTOP => {
+                let next = !self.config.floating.pin_to_desktop;
+                if let Ok(cfg) = update_config_in_place(&self.app, |c| {
+                    c.floating.pin_to_desktop = next;
+                    if next {
+                        c.floating.always_on_top = false;
+                    }
+                }) {
                     self.config = cfg;
                 }
             }
@@ -1056,6 +1135,16 @@ unsafe fn show_floating_menu_detached(hwnd: Hwnd) {
     );
     append(
         menu,
+        if cfg.floating.pin_to_desktop {
+            MF_STRING | MF_CHECKED
+        } else {
+            MF_STRING
+        },
+        MENU_TOGGLE_PIN_DESKTOP,
+        "固定在桌面（Win+D 不隐藏）",
+    );
+    append(
+        menu,
         if cfg.floating.locked {
             MF_STRING | MF_CHECKED
         } else {
@@ -1099,6 +1188,14 @@ unsafe fn show_floating_menu_detached(hwnd: Hwnd) {
     } else if cmd != 0 {
         with_runtime_mut(|rt| rt.handle_menu_command(cmd));
     }
+    with_runtime_mut(|rt| {
+        if rt.config.floating.enabled
+            && rt.config.floating.pin_to_desktop
+            && !rt.config.floating.always_on_top
+        {
+            rt.apply_window_styles();
+        }
+    });
 }
 
 unsafe fn append(menu: Hmenu, flags: u32, id: usize, label: &str) {
@@ -1442,7 +1539,13 @@ unsafe extern "system" fn ctrl_wnd_proc(
             rt.tb_hidden_temp = true;
         });
         reconcile_taskbar_embed_detached();
-        with_runtime_mut(|rt| rt.sync_taskbar_geometry_and_render(true));
+        with_runtime_mut(|rt| {
+            rt.sync_taskbar_geometry_and_render(true);
+            if rt.config.floating.pin_to_desktop {
+                rt.apply_window_styles();
+                rt.sync_floating_geometry_and_render(true);
+            }
+        });
         return 0;
     }
 

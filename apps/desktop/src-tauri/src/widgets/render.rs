@@ -1123,11 +1123,7 @@ unsafe fn draw_taskbar_surface(
         } else {
             h - 1.0
         },
-        if !opaque_gdi && cfg.blur_background {
-            0.0
-        } else {
-            r
-        },
+        r,
         bg_color,
     );
     if cfg.show_border || hovered {
@@ -1366,17 +1362,7 @@ pub(crate) fn render_floating(
         };
         let cw = width as f32 - pad * 2.0;
         let ch = height as f32 - pad * 2.0;
-        let radius = if cfg.blur_background {
-            if cfg.corner_radius == 0 {
-                0.0
-            } else if cfg.corner_radius <= 6 {
-                4.0 * scale
-            } else {
-                8.0 * scale
-            }
-        } else {
-            (cfg.corner_radius as f32 * scale).min(ch * 0.45)
-        };
+        let radius = (cfg.corner_radius as f32 * scale).min(ch * 0.45);
 
         if !minimal && cfg.show_shadow && !cfg.blur_background {
             let (sr, sg, sb) = palette.shadow_rgb;
@@ -1405,7 +1391,7 @@ pub(crate) fn render_floating(
             pad,
             cw,
             ch,
-            if cfg.blur_background { 0.0 } else { radius },
+            radius,
             backdrop_bg_color(palette.bg, cfg.backdrop, is_dark, bg_alpha),
         );
         if cfg.show_border || hovered {
@@ -2027,7 +2013,7 @@ fn render_floating_compact(
             if cfg.blur_background { 0.0 } else { 1.0 },
             if cfg.blur_background { w } else { w - 2.0 },
             if cfg.blur_background { h } else { h - 2.0 },
-            if cfg.blur_background { 0.0 } else { r },
+            r,
             backdrop_bg_color(palette.bg, cfg.backdrop, is_dark, bg_alpha),
         );
         if cfg.show_border || hovered {

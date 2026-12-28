@@ -122,16 +122,33 @@ const MENU_HIDE_SELF: usize = 1030;
 const QUNS_RUNNING_D3D_FULL_SCREEN: i32 = 3;
 const QUNS_PRESENTATION_MODE: i32 = 4;
 
-const DWM_BB_ENABLE: u32 = 0x0000_0001;
-const DWM_BB_BLURREGION: u32 = 0x0000_0002;
+const WCA_ACCENT_POLICY: u32 = 19;
+const ACCENT_DISABLED: u32 = 0;
+const ACCENT_ENABLE_BLURBEHIND: u32 = 3;
+
+const DWMWA_WINDOW_CORNER_PREFERENCE: u32 = 33;
+const DWMWCP_DEFAULT: u32 = 0;
+const DWMWCP_DONOTROUND: u32 = 1;
+const DWMWCP_ROUND: u32 = 2;
+const DWMWCP_ROUNDSMALL: u32 = 3;
 
 #[repr(C)]
-struct DwmBlurBehind {
-    dw_flags: u32,
-    f_enable: i32,
-    h_rgn_blur: isize,
-    f_transition_on_maximized: i32,
+struct AccentPolicy {
+    accent_state: u32,
+    accent_flags: u32,
+    gradient_color: u32,
+    animation_id: u32,
 }
+
+#[repr(C)]
+struct WindowCompositionAttribData {
+    attrib: u32,
+    pv_data: *mut c_void,
+    cb_data: usize,
+}
+
+type SetWindowCompositionAttributeFn =
+    unsafe extern "system" fn(Hwnd, *mut WindowCompositionAttribData) -> i32;
 
 type Wparam = usize;
 type Lparam = isize;
@@ -334,51 +351,79 @@ extern "system" {
 #[link(name = "gdi32")]
 extern "system" {
     fn CreateRoundRectRgn(x1: i32, y1: i32, x2: i32, y2: i32, w: i32, h: i32) -> isize;
-    fn DeleteObject(ho: isize) -> i32;
 }
 
 #[link(name = "dwmapi")]
 extern "system" {
-    fn DwmEnableBlurBehindWindow(h_wnd: Hwnd, p_blur_behind: *const DwmBlurBehind) -> i32;
+    fn DwmSetWindowAttribute(
+        hwnd: Hwnd,
+        dw_attribute: u32,
+        pv_attribute: *const c_void,
+        cb_attribute: u32,
+    ) -> i32;
 }
 
 #[link(name = "kernel32")]
 extern "system" {
     fn GetModuleHandleW(lp_module_name: *const u16) -> Hinstance;
+    fn GetProcAddress(h_module: Hinstance, lp_proc_name: *const u8) -> *const c_void;
     fn GetLastError() -> u32;
 }
 
-unsafe fn apply_blur_region(
-    hwnd: Hwnd,
-    enabled: bool,
-    x1: i32,
-    y1: i32,
-    x2: i32,
-    y2: i32,
-    radius_px: i32,
-) {
-    if enabled {
-        let r2 = (radius_px * 2).max(0);
-        let rgn = CreateRoundRectRgn(x1, y1, x2, y2, r2, r2);
-        let bb = DwmBlurBehind {
-            dw_flags: DWM_BB_ENABLE | DWM_BB_BLURREGION,
-            f_enable: 1,
-            h_rgn_blur: rgn,
-            f_transition_on_maximized: 0,
-        };
-        let _ = DwmEnableBlurBehindWindow(hwnd, &bb);
-        if rgn != 0 {
-            let _ = DeleteObject(rgn);
+unsafe fn set_window_blur_behind(hwnd: Hwnd, enabled: bool) {
+    static FN_PTR: OnceLock<Option<SetWindowCompositionAttributeFn>> = OnceLock::new();
+    let Some(func) = *FN_PTR.get_or_init(|| {
+        let user32 = wide("user32.dll");
+        let module = GetModuleHandleW(user32.as_ptr());
+        if module == 0 {
+            return None;
         }
+        let proc = GetProcAddress(module, b"SetWindowCompositionAttribute\0".as_ptr());
+        if proc.is_null() {
+            return None;
+        }
+        Some(std::mem::transmute::<
+            *const c_void,
+            SetWindowCompositionAttributeFn,
+        >(proc))
+    }) else {
+        return;
+    };
+    let mut policy = AccentPolicy {
+        accent_state: if enabled {
+            ACCENT_ENABLE_BLURBEHIND
+        } else {
+            ACCENT_DISABLED
+        },
+        accent_flags: 0,
+        gradient_color: 0,
+        animation_id: 0,
+    };
+    let mut data = WindowCompositionAttribData {
+        attrib: WCA_ACCENT_POLICY,
+        pv_data: (&mut policy as *mut AccentPolicy).cast(),
+        cb_data: std::mem::size_of::<AccentPolicy>(),
+    };
+    let _ = func(hwnd, &mut data);
+}
+
+unsafe fn apply_blur_region(hwnd: Hwnd, enabled: bool, corner_radius: u8) {
+    let pref: u32 = if !enabled {
+        DWMWCP_DEFAULT
+    } else if corner_radius == 0 {
+        DWMWCP_DONOTROUND
+    } else if corner_radius <= 6 {
+        DWMWCP_ROUNDSMALL
     } else {
-        let bb = DwmBlurBehind {
-            dw_flags: DWM_BB_ENABLE,
-            f_enable: 0,
-            h_rgn_blur: 0,
-            f_transition_on_maximized: 0,
-        };
-        let _ = DwmEnableBlurBehindWindow(hwnd, &bb);
-    }
+        DWMWCP_ROUND
+    };
+    let _ = DwmSetWindowAttribute(
+        hwnd,
+        DWMWA_WINDOW_CORNER_PREFERENCE,
+        (&pref as *const u32).cast(),
+        std::mem::size_of::<u32>() as u32,
+    );
+    set_window_blur_behind(hwnd, enabled);
 }
 
 #[link(name = "shell32")]
@@ -883,19 +928,12 @@ impl Runtime {
                 &self.snap,
             );
             let tb_blur_on = embedded_parent == 0 && self.config.taskbar.blur_background;
-            let tb_radius_px = (self.config.taskbar.corner_radius as f32 * scale)
-                .min(h as f32 * 0.49)
-                .round() as i32;
-            let tb_key = (tb_blur_on, w, h, tb_radius_px);
+            let tb_key = (tb_blur_on, w, h, self.config.taskbar.corner_radius as i32);
             if self.tb_blur_key != Some(tb_key) {
                 apply_blur_region(
                     self.taskbar_hwnd,
                     tb_blur_on,
-                    1,
-                    1,
-                    w - 1,
-                    h - 1,
-                    tb_radius_px,
+                    self.config.taskbar.corner_radius,
                 );
                 self.tb_blur_key = Some(tb_key);
             }
@@ -1014,32 +1052,18 @@ impl Runtime {
                 &self.snap,
             );
             let fl_blur_on = self.config.floating.blur_background;
-            let is_compact = self.config.floating.layout == FloatingLayout::Compact;
-            let pad_px = if is_compact {
-                1
-            } else {
-                (10.0 * scale).round() as i32
-            };
-            let ch_f = (h - pad_px * 2).max(1) as f32;
-            let fl_radius_px = if is_compact {
-                (self.config.floating.corner_radius as f32 * scale)
-                    .min(h as f32 * 0.49)
-                    .round() as i32
-            } else {
-                (self.config.floating.corner_radius as f32 * scale)
-                    .min(ch_f * 0.45)
-                    .round() as i32
-            };
-            let fl_key = (fl_blur_on, w, h, pad_px, fl_radius_px);
+            let fl_key = (
+                fl_blur_on,
+                w,
+                h,
+                0,
+                self.config.floating.corner_radius as i32,
+            );
             if self.fl_blur_key != Some(fl_key) {
                 apply_blur_region(
                     self.floating_hwnd,
                     fl_blur_on,
-                    pad_px,
-                    pad_px,
-                    w - pad_px + if is_compact { 0 } else { 1 },
-                    h - pad_px + if is_compact { 0 } else { 1 },
-                    fl_radius_px,
+                    self.config.floating.corner_radius,
                 );
                 self.fl_blur_key = Some(fl_key);
             }

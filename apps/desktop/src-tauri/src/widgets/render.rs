@@ -1086,7 +1086,35 @@ unsafe fn draw_taskbar_surface(
     } else {
         with_alpha(palette.bg, bg_alpha)
     };
-    fill_round_rect(surface.graphics, 0.5, 0.5, w - 1.0, h - 1.0, r, bg_color);
+    fill_round_rect(
+        surface.graphics,
+        if !opaque_gdi && cfg.blur_background {
+            0.0
+        } else {
+            0.5
+        },
+        if !opaque_gdi && cfg.blur_background {
+            0.0
+        } else {
+            0.5
+        },
+        if !opaque_gdi && cfg.blur_background {
+            w
+        } else {
+            w - 1.0
+        },
+        if !opaque_gdi && cfg.blur_background {
+            h
+        } else {
+            h - 1.0
+        },
+        if !opaque_gdi && cfg.blur_background {
+            0.0
+        } else {
+            r
+        },
+        bg_color,
+    );
     if cfg.show_border || hovered {
         stroke_round_rect(
             surface.graphics,
@@ -1218,7 +1246,7 @@ pub(crate) fn measure_floating_size(
         }
     }
 
-    let shadow_pad = 10.0;
+    let shadow_pad = if cfg.blur_background { 0.0 } else { 10.0 };
     let card_w = 272.0;
     let mut card_h = if cfg.show_header { 38.0 } else { 12.0 };
 
@@ -1316,10 +1344,24 @@ pub(crate) fn render_floating(
         };
         GdipGraphicsClear(surface.graphics, 0);
 
-        let pad = 10.0 * scale;
+        let pad = if cfg.blur_background {
+            0.0
+        } else {
+            10.0 * scale
+        };
         let cw = width as f32 - pad * 2.0;
         let ch = height as f32 - pad * 2.0;
-        let radius = (cfg.corner_radius as f32 * scale).min(ch * 0.45);
+        let radius = if cfg.blur_background {
+            if cfg.corner_radius == 0 {
+                0.0
+            } else if cfg.corner_radius <= 6 {
+                4.0 * scale
+            } else {
+                8.0 * scale
+            }
+        } else {
+            (cfg.corner_radius as f32 * scale).min(ch * 0.45)
+        };
 
         if !minimal && cfg.show_shadow && !cfg.blur_background {
             let (sr, sg, sb) = palette.shadow_rgb;
@@ -1348,7 +1390,7 @@ pub(crate) fn render_floating(
             pad,
             cw,
             ch,
-            radius,
+            if cfg.blur_background { 0.0 } else { radius },
             with_alpha(palette.bg, bg_alpha),
         );
         if cfg.show_border || hovered {
@@ -1966,11 +2008,11 @@ fn render_floating_compact(
         let r = (cfg.corner_radius as f32 * scale).min(h * 0.49);
         fill_round_rect(
             surface.graphics,
-            1.0,
-            1.0,
-            w - 2.0,
-            h - 2.0,
-            r,
+            if cfg.blur_background { 0.0 } else { 1.0 },
+            if cfg.blur_background { 0.0 } else { 1.0 },
+            if cfg.blur_background { w } else { w - 2.0 },
+            if cfg.blur_background { h } else { h - 2.0 },
+            if cfg.blur_background { 0.0 } else { r },
             with_alpha(palette.bg, bg_alpha),
         );
         if cfg.show_border || hovered {

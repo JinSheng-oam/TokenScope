@@ -472,7 +472,13 @@
             bind:value={config.taskbar.cornerRadius}
             onchange={() => void persist(config)}
           />
-          <span class="slider-val">{config.taskbar.cornerRadius ?? 9}px</span>
+          <span class="slider-val">
+            {#if (config.taskbar.backdrop ?? (config.taskbar.blurBackground ? 'blur' : 'none')) !== 'none'}
+              {(config.taskbar.cornerRadius ?? 9) === 0 ? '直角' : (config.taskbar.cornerRadius ?? 9) <= 5 ? '4px' : '8px'}
+            {:else}
+              {config.taskbar.cornerRadius ?? 9}px
+            {/if}
+          </span>
         </div>
       </div>
 
@@ -781,7 +787,13 @@
             bind:value={config.floating.cornerRadius}
             onchange={() => void persist(config)}
           />
-          <span class="slider-val">{config.floating.cornerRadius ?? 14}px</span>
+          <span class="slider-val">
+            {#if (config.floating.backdrop ?? (config.floating.blurBackground ? 'blur' : 'none')) !== 'none'}
+              {(config.floating.cornerRadius ?? 14) === 0 ? '直角' : (config.floating.cornerRadius ?? 14) <= 5 ? '4px' : '8px'}
+            {:else}
+              {config.floating.cornerRadius ?? 14}px
+            {/if}
+          </span>
         </div>
       </div>
 

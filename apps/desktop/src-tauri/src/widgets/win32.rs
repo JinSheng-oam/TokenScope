@@ -127,13 +127,19 @@ const ACCENT_DISABLED: u32 = 0;
 const ACCENT_ENABLE_BLURBEHIND: u32 = 3;
 const ACCENT_ENABLE_ACRYLICBLURBEHIND: u32 = 4;
 
+const DWMWA_NCRENDERING_POLICY: u32 = 2;
 const DWMWA_USE_IMMERSIVE_DARK_MODE: u32 = 20;
 const DWMWA_WINDOW_CORNER_PREFERENCE: u32 = 33;
+const DWMWA_BORDER_COLOR: u32 = 34;
 const DWMWA_SYSTEMBACKDROP_TYPE: u32 = 38;
+const DWMNCRP_USEWINDOWSTYLE: u32 = 0;
+const DWMNCRP_DISABLED: u32 = 1;
 const DWMWCP_DEFAULT: u32 = 0;
 const DWMWCP_DONOTROUND: u32 = 1;
 const DWMWCP_ROUND: u32 = 2;
 const DWMWCP_ROUNDSMALL: u32 = 3;
+const DWMWA_COLOR_NONE: u32 = 0xFFFF_FFFE;
+const DWMWA_COLOR_DEFAULT: u32 = 0xFFFF_FFFF;
 const DWMSBT_NONE: u32 = 1;
 
 #[repr(C)]
@@ -419,36 +425,41 @@ unsafe fn set_dwm_u32(hwnd: Hwnd, attr: u32, value: u32) -> i32 {
 unsafe fn apply_backdrop(
     hwnd: Hwnd,
     backdrop: WidgetBackdrop,
-    width: i32,
-    height: i32,
-    radius_px: i32,
+    corner_radius: u8,
     is_dark: bool,
+    show_shadow: bool,
 ) {
+    // Always clear any custom GDI window region on ULW windows: SetWindowRgn does not
+    // clip DWM's SetWindowCompositionAttribute blur and interferes with Win11 native corners.
+    SetWindowRgn(hwnd, 0, 1);
+
     // Always reset system backdrop to NONE on UpdateLayeredWindow windows: toggling
     // DWMWA_SYSTEMBACKDROP_TYPE (Mica/MicaAlt) conflicts with ULW rounded corners in Win11.
     let _ = set_dwm_u32(hwnd, DWMWA_SYSTEMBACKDROP_TYPE, DWMSBT_NONE);
 
     let corner_pref: u32 = if !backdrop.is_enabled() {
         DWMWCP_DEFAULT
-    } else if radius_px <= 0 {
+    } else if corner_radius == 0 {
         DWMWCP_DONOTROUND
-    } else if radius_px <= 8 {
+    } else if corner_radius <= 5 {
         DWMWCP_ROUNDSMALL
     } else {
         DWMWCP_ROUND
     };
-    let _ = set_dwm_u32(hwnd, DWMWA_USE_IMMERSIVE_DARK_MODE, u32::from(is_dark));
-    let _ = set_dwm_u32(hwnd, DWMWA_WINDOW_CORNER_PREFERENCE, corner_pref);
-
-    if backdrop.is_enabled() {
-        // Clip the window region directly so pure WS_POPUP layered windows always keep
-        // rounded corners even on Win11 builds where DWMWA_WINDOW_CORNER_PREFERENCE is ignored.
-        let r2 = (radius_px * 2).max(0);
-        let rgn = CreateRoundRectRgn(0, 0, width + 1, height + 1, r2, r2);
-        SetWindowRgn(hwnd, rgn, 1);
+    let nc_policy: u32 = if backdrop.is_enabled() && !show_shadow && corner_radius == 0 {
+        DWMNCRP_DISABLED
     } else {
-        SetWindowRgn(hwnd, 0, 1);
-    }
+        DWMNCRP_USEWINDOWSTYLE
+    };
+    let border_color: u32 = if backdrop.is_enabled() {
+        DWMWA_COLOR_NONE
+    } else {
+        DWMWA_COLOR_DEFAULT
+    };
+    let _ = set_dwm_u32(hwnd, DWMWA_NCRENDERING_POLICY, nc_policy);
+    let _ = set_dwm_u32(hwnd, DWMWA_USE_IMMERSIVE_DARK_MODE, u32::from(is_dark));
+    let _ = set_dwm_u32(hwnd, DWMWA_BORDER_COLOR, border_color);
+    let _ = set_dwm_u32(hwnd, DWMWA_WINDOW_CORNER_PREFERENCE, corner_pref);
 
     match backdrop {
         WidgetBackdrop::None => {
@@ -573,8 +584,8 @@ struct Runtime {
     tb_embed_failed: bool,
     tb_gdi_rgn_size: (i32, i32),
     tb_lwa_alpha: u8,
-    tb_blur_key: Option<(WidgetBackdrop, i32, i32, i32, bool)>,
-    fl_blur_key: Option<(WidgetBackdrop, i32, i32, i32, bool)>,
+    tb_blur_key: Option<(WidgetBackdrop, u8, bool, bool)>,
+    fl_blur_key: Option<(WidgetBackdrop, u8, bool, bool)>,
     pending_data_refresh: bool,
     pending_theme_refresh: bool,
     store_cache: WidgetStoreCache,
@@ -974,6 +985,7 @@ impl Runtime {
                     width: w,
                     height: h,
                     scale,
+                    dpi_scale: scale,
                     is_dark,
                     hovered: self.tb_hovered,
                     pulse_phase: self.pulse_phase,
@@ -986,12 +998,20 @@ impl Runtime {
             } else {
                 WidgetBackdrop::None
             };
-            let tb_radius_px = (self.config.taskbar.corner_radius as f32 * scale)
-                .min(h as f32 * 0.49)
-                .round() as i32;
-            let tb_key = (tb_backdrop, w, h, tb_radius_px, is_dark);
+            let tb_key = (
+                tb_backdrop,
+                self.config.taskbar.corner_radius,
+                is_dark,
+                false,
+            );
             if self.tb_blur_key != Some(tb_key) {
-                apply_backdrop(self.taskbar_hwnd, tb_backdrop, w, h, tb_radius_px, is_dark);
+                apply_backdrop(
+                    self.taskbar_hwnd,
+                    tb_backdrop,
+                    self.config.taskbar.corner_radius,
+                    is_dark,
+                    false,
+                );
                 self.tb_blur_key = Some(tb_key);
             }
             if embedded_parent != 0 && !presented {
@@ -1101,6 +1121,7 @@ impl Runtime {
                     width: w,
                     height: h,
                     scale,
+                    dpi_scale,
                     is_dark,
                     hovered: self.fl_hovered,
                     pulse_phase: self.pulse_phase,
@@ -1109,17 +1130,20 @@ impl Runtime {
                 &self.snap,
             );
             let fl_backdrop = self.config.floating.backdrop;
-            let fl_max_r = if self.config.floating.layout == FloatingLayout::Compact {
-                h as f32 * 0.49
-            } else {
-                h as f32 * 0.45
-            };
-            let fl_radius_px = (self.config.floating.corner_radius as f32 * scale)
-                .min(fl_max_r)
-                .round() as i32;
-            let fl_key = (fl_backdrop, w, h, fl_radius_px, is_dark);
+            let fl_key = (
+                fl_backdrop,
+                self.config.floating.corner_radius,
+                is_dark,
+                self.config.floating.show_shadow,
+            );
             if self.fl_blur_key != Some(fl_key) {
-                apply_backdrop(self.floating_hwnd, fl_backdrop, w, h, fl_radius_px, is_dark);
+                apply_backdrop(
+                    self.floating_hwnd,
+                    fl_backdrop,
+                    self.config.floating.corner_radius,
+                    is_dark,
+                    self.config.floating.show_shadow,
+                );
                 self.fl_blur_key = Some(fl_key);
             }
             if !self.resizing {
@@ -1964,6 +1988,7 @@ unsafe extern "system" fn taskbar_wnd_proc(
                         width: w,
                         height: h,
                         scale,
+                        dpi_scale: scale,
                         is_dark,
                         hovered,
                         pulse_phase,

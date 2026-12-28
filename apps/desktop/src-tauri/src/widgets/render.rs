@@ -983,9 +983,23 @@ pub(crate) struct RenderFrame {
     pub(crate) width: i32,
     pub(crate) height: i32,
     pub(crate) scale: f32,
+    pub(crate) dpi_scale: f32,
     pub(crate) is_dark: bool,
     pub(crate) hovered: bool,
     pub(crate) pulse_phase: bool,
+}
+
+/// Windows 11 DWM clips SetWindowCompositionAttribute blur strictly to
+/// DWMWA_WINDOW_CORNER_PREFERENCE (0 / 4 / 8 DIPs). Match the GDI+ card
+/// corner radius to that clip radius so blur never pokes past rounded corners.
+pub(crate) fn backdrop_corner_radius_px(corner_radius: u8, dpi_scale: f32) -> f32 {
+    if corner_radius == 0 {
+        0.0
+    } else if corner_radius <= 5 {
+        4.0 * dpi_scale
+    } else {
+        8.0 * dpi_scale
+    }
 }
 
 /// When a backdrop material is active, apply opacity only to the background fill
@@ -1074,6 +1088,7 @@ unsafe fn draw_taskbar_surface(
         width,
         height,
         scale,
+        dpi_scale,
         is_dark,
         hovered,
         pulse_phase,
@@ -1095,7 +1110,11 @@ unsafe fn draw_taskbar_surface(
 
     let w = width as f32;
     let h = height as f32;
-    let r = (cfg.corner_radius as f32 * scale).min(h * 0.49);
+    let r = if !opaque_gdi && cfg.backdrop.is_enabled() {
+        backdrop_corner_radius_px(cfg.corner_radius, dpi_scale).min(h * 0.49)
+    } else {
+        (cfg.corner_radius as f32 * scale).min(h * 0.49)
+    };
     let bg_color = if opaque_gdi {
         palette.bg
     } else {
@@ -1339,6 +1358,7 @@ pub(crate) fn render_floating(
         width,
         height,
         scale,
+        dpi_scale,
         is_dark,
         hovered,
         pulse_phase,
@@ -1362,7 +1382,11 @@ pub(crate) fn render_floating(
         };
         let cw = width as f32 - pad * 2.0;
         let ch = height as f32 - pad * 2.0;
-        let radius = (cfg.corner_radius as f32 * scale).min(ch * 0.45);
+        let radius = if cfg.backdrop.is_enabled() {
+            backdrop_corner_radius_px(cfg.corner_radius, dpi_scale).min(ch * 0.45)
+        } else {
+            (cfg.corner_radius as f32 * scale).min(ch * 0.45)
+        };
 
         if !minimal && cfg.show_shadow && !cfg.blur_background {
             let (sr, sg, sb) = palette.shadow_rgb;
@@ -1988,6 +2012,7 @@ fn render_floating_compact(
         width,
         height,
         scale,
+        dpi_scale,
         is_dark,
         hovered,
         pulse_phase,
@@ -2006,7 +2031,11 @@ fn render_floating_compact(
         let (bg_alpha, present_opacity) = blur_opacity_split(cfg.backdrop, cfg.opacity);
         let w = width as f32;
         let h = height as f32;
-        let r = (cfg.corner_radius as f32 * scale).min(h * 0.49);
+        let r = if cfg.backdrop.is_enabled() {
+            backdrop_corner_radius_px(cfg.corner_radius, dpi_scale).min(h * 0.49)
+        } else {
+            (cfg.corner_radius as f32 * scale).min(h * 0.49)
+        };
         fill_round_rect(
             surface.graphics,
             if cfg.blur_background { 0.0 } else { 1.0 },

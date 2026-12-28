@@ -179,7 +179,7 @@ describe('WidgetsSettingsSection', () => {
     await waitFor(() =>
       expect(api.saveWidgetsConfig).toHaveBeenCalledWith(
         expect.objectContaining({
-          taskbar: expect.objectContaining({ blurBackground: true }),
+          taskbar: expect.objectContaining({ blurBackground: true, opacity: 0.72 }),
         })
       )
     );
@@ -189,7 +189,7 @@ describe('WidgetsSettingsSection', () => {
     await waitFor(() =>
       expect(api.saveWidgetsConfig).toHaveBeenCalledWith(
         expect.objectContaining({
-          floating: expect.objectContaining({ blurBackground: true }),
+          floating: expect.objectContaining({ blurBackground: true, opacity: 0.72 }),
         })
       )
     );

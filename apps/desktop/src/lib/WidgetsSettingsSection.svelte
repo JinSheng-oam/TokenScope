@@ -538,11 +538,20 @@
             aria-label="任务栏高斯模糊"
             aria-checked={Boolean(config.taskbar.blurBackground)}
             disabled={controlsDisabled}
-            onclick={() =>
+            onclick={() => {
+              const nextBlur = !config.taskbar.blurBackground;
               void persist({
                 ...config,
-                taskbar: { ...config.taskbar, blurBackground: !config.taskbar.blurBackground },
-              })}
+                taskbar: {
+                  ...config.taskbar,
+                  blurBackground: nextBlur,
+                  opacity:
+                    nextBlur && config.taskbar.opacity > 0.78
+                      ? 0.72
+                      : config.taskbar.opacity,
+                },
+              });
+            }}
           ><span></span></button>
         </div>
         <div class="widget-toggle-item">
@@ -830,11 +839,20 @@
             aria-label="悬浮面板高斯模糊"
             aria-checked={Boolean(config.floating.blurBackground)}
             disabled={controlsDisabled}
-            onclick={() =>
+            onclick={() => {
+              const nextBlur = !config.floating.blurBackground;
               void persist({
                 ...config,
-                floating: { ...config.floating, blurBackground: !config.floating.blurBackground },
-              })}
+                floating: {
+                  ...config.floating,
+                  blurBackground: nextBlur,
+                  opacity:
+                    nextBlur && config.floating.opacity > 0.78
+                      ? 0.72
+                      : config.floating.opacity,
+                },
+              });
+            }}
           ><span></span></button>
         </div>
         <div class="widget-toggle-item">

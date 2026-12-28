@@ -401,6 +401,8 @@ export type WidgetCurrencyConfig = {
   decimalPlaces: number;
 };
 
+export type WidgetBackdrop = 'none' | 'blur' | 'acrylic' | 'mica' | 'mica_alt';
+
 export type TaskbarWidgetConfig = {
   enabled: boolean;
   metrics: WidgetMetric[];
@@ -416,6 +418,7 @@ export type TaskbarWidgetConfig = {
   showDots: boolean;
   showBorder: boolean;
   blurBackground: boolean;
+  backdrop?: WidgetBackdrop;
   clickAction: WidgetClickAction;
   autoHideFullscreen: boolean;
   embedInTaskbar: boolean;
@@ -441,6 +444,7 @@ export type FloatingWidgetConfig = {
   showBorder: boolean;
   showShadow: boolean;
   blurBackground: boolean;
+  backdrop?: WidgetBackdrop;
   snapToEdges: boolean;
   autoHideFullscreen: boolean;
   clickAction: WidgetClickAction;

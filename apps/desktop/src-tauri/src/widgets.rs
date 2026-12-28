@@ -76,6 +76,23 @@ pub(crate) enum WidgetAccentColor {
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize, Default)]
 #[serde(rename_all = "snake_case")]
+pub(crate) enum WidgetBackdrop {
+    #[default]
+    None,
+    Blur,
+    Acrylic,
+    Mica,
+    MicaAlt,
+}
+
+impl WidgetBackdrop {
+    pub(crate) fn is_enabled(self) -> bool {
+        !matches!(self, Self::None)
+    }
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize, Default)]
+#[serde(rename_all = "snake_case")]
 pub(crate) enum WidgetClickAction {
     #[default]
     OpenApp,
@@ -127,6 +144,7 @@ pub(crate) struct TaskbarWidgetConfig {
     pub(crate) show_dots: bool,
     pub(crate) show_border: bool,
     pub(crate) blur_background: bool,
+    pub(crate) backdrop: WidgetBackdrop,
     pub(crate) click_action: WidgetClickAction,
     pub(crate) auto_hide_fullscreen: bool,
     pub(crate) embed_in_taskbar: bool,
@@ -155,6 +173,7 @@ impl Default for TaskbarWidgetConfig {
             show_dots: true,
             show_border: true,
             blur_background: false,
+            backdrop: WidgetBackdrop::None,
             click_action: WidgetClickAction::OpenApp,
             auto_hide_fullscreen: true,
             embed_in_taskbar: false,
@@ -179,6 +198,7 @@ pub(crate) struct FloatingWidgetConfig {
     pub(crate) show_border: bool,
     pub(crate) show_shadow: bool,
     pub(crate) blur_background: bool,
+    pub(crate) backdrop: WidgetBackdrop,
     pub(crate) snap_to_edges: bool,
     pub(crate) auto_hide_fullscreen: bool,
     pub(crate) click_action: WidgetClickAction,
@@ -215,6 +235,7 @@ impl Default for FloatingWidgetConfig {
             show_border: true,
             show_shadow: true,
             blur_background: false,
+            backdrop: WidgetBackdrop::None,
             snap_to_edges: true,
             auto_hide_fullscreen: false,
             click_action: WidgetClickAction::OpenApp,
@@ -284,6 +305,10 @@ impl WidgetsConfig {
         self.taskbar.offset_x = self.taskbar.offset_x.clamp(-4000, 4000);
         self.taskbar.offset_y = self.taskbar.offset_y.clamp(-24, 24);
         self.taskbar.corner_radius = self.taskbar.corner_radius.min(20);
+        if self.taskbar.backdrop == WidgetBackdrop::None && self.taskbar.blur_background {
+            self.taskbar.backdrop = WidgetBackdrop::Blur;
+        }
+        self.taskbar.blur_background = self.taskbar.backdrop.is_enabled();
         self.taskbar.metrics = dedup_capped(&self.taskbar.metrics, MAX_TASKBAR_METRICS);
         if self.taskbar.metrics.is_empty() {
             self.taskbar.metrics = TaskbarWidgetConfig::default().metrics;
@@ -300,6 +325,10 @@ impl WidgetsConfig {
             1.0
         };
         self.floating.corner_radius = self.floating.corner_radius.min(24);
+        if self.floating.backdrop == WidgetBackdrop::None && self.floating.blur_background {
+            self.floating.backdrop = WidgetBackdrop::Blur;
+        }
+        self.floating.blur_background = self.floating.backdrop.is_enabled();
         self.floating.title = sanitize_title(&self.floating.title);
         if matches!(self.floating.theme, WidgetThemeMode::SystemTaskbar) {
             self.floating.theme = WidgetThemeMode::FollowApp;
@@ -782,6 +811,7 @@ mod tests {
         assert!(loaded.taskbar.show_dots);
         assert!(loaded.taskbar.show_border);
         assert!(!loaded.taskbar.blur_background);
+        assert_eq!(loaded.taskbar.backdrop, WidgetBackdrop::None);
         assert_eq!(loaded.taskbar.corner_radius, 9);
         assert!((loaded.taskbar.scale - 1.0).abs() < f32::EPSILON);
         assert_eq!(loaded.floating.accent, WidgetAccentColor::Indigo);
@@ -789,6 +819,7 @@ mod tests {
         assert!(loaded.floating.show_border);
         assert!(loaded.floating.show_shadow);
         assert!(!loaded.floating.blur_background);
+        assert_eq!(loaded.floating.backdrop, WidgetBackdrop::None);
         assert!(loaded.floating.snap_to_edges);
         assert!(!loaded.floating.auto_hide_fullscreen);
         assert!(!loaded.floating.pin_to_desktop);

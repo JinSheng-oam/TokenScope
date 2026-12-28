@@ -32,6 +32,7 @@ const sampleConfig: WidgetsConfig = {
     showDots: true,
     showBorder: true,
     blurBackground: false,
+    backdrop: 'none',
     clickAction: 'open_app',
     autoHideFullscreen: true,
     embedInTaskbar: false,
@@ -51,6 +52,7 @@ const sampleConfig: WidgetsConfig = {
     showBorder: true,
     showShadow: true,
     blurBackground: false,
+    backdrop: 'none',
     snapToEdges: true,
     autoHideFullscreen: false,
     clickAction: 'open_app',
@@ -166,30 +168,38 @@ describe('WidgetsSettingsSection', () => {
     );
   });
 
-  it('toggles blurBackground on taskbar and floating widgets', async () => {
+  it('switches backdrop modes on taskbar and floating widgets', async () => {
     vi.mocked(api.isWidgetsSupported).mockResolvedValue(true);
     vi.mocked(api.getWidgetsConfig).mockResolvedValue(sampleConfig);
     vi.mocked(api.saveWidgetsConfig).mockImplementation(async (cfg) => cfg);
 
     render(WidgetsSettingsSection, { runtimeAvailable: true });
 
-    const taskbarBlur = await screen.findByRole('switch', { name: '任务栏高斯模糊' });
-    await waitFor(() => expect((taskbarBlur as HTMLButtonElement).disabled).toBe(false));
-    await fireEvent.click(taskbarBlur);
+    const taskbarAcrylic = await screen.findAllByRole('button', { name: '亚克力' });
+    await waitFor(() => expect((taskbarAcrylic[0] as HTMLButtonElement).disabled).toBe(false));
+    await fireEvent.click(taskbarAcrylic[0]);
     await waitFor(() =>
       expect(api.saveWidgetsConfig).toHaveBeenCalledWith(
         expect.objectContaining({
-          taskbar: expect.objectContaining({ blurBackground: true, opacity: 0.72 }),
+          taskbar: expect.objectContaining({
+            backdrop: 'acrylic',
+            blurBackground: true,
+            opacity: 0.72,
+          }),
         })
       )
     );
 
-    const floatingBlur = screen.getByRole('switch', { name: '悬浮面板高斯模糊' });
-    await fireEvent.click(floatingBlur);
+    const floatingMicaAlt = screen.getAllByRole('button', { name: '云母Alt' })[1];
+    await fireEvent.click(floatingMicaAlt);
     await waitFor(() =>
       expect(api.saveWidgetsConfig).toHaveBeenCalledWith(
         expect.objectContaining({
-          floating: expect.objectContaining({ blurBackground: true, opacity: 0.72 }),
+          floating: expect.objectContaining({
+            backdrop: 'mica_alt',
+            blurBackground: true,
+            opacity: 0.72,
+          }),
         })
       )
     );

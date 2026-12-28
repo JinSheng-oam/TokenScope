@@ -12,6 +12,7 @@
     FloatingLayout,
     TaskbarAnchor,
     WidgetAccentColor,
+    WidgetBackdrop,
     WidgetClickAction,
     WidgetMetric,
     WidgetsConfig,
@@ -76,6 +77,14 @@
     { key: 'rose', label: '玫瑰', hex: '#f43f5e' },
   ];
 
+  const BACKDROP_OPTIONS: { key: WidgetBackdrop; label: string }[] = [
+    { key: 'none', label: '关闭' },
+    { key: 'blur', label: '模糊' },
+    { key: 'acrylic', label: '亚克力' },
+    { key: 'mica', label: '云母' },
+    { key: 'mica_alt', label: '云母Alt' },
+  ];
+
   const TASKBAR_CLICK_ACTIONS: { key: WidgetClickAction; label: string }[] = [
     { key: 'open_app', label: '打开主窗' },
     { key: 'refresh', label: '刷新数据' },
@@ -128,6 +137,7 @@
       showDots: true,
       showBorder: true,
       blurBackground: false,
+      backdrop: 'none',
       clickAction: 'open_app',
       autoHideFullscreen: true,
       embedInTaskbar: false,
@@ -156,6 +166,7 @@
       showBorder: true,
       showShadow: true,
       blurBackground: false,
+      backdrop: 'none',
       snapToEdges: true,
       autoHideFullscreen: false,
       clickAction: 'open_app',
@@ -235,6 +246,24 @@
     void persist({
       ...config,
       [target]: { ...config[target], metrics },
+    });
+  }
+
+  function setBackdrop(target: 'taskbar' | 'floating', backdrop: WidgetBackdrop) {
+    const prev = config[target].backdrop ?? (config[target].blurBackground ? 'blur' : 'none');
+    const enable = backdrop !== 'none';
+    const nextOpacity =
+      prev === 'none' && enable && config[target].opacity > 0.78
+        ? 0.72
+        : config[target].opacity;
+    void persist({
+      ...config,
+      [target]: {
+        ...config[target],
+        backdrop,
+        blurBackground: enable,
+        opacity: nextOpacity,
+      },
     });
   }
 
@@ -465,6 +494,22 @@
       </div>
 
       <div class="widget-row">
+        <span>背景材质</span>
+        <div class="range-capsule" role="group" aria-label="任务栏背景材质">
+          {#each BACKDROP_OPTIONS as opt}
+            <button
+              type="button"
+              class="range-btn"
+              class:selected={(config.taskbar.backdrop ?? (config.taskbar.blurBackground ? 'blur' : 'none')) === opt.key}
+              aria-pressed={(config.taskbar.backdrop ?? (config.taskbar.blurBackground ? 'blur' : 'none')) === opt.key}
+              disabled={controlsDisabled}
+              onclick={() => setBackdrop('taskbar', opt.key)}
+            >{opt.label}</button>
+          {/each}
+        </div>
+      </div>
+
+      <div class="widget-row">
         <span>单击动作</span>
         <div class="range-capsule" role="group" aria-label="任务栏单击动作">
           {#each TASKBAR_CLICK_ACTIONS as act}
@@ -527,31 +572,6 @@
                 ...config,
                 taskbar: { ...config.taskbar, showBorder: !config.taskbar.showBorder },
               })}
-          ><span></span></button>
-        </div>
-        <div class="widget-toggle-item" title="开启后背景呈现毛玻璃模糊（可配合不透明度使用，文字保持清晰）">
-          <span>高斯模糊</span>
-          <button
-            type="button"
-            class="widget-switch"
-            role="switch"
-            aria-label="任务栏高斯模糊"
-            aria-checked={Boolean(config.taskbar.blurBackground)}
-            disabled={controlsDisabled}
-            onclick={() => {
-              const nextBlur = !config.taskbar.blurBackground;
-              void persist({
-                ...config,
-                taskbar: {
-                  ...config.taskbar,
-                  blurBackground: nextBlur,
-                  opacity:
-                    nextBlur && config.taskbar.opacity > 0.78
-                      ? 0.72
-                      : config.taskbar.opacity,
-                },
-              });
-            }}
           ><span></span></button>
         </div>
         <div class="widget-toggle-item">
@@ -766,6 +786,22 @@
       </div>
 
       <div class="widget-row">
+        <span>背景材质</span>
+        <div class="range-capsule" role="group" aria-label="悬浮面板背景材质">
+          {#each BACKDROP_OPTIONS as opt}
+            <button
+              type="button"
+              class="range-btn"
+              class:selected={(config.floating.backdrop ?? (config.floating.blurBackground ? 'blur' : 'none')) === opt.key}
+              aria-pressed={(config.floating.backdrop ?? (config.floating.blurBackground ? 'blur' : 'none')) === opt.key}
+              disabled={controlsDisabled}
+              onclick={() => setBackdrop('floating', opt.key)}
+            >{opt.label}</button>
+          {/each}
+        </div>
+      </div>
+
+      <div class="widget-row">
         <span>双击动作</span>
         <div class="range-capsule" role="group" aria-label="悬浮面板双击动作">
           {#each FLOATING_CLICK_ACTIONS as act}
@@ -828,31 +864,6 @@
                 ...config,
                 floating: { ...config.floating, showShadow: !config.floating.showShadow },
               })}
-          ><span></span></button>
-        </div>
-        <div class="widget-toggle-item" title="开启后背景呈现毛玻璃模糊（可配合不透明度使用，文字保持清晰）">
-          <span>高斯模糊</span>
-          <button
-            type="button"
-            class="widget-switch"
-            role="switch"
-            aria-label="悬浮面板高斯模糊"
-            aria-checked={Boolean(config.floating.blurBackground)}
-            disabled={controlsDisabled}
-            onclick={() => {
-              const nextBlur = !config.floating.blurBackground;
-              void persist({
-                ...config,
-                floating: {
-                  ...config.floating,
-                  blurBackground: nextBlur,
-                  opacity:
-                    nextBlur && config.floating.opacity > 0.78
-                      ? 0.72
-                      : config.floating.opacity,
-                },
-              });
-            }}
           ><span></span></button>
         </div>
         <div class="widget-toggle-item">

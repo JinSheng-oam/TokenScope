@@ -13,7 +13,7 @@ use super::{
         Hwnd, Point, RenderFrame,
     },
     update_config_in_place, update_floating_position, update_floating_scale, FloatingLayout,
-    FloatingWidgetConfig, WidgetClickAction, WidgetThemeMode, WidgetsConfig,
+    FloatingWidgetConfig, WidgetBackdrop, WidgetClickAction, WidgetThemeMode, WidgetsConfig,
 };
 use crate::{lifecycle::show_or_create_main_window, settings};
 use std::{
@@ -125,12 +125,19 @@ const QUNS_PRESENTATION_MODE: i32 = 4;
 const WCA_ACCENT_POLICY: u32 = 19;
 const ACCENT_DISABLED: u32 = 0;
 const ACCENT_ENABLE_BLURBEHIND: u32 = 3;
+const ACCENT_ENABLE_ACRYLICBLURBEHIND: u32 = 4;
 
+const DWMWA_USE_IMMERSIVE_DARK_MODE: u32 = 20;
 const DWMWA_WINDOW_CORNER_PREFERENCE: u32 = 33;
+const DWMWA_SYSTEMBACKDROP_TYPE: u32 = 38;
 const DWMWCP_DEFAULT: u32 = 0;
 const DWMWCP_DONOTROUND: u32 = 1;
 const DWMWCP_ROUND: u32 = 2;
 const DWMWCP_ROUNDSMALL: u32 = 3;
+const DWMSBT_AUTO: u32 = 0;
+const DWMSBT_NONE: u32 = 1;
+const DWMSBT_MAINWINDOW: u32 = 2;
+const DWMSBT_TABBEDWINDOW: u32 = 4;
 
 #[repr(C)]
 struct AccentPolicy {
@@ -370,7 +377,7 @@ extern "system" {
     fn GetLastError() -> u32;
 }
 
-unsafe fn set_window_blur_behind(hwnd: Hwnd, enabled: bool) {
+unsafe fn set_window_accent(hwnd: Hwnd, state: u32, gradient_color: u32) {
     static FN_PTR: OnceLock<Option<SetWindowCompositionAttributeFn>> = OnceLock::new();
     let Some(func) = *FN_PTR.get_or_init(|| {
         let user32 = wide("user32.dll");
@@ -390,13 +397,9 @@ unsafe fn set_window_blur_behind(hwnd: Hwnd, enabled: bool) {
         return;
     };
     let mut policy = AccentPolicy {
-        accent_state: if enabled {
-            ACCENT_ENABLE_BLURBEHIND
-        } else {
-            ACCENT_DISABLED
-        },
+        accent_state: state,
         accent_flags: 0,
-        gradient_color: 0,
+        gradient_color,
         animation_id: 0,
     };
     let mut data = WindowCompositionAttribData {
@@ -407,8 +410,17 @@ unsafe fn set_window_blur_behind(hwnd: Hwnd, enabled: bool) {
     let _ = func(hwnd, &mut data);
 }
 
-unsafe fn apply_blur_region(hwnd: Hwnd, enabled: bool, corner_radius: u8) {
-    let pref: u32 = if !enabled {
+unsafe fn set_dwm_u32(hwnd: Hwnd, attr: u32, value: u32) -> i32 {
+    DwmSetWindowAttribute(
+        hwnd,
+        attr,
+        (&value as *const u32).cast(),
+        std::mem::size_of::<u32>() as u32,
+    )
+}
+
+unsafe fn apply_backdrop(hwnd: Hwnd, backdrop: WidgetBackdrop, corner_radius: u8, is_dark: bool) {
+    let corner_pref: u32 = if !backdrop.is_enabled() {
         DWMWCP_DEFAULT
     } else if corner_radius == 0 {
         DWMWCP_DONOTROUND
@@ -417,13 +429,41 @@ unsafe fn apply_blur_region(hwnd: Hwnd, enabled: bool, corner_radius: u8) {
     } else {
         DWMWCP_ROUND
     };
-    let _ = DwmSetWindowAttribute(
-        hwnd,
-        DWMWA_WINDOW_CORNER_PREFERENCE,
-        (&pref as *const u32).cast(),
-        std::mem::size_of::<u32>() as u32,
-    );
-    set_window_blur_behind(hwnd, enabled);
+    let _ = set_dwm_u32(hwnd, DWMWA_WINDOW_CORNER_PREFERENCE, corner_pref);
+    let _ = set_dwm_u32(hwnd, DWMWA_USE_IMMERSIVE_DARK_MODE, u32::from(is_dark));
+
+    match backdrop {
+        WidgetBackdrop::None => {
+            let _ = set_dwm_u32(hwnd, DWMWA_SYSTEMBACKDROP_TYPE, DWMSBT_AUTO);
+            set_window_accent(hwnd, ACCENT_DISABLED, 0);
+        }
+        WidgetBackdrop::Blur => {
+            let _ = set_dwm_u32(hwnd, DWMWA_SYSTEMBACKDROP_TYPE, DWMSBT_NONE);
+            set_window_accent(hwnd, ACCENT_ENABLE_BLURBEHIND, 0);
+        }
+        WidgetBackdrop::Acrylic => {
+            let _ = set_dwm_u32(hwnd, DWMWA_SYSTEMBACKDROP_TYPE, DWMSBT_NONE);
+            // Non-zero alpha prevents Win10/11 acrylic from collapsing to black or disabled.
+            let tint = if is_dark {
+                0x01_20_17_12
+            } else {
+                0x01_FF_FF_FF
+            };
+            set_window_accent(hwnd, ACCENT_ENABLE_ACRYLICBLURBEHIND, tint);
+        }
+        WidgetBackdrop::Mica => {
+            set_window_accent(hwnd, ACCENT_DISABLED, 0);
+            if set_dwm_u32(hwnd, DWMWA_SYSTEMBACKDROP_TYPE, DWMSBT_MAINWINDOW) != 0 {
+                set_window_accent(hwnd, ACCENT_ENABLE_BLURBEHIND, 0);
+            }
+        }
+        WidgetBackdrop::MicaAlt => {
+            set_window_accent(hwnd, ACCENT_DISABLED, 0);
+            if set_dwm_u32(hwnd, DWMWA_SYSTEMBACKDROP_TYPE, DWMSBT_TABBEDWINDOW) != 0 {
+                set_window_accent(hwnd, ACCENT_ENABLE_BLURBEHIND, 0);
+            }
+        }
+    }
 }
 
 #[link(name = "shell32")]
@@ -519,8 +559,8 @@ struct Runtime {
     tb_embed_failed: bool,
     tb_gdi_rgn_size: (i32, i32),
     tb_lwa_alpha: u8,
-    tb_blur_key: Option<(bool, i32, i32, i32)>,
-    fl_blur_key: Option<(bool, i32, i32, i32, i32)>,
+    tb_blur_key: Option<(WidgetBackdrop, i32, i32, i32, bool)>,
+    fl_blur_key: Option<(WidgetBackdrop, i32, i32, i32, bool)>,
     pending_data_refresh: bool,
     pending_theme_refresh: bool,
     store_cache: WidgetStoreCache,
@@ -927,13 +967,24 @@ impl Runtime {
                 &self.config.taskbar,
                 &self.snap,
             );
-            let tb_blur_on = embedded_parent == 0 && self.config.taskbar.blur_background;
-            let tb_key = (tb_blur_on, w, h, self.config.taskbar.corner_radius as i32);
+            let tb_backdrop = if embedded_parent == 0 {
+                self.config.taskbar.backdrop
+            } else {
+                WidgetBackdrop::None
+            };
+            let tb_key = (
+                tb_backdrop,
+                w,
+                h,
+                self.config.taskbar.corner_radius as i32,
+                is_dark,
+            );
             if self.tb_blur_key != Some(tb_key) {
-                apply_blur_region(
+                apply_backdrop(
                     self.taskbar_hwnd,
-                    tb_blur_on,
+                    tb_backdrop,
                     self.config.taskbar.corner_radius,
+                    is_dark,
                 );
                 self.tb_blur_key = Some(tb_key);
             }
@@ -1051,19 +1102,20 @@ impl Runtime {
                 &self.config.floating,
                 &self.snap,
             );
-            let fl_blur_on = self.config.floating.blur_background;
+            let fl_backdrop = self.config.floating.backdrop;
             let fl_key = (
-                fl_blur_on,
+                fl_backdrop,
                 w,
                 h,
-                0,
                 self.config.floating.corner_radius as i32,
+                is_dark,
             );
             if self.fl_blur_key != Some(fl_key) {
-                apply_blur_region(
+                apply_backdrop(
                     self.floating_hwnd,
-                    fl_blur_on,
+                    fl_backdrop,
                     self.config.floating.corner_radius,
+                    is_dark,
                 );
                 self.fl_blur_key = Some(fl_key);
             }

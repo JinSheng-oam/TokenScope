@@ -56,8 +56,8 @@ impl LocalStore {
             "PRAGMA foreign_keys=ON; PRAGMA busy_timeout=5000; PRAGMA temp_store=MEMORY;",
         )?;
         if persistent {
-            // Each commit is durable when acknowledged, including a power loss.
-            conn.execute_batch("PRAGMA journal_mode=WAL; PRAGMA synchronous=FULL;")?;
+            // WAL + synchronous=NORMAL preserves database integrity while avoiding an fsync per tiny scan transaction.
+            conn.execute_batch("PRAGMA journal_mode=WAL; PRAGMA synchronous=NORMAL;")?;
         }
         Ok(())
     }

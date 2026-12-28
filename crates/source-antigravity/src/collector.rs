@@ -305,12 +305,14 @@ fn collect_antigravity_with_policy(
                 .map(|row| &row.record)
                 .filter(|record| !record.is_deleted)
                 .collect::<Vec<_>>();
+            let current_ids: std::collections::HashSet<&str> = snapshot
+                .records
+                .iter()
+                .map(|current| current.record_id.as_str())
+                .collect();
             let missing_prior_native = active_prior.iter().any(|record| {
                 record.precision != Precision::Estimated
-                    && !snapshot
-                        .records
-                        .iter()
-                        .any(|current| current.record_id == record.record_id)
+                    && !current_ids.contains(record.record_id.as_str())
             });
             if !active_prior.is_empty() && complete_empty {
                 if let Some(result) = store.reconcile_confirmed_empty_source(

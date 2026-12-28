@@ -164,17 +164,23 @@ fn collect_codex_precise_with_policy(
     let mut session_name_keys = HashMap::<String, Vec<String>>::new();
     let files = discover_codex_files(home)?;
     let mut groups = HashMap::<String, Vec<std::path::PathBuf>>::new();
+    let mut cached_headers = HashMap::new();
     for file in &files {
-        if let Ok(header) = read_session_header_metadata(file) {
-            groups.entry(header.id).or_default().push(file.clone());
+        let parsed = read_session_header_metadata(file);
+        if let Ok(ref header) = parsed {
+            groups.entry(header.id.clone()).or_default().push(file.clone());
         }
+        cached_headers.insert(file.clone(), parsed);
     }
     let mut grouped = HashSet::new();
     if files.len() > MAX_FILES {
         return Err(CodexError::Limit("too many files"));
     }
     for file in files {
-        let header = match read_session_header_metadata(&file) {
+        let header = match cached_headers
+            .remove(&file)
+            .unwrap_or_else(|| read_session_header_metadata(&file))
+        {
             Ok(v) => v,
             Err(CodexError::PendingHeader) => {
                 report.pending += 1;

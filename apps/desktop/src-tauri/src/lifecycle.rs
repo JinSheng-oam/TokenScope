@@ -15,7 +15,6 @@ pub(crate) fn reveal_window_now(app: &AppHandle) -> Result<(), String> {
     let Some(window) = app.get_webview_window("main") else {
         return Ok(());
     };
-    let _ = window.center();
     window
         .show()
         .map_err(|e| format!("显示 TokenScope 窗口失败：{e}"))?;

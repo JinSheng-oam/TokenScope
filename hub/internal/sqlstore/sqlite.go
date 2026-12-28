@@ -249,10 +249,12 @@ func (s *SQLiteRepository) Authenticate(ctx context.Context, credentialHash stri
 	if credentialRevoked.Valid {
 		return hub.Device{}, hub.ErrInvalidCredential
 	}
-	if _, err := tx.ExecContext(ctx, `UPDATE devices SET last_seen_ms=? WHERE device_id=? AND revoked_at_ms IS NULL`, nowMS, d.DeviceID); err != nil {
-		return hub.Device{}, err
+	if !lastSeen.Valid || nowMS-lastSeen.Int64 >= 60_000 {
+		if _, err := tx.ExecContext(ctx, `UPDATE devices SET last_seen_ms=? WHERE device_id=? AND revoked_at_ms IS NULL`, nowMS, d.DeviceID); err != nil {
+			return hub.Device{}, err
+		}
+		d.LastSeenMS = &nowMS
 	}
-	d.LastSeenMS = &nowMS
 	if err := tx.Commit(); err != nil {
 		return hub.Device{}, err
 	}

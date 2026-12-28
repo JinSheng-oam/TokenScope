@@ -601,7 +601,7 @@ struct Runtime {
     tb_embedded_parent: Hwnd,
     tb_embedded_gdi: bool,
     tb_embed_failed: bool,
-    tb_gdi_rgn_size: (i32, i32),
+    tb_gdi_rgn_key: (i32, i32, u8, u32),
     tb_lwa_alpha: u8,
     tb_blur_key: Option<(WidgetBackdrop, u8, bool, bool)>,
     fl_blur_key: Option<(WidgetBackdrop, u8, bool, bool)>,
@@ -970,7 +970,8 @@ impl Runtime {
                     }
                     self.tb_lwa_alpha = alpha;
                 }
-                if (w, h) != self.tb_gdi_rgn_size {
+                let rgn_key = (w, h, self.config.taskbar.corner_radius, scale.to_bits());
+                if rgn_key != self.tb_gdi_rgn_key {
                     let r2 = (((self.config.taskbar.corner_radius as f32 * scale)
                         .min(h as f32 * 0.49))
                         * 2.0)
@@ -978,7 +979,7 @@ impl Runtime {
                     let rgn = CreateRoundRectRgn(0, 0, w + 1, h + 1, r2, r2);
                     // Defer repaint until after RUNTIME borrow_mut() ends.
                     SetWindowRgn(self.taskbar_hwnd, rgn, 0);
-                    self.tb_gdi_rgn_size = (w, h);
+                    self.tb_gdi_rgn_key = rgn_key;
                 }
                 SetWindowPos(
                     self.taskbar_hwnd,
@@ -1568,7 +1569,7 @@ unsafe fn reconcile_taskbar_embed_detached() {
                         rt.taskbar_hwnd = new_hwnd;
                         rt.tb_embedded_parent = 0;
                         rt.tb_embedded_gdi = false;
-                        rt.tb_gdi_rgn_size = (0, 0);
+                        rt.tb_gdi_rgn_key = (0, 0, 0, 0);
                         rt.tb_lwa_alpha = 0;
                         rt.tb_hidden_temp = true;
                     });
@@ -1587,7 +1588,7 @@ unsafe fn reconcile_taskbar_embed_detached() {
                         rt.taskbar_hwnd = overlay_hwnd;
                         rt.tb_embedded_parent = 0;
                         rt.tb_embedded_gdi = false;
-                        rt.tb_gdi_rgn_size = (0, 0);
+                        rt.tb_gdi_rgn_key = (0, 0, 0, 0);
                         rt.tb_lwa_alpha = 0;
                         rt.tb_embed_failed = true;
                         rt.tb_hidden_temp = true;
@@ -1619,7 +1620,7 @@ unsafe fn reconcile_taskbar_embed_detached() {
                         rt.taskbar_hwnd = child_hwnd;
                         rt.tb_embedded_parent = shell_tray;
                         rt.tb_embedded_gdi = effective_gdi;
-                        rt.tb_gdi_rgn_size = (0, 0);
+                        rt.tb_gdi_rgn_key = (0, 0, 0, 0);
                         rt.tb_lwa_alpha = 0;
                         rt.tb_hidden_temp = true;
                     });
@@ -1636,7 +1637,7 @@ unsafe fn reconcile_taskbar_embed_detached() {
                         rt.taskbar_hwnd = fallback_hwnd;
                         rt.tb_embedded_parent = 0;
                         rt.tb_embedded_gdi = false;
-                        rt.tb_gdi_rgn_size = (0, 0);
+                        rt.tb_gdi_rgn_key = (0, 0, 0, 0);
                         rt.tb_lwa_alpha = 0;
                         rt.tb_embed_failed = true;
                         rt.tb_hidden_temp = true;
@@ -1651,7 +1652,7 @@ unsafe fn reconcile_taskbar_embed_detached() {
                         rt.taskbar_hwnd = fallback_hwnd;
                         rt.tb_embedded_parent = 0;
                         rt.tb_embedded_gdi = false;
-                        rt.tb_gdi_rgn_size = (0, 0);
+                        rt.tb_gdi_rgn_key = (0, 0, 0, 0);
                         rt.tb_lwa_alpha = 0;
                         rt.tb_embed_failed = true;
                         rt.tb_hidden_temp = true;
@@ -1669,7 +1670,7 @@ unsafe fn reconcile_taskbar_embed_detached() {
                     rt.taskbar_hwnd = overlay_hwnd;
                     rt.tb_embedded_parent = 0;
                     rt.tb_embedded_gdi = false;
-                    rt.tb_gdi_rgn_size = (0, 0);
+                    rt.tb_gdi_rgn_key = (0, 0, 0, 0);
                     rt.tb_lwa_alpha = 0;
                     rt.tb_hidden_temp = true;
                 });
@@ -1908,6 +1909,7 @@ unsafe extern "system" fn ctrl_wnd_proc(
                     rt.render_all(true);
                 } else {
                     rt.sync_taskbar_geometry_and_render(false);
+                    rt.sync_floating_geometry_and_render(false);
                 }
             });
             0
@@ -2534,7 +2536,7 @@ fn run_widget_thread(app: AppHandle, initial: WidgetsConfig) {
             tb_embedded_parent: 0,
             tb_embedded_gdi: false,
             tb_embed_failed: false,
-            tb_gdi_rgn_size: (0, 0),
+            tb_gdi_rgn_key: (0, 0, 0, 0),
             tb_lwa_alpha: 0,
             tb_blur_key: None,
             fl_blur_key: None,

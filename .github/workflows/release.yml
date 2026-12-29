@@ -159,5 +159,5 @@ jobs:
             exit 1
           fi
           gh release create "$RELEASE_TAG" release-assets/* \
-            --repo "$GITHUB_REPOSITORY" --verify-tag --draft --generate-notes \
+            --repo "$GITHUB_REPOSITORY" --verify-tag --latest --generate-notes \
             --title "TokenScope $RELEASE_TAG"

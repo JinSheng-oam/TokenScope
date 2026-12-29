@@ -280,6 +280,7 @@ impl WidgetsConfig {
         self.taskbar.enabled || self.floating.enabled
     }
 
+    #[cfg_attr(not(windows), allow(dead_code))]
     pub(crate) fn needs_activity(&self) -> bool {
         (self.taskbar.enabled && self.taskbar.metrics.contains(&WidgetMetric::LiveSpeed))
             || (self.floating.enabled && self.floating.metrics.contains(&WidgetMetric::LiveSpeed))
@@ -427,6 +428,7 @@ fn config_write_lock() -> &'static Mutex<()> {
     CONFIG_WRITE_LOCK.get_or_init(|| Mutex::new(()))
 }
 
+#[cfg_attr(not(windows), allow(dead_code))]
 fn write_config_async(path: PathBuf, config: WidgetsConfig) {
     std::thread::spawn(move || {
         let _guard = config_write_lock()
@@ -483,6 +485,7 @@ pub(crate) fn update_config_in_place(
     persist_and_apply(app, next)
 }
 
+#[cfg_attr(not(windows), allow(dead_code))]
 pub(crate) fn update_floating_position(app: &AppHandle, x: i32, y: i32) {
     let mut next = current_config(app);
     if next.floating.x == Some(x) && next.floating.y == Some(y) {
@@ -498,6 +501,7 @@ pub(crate) fn update_floating_position(app: &AppHandle, x: i32, y: i32) {
     }
 }
 
+#[cfg_attr(not(windows), allow(dead_code))]
 pub(crate) fn update_floating_scale(app: &AppHandle, scale: f32) {
     let clamped = if scale.is_finite() {
         scale.clamp(0.75, 1.6)

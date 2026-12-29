@@ -20,9 +20,9 @@ def rust_strings(text):
         yield v
 
 queries = list(rust_strings(source))
-def sql(prefix):
-    matches = [x for x in queries if x.startswith(prefix)]
-    assert matches and len(set(matches)) == 1, (prefix, len(matches))
+def sql(prefix, contains=None):
+    matches = [x for x in queries if x.startswith(prefix) and (contains is None or contains in x)]
+    assert matches and len(set(matches)) == 1, (prefix, contains, len(matches))
     return matches[0]
 
 def intern(db, val):
@@ -48,7 +48,7 @@ with tempfile.TemporaryDirectory(prefix='tokenscope-m03-') as td:
     ck = sql('INSERT INTO source_checkpoints(')
     put = sql('INSERT INTO usage_records(')
     out = sql('INSERT INTO sync_outbox(record_id,record_revision,enqueued_at_ms) VALUES(')
-    load = sql('SELECT u.record_id,d_owner.val,u.tool_id,u.scope,u.account_id,d_model.val,d_project.val,d_session.val,u.event_at_ms,')
+    load = sql('SELECT u.record_id,d_owner.val,u.tool_id,u.scope,u.account_id,d_model.val,d_project.val,d_session.val,u.event_at_ms,', 'WHERE u.record_id=?1')
     ack = sql('DELETE FROM sync_outbox WHERE')
     def sample(tokens=100, rev=1):
         return ('f'*64,owner_id,'codex','device_local',None,model_id,None,None,1000,

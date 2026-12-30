@@ -539,14 +539,17 @@
 
   @media (max-width: 820px) {
     .skill-row {
+      flex-wrap: wrap;
       padding: 8px 10px;
-      gap: 10px;
+      gap: 6px 10px;
     }
     .row-name-col {
-      width: 150px;
+      width: auto;
+      flex: 1 1 140px;
     }
     .row-meta-col {
       gap: 6px;
+      margin-left: auto;
     }
     .provider-chip {
       width: 18px;

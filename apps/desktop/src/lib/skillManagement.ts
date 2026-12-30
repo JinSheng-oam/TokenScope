@@ -21,8 +21,18 @@ export function saveSkillManagement(management: SkillManagement) {
   localStorage.setItem(STORAGE_KEY, JSON.stringify(Object.fromEntries(management)));
 }
 
+export function trySaveSkillManagement(management: SkillManagement): string | null {
+  try {
+    saveSkillManagement(management);
+    return null;
+  } catch (e) {
+    return String(e);
+  }
+}
+
 export function isSkillManaged(item: SkillLibraryItem, management: SkillManagement): boolean {
   if (item.builtin) return false;
   return management.get(item.key) ?? (item.primary_id.provider === 'library'
+    || item.source.source_type === 'import'
     || item.source.source_type === 'git' || item.source.source_type === 'skills.sh');
 }

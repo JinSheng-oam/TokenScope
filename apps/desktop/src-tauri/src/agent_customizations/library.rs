@@ -4,7 +4,7 @@ use super::{
 };
 use crate::{
     ai_assistant::{read_cached_summary, summary_cache_dir, SkillSummary},
-    skill_sources::{legacy_sources, read_local_source_record, LegacySource},
+    skill_sources::{legacy_sources, read_local_source_record, LegacySource, LOCAL_IMPORT_META},
 };
 use serde::Serialize;
 use sha2::{Digest, Sha256};
@@ -272,6 +272,16 @@ fn resolve_source_info(
                 resolved_url,
                 subpath: source.subpath.clone(),
                 revision: source.revision.clone(),
+            };
+        }
+        if dir.join(LOCAL_IMPORT_META).is_file() {
+            return SkillSourceInfo {
+                source_type: "import".into(),
+                source_group: "本地导入".into(),
+                source_ref: None,
+                resolved_url: None,
+                subpath: None,
+                revision: None,
             };
         }
     }
@@ -544,7 +554,7 @@ fn is_under_central_hub(dir: &Path) -> bool {
 }
 
 fn should_skip_skill_entry(name: &std::ffi::OsStr) -> bool {
-    name == ".git" || name == ".tokenscope-ai-summary.json"
+    name == ".git" || name == ".tokenscope-ai-summary.json" || name == LOCAL_IMPORT_META
 }
 
 fn collect_skill_hashes(

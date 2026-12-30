@@ -17,6 +17,8 @@ use std::{
     time::{SystemTime, UNIX_EPOCH},
 };
 
+pub(crate) const LOCAL_IMPORT_META: &str = ".tokenscope-local-import.json";
+
 pub(super) fn skill_root(id: &CustomizationId) -> Result<PathBuf, String> {
     if !valid_skill_name(&id.name) {
         return Err("无效的 skill 名称".into());
@@ -50,7 +52,10 @@ pub(super) fn snapshot(root: &Path) -> Result<BTreeMap<String, String>, String> 
                 .to_str()
                 .ok_or("skill 路径不是 UTF-8")?
                 .replace('\\', "/");
-            if rel == META || rel == crate::ai_assistant::SUMMARY_FILE {
+            if rel == META
+                || rel == LOCAL_IMPORT_META
+                || rel == crate::ai_assistant::SUMMARY_FILE
+            {
                 continue;
             }
             if is_link(&path) {
@@ -273,6 +278,10 @@ fn copy_local_skill(input: &Path, root: &Path, name: &str) -> Result<(), String>
         if snapshot(&staging)? != files {
             return Err("原技能文件刚刚发生变化，请重新导入".into());
         }
+        let marker_tmp = staging.join(format!("{LOCAL_IMPORT_META}.tmp"));
+        fs::write(&marker_tmp, br#"{"kind":"import"}"#)
+            .and_then(|_| fs::rename(&marker_tmp, staging.join(LOCAL_IMPORT_META)))
+            .map_err(|e| format!("保存导入标记失败：{e}"))?;
         if fs::symlink_metadata(&target).is_ok() {
             return Err("目标技能已存在".into());
         }

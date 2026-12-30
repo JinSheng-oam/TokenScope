@@ -107,6 +107,8 @@
         <span class="update-state-tag">更新中…</span>
       {:else if isCheckingUpdate}
         <span class="update-state-tag">检查中…</span>
+      {:else if item.summary?.stale}
+        <span class="update-state-tag">摘要待更新</span>
       {/if}
     </div>
 
@@ -123,6 +125,7 @@
             : item.summary
               ? '重新 AI 分析'
               : '用 AI 生成简短与详细分析'}
+          aria-label={isFailed ? `重试分析 ${item.name}` : item.summary ? `重新分析 ${item.name}` : `AI 分析 ${item.name}`}
           onclick={(e) => {
             e.stopPropagation();
             onAnalyzeSingle(item);
@@ -391,12 +394,12 @@
 
   .update-badge-btn:hover:not(:disabled) {
     background: var(--color-exact);
-    color: #fff;
+    color: var(--text-inverse);
   }
 
   .update-state-tag {
     font-size: 0.625rem;
-    color: var(--brand-strong);
+    color: var(--brand-text);
     white-space: nowrap;
     flex-shrink: 0;
   }
@@ -546,7 +549,7 @@
 
   .live-status-row.running {
     background: var(--brand-subtle);
-    color: var(--brand-strong);
+    color: var(--brand-text);
     justify-content: flex-start;
   }
 

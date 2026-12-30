@@ -82,4 +82,26 @@ describe('skillBatchUpdater', () => {
     expect(latest.items[item.key].status).toBe('current');
     expect(Object.values(latest.lastUpdated)).toEqual([123]);
   });
+
+  it('preserves unknown status and migrates update timestamp on rename', async () => {
+    const item = makeSkill('old-name');
+    const saved: Record<string, number>[] = [];
+    let latest = emptyBatchUpdateProgress();
+    const updater = createSkillBatchUpdater({
+      checkBatch: async () => [{
+        Ok: { kind: 'git', source: item.source.source_ref, status: 'unknown', detail: '远端不可达' },
+      }],
+      updateOne: async () => ({ detail: '已更新', updated_at_ms: 456 }),
+      onChange: (progress) => { latest = progress; },
+      savedUpdateTimes: { [JSON.stringify([item.path, item.name])]: 789 },
+      persistUpdateTimes: (times) => saved.push({ ...times }),
+    });
+
+    await updater.checkBatch([item]);
+    expect(latest.items[item.key].status).toBe('unknown');
+    updater.migrateRenamed(item, 'new-name');
+    expect(latest.lastUpdated[JSON.stringify(['C:\\skills\\new-name\\SKILL.md', 'new-name'])]).toBe(789);
+    expect(latest.lastUpdated[JSON.stringify([item.path, item.name])]).toBeUndefined();
+    expect(saved.length).toBeGreaterThan(0);
+  });
 });

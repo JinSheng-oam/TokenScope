@@ -301,7 +301,8 @@ export function createSkillBatchController(options: BatchControllerOptions) {
 
     if (signal.aborted) {
       for (const key of Object.keys(itemStates)) {
-        if (itemStates[key].status === 'queued') {
+        const status = itemStates[key].status;
+        if (status === 'queued' || status === 'retrying' || status === 'running') {
           delete itemStates[key];
         }
       }

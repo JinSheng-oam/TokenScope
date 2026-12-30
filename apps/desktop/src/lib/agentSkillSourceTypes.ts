@@ -11,4 +11,7 @@ export type SkillSummary = {
   raw_response: string;
   model: string;
   updated_at_ms: number;
+  content_hash?: string | null;
+  prompt_version?: number | null;
+  stale?: boolean;
 };

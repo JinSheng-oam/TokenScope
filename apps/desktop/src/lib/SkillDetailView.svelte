@@ -64,6 +64,12 @@
   let original: string | null = null;
   let error = '';
   let notice = '';
+  let noticeRevision = 0;
+
+  function showNotice(message: string) {
+    notice = message;
+    noticeRevision += 1;
+  }
   let copiedPath = false;
   let copiedCodeKey = '';
   let lastLoadedKey = '';
@@ -110,6 +116,9 @@
 
   $: if (item.key !== lastLoadedKey) {
     lastLoadedKey = item.key;
+    original = null;
+    content = '';
+    contentLoadError = '';
     error = '';
     notice = '';
     contentTab = startInEditor && editable ? 'edit' : 'preview';
@@ -161,7 +170,7 @@
       await invoke('save_customization', { id: item.primary_id, expected: original, content: toSave });
       original = toSave;
       content = normalizeLines(toSave);
-      notice = '已保存到本地 SKILL.md。';
+      showNotice('已保存到本地 SKILL.md。');
       await onRefreshLibrary();
     } catch (e) {
       error = String(e);
@@ -174,18 +183,22 @@
     if (!editable || saving) return;
     const nextName = await promptDialog({
       title: '重命名 Skill',
-      message: '请输入新的 Skill 名称（仅允许小写字母、数字和连字符）：',
+      message: '请输入新的 Skill 名称（允许字母、数字、连字符和下划线，最长 128 个字符）：',
       defaultValue: item.name,
       confirmText: '重命名',
     });
-    if (!nextName || nextName.trim() === '' || nextName.trim() === item.name) return;
+    const trimmed = nextName?.trim() ?? '';
+    if (!trimmed || trimmed === item.name) return;
+    if (!/^[A-Za-z0-9_-]{1,128}$/.test(trimmed) || trimmed === '.system') {
+      error = '名称仅允许字母、数字、连字符和下划线，最长 128 个字符。';
+      return;
+    }
     saving = true;
     error = '';
     notice = '';
     try {
-      await invoke('rename_customization', { id: item.primary_id, newName: nextName.trim() });
-      onRenamed(item, nextName.trim());
-      notice = `已重命名为 ${nextName.trim()}`;
+      await invoke('rename_customization', { id: item.primary_id, newName: trimmed });
+      onRenamed(item, trimmed);
       await onRefreshLibrary();
       onClose();
     } catch (e) {
@@ -196,7 +209,7 @@
   }
 
   async function deleteSkill() {
-    if (saving || dirty || item.builtin || updateBusy) return;
+    if (saving || dirty || item.builtin || updateBusy || managementBusy) return;
     saving = true;
     try {
       await onDelete(item);
@@ -214,8 +227,8 @@
       copyTimer = setTimeout(() => {
         copiedPath = false;
       }, 1800);
-    } catch {
-      // ignore
+    } catch (e) {
+      error = `复制路径失败：${String(e)}`;
     }
   }
 
@@ -227,9 +240,18 @@
       codeCopyTimer = setTimeout(() => {
         copiedCodeKey = '';
       }, 1500);
-    } catch {
-      // ignore
+    } catch (e) {
+      error = `复制代码失败：${String(e)}`;
     }
+  }
+
+  function handleKeydown(event: KeyboardEvent) {
+    if (event.key !== 'Escape' || event.defaultPrevented) return;
+    const target = event.target as HTMLElement | null;
+    if (target && ['INPUT', 'TEXTAREA', 'SELECT'].includes(target.tagName)) return;
+    if (document.querySelector('dialog[open]')) return;
+    event.preventDefault();
+    void handleClose();
   }
 
   function formatTimestamp(ms: number | undefined): string {
@@ -252,6 +274,8 @@
     if (codeCopyTimer) clearTimeout(codeCopyTimer);
   });
 </script>
+
+<svelte:window onkeydown={handleKeydown} />
 
 <div class="detail-shell">
   <div class="detail-top">
@@ -330,7 +354,7 @@
         <button
           type="button"
           class="btn-danger-ghost btn-sm"
-          disabled={saving || dirty || updateBusy || isAnalyzing}
+          disabled={saving || dirty || updateBusy || isAnalyzing || managementBusy}
           title={dirty ? '请先保存编辑内容' : '删除此技能及列表中的本机部署'}
           onclick={() => void deleteSkill()}
         >
@@ -349,7 +373,7 @@
     </div>
   </div>
 
-  <OperationToast message={notice} {error} />
+  <OperationToast message={notice} {error} revision={noticeRevision} />
 
   <!-- 1. Detailed AI Analysis Section -->
   <section class="detail-card ai-detail-card" class:is-analyzing={isAnalyzing}>
@@ -571,6 +595,7 @@
         <button
           type="button"
           class="collapse-btn"
+          aria-expanded={sourceExpanded}
           onclick={() => (sourceExpanded = !sourceExpanded)}
         >
           {sourceExpanded ? '收起 ▴' : '展开 ▾'}
@@ -665,6 +690,7 @@
               : isOn
                 ? `${p.label}：已启用（${pMode === 'copy' ? '文件复制' : '静态链接'}）· 点击禁用`
                 : `${p.label}：已禁用 · 点击启用（将按${syncModeLabel(cfgMode)}同步）`}
+            aria-pressed={isOn}
             onclick={() => {
               if (managed) void onToggleProvider(item, p.id, !isOn);
             }}
@@ -685,6 +711,7 @@
                 type="button"
                 class="sync-seg-btn"
                 class:active={cfgMode === 'link'}
+                aria-pressed={cfgMode === 'link'}
                 disabled={saving}
                 title={`将 ${p.label} 的同步方式设为静态链接`}
                 onclick={() => void onChangeProviderSyncMode(p.id, 'link')}
@@ -695,6 +722,7 @@
                 type="button"
                 class="sync-seg-btn"
                 class:active={cfgMode === 'copy'}
+                aria-pressed={cfgMode === 'copy'}
                 disabled={saving}
                 title={`将 ${p.label} 的同步方式设为文件复制`}
                 onclick={() => void onChangeProviderSyncMode(p.id, 'copy')}
@@ -711,9 +739,11 @@
   <!-- 4. SKILL.md Preview / Raw Editor -->
   <section class="detail-card content-card">
     <div class="content-tabs-bar">
-      <div class="content-tabs">
+      <div class="content-tabs" role="tablist" aria-label="技能文档视图">
         <button
           type="button"
+          role="tab"
+          aria-selected={contentTab === 'preview'}
           class="content-tab"
           class:active={contentTab === 'preview'}
           onclick={() => (contentTab = 'preview')}
@@ -722,6 +752,8 @@
         </button>
         {#if editable}<button
           type="button"
+          role="tab"
+          aria-selected={contentTab === 'edit'}
           class="content-tab"
           class:active={contentTab === 'edit'}
           onclick={() => (contentTab = 'edit')}
@@ -835,6 +867,7 @@
 
   .detail-top {
     display: flex;
+    flex-wrap: wrap;
     align-items: flex-start;
     justify-content: space-between;
     gap: 16px;
@@ -861,7 +894,7 @@
 
   .detail-title-row h2 {
     margin: 0;
-    font-size: 1.25rem;
+    font-size: 1.0625rem;
     font-weight: 700;
     letter-spacing: -0.025em;
     color: var(--text-primary);
@@ -1127,7 +1160,7 @@
   .ai-loading-banner {
     justify-content: flex-start;
     background: var(--brand-subtle);
-    color: var(--brand-strong);
+    color: var(--brand-text);
   }
 
   .ai-error-banner {

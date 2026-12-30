@@ -2,7 +2,7 @@
   import { invoke } from "@tauri-apps/api/core";
   import { confirmDialog } from "./dialogStore";
   import type { Entry } from "./agentCustomizationEntries";
-  import type { UpdateInfo } from "./agentSkillSourceTypes";
+  import type { Inspection, UpdateInfo } from "./agentSkillSourceTypes";
 
   export let selected: Entry;
   export let updateInfo: UpdateInfo | null;
@@ -18,6 +18,8 @@
   // Adopt state
   let adopting = false;
   let adoptSourceInput = '';
+  let adoptCandidates: { path: string; name: string }[] = [];
+  let adoptCandidatePath = '';
   let adoptingBusy = false;
 
   async function beginAdoptSkill() {
@@ -26,19 +28,22 @@
     error = '';
     notice = '';
     adoptSourceInput = '';
+    adoptCandidates = [];
+    adoptCandidatePath = '';
     try {
       const detected = await invoke<string | null>('detect_skill_source', { id: selected.id });
       if (detected) {
         adoptSourceInput = detected;
         notice = `已自动检测到 Git 来源: ${detected}，请确认后点击纳管。`;
       }
-    } catch {
-      // ignore
+    } catch (e) {
+      error = `自动检测来源失败：${String(e)}`;
     }
   }
 
   async function confirmAdoptSkill() {
-    if (!adoptSourceInput.trim()) {
+    const trimmed = adoptSourceInput.trim();
+    if (!trimmed) {
       error = '请输入 GitHub 仓库或 skills.sh 来源地址';
       return;
     }
@@ -48,14 +53,29 @@
     try {
       const info = await invoke<UpdateInfo>('adopt_skill_source', {
         id: selected.id,
-        sourceInput: adoptSourceInput.trim(),
-        candidatePath: null,
+        sourceInput: trimmed,
+        candidatePath: adoptCandidatePath || null,
       });
       adopting = false;
-      notice = `纳管成功！来源已绑定，当前状态：${info.detail}`;
+      adoptCandidates = [];
+      adoptCandidatePath = '';
+      notice = `纳管成功：${info.detail}`;
       onAdopted(info);
     } catch (e) {
-      error = String(e);
+      const message = String(e);
+      if (message.includes('多个 skill') && !adoptCandidatePath) {
+        try {
+          const preview = await invoke<Inspection>('inspect_skill_source', { input: trimmed });
+          adoptCandidates = preview.candidates.map((c) => ({ path: c.path, name: c.name }));
+          adoptCandidatePath = adoptCandidates[0]?.path ?? '';
+          notice = '来源包含多个 skill，请选择要绑定的子目录后重试纳管。';
+          return;
+        } catch (inspectErr) {
+          error = `${message}（拉取候选列表失败：${String(inspectErr)}）`;
+          return;
+        }
+      }
+      error = message;
     } finally {
       adoptingBusy = false;
     }
@@ -100,16 +120,25 @@
 {#if adopting}
   <div class="adopt-panel">
     <div class="adopt-title">
-      <strong>🔗 纳入更新管理 (绑定来源仓库)</strong>
-      <button type="button" class="btn-compact" onclick={() => adopting = false}>✕</button>
+      <strong>纳入更新管理（绑定来源仓库）</strong>
+      <button type="button" class="btn-compact" disabled={adoptingBusy} onclick={() => { adopting = false; adoptCandidates = []; adoptCandidatePath = ''; }}>✕</button>
     </div>
     <div class="adopt-form">
       <label for="adopt-source">GitHub 仓库或 skills.sh 地址：</label>
       <input
         id="adopt-source"
         bind:value={adoptSourceInput}
+        disabled={adoptingBusy}
         placeholder="https://github.com/owner/repo"
       />
+      {#if adoptCandidates.length > 0}
+        <label for="adopt-candidate">选择技能子目录：</label>
+        <select id="adopt-candidate" bind:value={adoptCandidatePath} disabled={adoptingBusy}>
+          {#each adoptCandidates as candidate (candidate.path)}
+            <option value={candidate.path}>{candidate.name} ({candidate.path || '根目录'})</option>
+          {/each}
+        </select>
+      {/if}
       <div class="adopt-buttons">
         <button type="button"
           class="btn-primary"
@@ -118,7 +147,7 @@
         >
           {adoptingBusy ? '正在拉取验证并绑定…' : '确认纳管'}
         </button>
-        <button type="button" class="btn-secondary" onclick={() => adopting = false}>取消</button>
+        <button type="button" class="btn-secondary" disabled={adoptingBusy} onclick={() => { adopting = false; adoptCandidates = []; adoptCandidatePath = ''; }}>取消</button>
       </div>
     </div>
   </div>
@@ -134,7 +163,7 @@
     padding: 8px 18px;
     border-bottom: 1px solid var(--border-subtle);
     background: var(--brand-subtle);
-    color: var(--brand-strong);
+    color: var(--brand-text);
     font-size: 0.71875rem;
   }
 

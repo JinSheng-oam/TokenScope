@@ -7,6 +7,7 @@ export type SkillUpdateCheckStatus =
   | 'available'
   | 'current'
   | 'local_changes'
+  | 'unknown'
   | 'unsupported'
   | 'updating'
   | 'updated'
@@ -51,6 +52,7 @@ export function normalizeCheckStatus(raw: string): SkillUpdateCheckStatus {
   if (raw === 'available' || raw === 'update_available') return 'available';
   if (raw === 'current' || raw === 'up_to_date') return 'current';
   if (raw === 'local_changes') return 'local_changes';
+  if (raw === 'unknown') return 'unknown';
   if (raw === 'unsupported' || raw === 'source_missing') return 'unsupported';
   return 'error';
 }
@@ -189,6 +191,23 @@ export function createSkillBatchUpdater(options: {
       if (!isCurrentItem(item)) return;
       recordCheck(item, info);
       emit();
+    },
+
+    migrateRenamed(oldItem: SkillLibraryItem, newName: string) {
+      const oldIdentity = skillUpdateIdentity(oldItem);
+      const savedTime = lastUpdated[oldIdentity];
+      if (savedTime !== undefined) {
+        const sep = oldItem.path.includes('\\') ? '\\' : '/';
+        const parts = oldItem.path.split(/[\\/]/);
+        if (parts.length >= 2) {
+          parts[parts.length - 2] = newName;
+        }
+        const nextIdentity = JSON.stringify([parts.join(sep), newName]);
+        lastUpdated[nextIdentity] = savedTime;
+        delete lastUpdated[oldIdentity];
+        options.persistUpdateTimes?.(lastUpdated);
+        emit();
+      }
     },
 
     async checkBatch(items: SkillLibraryItem[]) {

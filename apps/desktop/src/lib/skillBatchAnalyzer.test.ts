@@ -130,4 +130,27 @@ describe('skillBatchAnalyzer', () => {
     expect(latest.failed).toBe(1);
     expect(latest.failedList.map((f) => f.name)).toEqual(['hard-fail']);
   });
+
+  it('clears retrying items when stopped during backoff', async () => {
+    const items = [makeSkill('flaky')];
+    let latest: BatchProgress = emptyBatchProgress();
+    const controller = createSkillBatchController({
+      analyze: async () => {
+        throw new Error('请求 AI 接口失败：timeout');
+      },
+      onItemSuccess: () => {},
+      onChange: (p) => {
+        latest = p;
+      },
+      delayFn: async () => {
+        controller.stop();
+      },
+    });
+
+    await controller.start(items, { mode: 'all', concurrency: 1, maxRetries: 2 });
+    expect(latest.running).toBe(false);
+    expect(latest.cancelled).toBe(true);
+    expect(latest.retryingCount).toBe(0);
+    expect(latest.total).toBe(0);
+  });
 });

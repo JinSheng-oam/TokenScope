@@ -166,9 +166,12 @@
   let batchPrefs: BatchAnalysisPrefs = loadBatchAnalysisPrefs();
   let batchProgress: BatchProgress = emptyBatchProgress();
 
+  const recentSummaryWrites = new Map<string, { generation: number; summary: SkillSummary }>();
+
   const batchController = createSkillBatchController({
     analyze: (item) => invoke<SkillSummary>('generate_skill_summary', { id: item.primary_id }),
     onItemSuccess: (item, summary) => {
+      recentSummaryWrites.set(item.key, { generation: refreshGeneration, summary });
       items = items.map((entry) => (entry.key === item.key ? { ...entry, summary } : entry));
     },
     onChange: (next) => {
@@ -258,7 +261,14 @@
     try {
       const library = await invoke<SkillLibrary>('list_skill_library');
       if (generation !== refreshGeneration) return;
-      items = library.items;
+      items = library.items.map((entry) => {
+        const pending = recentSummaryWrites.get(entry.key);
+        if (pending && pending.generation >= generation) {
+          return { ...entry, summary: pending.summary };
+        }
+        if (pending) recentSummaryWrites.delete(entry.key);
+        return entry;
+      });
       skillBatchUpdater.reconcile(items.filter((item) => isSkillManaged(item, management)));
       installedProviders = library.installed_providers;
       installationStatusLoaded = true;
@@ -270,6 +280,7 @@
       }
       if (activeItemKey && !items.some((i) => i.key === activeItemKey)) {
         activeItemKey = null;
+        editNewSkillKey = null;
       }
       const existing = new Set(items.map((i) => i.key));
       const nextSelected = new Set<string>();
@@ -294,10 +305,19 @@
   }
 
   function finishLocalImport(keys: string[]) {
-    updateManagement(keys, true);
+    let prefError = '';
+    try {
+      updateManagement(keys, true);
+    } catch (e) {
+      const next = new Map(management);
+      for (const key of keys) next.set(key, true);
+      management = next;
+      prefError = `管理状态未能持久化：${String(e)}`;
+    }
     changeManagementView('managed');
     filter = { ...filter, query: '' };
     panelMode = 'none';
+    if (prefError) error = prefError;
     showNotice(`已纳入管理 ${keys.length} 个技能。`);
   }
 
@@ -350,7 +370,7 @@
   }
 
   async function deleteSkill(item: SkillLibraryItem) {
-    if (busy || item.builtin || $skillUpdateProgress.phase !== 'idle') return;
+    if (busy || batchProgress.running || item.builtin || $skillUpdateProgress.phase !== 'idle') return;
     busy = true;
     error = '';
     try {
@@ -404,7 +424,6 @@
 
   async function handleChangeProviderSyncMode(targetProviderId: Provider, mode: SkillSyncMode) {
     if (busy || !installedProviders.includes(targetProviderId)) return;
-    providerSyncPrefs = setProviderConfiguredSyncMode(providerSyncPrefs, targetProviderId, mode);
     busy = true;
     error = '';
     try {
@@ -413,6 +432,7 @@
         syncMode: mode,
         managedKeys: userItems.map((item) => item.key),
       });
+      providerSyncPrefs = setProviderConfiguredSyncMode(providerSyncPrefs, targetProviderId, mode);
       await refresh();
       const label = PROVIDER_BADGE_MAP[targetProviderId].label;
       const modeLabel = syncModeLabel(mode);
@@ -543,7 +563,17 @@
     const onlyKeys = multiSelect && selectedKeys.size > 0 ? selectedKeys : undefined;
     const targets = userItems.filter(({ key }) =>
       (!onlyKeys || onlyKeys.has(key)) && $skillUpdateProgress.items[key]?.status === 'available');
+    if (targets.length === 0) return;
+    const names = targets.slice(0, 6).map((item) => item.name).join('、');
+    const suffix = targets.length > 6 ? ` 等 ${targets.length} 个技能` : '';
+    const ok = await confirmDialog({
+      title: `批量更新 ${targets.length} 个技能？`,
+      message: `将从各自来源更新：${names}${suffix}。更新前会检查本地修改并保留锁定保护。`,
+      confirmText: '开始更新',
+    });
+    if (!ok) return;
     await skillBatchUpdater.updateAvailable(userItems, 2, onlyKeys);
+    await refresh();
     const failed = targets.filter(({ key }) => $skillUpdateProgress.items[key]?.status === 'error').length;
     if (failed) error = `${failed} 个技能更新失败，请查看详情或重试。`;
     else if (targets.length) {
@@ -827,8 +857,10 @@
         keys.delete(item.key);
         keys.set(`skill:${name.toLowerCase()}`, true);
         management = keys;
+        skillBatchUpdater.migrateRenamed(item, name);
         try { saveSkillManagement(keys); }
         catch (e) { error = `技能已改名，无法保存管理状态：${String(e)}`; }
+        showNotice(`已重命名为 ${name}`);
       }}
       updateState={$skillUpdateProgress.items[activeItem.key]}
       updateBusy={$skillUpdateProgress.phase !== 'idle'}
@@ -940,7 +972,13 @@
         bind:error
         onInstall={(name) => {
           const targetNames = selectedInstallProviders.map((p) => PROVIDER_BADGE_MAP[p].shortLabel).join('、');
-          updateManagement([`skill:${name.toLowerCase()}`], true);
+          const key = `skill:${name.toLowerCase()}`;
+          try {
+            updateManagement([key], true);
+          } catch (e) {
+            management = new Map(management).set(key, true);
+            error = `技能已安装，但管理状态未能持久化：${String(e)}`;
+          }
           managementView = 'managed';
           panelMode = 'none';
           showNotice(targetNames ? `技能已安装到 ${targetNames}。` : '技能已导入。');

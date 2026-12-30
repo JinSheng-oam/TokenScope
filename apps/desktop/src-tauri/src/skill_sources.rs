@@ -13,6 +13,7 @@ pub(crate) use legacy::{legacy_sources, LegacySource};
 use source::inspect;
 use std::collections::HashMap;
 use storage::{install, install_multi};
+pub(crate) use storage::LOCAL_IMPORT_META;
 use updates::{adopt, check, check_batch, detect_source, update};
 
 const META: &str = ".tokenscope-source.json";

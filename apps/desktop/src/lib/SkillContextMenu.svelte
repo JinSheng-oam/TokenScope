@@ -12,12 +12,17 @@
   let menu: HTMLDivElement;
   let left = $state(0);
   let top = $state(0);
+  let positioned = $state(false);
 
   const buttons = () => [...menu.querySelectorAll<HTMLButtonElement>('button:not(:disabled)')];
   onMount(() => {
     left = Math.max(8, Math.min(x, window.innerWidth - menu.offsetWidth - 8));
     top = Math.max(8, Math.min(y, window.innerHeight - menu.offsetHeight - 8));
+    positioned = true;
     buttons()[0]?.focus();
+    const handleScroll = () => close();
+    window.addEventListener('scroll', handleScroll, true);
+    return () => window.removeEventListener('scroll', handleScroll, true);
   });
 
   function navigate(event: KeyboardEvent) {
@@ -44,11 +49,11 @@
 />
 
 <div class="skill-menu" bind:this={menu} role="menu" tabindex="-1" aria-label={`${name} 管理菜单`}
-  style:left={`${left}px`} style:top={`${top}px`} onkeydown={navigate}>
+  style:left={`${left}px`} style:top={`${top}px`} style:visibility={positioned ? 'visible' : 'hidden'} onkeydown={navigate}>
   {#each actions as action (action.label)}
     <button type="button" role="menuitem" tabindex="-1" class:danger={action.danger}
       disabled={action.disabled} onclick={() => { close(true); action.run(); }}>
-      {@html icons[action.icon as keyof typeof icons]}
+      {@html icons[action.icon as keyof typeof icons] ?? ''}
       <span>{action.label}</span>
     </button>
   {/each}

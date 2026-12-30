@@ -7,13 +7,14 @@ use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
 use sha2::{Digest, Sha256};
 use std::{
+    collections::HashMap,
     env, fs,
     io::{self, Read, Write},
     path::{Path, PathBuf},
     process::{Command, Stdio},
     sync::{
         mpsc::{self, Receiver, Sender},
-        OnceLock,
+        Mutex, OnceLock,
     },
     thread,
     time::{Duration, Instant, SystemTime, UNIX_EPOCH},
@@ -389,12 +390,30 @@ pub(crate) fn write_ai_config(app: &AppHandle, mut config: AiConfig) -> Result<(
 }
 
 #[cfg(windows)]
+fn find_in_path(candidates: &[&str]) -> Option<PathBuf> {
+    let path_var = env::var_os("PATH")?;
+    for dir in env::split_paths(&path_var) {
+        for candidate in candidates {
+            let full = dir.join(candidate);
+            if full.is_file() {
+                return Some(full);
+            }
+        }
+    }
+    None
+}
+
+#[cfg(windows)]
 fn resolve_codex_executable() -> Option<PathBuf> {
     if let Some(custom) = env::var_os("TOKENSCOPE_CODEX_CLI_PATH") {
         let p = PathBuf::from(custom);
         if p.is_file() {
             return Some(p);
         }
+    }
+    // Prefer the CLI on PATH because the bundled Desktop binary may lag behind the installed CLI.
+    if let Some(from_path) = find_in_path(&["codex.exe", "codex.cmd", "codex.bat"]) {
+        return Some(from_path);
     }
     if let Some(local_app_data) = env::var_os("LOCALAPPDATA").map(PathBuf::from) {
         let bin_dir = local_app_data.join("OpenAI").join("Codex").join("bin");
@@ -409,17 +428,28 @@ fn resolve_codex_executable() -> Option<PathBuf> {
             }
         }
     }
-    if let Some(path_var) = env::var_os("PATH") {
-        for dir in env::split_paths(&path_var) {
-            for candidate in ["codex.exe", "codex.cmd", "codex.bat"] {
-                let full = dir.join(candidate);
-                if full.is_file() {
-                    return Some(full);
-                }
-            }
-        }
-    }
     None
+}
+
+#[cfg(windows)]
+fn resolve_npm_codex_launch(exe: &Path) -> Option<(PathBuf, PathBuf)> {
+    let dir = exe.parent()?;
+    let script = dir
+        .join("node_modules")
+        .join("@openai")
+        .join("codex")
+        .join("bin")
+        .join("codex.js");
+    if !script.is_file() {
+        return None;
+    }
+    let bundled_node = dir.join("node.exe");
+    let node = if bundled_node.is_file() {
+        bundled_node
+    } else {
+        find_in_path(&["node.exe"])?
+    };
+    Some((node, script))
 }
 
 #[cfg(windows)]
@@ -433,17 +463,24 @@ fn build_codex_command(args: &[&str]) -> Result<Command, String> {
         .map(|s| s.to_ascii_lowercase())
         .unwrap_or_default();
     let mut command = if ext == "cmd" || ext == "bat" {
-        for arg in args {
-            if arg
-                .chars()
-                .any(|c| matches!(c, '&' | '|' | '^' | '<' | '>' | '%' | '!' | '"' | '\r' | '\n'))
-            {
-                return Err("Codex 调用参数包含不安全字符".into());
+        if let Some((node, script)) = resolve_npm_codex_launch(&exe) {
+            // Invoke node directly so cmd.exe quoting cannot break and child.kill() stops Codex cleanly.
+            let mut cmd = Command::new(node);
+            cmd.arg(script).args(args);
+            cmd
+        } else {
+            for arg in args {
+                if arg
+                    .chars()
+                    .any(|c| matches!(c, '&' | '|' | '^' | '<' | '>' | '%' | '!' | '"' | '\r' | '\n'))
+                {
+                    return Err("Codex 调用参数包含不安全字符".into());
+                }
             }
+            let mut cmd = Command::new("cmd.exe");
+            cmd.arg("/D").arg("/C").arg(&exe).args(args);
+            cmd
         }
-        let mut cmd = Command::new("cmd.exe");
-        cmd.arg("/D").arg("/C").arg(&exe).args(args);
-        cmd
     } else {
         let mut cmd = Command::new(&exe);
         cmd.args(args);
@@ -454,11 +491,114 @@ fn build_codex_command(args: &[&str]) -> Result<Command, String> {
 }
 
 #[cfg(not(windows))]
+fn resolve_codex_executable() -> Option<PathBuf> {
+    Some(PathBuf::from(
+        env::var_os("TOKENSCOPE_CODEX_CLI_PATH").unwrap_or_else(|| "codex".into()),
+    ))
+}
+
+#[cfg(not(windows))]
 fn build_codex_command(args: &[&str]) -> Result<Command, String> {
     let executable = env::var_os("TOKENSCOPE_CODEX_CLI_PATH").unwrap_or_else(|| "codex".into());
     let mut command = Command::new(executable);
     command.args(args);
     Ok(command)
+}
+
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+struct CodexExecFlags {
+    ephemeral: bool,
+    ignore_user_config: bool,
+    ignore_rules: bool,
+    web_search: bool,
+    no_read_memories: bool,
+    no_subagents: bool,
+}
+
+fn parse_codex_exec_flags(help_text: &str) -> CodexExecFlags {
+    let has_flag = |flag: &str| {
+        help_text
+            .split(|c: char| c.is_whitespace() || matches!(c, ',' | '[' | ']' | '(' | ')' | '='))
+            .any(|tok| tok == flag)
+    };
+    CodexExecFlags {
+        ephemeral: has_flag("--ephemeral"),
+        ignore_user_config: has_flag("--ignore-user-config"),
+        ignore_rules: has_flag("--ignore-rules"),
+        web_search: has_flag("--web-search"),
+        no_read_memories: has_flag("--no-read-memories"),
+        no_subagents: has_flag("--no-subagents"),
+    }
+}
+
+fn append_optional_codex_exec_flags(args: &mut Vec<&str>, flags: CodexExecFlags) {
+    if flags.ephemeral {
+        args.push("--ephemeral");
+    }
+    if flags.ignore_user_config {
+        args.push("--ignore-user-config");
+    }
+    if flags.ignore_rules {
+        args.push("--ignore-rules");
+    }
+    if flags.web_search {
+        args.extend(["--web-search", "disabled"]);
+    }
+    if flags.no_read_memories {
+        args.push("--no-read-memories");
+    }
+    if flags.no_subagents {
+        args.push("--no-subagents");
+    }
+}
+
+fn probe_codex_exec_flags() -> CodexExecFlags {
+    static CACHE: OnceLock<Mutex<HashMap<PathBuf, (Option<SystemTime>, CodexExecFlags)>>> =
+        OnceLock::new();
+    let Some(exe) = resolve_codex_executable() else {
+        return CodexExecFlags::default();
+    };
+    let mtime = fs::metadata(&exe).and_then(|m| m.modified()).ok();
+    let cache = CACHE.get_or_init(|| Mutex::new(HashMap::new()));
+    if let Ok(guard) = cache.lock() {
+        if let Some((saved_mtime, saved_flags)) = guard.get(&exe) {
+            if *saved_mtime == mtime {
+                return *saved_flags;
+            }
+        }
+    }
+    let Ok(mut cmd) = build_codex_command(&["exec", "--help"]) else {
+        return CodexExecFlags::default();
+    };
+    let Ok(output) = cmd
+        .stdin(Stdio::null())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped())
+        .output()
+    else {
+        return CodexExecFlags::default();
+    };
+    if !output.status.success() {
+        return CodexExecFlags::default();
+    }
+    let mut text = String::from_utf8_lossy(&output.stdout).into_owned();
+    text.push('\n');
+    text.push_str(&String::from_utf8_lossy(&output.stderr));
+    let flags = parse_codex_exec_flags(&text);
+    if let Ok(mut guard) = cache.lock() {
+        guard.insert(exe, (mtime, flags));
+    }
+    flags
+}
+
+fn extract_codex_error_detail(stderr_text: &str) -> &str {
+    stderr_text
+        .lines()
+        .map(str::trim)
+        .filter(|l| !l.is_empty())
+        .find(|l| l.starts_with("error:") || l.starts_with("ERROR "))
+        .or_else(|| stderr_text.lines().map(str::trim).rev().find(|l| !l.is_empty()))
+        .unwrap_or("请确认本地 Codex 已登录且所选模型可用")
 }
 
 fn stream_codex_lines<R: Read>(mut reader: R, sender: Sender<io::Result<Vec<u8>>>) {
@@ -671,16 +811,10 @@ fn analyze_with_codex_sync(model: &str, prompt: &str) -> Result<String, String> 
 
     let tmp_dir_str = tmp_dir.to_string_lossy().to_string();
     let out_file_str = out_file.to_string_lossy().to_string();
-    let mut args = vec![
-        "exec",
-        "--ephemeral",
-        "--skip-git-repo-check",
-        "--ignore-user-config",
-        "--ignore-rules",
-        "--web-search",
-        "disabled",
-        "--no-read-memories",
-        "--no-subagents",
+    let exec_flags = probe_codex_exec_flags();
+    let mut args = vec!["exec", "--skip-git-repo-check"];
+    append_optional_codex_exec_flags(&mut args, exec_flags);
+    args.extend([
         "--sandbox",
         "read-only",
         "--color",
@@ -689,7 +823,7 @@ fn analyze_with_codex_sync(model: &str, prompt: &str) -> Result<String, String> 
         &tmp_dir_str,
         "-o",
         &out_file_str,
-    ];
+    ]);
     let trimmed_model = validate_codex_model(model)?;
     if !trimmed_model.is_empty() {
         args.push("-m");
@@ -770,11 +904,7 @@ fn analyze_with_codex_sync(model: &str, prompt: &str) -> Result<String, String> 
     };
 
     if !status.success() && content.is_empty() {
-        let detail = stderr_text
-            .lines()
-            .rev()
-            .find(|l| !l.trim().is_empty())
-            .unwrap_or("请确认本地 Codex 已登录且所选模型可用");
+        let detail = extract_codex_error_detail(&stderr_text);
         return Err(format!("本地 Codex 执行失败：{detail}"));
     }
     if content.is_empty() {
@@ -1297,6 +1427,43 @@ mod tests {
         assert!(validate_codex_model("").is_ok());
         assert!(validate_codex_model("-o evil").is_err());
         assert!(validate_codex_model("gpt&calc").is_err());
+    }
+
+    #[test]
+    fn adapts_optional_codex_exec_flags_and_extracts_error_line() {
+        let old_help = "  -s, --sandbox <SANDBOX_MODE>\n      --skip-git-repo-check\n      --ephemeral\n      --ignore-user-config\n      --ignore-rules\n  -o, --output-last-message <FILE>\n";
+        let old_flags = parse_codex_exec_flags(old_help);
+        let mut old_args = Vec::new();
+        append_optional_codex_exec_flags(&mut old_args, old_flags);
+        assert_eq!(
+            old_args,
+            vec!["--ephemeral", "--ignore-user-config", "--ignore-rules"]
+        );
+
+        let new_help = format!(
+            "{old_help}      --web-search <MODE>\n      --no-read-memories\n      --no-subagents\n"
+        );
+        let new_flags = parse_codex_exec_flags(&new_help);
+        let mut new_args = Vec::new();
+        append_optional_codex_exec_flags(&mut new_args, new_flags);
+        assert_eq!(
+            new_args,
+            vec![
+                "--ephemeral",
+                "--ignore-user-config",
+                "--ignore-rules",
+                "--web-search",
+                "disabled",
+                "--no-read-memories",
+                "--no-subagents",
+            ]
+        );
+
+        let stderr = "error: unexpected argument '--web-search' found\n\nFor more information, try '--help'.\n";
+        assert_eq!(
+            extract_codex_error_detail(stderr),
+            "error: unexpected argument '--web-search' found"
+        );
     }
 
     #[test]

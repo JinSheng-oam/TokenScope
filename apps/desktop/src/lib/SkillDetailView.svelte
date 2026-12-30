@@ -29,6 +29,7 @@
   import AgentFileEditor from './AgentFileEditor.svelte';
   import ContentSkeleton from './ContentSkeleton.svelte';
   import AgentSkillUpdates from './AgentSkillUpdates.svelte';
+  import SkillAssetsTab from './SkillAssetsTab.svelte';
 
   export let item: SkillLibraryItem;
   export let managed: boolean;
@@ -55,7 +56,7 @@
   export let onChangeProviderSyncMode: (provider: Provider, mode: SkillSyncMode) => Promise<void> = async () => {};
   export let onOpenAiConfig: () => void = () => {};
 
-  let contentTab: 'preview' | 'edit' = 'preview';
+  let contentTab: 'preview' | 'edit' | 'assets' = 'preview';
   let sourceExpanded = true;
   let loadingContent = false;
   let contentLoadError = '';
@@ -804,6 +805,18 @@
         >
           编辑 SKILL.md{dirty ? ' •' : ''}
         </button>{/if}
+        {#if !item.builtin && item.exists && item.path}
+          <button
+            type="button"
+            role="tab"
+            aria-selected={contentTab === 'assets'}
+            class="content-tab"
+            class:active={contentTab === 'assets'}
+            onclick={() => (contentTab = 'assets')}
+          >
+            文件
+          </button>
+        {/if}
       </div>
 
       {#if contentTab === 'edit' && editable}
@@ -818,7 +831,9 @@
       {/if}
     </div>
 
-    {#if loadingContent}
+    {#if contentTab === 'assets'}
+      <SkillAssetsTab id={item.primary_id} />
+    {:else if loadingContent}
       <ContentSkeleton variant="document" label="正在读取技能正文" />
     {:else if contentLoadError}
       <div class="content-error" role="alert">

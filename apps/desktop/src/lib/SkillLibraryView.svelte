@@ -1739,10 +1739,11 @@
   {/key}
 {/if}
 
-{#if showToolsModal}
+  {#if showToolsModal}
   <SkillToolsModal
     {items}
     {installedProviders}
+    {providerSyncPrefs}
     onSelectSkill={(key) => { activeItemKey = key; }}
     onRefreshLibrary={refresh}
     onClose={() => { showToolsModal = false; }}

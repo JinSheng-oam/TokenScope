@@ -10,11 +10,39 @@
     type SkillLibraryItem,
     type TrashedSkillEntry,
   } from './skillLibraryTypes';
+  import {
+    DEFAULT_PROVIDER_SYNC_PREFS,
+    getProviderConfiguredSyncMode,
+    type ProviderSyncPrefs,
+  } from './skillSyncPrefs';
   import type { Provider } from './agentCustomizationEntries';
+
+  type SkillPreset = {
+    name: string;
+    enabled_matrix: Record<string, string[]>;
+    updated_at_ms: number;
+  };
+
+  type ManifestDiffItem = {
+    name: string;
+    status: 'installed' | 'missing_remote' | 'missing_local';
+    url?: string;
+    subpath?: string;
+    enabled_providers: string[];
+  };
+
+  type ManifestImportPreview = {
+    total: number;
+    installed: number;
+    missing_remote: number;
+    missing_local: number;
+    items: ManifestDiffItem[];
+  };
 
   let {
     items,
     installedProviders,
+    providerSyncPrefs = DEFAULT_PROVIDER_SYNC_PREFS,
     onSelectSkill,
     onRefreshLibrary,
     onClose,
@@ -22,16 +50,23 @@
   }: {
     items: SkillLibraryItem[];
     installedProviders: readonly Provider[];
+    providerSyncPrefs?: ProviderSyncPrefs;
     onSelectSkill: (key: string) => void;
     onRefreshLibrary: () => Promise<void>;
     onClose: () => void;
     onNotice: (message: string) => void;
   } = $props();
 
-  let tab = $state<'health' | 'trash'>('health');
+  let tab = $state<'health' | 'presets' | 'trash'>('health');
   let trash = $state<TrashedSkillEntry[]>([]);
   let loadingTrash = $state(false);
   let trashBusy = $state(false);
+  let presets = $state<SkillPreset[]>([]);
+  let presetName = $state('');
+  let presetBusy = $state(false);
+  let manifestInput = $state('');
+  let manifestPreview = $state<ManifestImportPreview | null>(null);
+  let manifestBusy = $state(false);
   let error = $state('');
 
   let providerBudgets = $derived(
@@ -120,8 +155,144 @@
     }
   }
 
+  async function loadPresets() {
+    try {
+      presets = await invoke<SkillPreset[]>('list_skill_presets');
+    } catch (e) {
+      error = String(e);
+    }
+  }
+
+  function presetResidentTokens(preset: SkillPreset): number {
+    let total = 0;
+    for (const item of items) {
+      const enabled = preset.enabled_matrix[item.key];
+      if (enabled && enabled.length > 0) {
+        total += item.token_estimate?.frontmatter_tokens ?? 0;
+      }
+    }
+    return total;
+  }
+
+  async function saveCurrentPreset() {
+    const trimmed = presetName.trim();
+    if (!trimmed || presetBusy) return;
+    presetBusy = true;
+    error = '';
+    try {
+      const matrix: Record<string, string[]> = {};
+      for (const item of items) {
+        if (item.builtin) continue;
+        const enabled = installedProviders.filter((p) => isProviderEnabled(item, p));
+        if (enabled.length > 0) matrix[item.key] = enabled;
+      }
+      const next = [
+        ...presets.filter((p) => p.name !== trimmed),
+        { name: trimmed, enabled_matrix: matrix, updated_at_ms: Date.now() },
+      ];
+      presets = await invoke<SkillPreset[]>('save_skill_presets', { presets: next });
+      presetName = '';
+      onNotice(`已保存预设：${trimmed}`);
+    } catch (e) {
+      error = String(e);
+    } finally {
+      presetBusy = false;
+    }
+  }
+
+  async function applyPreset(preset: SkillPreset) {
+    if (presetBusy) return;
+    const ok = await confirmDialog({
+      title: `应用预设「${preset.name}」？`,
+      message: `将按预设切换各已安装 Agent 的技能启停状态（预估常驻 ${formatTokenEstimate(presetResidentTokens(preset))} tokens）。`,
+      confirmText: '应用预设',
+    });
+    if (!ok) return;
+    presetBusy = true;
+    error = '';
+    const errors: string[] = [];
+    let changed = 0;
+    try {
+      for (const item of items) {
+        if (item.builtin || !item.exists) continue;
+        const desired = new Set(preset.enabled_matrix[item.key] ?? []);
+        for (const p of installedProviders) {
+          const currentOn = isProviderEnabled(item, p);
+          const wantOn = desired.has(p);
+          if (currentOn === wantOn) continue;
+          try {
+            await invoke('set_skill_provider_enabled', {
+              sourceId: item.primary_id,
+              targetProvider: p,
+              enabled: wantOn,
+              syncMode: getProviderConfiguredSyncMode(providerSyncPrefs, p),
+            });
+            changed += 1;
+          } catch (e) {
+            errors.push(`${item.name}/${p}: ${String(e)}`);
+          }
+        }
+      }
+      await onRefreshLibrary();
+      if (errors.length > 0) {
+        error = `预设部分应用失败：${errors.slice(0, 2).join('；')}`;
+      } else {
+        onNotice(`已应用预设「${preset.name}」（调整 ${changed} 项）。`);
+      }
+    } finally {
+      presetBusy = false;
+    }
+  }
+
+  async function deletePreset(name: string) {
+    if (presetBusy) return;
+    presetBusy = true;
+    error = '';
+    try {
+      const next = presets.filter((p) => p.name !== name);
+      presets = await invoke<SkillPreset[]>('save_skill_presets', { presets: next });
+      onNotice(`已删除预设：${name}`);
+    } catch (e) {
+      error = String(e);
+    } finally {
+      presetBusy = false;
+    }
+  }
+
+  async function exportManifest() {
+    manifestBusy = true;
+    error = '';
+    try {
+      const json = await invoke<string>('export_skills_manifest');
+      manifestInput = json;
+      await navigator.clipboard.writeText(json);
+      onNotice('已导出 skills-manifest.json 并复制到剪贴板（不含密钥与绝对路径）。');
+    } catch (e) {
+      error = String(e);
+    } finally {
+      manifestBusy = false;
+    }
+  }
+
+  async function previewManifest() {
+    if (!manifestInput.trim()) return;
+    manifestBusy = true;
+    error = '';
+    try {
+      manifestPreview = await invoke<ManifestImportPreview>('preview_manifest_import', {
+        rawJson: manifestInput,
+      });
+    } catch (e) {
+      error = String(e);
+      manifestPreview = null;
+    } finally {
+      manifestBusy = false;
+    }
+  }
+
   onMount(() => {
     void loadTrash();
+    void loadPresets();
   });
 </script>
 
@@ -147,6 +318,16 @@
           onclick={() => { tab = 'health'; }}
         >
           健康与预算{#if diagnosticItems.length > 0}<span class="pill warn">{diagnosticItems.length}</span>{/if}
+        </button>
+        <button
+          type="button"
+          role="tab"
+          aria-selected={tab === 'presets'}
+          class="tools-tab"
+          class:active={tab === 'presets'}
+          onclick={() => { tab = 'presets'; void loadPresets(); }}
+        >
+          预设与清单{#if presets.length > 0}<span class="pill">{presets.length}</span>{/if}
         </button>
         <button
           type="button"
@@ -219,6 +400,91 @@
                       <li class:is-error={diag.severity === 'error'}>{diag.message}</li>
                     {/each}
                   </ul>
+                </div>
+              {/each}
+            </div>
+          {/if}
+        </section>
+      {:else if tab === 'presets'}
+        <section class="tools-section">
+          <h3>场景预设</h3>
+          <div class="inline-form">
+            <input
+              type="text"
+              placeholder="预设名称，如：前端 / Rust / 精简"
+              maxlength="40"
+              bind:value={presetName}
+              disabled={presetBusy}
+            />
+            <button
+              type="button"
+              class="btn-primary btn-xs"
+              disabled={presetBusy || !presetName.trim()}
+              onclick={() => void saveCurrentPreset()}
+            >
+              保存当前启停
+            </button>
+          </div>
+          {#if presets.length === 0}
+            <p class="empty-msg">尚未保存场景预设。</p>
+          {:else}
+            <div class="trash-list">
+              {#each presets as preset (preset.name)}
+                <div class="trash-row">
+                  <div class="trash-info">
+                    <div class="trash-title">
+                      <strong>{preset.name}</strong>
+                      <span class="muted">常驻 {formatTokenEstimate(presetResidentTokens(preset))} tok</span>
+                    </div>
+                    <span class="muted">包含 {Object.keys(preset.enabled_matrix).length} 个已启用技能</span>
+                  </div>
+                  <div class="trash-actions">
+                    <button type="button" class="btn-secondary btn-xs" disabled={presetBusy} onclick={() => void applyPreset(preset)}>
+                      应用
+                    </button>
+                    <button type="button" class="btn-danger-ghost btn-xs" disabled={presetBusy} onclick={() => void deletePreset(preset.name)}>
+                      删除
+                    </button>
+                  </div>
+                </div>
+              {/each}
+            </div>
+          {/if}
+        </section>
+
+        <section class="tools-section">
+          <div class="section-head">
+            <h3>skills-manifest.json</h3>
+            <div class="trash-actions">
+              <button type="button" class="btn-secondary btn-xs" disabled={manifestBusy} onclick={() => void exportManifest()}>
+                导出并复制
+              </button>
+              <button type="button" class="btn-secondary btn-xs" disabled={manifestBusy || !manifestInput.trim()} onclick={() => void previewManifest()}>
+                预览差异
+              </button>
+            </div>
+          </div>
+          <textarea
+            class="manifest-input"
+            rows="6"
+            placeholder="粘贴 skills-manifest.json 以预览与本机的差异…"
+            bind:value={manifestInput}
+          ></textarea>
+          {#if manifestPreview}
+            <div class="manifest-summary">
+              <span>总计 {manifestPreview.total}</span>
+              <span>已存在 {manifestPreview.installed}</span>
+              <span>缺失可拉取 {manifestPreview.missing_remote}</span>
+              <span>需本地导入 {manifestPreview.missing_local}</span>
+            </div>
+            <div class="diag-list">
+              {#each manifestPreview.items.filter((i) => i.status !== 'installed') as item (item.name)}
+                <div class="trash-row">
+                  <div class="trash-info">
+                    <strong>{item.name}</strong>
+                    <span class="trash-path">{item.url ?? '无远端 GitHub/skills.sh 来源'}</span>
+                  </div>
+                  <span class="tag">{item.status === 'missing_remote' ? '可从远端安装' : '需本地导入'}</span>
                 </div>
               {/each}
             </div>
@@ -502,6 +768,42 @@
     height: 24px;
     padding: 0 8px;
     font-size: 0.6875rem;
+  }
+  .inline-form {
+    display: flex;
+    gap: 8px;
+    margin-bottom: 10px;
+  }
+  .inline-form input {
+    flex: 1;
+    height: 28px;
+    padding: 0 8px;
+    border: 1px solid var(--border-input);
+    border-radius: var(--radius-sm);
+    background: var(--bg-surface);
+    color: var(--text-primary);
+    font: inherit;
+    font-size: 0.75rem;
+  }
+  .manifest-input {
+    width: 100%;
+    box-sizing: border-box;
+    padding: 8px;
+    border: 1px solid var(--border-input);
+    border-radius: var(--radius-sm);
+    background: var(--bg-surface);
+    color: var(--text-primary);
+    font-family: var(--font-mono, monospace);
+    font-size: 0.71875rem;
+    resize: vertical;
+  }
+  .manifest-summary {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 10px;
+    margin: 8px 0;
+    font-size: 0.75rem;
+    color: var(--text-secondary);
   }
   @media (max-width: 560px) {
     .budget-row { grid-template-columns: 1fr; gap: 4px; }

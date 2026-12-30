@@ -20,7 +20,9 @@ use std::{
     time::{SystemTime, UNIX_EPOCH},
 };
 
+pub(crate) mod assets;
 pub(crate) mod diagnostics;
+pub(crate) mod manifest;
 pub(crate) mod removal;
 
 use diagnostics::{

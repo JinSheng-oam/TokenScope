@@ -136,15 +136,15 @@ if (-not (Test-Path -LiteralPath $dbPath -PathType Leaf)) { throw '数据库路�
 
 无改动构建退出码均为 0；最终恢复态的 Debug、Release 构建及 `--demo --check-data` 退出码均为 0，数据校验输出为 `mode=demo elapsed_ms=0 rows=38 checksum=ok`。首次 Release 编译耗时为 173.226 秒，记录在自动验证阶段，未通过清理缓存重测。界面小改的 Debug 构建约需 20–24 秒、Release 约需 77–81 秒，未达到计划书中 `<3 秒` 的参考目标。
 
-最终恢复构建后的磁盘占用如下：
+最终验证与恢复构建后的磁盘占用如下：
 
 | 项目 | 占用 |
 | --- | ---: |
 | `apps/desktop-native` 源码（排除 `target`，26 个文件） | 0.74 MiB |
 | 整个 worktree 源码（排除 `.git` 和原生 `target`） | 13.75 MiB |
-| `apps/desktop-native/target/debug` | 10,929.36 MiB |
+| `apps/desktop-native/target/debug` | 10,932.75 MiB |
 | `apps/desktop-native/target/release` | 1,816.51 MiB |
-| `apps/desktop-native/target` 合计 | 12,745.90 MiB |
+| `apps/desktop-native/target` 合计 | 12,749.29 MiB |
 | `tokenscope-desktop-native.exe` | 21.38 MiB（22,416,384 字节） |
 
 测试缓存已混在 `target/debug` 中，未单独清理或拆分统计；项目外新增下载/编译缓存未另行测量。`target` 合计明显超过计划书中单套常用开发构建 `<5 GiB` 的参考目标，且本试点没有删除任何缓存。

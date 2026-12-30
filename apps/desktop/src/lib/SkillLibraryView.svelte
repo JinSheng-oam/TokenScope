@@ -1028,6 +1028,8 @@
               <button
                 type="button"
                 class="toolbar-btn"
+                class:is-checking={$skillUpdateProgress.phase === 'checking'}
+                aria-busy={$skillUpdateProgress.phase === 'checking'}
                 disabled={$skillUpdateProgress.phase !== 'idle' || userItems.length === 0}
                 onclick={() => void handleCheckAllUpdates()}
                 title={$skillUpdateProgress.lastCheckedAt ? "上次检查 " + formatSkillUpdateTime($skillUpdateProgress.lastCheckedAt) : "检查技能是否有远程更新"}
@@ -1886,6 +1888,7 @@
   .pf-icon :global(svg),
   .group-chevron :global(svg),
   .empty-icon :global(svg) {
+    display: block;
     width: 100%;
     height: 100%;
   }
@@ -1959,6 +1962,37 @@
     border-color: var(--brand-border);
   }
 
+  .toolbar-btn.is-checking {
+    position: relative;
+    overflow: hidden;
+    color: var(--brand-text);
+    background: var(--brand-subtle);
+    border-color: var(--brand-border);
+  }
+
+  .toolbar-btn.is-checking:disabled {
+    opacity: 1;
+    cursor: wait;
+  }
+
+  .toolbar-btn.is-checking::after {
+    content: '';
+    position: absolute;
+    left: 0;
+    right: 0;
+    bottom: 0;
+    height: 2px;
+    pointer-events: none;
+    background: linear-gradient(90deg, transparent 0%, var(--brand-primary) 50%, transparent 100%);
+    transform: translateX(-100%);
+    animation: skill-check-sweep 1.15s cubic-bezier(0.4, 0, 0.2, 1) infinite;
+  }
+
+  .toolbar-btn.is-checking .last-skill-update {
+    color: var(--brand-text);
+    opacity: 0.78;
+  }
+
   .update-all-btn.has-updates {
     color: var(--color-exact);
     background: var(--color-exact-bg);
@@ -1994,12 +2028,32 @@
 
   .btn-svg {
     display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    flex-shrink: 0;
     width: 13px;
     height: 13px;
+    line-height: 0;
+    transform-origin: center;
   }
 
   .btn-svg.spin {
-    animation: spin 0.9s linear infinite;
+    animation: skill-btn-spin 0.85s linear infinite;
+  }
+
+  @keyframes skill-btn-spin {
+    to {
+      transform: rotate(360deg);
+    }
+  }
+
+  @keyframes skill-check-sweep {
+    0% {
+      transform: translateX(-100%);
+    }
+    100% {
+      transform: translateX(100%);
+    }
   }
 
   .view-switcher {
@@ -2641,6 +2695,8 @@
   }
 
   @media (prefers-reduced-motion: reduce) {
+    .btn-svg.spin,
+    .toolbar-btn.is-checking::after,
     .skill-loading-bar::after,
     .sk-group-head,
     .skeleton-skill-card,

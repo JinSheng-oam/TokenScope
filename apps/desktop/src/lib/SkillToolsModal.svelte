@@ -57,7 +57,23 @@
     onNotice: (message: string) => void;
   } = $props();
 
-  let tab = $state<'health' | 'presets' | 'trash'>('health');
+  type DetectedSourceRow = {
+    item: SkillLibraryItem;
+    detected_source: string | null;
+    detected_via: 'git' | 'manager' | 'frontmatter' | null;
+    error: string | null;
+    selected: boolean;
+    bindStatus: 'idle' | 'binding' | 'done' | 'error';
+    bindMessage?: string;
+  };
+
+  const VIA_LABEL: Record<string, string> = {
+    git: 'Git',
+    manager: 'skills-manager',
+    frontmatter: 'Frontmatter',
+  };
+
+  let tab = $state<'health' | 'sources' | 'presets' | 'trash'>('health');
   let trash = $state<TrashedSkillEntry[]>([]);
   let loadingTrash = $state(false);
   let trashBusy = $state(false);
@@ -67,7 +83,100 @@
   let manifestInput = $state('');
   let manifestPreview = $state<ManifestImportPreview | null>(null);
   let manifestBusy = $state(false);
+  let sourceRows = $state<DetectedSourceRow[]>([]);
+  let scanningSources = $state(false);
+  let bindingSources = $state(false);
+  let sourcesScanned = $state(false);
   let error = $state('');
+
+  let unboundCandidates = $derived(
+    items.filter(
+      (item) =>
+        !item.builtin &&
+        (!item.source?.source_type ||
+          item.source.source_type === 'local' ||
+          item.source.source_type === 'import'),
+    ),
+  );
+  let detectedSourceRows = $derived(sourceRows.filter((r) => Boolean(r.detected_source)));
+  let undetectedSourceRows = $derived(sourceRows.filter((r) => !r.detected_source));
+  let selectedBindCount = $derived(
+    detectedSourceRows.filter((r) => r.selected && r.bindStatus !== 'done').length,
+  );
+
+  async function scanUnboundSources() {
+    if (scanningSources || bindingSources) return;
+    scanningSources = true;
+    error = '';
+    try {
+      const targets = unboundCandidates;
+      if (targets.length === 0) {
+        sourceRows = [];
+        sourcesScanned = true;
+        return;
+      }
+      const res = await invoke<
+        Array<{
+          id: SkillLibraryItem['primary_id'];
+          detected_source: string | null;
+          detected_via: 'git' | 'manager' | 'frontmatter' | null;
+          error: string | null;
+        }>
+      >('detect_skill_sources_batch', {
+        ids: targets.map((t) => t.primary_id),
+      });
+      sourceRows = targets.map((item, i) => {
+        const entry = res[i];
+        return {
+          item,
+          detected_source: entry?.detected_source ?? null,
+          detected_via: entry?.detected_via ?? null,
+          error: entry?.error ?? null,
+          selected: Boolean(entry?.detected_source),
+          bindStatus: 'idle',
+        };
+      });
+      sourcesScanned = true;
+    } catch (e) {
+      error = `扫描来源失败：${String(e)}`;
+    } finally {
+      scanningSources = false;
+    }
+  }
+
+  async function bindSelectedSources() {
+    if (bindingSources || selectedBindCount === 0) return;
+    bindingSources = true;
+    error = '';
+    let bound = 0;
+    let failed = 0;
+    for (const row of sourceRows) {
+      if (!row.detected_source || !row.selected || row.bindStatus === 'done') continue;
+      row.bindStatus = 'binding';
+      row.bindMessage = undefined;
+      try {
+        await invoke('adopt_skill_source', {
+          id: row.item.primary_id,
+          sourceInput: row.detected_source,
+          candidatePath: null,
+        });
+        row.bindStatus = 'done';
+        row.bindMessage = '已绑定';
+        bound += 1;
+      } catch (e) {
+        row.bindStatus = 'error';
+        row.bindMessage = String(e);
+        failed += 1;
+      }
+    }
+    await onRefreshLibrary();
+    bindingSources = false;
+    if (failed > 0) {
+      error = `已绑定 ${bound} 个，${failed} 个需要进入详情手动指定子目录或地址`;
+    } else if (bound > 0) {
+      onNotice(`已批量绑定 ${bound} 个技能来源`);
+    }
+  }
 
   let providerBudgets = $derived(
     ALL_PROVIDERS.filter((p) => installedProviders.includes(p.id)).map((p) => {
@@ -322,6 +431,19 @@
         <button
           type="button"
           role="tab"
+          aria-selected={tab === 'sources'}
+          class="tools-tab"
+          class:active={tab === 'sources'}
+          onclick={() => {
+            tab = 'sources';
+            if (!sourcesScanned) void scanUnboundSources();
+          }}
+        >
+          来源扫描{#if unboundCandidates.length > 0}<span class="pill">{unboundCandidates.length}</span>{/if}
+        </button>
+        <button
+          type="button"
+          role="tab"
           aria-selected={tab === 'presets'}
           class="tools-tab"
           class:active={tab === 'presets'}
@@ -403,6 +525,69 @@
                 </div>
               {/each}
             </div>
+          {/if}
+        </section>
+      {:else if tab === 'sources'}
+        <section class="tools-section">
+          <div class="source-scan-head">
+            <h3>自动识别未绑定来源（{unboundCandidates.length}）</h3>
+            <div class="source-scan-actions">
+              <button
+                type="button"
+                class="btn-secondary btn-xs"
+                disabled={scanningSources || bindingSources || unboundCandidates.length === 0}
+                onclick={() => void scanUnboundSources()}
+              >
+                {scanningSources ? '扫描中…' : '重新扫描'}
+              </button>
+              {#if detectedSourceRows.length > 0}
+                <button
+                  type="button"
+                  class="btn-primary btn-xs"
+                  disabled={bindingSources || selectedBindCount === 0}
+                  onclick={() => void bindSelectedSources()}
+                >
+                  {bindingSources ? '绑定中…' : `绑定所选 (${selectedBindCount})`}
+                </button>
+              {/if}
+            </div>
+          </div>
+
+          {#if scanningSources}
+            <p class="empty-tip">正在检查 .git、skills-manager 与 Frontmatter…</p>
+          {:else if unboundCandidates.length === 0}
+            <p class="empty-tip">所有用户技能均已绑定来源</p>
+          {:else if detectedSourceRows.length === 0 && sourcesScanned}
+            <p class="empty-tip">未自动识别到远端仓库地址（{undetectedSourceRows.length} 个为纯本地或需手动指定）</p>
+          {:else}
+            <div class="source-scan-list">
+              {#each detectedSourceRows as row (row.item.key)}
+                <label class="source-scan-row">
+                  <input
+                    type="checkbox"
+                    bind:checked={row.selected}
+                    disabled={bindingSources || row.bindStatus === 'done'}
+                  />
+                  <div class="source-scan-info">
+                    <div class="source-scan-title">
+                      <strong>{row.item.name}</strong>
+                      {#if row.detected_via}
+                        <span class="tag">{VIA_LABEL[row.detected_via] ?? row.detected_via}</span>
+                      {/if}
+                      {#if row.bindStatus === 'done'}
+                        <span class="tag ok">已绑定</span>
+                      {:else if row.bindStatus === 'error'}
+                        <span class="tag conflict" title={row.bindMessage}>需手动指定</span>
+                      {/if}
+                    </div>
+                    <span class="source-scan-url" title={row.detected_source ?? ''}>{row.detected_source}</span>
+                  </div>
+                </label>
+              {/each}
+            </div>
+            {#if undetectedSourceRows.length > 0}
+              <p class="source-scan-foot">另有 {undetectedSourceRows.length} 个未识别到仓库地址的纯本地技能</p>
+            {/if}
           {/if}
         </section>
       {:else if tab === 'presets'}
@@ -804,6 +989,68 @@
     margin: 8px 0;
     font-size: 0.75rem;
     color: var(--text-secondary);
+  }
+  .source-scan-head {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 10px;
+    flex-wrap: wrap;
+    margin-bottom: 10px;
+  }
+  .source-scan-head h3 {
+    margin: 0;
+  }
+  .source-scan-actions {
+    display: flex;
+    gap: 8px;
+  }
+  .source-scan-list {
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+  }
+  .source-scan-row {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    padding: 8px 10px;
+    border-radius: var(--radius-sm);
+    border: 1px solid var(--border-subtle);
+    background: var(--bg-secondary);
+    cursor: pointer;
+  }
+  .source-scan-info {
+    display: flex;
+    flex-direction: column;
+    gap: 2px;
+    min-width: 0;
+    flex: 1;
+  }
+  .source-scan-title {
+    display: flex;
+    align-items: center;
+    flex-wrap: wrap;
+    gap: 6px;
+    font-size: 0.78125rem;
+  }
+  .source-scan-url {
+    font-family: var(--font-mono, monospace);
+    font-size: 0.6875rem;
+    color: var(--text-muted);
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+  .source-scan-foot {
+    margin: 10px 0 0;
+    font-size: 0.71875rem;
+    color: var(--text-muted);
+  }
+  .tag.ok {
+    background: var(--color-exact-bg);
+    border-color: var(--color-exact-border);
+    color: var(--color-exact);
   }
   @media (max-width: 560px) {
     .budget-row { grid-template-columns: 1fr; gap: 4px; }

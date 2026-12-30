@@ -94,23 +94,40 @@
     finally { busy = false; }
   }
 
+  const STATUS_META: Record<string, { label: string; tone: string }> = {
+    current: { label: '已是最新', tone: 'exact' },
+    available: { label: '有可用更新', tone: 'brand' },
+    local_changes: { label: '本地已修改', tone: 'warn' },
+    unsupported: { label: '未绑定来源', tone: 'muted' },
+    unknown: { label: '版本未知', tone: 'warn' },
+    error: { label: '检查失败', tone: 'danger' },
+  };
+
+  $: statusMeta = updateInfo
+    ? (STATUS_META[updateInfo.status] ?? { label: '更新状态', tone: 'muted' })
+    : null;
 </script>
 
-{#if updateInfo}
-  <div class="update-panel">
-    <div class="update-info-text">
-      <strong>更新状态：</strong>{updateInfo.detail}
-      {#if updateInfo.source} · <span>{updateInfo.source}</span>{/if}
+{#if updateInfo && statusMeta}
+  <div class={`update-panel tone-${statusMeta.tone}`}>
+    <div class="update-info-main">
+      <span class={`status-dot tone-${statusMeta.tone}`} aria-hidden="true"></span>
+      <span class={`status-badge tone-${statusMeta.tone}`}>{statusMeta.label}</span>
+      <span class="update-info-detail">{updateInfo.detail}</span>
+      {#if updateInfo.source}
+        <span class="update-source-sep" aria-hidden="true">·</span>
+        <span class="update-source-text" title={updateInfo.source}>{updateInfo.source}</span>
+      {/if}
     </div>
     <div class="update-actions">
       {#if updateInfo.status === 'unsupported' && selected.kind === 'skill'}
-        <button type="button" class="btn-primary btn-compact" disabled={busy || updateBusy} onclick={() => void beginAdoptSkill()}>
-          纳入更新管理
+        <button type="button" class="btn-secondary btn-compact" disabled={busy || updateBusy} onclick={() => void beginAdoptSkill()}>
+          绑定来源
         </button>
       {/if}
       {#if updateInfo.status === 'available'}
-        <button type="button" class="btn-secondary btn-compact" disabled={busy || updateBusy || dirty} onclick={() => void applyUpdate()}>
-          更新 skill
+        <button type="button" class="btn-primary btn-compact" disabled={busy || updateBusy || dirty} onclick={() => void applyUpdate()}>
+          更新技能
         </button>
       {/if}
     </div>
@@ -160,11 +177,83 @@
     justify-content: space-between;
     align-items: center;
     gap: 12px;
-    padding: 8px 18px;
-    border-bottom: 1px solid var(--border-subtle);
-    background: var(--brand-subtle);
-    color: var(--brand-text);
+    padding: 9px 12px;
+    border-radius: var(--radius-md);
+    border: 1px solid var(--border-subtle);
+    background: var(--bg-secondary);
+    color: var(--text-secondary);
     font-size: 0.71875rem;
+    line-height: 1.45;
+  }
+
+  .update-panel.tone-brand {
+    background: color-mix(in srgb, var(--brand-subtle) 65%, var(--bg-card));
+    border-color: var(--brand-border);
+  }
+
+  .update-panel.tone-exact {
+    background: var(--color-exact-bg);
+    border-color: var(--color-exact-border);
+  }
+
+  .update-panel.tone-warn {
+    background: var(--color-estimated-bg);
+    border-color: var(--color-estimated-border);
+  }
+
+  .update-panel.tone-danger {
+    background: var(--color-danger-bg);
+    border-color: var(--color-danger-border);
+  }
+
+  .update-info-main {
+    display: flex;
+    align-items: center;
+    flex-wrap: wrap;
+    gap: 6px 8px;
+    min-width: 0;
+  }
+
+  .status-dot {
+    width: 6px;
+    height: 6px;
+    border-radius: 50%;
+    flex-shrink: 0;
+    background: var(--text-muted);
+  }
+
+  .status-dot.tone-brand { background: var(--brand-primary); }
+  .status-dot.tone-exact { background: var(--color-exact); }
+  .status-dot.tone-warn { background: var(--color-estimated); }
+  .status-dot.tone-danger { background: var(--color-danger); }
+
+  .status-badge {
+    font-weight: 600;
+    color: var(--text-primary);
+    white-space: nowrap;
+  }
+
+  .status-badge.tone-brand { color: var(--brand-text); }
+  .status-badge.tone-exact { color: var(--color-exact); }
+  .status-badge.tone-warn { color: var(--color-estimated); }
+  .status-badge.tone-danger { color: var(--color-danger); }
+
+  .update-info-detail {
+    color: var(--text-secondary);
+  }
+
+  .update-source-sep {
+    color: var(--text-muted);
+  }
+
+  .update-source-text {
+    font-family: var(--font-mono);
+    font-size: 0.6875rem;
+    color: var(--text-muted);
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+    max-width: 280px;
   }
 
   .update-actions {
@@ -174,12 +263,14 @@
   }
 
   .adopt-panel {
-    padding: 12px 18px;
-    background: var(--color-estimated-bg);
-    border-bottom: 1px solid var(--color-estimated-border);
+    margin-top: 8px;
+    padding: 12px 14px;
+    background: var(--bg-card);
+    border: 1px solid var(--border-default);
+    border-radius: var(--radius-md);
     display: flex;
     flex-direction: column;
-    gap: 6px;
+    gap: 8px;
     font-size: 0.75rem;
   }
 
@@ -187,7 +278,7 @@
     display: flex;
     justify-content: space-between;
     align-items: center;
-    color: var(--color-estimated);
+    color: var(--text-primary);
   }
 
   .adopt-form {
@@ -195,15 +286,17 @@
     flex-direction: column;
     gap: 6px;
     max-width: 520px;
-    margin-top: 4px;
+    margin-top: 2px;
   }
 
-  .adopt-form input {
+  .adopt-form input,
+  .adopt-form select {
     height: 30px;
     padding: 0 8px;
     font: inherit;
     font-size: 0.75rem;
-    background: var(--bg-card);
+    color: var(--text-primary);
+    background: var(--bg-secondary);
     border: 1px solid var(--border-input);
     border-radius: var(--radius-sm);
   }
@@ -211,6 +304,7 @@
   .adopt-buttons {
     display: flex;
     gap: 8px;
+    margin-top: 2px;
   }
 
 </style>

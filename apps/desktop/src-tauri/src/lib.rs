@@ -155,6 +155,7 @@ pub fn run() {
             skill_sources::check_skill_updates,
             skill_sources::update_skill_source,
             skill_sources::detect_skill_source,
+            skill_sources::detect_skill_sources_batch,
             skill_sources::adopt_skill_source,
             ai_assistant::get_ai_config,
             ai_assistant::save_ai_config,

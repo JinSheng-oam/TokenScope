@@ -3,7 +3,7 @@ use super::source::{
     validate_source, GIT_CLONE_TIMEOUT, GIT_QUERY_TIMEOUT,
 };
 use super::storage::{copy_skill, read_meta, skill_root, snapshot, stage, write_meta};
-use super::{legacy_sources, LegacySource, Metadata, Source, UpdateInfo, UpdateOutcome};
+use super::{legacy_sources, DetectedSkillSource, LegacySource, Metadata, Source, UpdateInfo, UpdateOutcome};
 use crate::{
     agent_customizations::{display_path, is_link, resolve, CustomizationId},
     update_network::UpdateNetworkConfig,
@@ -11,7 +11,8 @@ use crate::{
 use std::{
     collections::HashMap,
     fs,
-    path::PathBuf,
+    io::Read,
+    path::{Path, PathBuf},
     sync::{Arc, Mutex, OnceLock},
 };
 
@@ -186,7 +187,7 @@ fn check_source(dir: &std::path::Path, context: &CheckContext) -> Result<UpdateI
         kind: "unknown".into(),
         source: None,
         status: "unsupported".into(),
-        detail: "没有可验证的来源记录，无法自动更新".into(),
+        detail: "本地或未绑定来源，暂不参与自动更新".into(),
     })
 }
 pub(super) fn update(
@@ -217,7 +218,7 @@ pub(super) fn update(
     let Some(meta) = read_meta(&target)? else {
         return legacy_sources()
             .get(&target)
-            .ok_or("没有可验证的来源记录，无法自动更新")?
+            .ok_or("本地或未绑定来源，请先绑定远程仓库后再更新")?
             .update();
     };
     if snapshot(&target)? != meta.files {
@@ -288,10 +289,69 @@ pub(super) fn update(
     result
 }
 
-pub(super) fn detect_source(
+fn normalize_git_remote(raw: &str) -> Option<String> {
+    let trimmed = raw.trim();
+    if trimmed.is_empty() {
+        return None;
+    }
+    let normalized = if let Some(rem) = trimmed.strip_prefix("git@github.com:") {
+        format!("https://github.com/{}", rem.trim_end_matches(".git"))
+    } else if trimmed.starts_with("https://") {
+        trimmed.trim_end_matches(".git").to_string()
+    } else {
+        return None;
+    };
+    source_from(&normalized).ok().map(|_| normalized)
+}
+
+fn detect_frontmatter_source(skill_md: &Path) -> Option<String> {
+    let file = fs::File::open(skill_md).ok()?;
+    let mut buf = Vec::with_capacity(4096);
+    file.take(16 * 1024).read_to_end(&mut buf).ok()?;
+    let text = String::from_utf8_lossy(&buf);
+    let text = text.strip_prefix('\u{feff}').unwrap_or(&text);
+    let mut lines = text.lines();
+    if lines.next()?.trim() != "---" {
+        return None;
+    }
+    for line in lines {
+        let trimmed = line.trim();
+        if trimmed == "---" || trimmed == "..." {
+            break;
+        }
+        if line.starts_with(' ') || line.starts_with('\t') || trimmed.is_empty() || trimmed.starts_with('#') {
+            continue;
+        }
+        let Some((key, value)) = line.split_once(':') else {
+            continue;
+        };
+        let key = key.trim().to_ascii_lowercase();
+        if !matches!(key.as_str(), "source" | "repository" | "repo" | "homepage" | "url") {
+            continue;
+        }
+        let cleaned = value
+            .trim()
+            .trim_matches('"')
+            .trim_matches('\'')
+            .trim_end_matches(".git")
+            .trim();
+        if cleaned.is_empty() {
+            continue;
+        }
+        if (cleaned.starts_with("https://github.com/") || cleaned.starts_with("https://skills.sh/"))
+            && source_from(cleaned).is_ok()
+        {
+            return Some(cleaned.to_string());
+        }
+    }
+    None
+}
+
+fn detect_source_with_legacy(
     id: &CustomizationId,
     proxy: Option<&UpdateNetworkConfig>,
-) -> Result<Option<String>, String> {
+    legacy: &HashMap<PathBuf, LegacySource>,
+) -> Result<Option<(String, &'static str)>, String> {
     let (_, path) = resolve(id)?;
     let dir = path.parent().ok_or("无效路径")?;
     let git_dir = dir.join(".git");
@@ -302,22 +362,55 @@ pub(super) fn detect_source(
             proxy,
             GIT_QUERY_TIMEOUT,
         ) {
-            let trimmed = url.trim();
-            if !trimmed.is_empty() {
-                let https_url = if let Some(rem) = trimmed.strip_prefix("git@github.com:") {
-                    format!("https://github.com/{}", rem.trim_end_matches(".git"))
-                } else if trimmed.starts_with("https://") {
-                    trimmed.trim_end_matches(".git").to_string()
-                } else {
-                    trimmed.to_string()
-                };
-                return Ok(Some(https_url));
+            if let Some(normalized) = normalize_git_remote(&url) {
+                return Ok(Some((normalized, "git")));
             }
         }
     }
-    Ok(legacy_sources()
-        .get(dir)
-        .map(|source| source.reference.clone()))
+    if let Some(source) = legacy.get(dir) {
+        return Ok(Some((source.reference.clone(), "manager")));
+    }
+    if let Some(source) = detect_frontmatter_source(&path) {
+        return Ok(Some((source, "frontmatter")));
+    }
+    Ok(None)
+}
+
+pub(super) fn detect_source(
+    id: &CustomizationId,
+    proxy: Option<&UpdateNetworkConfig>,
+) -> Result<Option<String>, String> {
+    let legacy = legacy_sources();
+    Ok(detect_source_with_legacy(id, proxy, &legacy)?.map(|(url, _)| url))
+}
+
+pub(super) fn detect_sources_batch(
+    ids: &[CustomizationId],
+    proxy: Option<&UpdateNetworkConfig>,
+) -> Vec<DetectedSkillSource> {
+    let legacy = legacy_sources();
+    ids.iter()
+        .map(|id| match detect_source_with_legacy(id, proxy, &legacy) {
+            Ok(Some((source, via))) => DetectedSkillSource {
+                id: id.clone(),
+                detected_source: Some(source),
+                detected_via: Some(via.into()),
+                error: None,
+            },
+            Ok(None) => DetectedSkillSource {
+                id: id.clone(),
+                detected_source: None,
+                detected_via: None,
+                error: None,
+            },
+            Err(err) => DetectedSkillSource {
+                id: id.clone(),
+                detected_source: None,
+                detected_via: None,
+                error: Some(err),
+            },
+        })
+        .collect()
 }
 
 pub(super) fn adopt(
@@ -467,5 +560,39 @@ mod tests {
         assert_eq!(info.status, "available");
         assert_eq!(info.source.as_deref(), Some("example/skills/my-skill"));
         assert_eq!(check_source(&copy, &context).unwrap().status, "unknown");
+    }
+
+    #[test]
+    fn frontmatter_source_detection_validates_urls_and_ignores_body() {
+        let temp = Temp::new().unwrap();
+        let valid = temp.0.join("valid.md");
+        fs::write(
+            &valid,
+            "---\nname: demo\nrepository: \"https://github.com/owner/repo.git\"\n---\nbody\n",
+        )
+        .unwrap();
+        assert_eq!(
+            detect_frontmatter_source(&valid).as_deref(),
+            Some("https://github.com/owner/repo")
+        );
+
+        let skillssh = temp.0.join("skillssh.md");
+        fs::write(
+            &skillssh,
+            "---\nname: demo\nsource: https://skills.sh/owner/repo/demo\n---\n",
+        )
+        .unwrap();
+        assert_eq!(
+            detect_frontmatter_source(&skillssh).as_deref(),
+            Some("https://skills.sh/owner/repo/demo")
+        );
+
+        let untrusted = temp.0.join("untrusted.md");
+        fs::write(
+            &untrusted,
+            "---\nname: demo\nurl: https://evil.example/owner/repo\n---\nsource: https://github.com/owner/repo\n",
+        )
+        .unwrap();
+        assert_eq!(detect_frontmatter_source(&untrusted), None);
     }
 }

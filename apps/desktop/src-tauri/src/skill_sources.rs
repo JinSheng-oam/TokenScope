@@ -14,7 +14,7 @@ use source::inspect;
 use std::collections::HashMap;
 use storage::{install, install_multi};
 pub(crate) use storage::LOCAL_IMPORT_META;
-use updates::{adopt, check, check_batch, detect_source, update};
+use updates::{adopt, check, check_batch, detect_source, detect_sources_batch, update};
 
 const META: &str = ".tokenscope-source.json";
 const MAX_FILES: usize = 500;
@@ -58,6 +58,14 @@ struct Metadata {
     skill_path: String,
     files: BTreeMap<String, String>,
 }
+#[derive(Serialize)]
+pub(crate) struct DetectedSkillSource {
+    id: CustomizationId,
+    detected_source: Option<String>,
+    detected_via: Option<String>,
+    error: Option<String>,
+}
+
 #[derive(Serialize)]
 pub(crate) struct UpdateInfo {
     kind: String,
@@ -195,6 +203,17 @@ pub(crate) async fn detect_skill_source(
     tauri::async_runtime::spawn_blocking(move || detect_source(&id, Some(&proxy)))
         .await
         .map_err(|_| "检测来源任务失败")?
+}
+
+#[tauri::command]
+pub(crate) async fn detect_skill_sources_batch(
+    app: AppHandle,
+    ids: Vec<CustomizationId>,
+) -> Result<Vec<DetectedSkillSource>, String> {
+    let proxy = load_config(&app);
+    tauri::async_runtime::spawn_blocking(move || detect_sources_batch(&ids, Some(&proxy)))
+        .await
+        .map_err(|_| "批量检测来源任务失败".into())
 }
 
 #[tauri::command]

@@ -2,13 +2,14 @@ use std::ffi::OsString;
 use std::path::PathBuf;
 use std::time::Instant;
 
-slint::include_modules!();
+pub mod data;
+mod fixture;
+pub mod format;
+pub mod projection;
 
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub enum DataMode {
-    Demo,
-    ReadOnly(PathBuf),
-}
+use data::{check_source, DataMode};
+
+slint::include_modules!();
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum CliAction {
@@ -78,18 +79,13 @@ pub fn execute_cli(action: CliAction) -> Result<(), String> {
         }
         CliAction::CheckData(mode) => {
             let started = Instant::now();
-            let (mode_label, rows, checksum) = match mode {
-                DataMode::Demo => ("demo", 0_u64, "empty"),
-                DataMode::ReadOnly(path) => {
-                    if !path.is_file() {
-                        return Err("指定的数据库文件不存在或不是普通文件".to_owned());
-                    }
-                    ("read-only", 0_u64, "empty")
-                }
-            };
+            let summary = check_source(&mode)?;
             println!(
-                "mode={mode_label} elapsed_ms={} rows={rows} checksum={checksum}",
-                started.elapsed().as_millis()
+                "mode={} elapsed_ms={} rows={} checksum={}",
+                summary.mode,
+                started.elapsed().as_millis(),
+                summary.rows,
+                summary.checksum
             );
             Ok(())
         }

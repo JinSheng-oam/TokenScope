@@ -30,4 +30,7 @@ tokenscope-local-store = { path = "../../crates/local-store" }
 [build-dependencies]
 slint-build = "=1.16.1"
 
+[dev-dependencies]
+rusqlite = { version = "0.32", features = ["bundled"] }
+
 [workspace]

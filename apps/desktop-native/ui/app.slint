@@ -2,6 +2,8 @@ import { AboutSlint, ScrollView } from "std-widgets.slint";
 import { Theme } from "theme.slint";
 export { Theme }
 import {
+    CardAddOptionData,
+    CardViewData,
     DeviceOptionData,
     MetricsData,
     ModelRowData,
@@ -11,7 +13,7 @@ import {
     TooltipFieldOptionData,
     TooltipRowData,
 } from "models.slint";
-import { AppButton, MenuAction, TextField } from "components/controls.slint";
+import { AppButton, MenuAction, MiniButton, TextField } from "components/controls.slint";
 import {
     MetricsCard,
     ModelsCard,
@@ -19,6 +21,7 @@ import {
     SourcesCard,
     TrendCard,
 } from "components/cards.slint";
+import { SupportCard } from "components/support_card.slint";
 
 component RangeChip inherits Rectangle {
     in property <string> label;
@@ -101,6 +104,344 @@ component PanelBase inherits Rectangle {
     border-radius: Theme.card-radius;
 }
 
+component CardEditorBar inherits Rectangle {
+    in property <string> card-id;
+    in property <string> title;
+    in property <string> width-value;
+    in property <int> row-limit;
+    in property <bool> can-resize;
+    in property <bool> can-set-rows;
+    in property <bool> compact;
+    in property <length> card-x;
+    in property <length> card-y;
+    in property <bool> drag-active;
+    in property <bool> drop-target;
+
+    callback move-requested(id: string, delta: int);
+    callback hide-requested(id: string);
+    callback width-requested(id: string, width: string);
+    callback reset-width-requested(id: string);
+    callback rows-requested(id: string, rows: int);
+    callback reorder-started(id: string, x: length, y: length);
+    callback reorder-moved(id: string, x: length, y: length);
+    callback reorder-finished(id: string);
+    callback reorder-canceled(id: string);
+
+    property <bool> dragging: false;
+
+    height: root.compact ? 102px : 38px;
+    background: root.drop-target ? Theme.accent-soft : Theme.surface-raised;
+    border-width: 1px;
+    border-color: root.drag-active || root.drop-target ? Theme.accent : Theme.border;
+    border-radius: 10px;
+    z: 90;
+
+    if root.compact : VerticalLayout {
+        padding: 5px;
+        spacing: 4px;
+
+        HorizontalLayout {
+            height: 24px;
+            spacing: 4px;
+
+            Rectangle {
+                width: 52px;
+                height: 24px;
+                border-radius: 6px;
+                background: Theme.accent-soft;
+                border-width: 1px;
+                border-color: Theme.accent;
+                Text {
+                    text: "≡ 拖动";
+                    color: Theme.accent;
+                    font-family: Theme.font-family;
+                    font-size: 10px;
+                    font-weight: 650;
+                    horizontal-alignment: center;
+                    vertical-alignment: center;
+                    width: parent.width;
+                    height: parent.height;
+                }
+                drag-touch := TouchArea {
+                    mouse-cursor: grab;
+                    pointer-event(event) => {
+                        if (event.kind == PointerEventKind.down && event.button == PointerEventButton.left) {
+                            root.dragging = true;
+                            root.reorder-started(root.card-id, root.card-x + 6px + self.mouse-x, root.card-y + 5px + self.mouse-y);
+                        }
+                        if (event.kind == PointerEventKind.move && root.dragging) {
+                            root.reorder-moved(root.card-id, root.card-x + 6px + self.mouse-x, root.card-y + 5px + self.mouse-y);
+                        }
+                        if (event.kind == PointerEventKind.up && root.dragging) {
+                            root.dragging = false;
+                            root.reorder-finished(root.card-id);
+                        }
+                        if (event.kind == PointerEventKind.cancel && root.dragging) {
+                            root.dragging = false;
+                            root.reorder-canceled(root.card-id);
+                        }
+                    }
+                }
+            }
+
+            Text {
+                horizontal-stretch: 1;
+                text: root.title;
+                color: Theme.text;
+                font-family: Theme.font-family;
+                font-size: 10px;
+                font-weight: 650;
+                vertical-alignment: center;
+                overflow: elide;
+                wrap: no-wrap;
+            }
+            MiniButton { dense: true; label: "↑"; clicked => { root.move-requested(root.card-id, -1); } }
+            MiniButton { dense: true; label: "↓"; clicked => { root.move-requested(root.card-id, 1); } }
+            MiniButton { dense: true; label: "隐藏"; clicked => { root.hide-requested(root.card-id); } }
+        }
+
+        HorizontalLayout {
+            height: 24px;
+            spacing: 3px;
+            Text { text: "宽"; color: Theme.text-muted; font-family: Theme.font-family; font-size: 9px; vertical-alignment: center; }
+            if root.can-resize : MiniButton { dense: true; label: "1/3"; selected: root.width-value == "1/3"; clicked => { root.width-requested(root.card-id, "1/3"); } }
+            if root.can-resize : MiniButton { dense: true; label: "1/2"; selected: root.width-value == "1/2"; clicked => { root.width-requested(root.card-id, "1/2"); } }
+            if root.can-resize : MiniButton { dense: true; label: "2/3"; selected: root.width-value == "2/3"; clicked => { root.width-requested(root.card-id, "2/3"); } }
+            if root.can-resize : MiniButton { dense: true; label: "全宽"; selected: root.width-value == "full"; clicked => { root.width-requested(root.card-id, "full"); } }
+            if root.can-resize : MiniButton { dense: true; label: "重置"; clicked => { root.reset-width-requested(root.card-id); } }
+            if !root.can-resize : Text { text: "固定宽度"; color: Theme.text-faint; font-family: Theme.font-family; font-size: 9px; vertical-alignment: center; }
+            Rectangle { horizontal-stretch: 1; background: transparent; }
+        }
+
+        HorizontalLayout {
+            height: 24px;
+            spacing: 3px;
+            Text { text: root.can-set-rows ? ("行 " + root.row-limit) : "行"; color: Theme.text-muted; font-family: Theme.font-family; font-size: 9px; vertical-alignment: center; }
+            if root.can-set-rows : MiniButton { dense: true; label: "3"; selected: root.row-limit == 3; clicked => { root.rows-requested(root.card-id, 3); } }
+            if root.can-set-rows : MiniButton { dense: true; label: "5"; selected: root.row-limit == 5; clicked => { root.rows-requested(root.card-id, 5); } }
+            if root.can-set-rows : MiniButton { dense: true; label: "8"; selected: root.row-limit == 8; clicked => { root.rows-requested(root.card-id, 8); } }
+            if root.can-set-rows : MiniButton { dense: true; label: "10"; selected: root.row-limit == 10; clicked => { root.rows-requested(root.card-id, 10); } }
+            if root.can-set-rows : MiniButton { dense: true; label: "-"; enabled: root.row-limit > 1; clicked => { root.rows-requested(root.card-id, root.row-limit - 1); } }
+            if root.can-set-rows : MiniButton { dense: true; label: "+"; enabled: root.row-limit < 30; clicked => { root.rows-requested(root.card-id, root.row-limit + 1); } }
+            Rectangle { horizontal-stretch: 1; background: transparent; }
+            if !root.can-set-rows : Text {
+                text: "固定行高";
+                color: Theme.text-faint;
+                font-family: Theme.font-family;
+                font-size: 9px;
+                vertical-alignment: center;
+            }
+        }
+    }
+
+    if !root.compact : HorizontalLayout {
+        padding: 5px;
+        spacing: 4px;
+
+        Rectangle {
+            width: 52px;
+            height: 24px;
+            border-radius: 6px;
+            background: Theme.accent-soft;
+            border-width: 1px;
+            border-color: Theme.accent;
+            Text {
+                text: "≡ 拖动";
+                color: Theme.accent;
+                font-family: Theme.font-family;
+                font-size: 10px;
+                font-weight: 650;
+                horizontal-alignment: center;
+                vertical-alignment: center;
+                width: parent.width;
+                height: parent.height;
+            }
+            drag-touch-wide := TouchArea {
+                mouse-cursor: grab;
+                pointer-event(event) => {
+                    if (event.kind == PointerEventKind.down && event.button == PointerEventButton.left) {
+                        root.dragging = true;
+                        root.reorder-started(root.card-id, root.card-x + 6px + self.mouse-x, root.card-y + 5px + self.mouse-y);
+                    }
+                    if (event.kind == PointerEventKind.move && root.dragging) {
+                        root.reorder-moved(root.card-id, root.card-x + 6px + self.mouse-x, root.card-y + 5px + self.mouse-y);
+                    }
+                    if (event.kind == PointerEventKind.up && root.dragging) {
+                        root.dragging = false;
+                        root.reorder-finished(root.card-id);
+                    }
+                    if (event.kind == PointerEventKind.cancel && root.dragging) {
+                        root.dragging = false;
+                        root.reorder-canceled(root.card-id);
+                    }
+                }
+            }
+        }
+
+        Text {
+            horizontal-stretch: 1;
+            text: root.title;
+            color: Theme.text;
+            font-family: Theme.font-family;
+            font-size: 11px;
+            font-weight: 650;
+            vertical-alignment: center;
+            overflow: elide;
+            wrap: no-wrap;
+        }
+        MiniButton { label: "↑"; clicked => { root.move-requested(root.card-id, -1); } }
+        MiniButton { label: "↓"; clicked => { root.move-requested(root.card-id, 1); } }
+        MiniButton { label: "隐藏"; clicked => { root.hide-requested(root.card-id); } }
+        if root.can-resize || root.can-set-rows : Rectangle { width: 1px; background: Theme.border; }
+        if root.can-resize : MiniButton { label: "1/3"; selected: root.width-value == "1/3"; clicked => { root.width-requested(root.card-id, "1/3"); } }
+        if root.can-resize : MiniButton { label: "1/2"; selected: root.width-value == "1/2"; clicked => { root.width-requested(root.card-id, "1/2"); } }
+        if root.can-resize : MiniButton { label: "2/3"; selected: root.width-value == "2/3"; clicked => { root.width-requested(root.card-id, "2/3"); } }
+        if root.can-resize : MiniButton { label: "全宽"; selected: root.width-value == "full"; clicked => { root.width-requested(root.card-id, "full"); } }
+        if root.can-resize : MiniButton { label: "重置宽"; clicked => { root.reset-width-requested(root.card-id); } }
+        if !root.can-resize : Text {
+            text: "固定宽度";
+            color: Theme.text-faint;
+            font-family: Theme.font-family;
+            font-size: 10px;
+            vertical-alignment: center;
+        }
+        if root.can-resize && root.can-set-rows : Rectangle { width: 1px; background: Theme.border; }
+        if root.can-set-rows : MiniButton { label: "3"; selected: root.row-limit == 3; clicked => { root.rows-requested(root.card-id, 3); } }
+        if root.can-set-rows : MiniButton { label: "5"; selected: root.row-limit == 5; clicked => { root.rows-requested(root.card-id, 5); } }
+        if root.can-set-rows : MiniButton { label: "8"; selected: root.row-limit == 8; clicked => { root.rows-requested(root.card-id, 8); } }
+        if root.can-set-rows : MiniButton { label: "10"; selected: root.row-limit == 10; clicked => { root.rows-requested(root.card-id, 10); } }
+        if root.can-set-rows : MiniButton { label: "-"; enabled: root.row-limit > 1; clicked => { root.rows-requested(root.card-id, root.row-limit - 1); } }
+        if root.can-set-rows : MiniButton { label: "+"; enabled: root.row-limit < 30; clicked => { root.rows-requested(root.card-id, root.row-limit + 1); } }
+        if root.can-set-rows : Text {
+            text: root.row-limit + " 行";
+            color: Theme.text-faint;
+            font-family: Theme.font-family;
+            font-size: 10px;
+            vertical-alignment: center;
+        }
+        if !root.can-set-rows : Text {
+            text: "固定行高";
+            color: Theme.text-faint;
+            font-family: Theme.font-family;
+            font-size: 10px;
+            vertical-alignment: center;
+        }
+    }
+}
+
+component LayoutEditDock inherits Rectangle {
+    in property <[CardAddOptionData]> hidden-cards;
+    in property <int> gap;
+    in property <int> default-rows;
+
+    callback add-requested(id: string);
+    callback gap-requested(gap: int);
+    callback default-rows-requested(rows: int);
+    callback reset-requested();
+    callback cancel-requested();
+    callback save-requested();
+
+    height: 92px;
+    background: Theme.surface-raised;
+    border-width: 1px;
+    border-color: Theme.accent;
+    border-radius: 12px;
+
+    VerticalLayout {
+        padding: 8px;
+        spacing: 6px;
+
+        HorizontalLayout {
+            height: 28px;
+            spacing: 6px;
+
+            Text {
+                text: "添加卡片";
+                color: Theme.text-muted;
+                font-family: Theme.font-family;
+                font-size: 10px * Theme.scale;
+                font-weight: 600;
+                vertical-alignment: center;
+            }
+
+            if root.hidden-cards.length == 0 : Text {
+                horizontal-stretch: 1;
+                text: "全部卡片已显示";
+                color: Theme.text-faint;
+                font-family: Theme.font-family;
+                font-size: 10px * Theme.scale;
+                vertical-alignment: center;
+            }
+
+            if root.hidden-cards.length > 0 : ScrollView {
+                horizontal-stretch: 1;
+                height: 28px;
+                viewport-width: hidden-row.preferred-width;
+                viewport-height: hidden-row.preferred-height;
+                horizontal-scrollbar-policy: as-needed;
+                vertical-scrollbar-policy: always-off;
+
+                hidden-row := HorizontalLayout {
+                    width: self.preferred-width;
+                    height: 26px;
+                    spacing: 4px;
+
+                    for option in root.hidden-cards : MiniButton {
+                        dense: true;
+                        label: option.label;
+                        clicked => { root.add-requested(option.id); }
+                    }
+                }
+            }
+
+            MiniButton { label: "恢复默认"; clicked => { root.reset-requested(); } }
+            MiniButton { label: "取消"; clicked => { root.cancel-requested(); } }
+            MiniButton { label: "保存"; selected: true; clicked => { root.save-requested(); } }
+        }
+
+        HorizontalLayout {
+            height: 28px;
+            spacing: 5px;
+
+            Text {
+                text: "卡片间距";
+                color: Theme.text-muted;
+                font-family: Theme.font-family;
+                font-size: 10px * Theme.scale;
+                vertical-alignment: center;
+            }
+            MiniButton { label: "8"; selected: root.gap == 8; clicked => { root.gap-requested(8); } }
+            MiniButton { label: "14"; selected: root.gap == 14; clicked => { root.gap-requested(14); } }
+            MiniButton { label: "22"; selected: root.gap == 22; clicked => { root.gap-requested(22); } }
+
+            Rectangle { width: 1px; height: 20px; background: Theme.border; }
+
+            Text {
+                text: "默认行数";
+                color: Theme.text-muted;
+                font-family: Theme.font-family;
+                font-size: 10px * Theme.scale;
+                vertical-alignment: center;
+            }
+            MiniButton { label: "3"; selected: root.default-rows == 3; clicked => { root.default-rows-requested(3); } }
+            MiniButton { label: "5"; selected: root.default-rows == 5; clicked => { root.default-rows-requested(5); } }
+            MiniButton { label: "8"; selected: root.default-rows == 8; clicked => { root.default-rows-requested(8); } }
+            MiniButton { label: "10"; selected: root.default-rows == 10; clicked => { root.default-rows-requested(10); } }
+            MiniButton { label: "-"; enabled: root.default-rows > 1; clicked => { root.default-rows-requested(root.default-rows - 1); } }
+            MiniButton { label: "+"; enabled: root.default-rows < 30; clicked => { root.default-rows-requested(root.default-rows + 1); } }
+
+            Rectangle { horizontal-stretch: 1; background: transparent; }
+            Text {
+                text: root.default-rows + " 行 · 草稿未保存";
+                color: Theme.text-faint;
+                font-family: Theme.font-family;
+                font-size: 10px * Theme.scale;
+                vertical-alignment: center;
+            }
+        }
+    }
+}
+
 export component AppWindow inherits Window {
     title: "TokenScope · 使用总览";
     width: 1280px;
@@ -165,6 +506,13 @@ export component AppWindow inherits Window {
     in-out property <string> heatmap-color-scheme: "emerald";
     in-out property <string> heatmap-custom-color: "#10b981";
     in-out property <bool> return-range-visible: false;
+    in-out property <[CardViewData]> cards;
+    in-out property <length> cards-height: 0px;
+    in-out property <[CardAddOptionData]> hidden-cards;
+    in-out property <int> layout-gap: 14;
+    in-out property <int> layout-default-rows: 5;
+    in-out property <string> layout-drag-id;
+    in-out property <string> layout-drop-target-id;
 
     callback range-requested(range: string);
     callback custom-range-requested(start: string, end: string);
@@ -194,13 +542,71 @@ export component AppWindow inherits Window {
     callback curve-focus-gained();
     callback curve-key-pressed(key: string);
     callback chart-pointer-left();
+    callback layout-move-requested(id: string, delta: int);
+    callback layout-hide-requested(id: string);
+    callback layout-width-requested(id: string, width: string);
+    callback layout-reset-width-requested(id: string);
+    callback layout-rows-requested(id: string, rows: int);
+    callback layout-gap-requested(gap: int);
+    callback layout-default-rows-requested(rows: int);
+    callback layout-reset-requested();
+    callback layout-save-requested();
+    callback layout-cancel-requested();
+    callback layout-add-requested(id: string);
+    callback layout-reorder-started(id: string, x: length, y: length);
+    callback layout-reorder-moved(id: string, x: length, y: length);
+    callback layout-reorder-finished(id: string);
+    callback layout-reorder-canceled(id: string);
+    callback layout-resize-started(id: string, x: length);
+    callback layout-resize-moved(id: string, x: length, canvas-width: length);
+    callback layout-resize-finished(id: string);
+    callback layout-resize-canceled(id: string);
+    callback layout-canvas-size-changed(width: length);
+    callback layout-scroll-changed(viewport-y: length);
 
     property <length> sidebar-width: max(196px, 206px * Theme.scale);
+    property <length> card-edit-compact-threshold: 820px;
     property <bool> narrow: self.width < 1080px;
     property <bool> any-popup: root.device-menu-open || root.custom-panel-open || root.settings-open || root.about-open;
     property <bool> show-grid: (!root.error-visible || root.has-data) && (root.has-data || root.loading);
 
-    HorizontalLayout {
+    changed layout-editing => {
+        if (self.layout-editing) { edit-shortcut.focus(); }
+    }
+
+    edit-shortcut := FocusScope {
+        x: 0;
+        y: 0;
+        width: 1px;
+        height: 1px;
+        visible: root.layout-editing;
+        focus-on-click: false;
+        focus-on-tab-navigation: false;
+        key-pressed(event) => {
+            if (event.text == Key.Escape) {
+                root.layout-cancel-requested();
+                return accept;
+            }
+            reject
+        }
+    }
+
+    edit-key-scope := FocusScope {
+        x: 0;
+        y: 0;
+        width: parent.width;
+        height: parent.height;
+        focus-on-click: false;
+        focus-on-tab-navigation: false;
+        capture-key-pressed(event) => {
+            if (root.layout-editing && event.text == Key.Escape) {
+                root.layout-cancel-requested();
+                return accept;
+            }
+            reject
+        }
+
+        HorizontalLayout {
         x: 0;
         y: 0;
         width: parent.width;
@@ -420,8 +826,9 @@ export component AppWindow inherits Window {
                             clicked => { root.refresh-requested(); }
                         }
                         AppButton {
-                            label: root.layout-editing ? "完成" : "布局";
+                            label: root.layout-editing ? "编辑中" : "布局";
                             selected: root.layout-editing;
+                            enabled: !root.layout-editing;
                             compact: root.narrow;
                             clicked => {
                                 root.device-menu-open = false;
@@ -586,6 +993,9 @@ export component AppWindow inherits Window {
                 viewport-height: content.preferred-height;
                 vertical-scrollbar-policy: as-needed;
                 horizontal-scrollbar-policy: ScrollBarPolicy.always-off;
+                changed viewport-y => {
+                    root.layout-scroll-changed(self.viewport-y);
+                }
 
                 content := VerticalLayout {
                     width: scroll-view.visible-width;
@@ -679,102 +1089,214 @@ export component AppWindow inherits Window {
                         }
                     }
 
-                    if root.show-grid : GridLayout {
-                        spacing: 14px;
+                    if root.layout-editing : LayoutEditDock {
+                        hidden-cards: root.hidden-cards;
+                        gap: root.layout-gap;
+                        default-rows: root.layout-default-rows;
+                        add-requested(id) => { root.layout-add-requested(id); }
+                        gap-requested(gap) => { root.layout-gap-requested(gap); }
+                        default-rows-requested(rows) => { root.layout-default-rows-requested(rows); }
+                        reset-requested => { root.layout-reset-requested(); }
+                        cancel-requested => { root.layout-cancel-requested(); }
+                        save-requested => { root.layout-save-requested(); }
+                    }
 
-                        MetricsCard {
-                            col: 0;
-                            row: 0;
-                            colspan: 24;
-                            min-height: (root.narrow ? 680px : 262px) * Theme.scale;
-                            metrics: root.metrics;
-                            generated-label: root.generated-label;
-                            mode-label: root.mode-label;
-                            loading: root.loading && !root.has-data;
-                            compact: root.narrow;
+                    if root.show-grid : Rectangle {
+                        width: parent.width;
+                        height: root.cards-height;
+                        background: transparent;
+                        clip: false;
+                        changed width => {
+                            if (self.width > 1px) { root.layout-canvas-size-changed(self.width); }
                         }
 
-                        TrendCard {
-                            col: 0;
-                            row: 1;
-                            colspan: root.narrow ? 24 : 16;
-                            min-height: 342px * Theme.scale;
-                            trend: root.trend;
-                            loading: root.loading && !root.has-data;
-                            editing: root.layout-editing;
-                            view-mode: root.trend-view-mode;
-                            tooltip-visible: root.chart-tooltip-visible;
-                            tooltip-date: root.chart-tooltip-date;
-                            tooltip-weekday: root.chart-tooltip-weekday;
-                            tooltip-rows: root.chart-tooltip-rows;
-                            tooltip-left: root.chart-tooltip-left;
-                            tooltip-top: root.chart-tooltip-top;
-                            hover-curve: root.hover-curve;
-                            hover-curve-x: root.hover-curve-x;
-                            hover-curve-y: root.hover-curve-y;
-                            heatmap-scroll-x <=> root.heatmap-scroll-x;
-                            heatmap-focus-visible: root.heatmap-focus-visible;
-                            heatmap-focus-col: root.heatmap-focus-col;
-                            heatmap-focus-row: root.heatmap-focus-row;
-                            tooltip-field-options: root.tooltip-field-options;
-                            heatmap-range <=> root.heatmap-range;
-                            heatmap-custom-days <=> root.heatmap-custom-days;
-                            heatmap-threshold-mode <=> root.heatmap-threshold-mode;
-                            heatmap-threshold-2 <=> root.heatmap-threshold-2;
-                            heatmap-threshold-3 <=> root.heatmap-threshold-3;
-                            heatmap-threshold-4 <=> root.heatmap-threshold-4;
-                            heatmap-color-scheme <=> root.heatmap-color-scheme;
-                            heatmap-custom-color <=> root.heatmap-custom-color;
-                            view-mode-requested(mode) => { root.trend-view-mode-requested(mode); }
-                            tooltip-field-toggled(id, enabled) => { root.tooltip-field-toggled(id, enabled); }
-                            heatmap-setting-requested(key, value) => { root.heatmap-setting-requested(key, value); }
-                            curve-layout-changed(width, height) => { root.curve-layout-changed(width, height); }
-                            curve-pointer-moved(x, y, width, height) => { root.curve-pointer-moved(x, y, width, height); }
-                            curve-pointer-clicked(x, y, width, height) => { root.curve-pointer-clicked(x, y, width, height); }
-                            heatmap-pointer-moved(x, y, viewport-x, viewport-width) => { root.heatmap-pointer-moved(x, y, viewport-x, viewport-width); }
-                            heatmap-pointer-clicked(x, y, viewport-x, viewport-width) => { root.heatmap-pointer-clicked(x, y, viewport-x, viewport-width); }
-                            heatmap-viewport-changed(viewport-x) => { root.heatmap-viewport-changed(viewport-x); }
-                            heatmap-focus-gained(viewport-width) => { root.heatmap-focus-gained(viewport-width); }
-                            heatmap-key-pressed(key, viewport-width) => { root.heatmap-key-pressed(key, viewport-width); }
-                            curve-focus-gained => { root.curve-focus-gained(); }
-                            curve-key-pressed(key) => { root.curve-key-pressed(key); }
-                            chart-pointer-left => { root.chart-pointer-left(); }
-                        }
+                        card-canvas := Rectangle {
+                            x: 0;
+                            y: 0;
+                            width: parent.width;
+                            height: root.cards-height;
+                            background: transparent;
+                            clip: false;
 
-                        ModelsCard {
-                            col: root.narrow ? 0 : 16;
-                            row: root.narrow ? 2 : 1;
-                            colspan: root.narrow ? 24 : 8;
-                            min-height: 342px * Theme.scale;
-                            rows: root.model-rows;
-                            row-limit: 5;
-                            loading: root.loading && !root.has-data;
-                            hover-detail: root.models-detail;
-                            detail-requested(index) => { root.model-detail-requested(index); }
-                            detail-cleared => { root.model-detail-cleared(); }
-                        }
+                            for card in root.cards : Rectangle {
+                                x: card.x;
+                                y: card.y;
+                                width: card.width;
+                                height: card.height;
+                                background: transparent;
+                                clip: false;
 
-                        SessionsCard {
-                            col: 0;
-                            row: root.narrow ? 3 : 2;
-                            colspan: root.narrow ? 24 : 16;
-                            min-height: 312px * Theme.scale;
-                            title: root.sessions-title;
-                            rows: root.session-rows;
-                            empty-text: root.sessions-empty-text;
-                            row-limit: 5;
-                            loading: root.loading && !root.has-data;
-                        }
+                                if card.kind == 0 : MetricsCard {
+                                    x: 0;
+                                    y: 0;
+                                    width: parent.width;
+                                    height: parent.height;
+                                    metrics: root.metrics;
+                                    generated-label: root.generated-label;
+                                    mode-label: root.mode-label;
+                                    loading: root.loading && !root.has-data;
+                                    compact: root.narrow;
+                                }
 
-                        SourcesCard {
-                            col: root.narrow ? 0 : 16;
-                            row: root.narrow ? 4 : 2;
-                            colspan: root.narrow ? 24 : 8;
-                            min-height: 312px * Theme.scale;
-                            rows: root.source-rows;
-                            empty-text: root.sources-empty-text;
-                            row-limit: 5;
-                            loading: root.loading && !root.has-data;
+                                if card.kind == 2 : TrendCard {
+                                    x: 0;
+                                    y: 0;
+                                    width: parent.width;
+                                    height: parent.height;
+                                    trend: root.trend;
+                                    loading: root.loading && !root.has-data;
+                                    editing: root.layout-editing;
+                                    view-mode: root.trend-view-mode;
+                                    tooltip-visible: root.chart-tooltip-visible;
+                                    tooltip-date: root.chart-tooltip-date;
+                                    tooltip-weekday: root.chart-tooltip-weekday;
+                                    tooltip-rows: root.chart-tooltip-rows;
+                                    tooltip-left: root.chart-tooltip-left;
+                                    tooltip-top: root.chart-tooltip-top;
+                                    hover-curve: root.hover-curve;
+                                    hover-curve-x: root.hover-curve-x;
+                                    hover-curve-y: root.hover-curve-y;
+                                    heatmap-scroll-x <=> root.heatmap-scroll-x;
+                                    heatmap-focus-visible: root.heatmap-focus-visible;
+                                    heatmap-focus-col: root.heatmap-focus-col;
+                                    heatmap-focus-row: root.heatmap-focus-row;
+                                    tooltip-field-options: root.tooltip-field-options;
+                                    heatmap-range <=> root.heatmap-range;
+                                    heatmap-custom-days <=> root.heatmap-custom-days;
+                                    heatmap-threshold-mode <=> root.heatmap-threshold-mode;
+                                    heatmap-threshold-2 <=> root.heatmap-threshold-2;
+                                    heatmap-threshold-3 <=> root.heatmap-threshold-3;
+                                    heatmap-threshold-4 <=> root.heatmap-threshold-4;
+                                    heatmap-color-scheme <=> root.heatmap-color-scheme;
+                                    heatmap-custom-color <=> root.heatmap-custom-color;
+                                    view-mode-requested(mode) => { root.trend-view-mode-requested(mode); }
+                                    tooltip-field-toggled(id, enabled) => { root.tooltip-field-toggled(id, enabled); }
+                                    heatmap-setting-requested(key, value) => { root.heatmap-setting-requested(key, value); }
+                                    curve-layout-changed(width, height) => { root.curve-layout-changed(width, height); }
+                                    curve-pointer-moved(x, y, width, height) => { root.curve-pointer-moved(x, y, width, height); }
+                                    curve-pointer-clicked(x, y, width, height) => { root.curve-pointer-clicked(x, y, width, height); }
+                                    heatmap-pointer-moved(x, y, viewport-x, viewport-width) => { root.heatmap-pointer-moved(x, y, viewport-x, viewport-width); }
+                                    heatmap-pointer-clicked(x, y, viewport-x, viewport-width) => { root.heatmap-pointer-clicked(x, y, viewport-x, viewport-width); }
+                                    heatmap-viewport-changed(viewport-x) => { root.heatmap-viewport-changed(viewport-x); }
+                                    heatmap-focus-gained(viewport-width) => { root.heatmap-focus-gained(viewport-width); }
+                                    heatmap-key-pressed(key, viewport-width) => { root.heatmap-key-pressed(key, viewport-width); }
+                                    curve-focus-gained => { root.curve-focus-gained(); }
+                                    curve-key-pressed(key) => { root.curve-key-pressed(key); }
+                                    chart-pointer-left => { root.chart-pointer-left(); }
+                                }
+
+                                if card.kind == 4 : ModelsCard {
+                                    x: 0;
+                                    y: 0;
+                                    width: parent.width;
+                                    height: parent.height;
+                                    rows: root.model-rows;
+                                    row-limit: card.row-limit;
+                                    loading: root.loading && !root.has-data;
+                                    hover-detail: root.models-detail;
+                                    detail-requested(index) => { root.model-detail-requested(index); }
+                                    detail-cleared => { root.model-detail-cleared(); }
+                                }
+
+                                if card.kind == 5 : SessionsCard {
+                                    x: 0;
+                                    y: 0;
+                                    width: parent.width;
+                                    height: parent.height;
+                                    title: root.sessions-title;
+                                    rows: root.session-rows;
+                                    empty-text: root.sessions-empty-text;
+                                    row-limit: card.row-limit;
+                                    loading: root.loading && !root.has-data;
+                                }
+
+                                if card.kind == 6 : SourcesCard {
+                                    x: 0;
+                                    y: 0;
+                                    width: parent.width;
+                                    height: parent.height;
+                                    rows: root.source-rows;
+                                    empty-text: root.sources-empty-text;
+                                    row-limit: card.row-limit;
+                                    loading: root.loading && !root.has-data;
+                                }
+
+                                if card.kind == 1 || card.kind == 3 || (card.kind >= 7 && card.kind <= 15) : SupportCard {
+                                    x: 0;
+                                    y: 0;
+                                    width: parent.width;
+                                    height: parent.height;
+                                    card: card.support;
+                                    row-limit: card.row-limit;
+                                    loading: root.loading && !root.has-data;
+                                }
+
+                                if root.layout-editing && root.layout-drop-target-id == card.id : Rectangle {
+                                    x: 0;
+                                    y: 0;
+                                    width: parent.width;
+                                    height: parent.height;
+                                    z: 80;
+                                    background: transparent;
+                                    border-width: 2px;
+                                    border-color: Theme.accent;
+                                    border-radius: Theme.card-radius;
+                                }
+
+                                if root.layout-editing && card.can-resize && card.resize-enabled : Rectangle {
+                                    x: parent.width - 7px;
+                                    y: parent.width < root.card-edit-compact-threshold ? 108px : 46px;
+                                    width: 7px;
+                                    height: max(16px, parent.height - self.y - 8px);
+                                    z: 85;
+                                    border-radius: 4px;
+                                    background: resize-touch.has-hover || resize-touch.pressed ? Theme.accent : Theme.border-strong;
+
+                                    resize-touch := TouchArea {
+                                        mouse-cursor: ew-resize;
+                                        pointer-event(event) => {
+                                            if (event.kind == PointerEventKind.down && event.button == PointerEventButton.left) {
+                                                root.layout-resize-started(card.id, card.x + card.width - 7px + self.mouse-x);
+                                            }
+                                            if (event.kind == PointerEventKind.move && self.pressed) {
+                                                root.layout-resize-moved(card.id, card.x + card.width - 7px + self.mouse-x, card-canvas.width);
+                                            }
+                                            if (event.kind == PointerEventKind.up) {
+                                                root.layout-resize-finished(card.id);
+                                            }
+                                            if (event.kind == PointerEventKind.cancel) {
+                                                root.layout-resize-canceled(card.id);
+                                            }
+                                        }
+                                    }
+                                }
+
+                                if root.layout-editing : CardEditorBar {
+                                    x: 0;
+                                    y: 0;
+                                    width: parent.width;
+                                    card-id: card.id;
+                                    title: card.title;
+                                    width-value: card.width-label;
+                                    row-limit: card.row-limit;
+                                    can-resize: card.can-resize;
+                                    can-set-rows: card.can-set-rows;
+                                    compact: parent.width < root.card-edit-compact-threshold;
+                                    card-x: card.x;
+                                    card-y: card.y;
+                                    drag-active: root.layout-drag-id == card.id;
+                                    drop-target: root.layout-drop-target-id == card.id;
+                                    move-requested(id, delta) => { root.layout-move-requested(id, delta); }
+                                    hide-requested(id) => { root.layout-hide-requested(id); }
+                                    width-requested(id, width) => { root.layout-width-requested(id, width); }
+                                    reset-width-requested(id) => { root.layout-reset-width-requested(id); }
+                                    rows-requested(id, rows) => { root.layout-rows-requested(id, rows); }
+                                    reorder-started(id, x, y) => { root.layout-reorder-started(id, x, y); }
+                                    reorder-moved(id, x, y) => { root.layout-reorder-moved(id, x, y); }
+                                    reorder-finished(id) => { root.layout-reorder-finished(id); }
+                                    reorder-canceled(id) => { root.layout-reorder-canceled(id); }
+                                }
+                            }
                         }
                     }
 
@@ -792,6 +1314,7 @@ export component AppWindow inherits Window {
                     }
                 }
             }
+        }
         }
     }
 

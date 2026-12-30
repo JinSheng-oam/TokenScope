@@ -155,3 +155,56 @@ export struct TooltipFieldOptionData {
     enabled: bool,
     disabled: bool,
 }
+
+export struct CardFactData {
+    label: string,
+    value: string,
+}
+
+export struct CardRowData {
+    label: string,
+    detail: string,
+    value: string,
+    share: string,
+    bar: float,
+    status: string,
+    status-kind: int,
+}
+
+export struct SupportCardData {
+    title: string,
+    subtitle: string,
+    badge: string,
+    hero-label: string,
+    hero: string,
+    hero-note: string,
+    empty-text: string,
+    facts: [CardFactData],
+    rows: [CardRowData],
+    note: string,
+}
+
+export struct CardViewData {
+    id: string,
+    title: string,
+    description: string,
+    kind: int,
+    x: length,
+    y: length,
+    width: length,
+    height: length,
+    row-limit: int,
+    width-label: string,
+    rows-label: string,
+    can-resize: bool,
+    can-set-rows: bool,
+    resize-enabled: bool,
+    drag-active: bool,
+    drop-target: bool,
+    support: SupportCardData,
+}
+
+export struct CardAddOptionData {
+    id: string,
+    label: string,
+}

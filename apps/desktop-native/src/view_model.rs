@@ -8,6 +8,7 @@ use crate::format::{
     format_compact_tokens, format_cost, format_number, format_ratio, format_relative_time,
     format_tool_label, DisplayCurrency,
 };
+use crate::optional_cards::{build_optional_cards, OptionalCardsView};
 use crate::projection::{
     resolve_scoped_breakdown, resolve_scoped_daily, resolve_scoped_totals, sort_models,
     split_model_label, token_shares, DeviceScope, ModelSortBy, TokenShares,
@@ -242,6 +243,7 @@ pub struct OverviewViewModel {
     pub sources: Vec<SourceRowView>,
     pub sources_empty_text: String,
     pub trend: TrendView,
+    pub optional_cards: OptionalCardsView,
 }
 
 #[derive(Clone, Copy, Debug)]
@@ -407,6 +409,15 @@ pub fn build_overview_view_parts_with_charts(
         heatmap_config,
         &shares,
     )?;
+    let optional_cards = build_optional_cards(
+        snapshot,
+        supplemental,
+        selection,
+        scope,
+        &totals,
+        currency,
+        now_ms,
+    )?;
 
     Ok(OverviewViewModel {
         range_label: selection.label(),
@@ -426,6 +437,7 @@ pub fn build_overview_view_parts_with_charts(
         sources,
         sources_empty_text,
         trend,
+        optional_cards,
     })
 }
 

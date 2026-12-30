@@ -861,6 +861,7 @@ export component TrendCard inherits Rectangle {
             }
 
             if root.tooltip-visible : ChartTooltip {
+                width: min(196px, max(96px, min(parent.width - 8px, parent.width * 0.43)));
                 x: root.tooltip-left;
                 y: root.tooltip-top;
                 z: 30;
@@ -871,7 +872,7 @@ export component TrendCard inherits Rectangle {
         }
 
         if !root.loading && root.view-mode == "heatmap" : Rectangle {
-            height: 184px;
+            height: 204px;
             clip: false;
             background: transparent;
 
@@ -1063,6 +1064,7 @@ export component TrendCard inherits Rectangle {
             }
 
             if root.tooltip-visible : ChartTooltip {
+                width: min(196px, max(96px, min(parent.width - 8px, parent.width * 0.43)));
                 x: root.tooltip-left;
                 y: root.tooltip-top;
                 z: 30;

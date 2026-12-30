@@ -81,12 +81,16 @@ pub fn format_cost(micro_usd: Option<i64>, display: DisplayCurrency) -> String {
     let Some(micro_usd) = micro_usd else {
         return "暂无价格数据".to_owned();
     };
+    format_cost_i128(i128::from(micro_usd), display)
+}
+
+pub fn format_cost_i128(micro_usd: i128, display: DisplayCurrency) -> String {
     if !display.is_valid() {
         return "币种设置无效".to_owned();
     }
 
     let negative = micro_usd < 0;
-    let absolute_micro_usd = i128::from(micro_usd).abs();
+    let absolute_micro_usd = micro_usd.abs();
     let converted_micro =
         (absolute_micro_usd * i128::from(display.rate_millionths) + 500_000) / 1_000_000;
     let scale = 10_i128.pow(u32::from(display.decimal_places));

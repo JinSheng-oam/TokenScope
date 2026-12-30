@@ -6,11 +6,12 @@ use std::time::{SystemTime, UNIX_EPOCH};
 
 use serde::{Deserialize, Serialize};
 
+use crate::layout::LayoutPreferences;
 use crate::trend::{
     normalize_heatmap_config, normalize_tooltip_fields, HeatmapConfig, TooltipField,
 };
 
-pub const PREFERENCES_VERSION: u32 = 1;
+pub const PREFERENCES_VERSION: u32 = 2;
 const DEFAULT_FILE_NAME: &str = "preferences.json";
 static TEMP_COUNTER: AtomicU64 = AtomicU64::new(0);
 
@@ -20,6 +21,7 @@ pub struct Preferences {
     pub version: u32,
     pub tooltip_fields: Vec<TooltipField>,
     pub heatmap: HeatmapConfig,
+    pub layout: LayoutPreferences,
 }
 
 impl Default for Preferences {
@@ -28,6 +30,7 @@ impl Default for Preferences {
             version: PREFERENCES_VERSION,
             tooltip_fields: crate::trend::DEFAULT_TOOLTIP_FIELDS.to_vec(),
             heatmap: HeatmapConfig::default(),
+            layout: LayoutPreferences::default(),
         }
     }
 }
@@ -37,6 +40,7 @@ impl Preferences {
         self.version = PREFERENCES_VERSION;
         self.tooltip_fields = normalize_tooltip_fields(self.tooltip_fields);
         self.heatmap = normalize_heatmap_config(self.heatmap);
+        self.layout = self.layout.normalized();
         self
     }
 }
@@ -87,15 +91,11 @@ pub fn default_path() -> Result<PathBuf, String> {
 pub fn load_from_path(path: &Path) -> LoadOutcome {
     match fs::read_to_string(path) {
         Ok(text) => match serde_json::from_str::<Preferences>(&text) {
-            Ok(preferences)
-                if preferences.version == 0 || preferences.version == PREFERENCES_VERSION =>
-            {
-                LoadOutcome {
-                    preferences: preferences.normalized(),
-                    warning: None,
-                    preserved_copy: None,
-                }
-            }
+            Ok(preferences) if preferences.version <= PREFERENCES_VERSION => LoadOutcome {
+                preferences: preferences.normalized(),
+                warning: None,
+                preserved_copy: None,
+            },
             Ok(preferences) => {
                 let preserved = preserve_corrupt_copy(path);
                 LoadOutcome {
@@ -232,6 +232,12 @@ mod tests {
                 color_scheme: HeatmapColorScheme::Cyan,
                 custom_color: "#BADA55".into(),
             },
+            layout: {
+                let mut layout = LayoutPreferences::default();
+                layout.set_gap(22);
+                layout.set_card_rows(crate::layout::CardId::Models, 8);
+                layout
+            },
         };
         save_to_path(&path, &preferences).unwrap();
         let outcome = load_from_path(&path);
@@ -247,6 +253,16 @@ mod tests {
             [5_000_000, 20_000_000, 60_000_000]
         );
         assert_eq!(outcome.preferences.heatmap.custom_color, "#bada55");
+        assert_eq!(outcome.preferences.layout.gap, 22);
+        assert_eq!(
+            outcome
+                .preferences
+                .layout
+                .card(crate::layout::CardId::Models)
+                .unwrap()
+                .rows,
+            Some(8)
+        );
         let entries = fs::read_dir(&directory)
             .unwrap()
             .map(|entry| entry.unwrap().file_name().to_string_lossy().to_string())
@@ -276,12 +292,31 @@ mod tests {
     }
 
     #[test]
+    fn failed_atomic_replace_keeps_destination_and_removes_temp_file() {
+        let directory = temp_path("replace-failure");
+        fs::create_dir_all(&directory).unwrap();
+        let path = directory.join("preferences.json");
+        fs::create_dir(&path).unwrap();
+        fs::write(path.join("marker.txt"), b"keep").unwrap();
+
+        assert!(save_to_path(&path, &Preferences::default()).is_err());
+        assert!(path.is_dir());
+        assert_eq!(fs::read(path.join("marker.txt")).unwrap(), b"keep");
+        let entries = fs::read_dir(&directory)
+            .unwrap()
+            .map(|entry| entry.unwrap().file_name().to_string_lossy().to_string())
+            .collect::<Vec<_>>();
+        assert_eq!(entries, vec!["preferences.json"]);
+        fs::remove_dir_all(directory).unwrap();
+    }
+
+    #[test]
     fn future_version_is_not_silently_rewritten() {
         let directory = temp_path("future");
         fs::create_dir_all(&directory).unwrap();
         let path = directory.join("preferences.json");
         let contents = serde_json::to_vec(&serde_json::json!({
-            "version": 2,
+            "version": 3,
             "tooltip_fields": ["total"],
             "heatmap": {}
         }))
@@ -292,6 +327,169 @@ mod tests {
         assert!(outcome.warning.unwrap().contains("版本"));
         assert_eq!(fs::read(&path).unwrap(), contents);
         assert!(outcome.preserved_copy.is_some());
+        fs::remove_dir_all(directory).unwrap();
+    }
+
+    #[test]
+    fn version_one_preferences_migrate_without_losing_chart_settings() {
+        let directory = temp_path("v1-migrate");
+        fs::create_dir_all(&directory).unwrap();
+        let path = directory.join("preferences.json");
+        let contents = serde_json::to_vec(&serde_json::json!({
+            "version": 1,
+            "tooltip_fields": ["total", "cost"],
+            "heatmap": {
+                "range": "12w",
+                "threshold_mode": "auto",
+                "color_scheme": "cyan"
+            }
+        }))
+        .unwrap();
+        fs::write(&path, &contents).unwrap();
+        let outcome = load_from_path(&path);
+        assert!(outcome.warning.is_none());
+        assert_eq!(outcome.preferences.version, 2);
+        assert_eq!(
+            outcome.preferences.tooltip_fields,
+            vec![TooltipField::Total, TooltipField::Cost]
+        );
+        assert_eq!(
+            outcome.preferences.heatmap.color_scheme,
+            HeatmapColorScheme::Cyan
+        );
+        assert_eq!(
+            outcome.preferences.layout,
+            crate::layout::LayoutPreferences::default()
+        );
+        assert_eq!(fs::read(&path).unwrap(), contents);
+        fs::remove_dir_all(directory).unwrap();
+    }
+
+    #[test]
+    fn version_zero_without_layout_loads_defaults_without_rewriting() {
+        let directory = temp_path("v0-migrate");
+        fs::create_dir_all(&directory).unwrap();
+        let path = directory.join("preferences.json");
+        let contents = serde_json::to_vec(&serde_json::json!({ "version": 0 })).unwrap();
+        fs::write(&path, &contents).unwrap();
+
+        let outcome = load_from_path(&path);
+        assert!(outcome.warning.is_none());
+        assert_eq!(outcome.preferences, Preferences::default());
+        assert_eq!(fs::read(&path).unwrap(), contents);
+        fs::remove_dir_all(directory).unwrap();
+    }
+
+    #[test]
+    fn version_two_partial_fields_are_filled_and_normalized() {
+        let directory = temp_path("v2-partial");
+        fs::create_dir_all(&directory).unwrap();
+        let path = directory.join("preferences.json");
+        let contents = serde_json::to_vec(&serde_json::json!({
+            "version": 2,
+            "layout": {
+                "gap": 22,
+                "cards": [
+                    { "id": "metrics" },
+                    { "id": "models", "visible": true, "width": "1/3" }
+                ]
+            },
+            "heatmap": { "range": "custom" }
+        }))
+        .unwrap();
+        fs::write(&path, &contents).unwrap();
+
+        let outcome = load_from_path(&path);
+        assert!(outcome.warning.is_none());
+        assert_eq!(outcome.preferences.version, PREFERENCES_VERSION);
+        assert_eq!(outcome.preferences.layout.gap, 22);
+        assert_eq!(outcome.preferences.layout.default_rows, 5);
+        assert_eq!(outcome.preferences.layout.cards.len(), 16);
+        let metrics = outcome
+            .preferences
+            .layout
+            .card(crate::layout::CardId::Metrics)
+            .unwrap();
+        assert!(!metrics.visible);
+        assert_eq!(metrics.width.as_str(), "full");
+        assert_eq!(metrics.rows, None);
+        let models = outcome
+            .preferences
+            .layout
+            .card(crate::layout::CardId::Models)
+            .unwrap();
+        assert!(models.visible);
+        assert_eq!(models.width.as_str(), "1/3");
+        assert_eq!(outcome.preferences.heatmap.range, HeatmapRangeMode::Custom);
+        assert_eq!(outcome.preferences.heatmap.custom_days, 90);
+        assert_eq!(
+            outcome.preferences.heatmap.threshold_mode,
+            HeatmapThresholdMode::Auto
+        );
+        assert_eq!(
+            outcome.preferences.tooltip_fields,
+            crate::trend::DEFAULT_TOOLTIP_FIELDS.to_vec()
+        );
+        fs::remove_dir_all(directory).unwrap();
+    }
+
+    #[test]
+    fn layout_visibility_order_and_restore_round_trip() {
+        let directory = temp_path("layout-roundtrip");
+        let path = directory.join("preferences.json");
+        let mut preferences = Preferences::default();
+        preferences
+            .layout
+            .set_visibility(crate::layout::CardId::Budget, true);
+        preferences
+            .layout
+            .set_visibility(crate::layout::CardId::Models, false);
+        preferences
+            .layout
+            .move_visible(crate::layout::CardId::Trend, 1);
+        preferences.layout.set_default_rows(8);
+        save_to_path(&path, &preferences).unwrap();
+        let loaded = load_from_path(&path).preferences;
+        assert_eq!(loaded.layout.cards[0].id, crate::layout::CardId::Metrics);
+        assert_eq!(
+            loaded
+                .layout
+                .visible_cards()
+                .iter()
+                .map(|card| card.id)
+                .collect::<Vec<_>>(),
+            vec![
+                crate::layout::CardId::Metrics,
+                crate::layout::CardId::Sessions,
+                crate::layout::CardId::Trend,
+                crate::layout::CardId::Sources,
+                crate::layout::CardId::Budget,
+            ]
+        );
+        assert!(
+            loaded
+                .layout
+                .card(crate::layout::CardId::Budget)
+                .unwrap()
+                .visible
+        );
+        assert!(
+            !loaded
+                .layout
+                .card(crate::layout::CardId::Models)
+                .unwrap()
+                .visible
+        );
+        assert_eq!(
+            loaded
+                .layout
+                .visible_cards()
+                .iter()
+                .position(|card| card.id == crate::layout::CardId::Trend)
+                .unwrap(),
+            2
+        );
+        assert_eq!(loaded.layout.default_rows, 8);
         fs::remove_dir_all(directory).unwrap();
     }
 

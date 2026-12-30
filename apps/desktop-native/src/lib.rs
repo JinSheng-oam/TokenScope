@@ -6,6 +6,8 @@ pub mod controller;
 pub mod data;
 mod fixture;
 pub mod format;
+pub mod layout;
+pub mod optional_cards;
 pub mod preferences;
 pub mod projection;
 pub mod runtime;

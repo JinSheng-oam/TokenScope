@@ -5,13 +5,19 @@ use std::sync::Arc;
 use std::time::{Duration, Instant};
 
 use chrono::{Duration as ChronoDuration, Local};
-use slint::{ComponentHandle, ModelRc, SharedString, Timer, TimerMode, VecModel};
+use slint::winit_030::{winit, EventResult, WinitWindowAccessor};
+use slint::{ComponentHandle, Model, ModelRc, SharedString, Timer, TimerMode, VecModel};
 
 use crate::controller::{Controller, ControllerEvent, OverviewData};
 use crate::data::{
     parse_strict_iso_date, DataMode, DemoSource, OverviewSource, RangeSelection, ReadOnlySource,
 };
 use crate::format::{CurrencyCode, DisplayCurrency};
+use crate::layout::{
+    arrange_cards, reset_resize_pair, ArrangedLayout, CardId, CardWidth, LayoutEditSession,
+    LayoutPreferences, ReorderSession, ResizeSession,
+};
+use crate::optional_cards::{OptionalCardsView, SupportCardView};
 use crate::preferences::{self, Preferences};
 use crate::projection::DeviceScope;
 use crate::trend::{
@@ -27,9 +33,10 @@ use crate::view_model::{
     build_overview_view_parts_with_charts, ChartBuildContext, OverviewViewModel, TrendPointView,
 };
 use crate::{
-    AppWindow, CurveTickData, DeviceOptionData, HeatmapCellData, HeatmapData, HeatmapMonthData,
-    MetricsData, ModelRowData, SessionRowData, SourceRowData, Theme, TooltipFieldOptionData,
-    TooltipRowData, TrendData, TrendPointData,
+    AppWindow, CardAddOptionData, CardFactData, CardRowData, CardViewData, CurveTickData,
+    DeviceOptionData, HeatmapCellData, HeatmapData, HeatmapMonthData, MetricsData, ModelRowData,
+    SessionRowData, SourceRowData, SupportCardData, Theme, TooltipFieldOptionData, TooltipRowData,
+    TrendData, TrendPointData,
 };
 
 const POLL_INTERVAL: Duration = Duration::from_millis(35);
@@ -38,7 +45,7 @@ const PROBE_ERROR_COOLDOWN: Duration = Duration::from_secs(300);
 const TOOLTIP_WIDTH: f32 = 196.0;
 const TOOLTIP_BASE_HEIGHT: f32 = 34.0;
 const TOOLTIP_ROW_HEIGHT: f32 = 20.0;
-const HEATMAP_STAGE_HEIGHT: f32 = 136.0;
+const HEATMAP_TOOLTIP_HEIGHT: f32 = 204.0;
 
 #[derive(Clone, Debug, PartialEq)]
 struct UiSettings {
@@ -99,6 +106,14 @@ struct RuntimeState {
     preferences_path: Option<PathBuf>,
     trend_view_mode: String,
     layout_editing: bool,
+    layout_session: Option<LayoutEditSession>,
+    preferences_before_edit: Option<Preferences>,
+    reorder_session: Option<ReorderSession>,
+    resize_session: Option<ResizeSession>,
+    reorder_pointer: Option<(f64, f64)>,
+    layout_scroll_y: f32,
+    grid_width: f32,
+    trend_content_width: f32,
     curve_layout: (f32, f32),
     hover: Option<ChartHover>,
     heatmap_focus: Option<usize>,
@@ -154,6 +169,14 @@ pub fn run(mode: DataMode) -> Result<(), String> {
         preferences_path,
         trend_view_mode: "curve".to_owned(),
         layout_editing: false,
+        layout_session: None,
+        preferences_before_edit: None,
+        reorder_session: None,
+        resize_session: None,
+        reorder_pointer: None,
+        layout_scroll_y: 0.0,
+        grid_width: 960.0,
+        trend_content_width: 640.0,
         curve_layout: (800.0, 190.0),
         hover: None,
         heatmap_focus: None,
@@ -167,6 +190,8 @@ pub fn run(mode: DataMode) -> Result<(), String> {
     state.borrow_mut().current_generation = generation;
 
     install_callbacks(&window, &state);
+    install_focus_cancel_handler(&window, &state);
+    state.borrow_mut().populate_cards(&window);
     if let Some(warning) = load_outcome.warning {
         window.set_toast_text(warning.into());
         window.set_toast_kind(1);
@@ -300,7 +325,235 @@ fn install_callbacks(window: &AppWindow, state: &Rc<RefCell<RuntimeState>>) {
         let weak_window = weak_window.clone();
         move || {
             if let Some(window) = weak_window.upgrade() {
-                state.borrow_mut().toggle_layout_editing(&window);
+                state.borrow_mut().begin_layout_editing(&window);
+            }
+        }
+    });
+
+    window.on_layout_move_requested({
+        let state = Rc::clone(state);
+        let weak_window = weak_window.clone();
+        move |id, delta| {
+            if let Some(window) = weak_window.upgrade() {
+                state
+                    .borrow_mut()
+                    .move_card_in_draft(&window, id.as_str(), delta);
+            }
+        }
+    });
+
+    window.on_layout_hide_requested({
+        let state = Rc::clone(state);
+        let weak_window = weak_window.clone();
+        move |id| {
+            if let Some(window) = weak_window.upgrade() {
+                state
+                    .borrow_mut()
+                    .set_card_visible_in_draft(&window, id.as_str(), false);
+            }
+        }
+    });
+
+    window.on_layout_add_requested({
+        let state = Rc::clone(state);
+        let weak_window = weak_window.clone();
+        move |id| {
+            if let Some(window) = weak_window.upgrade() {
+                state
+                    .borrow_mut()
+                    .set_card_visible_in_draft(&window, id.as_str(), true);
+            }
+        }
+    });
+
+    window.on_layout_width_requested({
+        let state = Rc::clone(state);
+        let weak_window = weak_window.clone();
+        move |id, width| {
+            if let Some(window) = weak_window.upgrade() {
+                state
+                    .borrow_mut()
+                    .set_card_width_in_draft(&window, id.as_str(), width.as_str());
+            }
+        }
+    });
+
+    window.on_layout_reset_width_requested({
+        let state = Rc::clone(state);
+        let weak_window = weak_window.clone();
+        move |id| {
+            if let Some(window) = weak_window.upgrade() {
+                state
+                    .borrow_mut()
+                    .reset_card_width_in_draft(&window, id.as_str());
+            }
+        }
+    });
+
+    window.on_layout_rows_requested({
+        let state = Rc::clone(state);
+        let weak_window = weak_window.clone();
+        move |id, rows| {
+            if let Some(window) = weak_window.upgrade() {
+                state
+                    .borrow_mut()
+                    .set_card_rows_in_draft(&window, id.as_str(), rows);
+            }
+        }
+    });
+
+    window.on_layout_gap_requested({
+        let state = Rc::clone(state);
+        let weak_window = weak_window.clone();
+        move |gap| {
+            if let Some(window) = weak_window.upgrade() {
+                state.borrow_mut().set_layout_gap_in_draft(&window, gap);
+            }
+        }
+    });
+
+    window.on_layout_default_rows_requested({
+        let state = Rc::clone(state);
+        let weak_window = weak_window.clone();
+        move |rows| {
+            if let Some(window) = weak_window.upgrade() {
+                state.borrow_mut().set_default_rows_in_draft(&window, rows);
+            }
+        }
+    });
+
+    window.on_layout_reset_requested({
+        let state = Rc::clone(state);
+        let weak_window = weak_window.clone();
+        move || {
+            if let Some(window) = weak_window.upgrade() {
+                state.borrow_mut().reset_layout_draft(&window);
+            }
+        }
+    });
+
+    window.on_layout_save_requested({
+        let state = Rc::clone(state);
+        let weak_window = weak_window.clone();
+        move || {
+            if let Some(window) = weak_window.upgrade() {
+                state.borrow_mut().save_layout_edit(&window);
+            }
+        }
+    });
+
+    window.on_layout_cancel_requested({
+        let state = Rc::clone(state);
+        let weak_window = weak_window.clone();
+        move || {
+            if let Some(window) = weak_window.upgrade() {
+                state.borrow_mut().cancel_layout_edit(&window);
+            }
+        }
+    });
+
+    window.on_layout_reorder_started({
+        let state = Rc::clone(state);
+        let weak_window = weak_window.clone();
+        move |id, x, y| {
+            if let Some(window) = weak_window.upgrade() {
+                state
+                    .borrow_mut()
+                    .reorder_started(&window, id.as_str(), x, y);
+            }
+        }
+    });
+
+    window.on_layout_reorder_moved({
+        let state = Rc::clone(state);
+        let weak_window = weak_window.clone();
+        move |id, x, y| {
+            if let Some(window) = weak_window.upgrade() {
+                state.borrow_mut().reorder_moved(&window, id.as_str(), x, y);
+            }
+        }
+    });
+
+    window.on_layout_reorder_finished({
+        let state = Rc::clone(state);
+        let weak_window = weak_window.clone();
+        move |id| {
+            if let Some(window) = weak_window.upgrade() {
+                state.borrow_mut().reorder_finished(&window, id.as_str());
+            }
+        }
+    });
+
+    window.on_layout_reorder_canceled({
+        let state = Rc::clone(state);
+        let weak_window = weak_window.clone();
+        move |id| {
+            if let Some(window) = weak_window.upgrade() {
+                state.borrow_mut().reorder_canceled(&window, id.as_str());
+            }
+        }
+    });
+
+    window.on_layout_resize_started({
+        let state = Rc::clone(state);
+        let weak_window = weak_window.clone();
+        move |id, x| {
+            if let Some(window) = weak_window.upgrade() {
+                state.borrow_mut().resize_started(&window, id.as_str(), x);
+            }
+        }
+    });
+
+    window.on_layout_resize_moved({
+        let state = Rc::clone(state);
+        let weak_window = weak_window.clone();
+        move |id, x, canvas_width| {
+            if let Some(window) = weak_window.upgrade() {
+                state
+                    .borrow_mut()
+                    .resize_moved(&window, id.as_str(), x, canvas_width);
+            }
+        }
+    });
+
+    window.on_layout_resize_finished({
+        let state = Rc::clone(state);
+        let weak_window = weak_window.clone();
+        move |id| {
+            if let Some(window) = weak_window.upgrade() {
+                state.borrow_mut().resize_finished(&window, id.as_str());
+            }
+        }
+    });
+
+    window.on_layout_resize_canceled({
+        let state = Rc::clone(state);
+        let weak_window = weak_window.clone();
+        move |id| {
+            if let Some(window) = weak_window.upgrade() {
+                state.borrow_mut().resize_canceled(&window, id.as_str());
+            }
+        }
+    });
+
+    window.on_layout_canvas_size_changed({
+        let state = Rc::clone(state);
+        let weak_window = weak_window.clone();
+        move |width| {
+            if let Some(window) = weak_window.upgrade() {
+                state.borrow_mut().set_layout_canvas_width(&window, width);
+            }
+        }
+    });
+
+    window.on_layout_scroll_changed({
+        let state = Rc::clone(state);
+        let weak_window = weak_window.clone();
+        move |viewport_y| {
+            if let Some(window) = weak_window.upgrade() {
+                state
+                    .borrow_mut()
+                    .layout_scroll_changed(&window, viewport_y);
             }
         }
     });
@@ -506,6 +759,19 @@ fn install_callbacks(window: &AppWindow, state: &Rc<RefCell<RuntimeState>>) {
                 state.borrow_mut().clear_chart_hover(&window);
             }
         }
+    });
+}
+
+fn install_focus_cancel_handler(window: &AppWindow, state: &Rc<RefCell<RuntimeState>>) {
+    let weak_window = window.as_weak();
+    let weak_state = Rc::downgrade(state);
+    window.window().on_winit_window_event(move |_, event| {
+        if matches!(event, winit::event::WindowEvent::Focused(false)) {
+            if let (Some(window), Some(state)) = (weak_window.upgrade(), weak_state.upgrade()) {
+                state.borrow_mut().cancel_layout_edit(&window);
+            }
+        }
+        EventResult::Propagate
     });
 }
 
@@ -725,6 +991,7 @@ impl RuntimeState {
         );
         self.view = Some(view);
         self.populate_trend(window);
+        self.populate_cards(window);
         Ok(())
     }
 
@@ -733,16 +1000,569 @@ impl RuntimeState {
         window.set_return_range_visible(false);
     }
 
-    fn toggle_layout_editing(&mut self, window: &AppWindow) {
-        self.layout_editing = !self.layout_editing;
-        window.set_layout_editing(self.layout_editing);
+    fn begin_layout_editing(&mut self, window: &AppWindow) {
+        if self.layout_editing {
+            return;
+        }
+        self.cancel_active_interactions(window);
+        self.preferences_before_edit = Some(self.preferences.clone());
+        self.layout_session = Some(LayoutEditSession::begin(&self.preferences.layout));
+        self.layout_editing = true;
+        window.set_layout_editing(true);
         self.clear_chart_hover(window);
+        self.populate_cards(window);
+    }
+
+    fn move_card_in_draft(&mut self, window: &AppWindow, id: &str, delta: i32) {
+        let Some(card_id) = self.editing_card_id(window, id) else {
+            return;
+        };
+        if delta == 0 {
+            return;
+        }
+        self.cancel_active_interactions(window);
+        let changed = self
+            .layout_session
+            .as_mut()
+            .is_some_and(|session| session.draft_mut().move_visible(card_id, delta));
+        if changed {
+            self.clear_chart_hover(window);
+            self.populate_cards(window);
+        }
+    }
+
+    fn set_card_visible_in_draft(&mut self, window: &AppWindow, id: &str, visible: bool) {
+        let Some(card_id) = self.editing_card_id(window, id) else {
+            return;
+        };
+        self.cancel_active_interactions(window);
+        let changed = self
+            .layout_session
+            .as_mut()
+            .is_some_and(|session| session.draft_mut().set_visibility(card_id, visible));
+        if changed {
+            self.clear_chart_hover(window);
+            self.populate_cards(window);
+        }
+    }
+
+    fn set_card_width_in_draft(&mut self, window: &AppWindow, id: &str, value: &str) {
+        let Some(card_id) = self.editing_card_id(window, id) else {
+            return;
+        };
+        let Some(width) = CardWidth::parse(value) else {
+            self.show_toast(window, "不支持的卡片宽度", 2);
+            return;
+        };
+        self.cancel_active_interactions(window);
+        let changed = self
+            .layout_session
+            .as_mut()
+            .is_some_and(|session| session.draft_mut().set_card_width(card_id, &width));
+        if changed {
+            self.clear_chart_hover(window);
+            self.populate_cards(window);
+        }
+    }
+
+    fn reset_card_width_in_draft(&mut self, window: &AppWindow, id: &str) {
+        let Some(card_id) = self.editing_card_id(window, id) else {
+            return;
+        };
+        self.cancel_active_interactions(window);
+        let changed = self
+            .layout_session
+            .as_mut()
+            .is_some_and(|session| reset_resize_pair(session.draft_mut(), card_id));
+        if changed {
+            self.clear_chart_hover(window);
+            self.populate_cards(window);
+        }
+    }
+
+    fn set_card_rows_in_draft(&mut self, window: &AppWindow, id: &str, rows: i32) {
+        let Some(card_id) = self.editing_card_id(window, id) else {
+            return;
+        };
+        self.cancel_active_interactions(window);
+        let changed = self.layout_session.as_mut().is_some_and(|session| {
+            session
+                .draft_mut()
+                .set_card_rows(card_id, rows.clamp(1, 30))
+        });
+        if changed {
+            self.clear_chart_hover(window);
+            self.populate_cards(window);
+        }
+    }
+
+    fn set_layout_gap_in_draft(&mut self, window: &AppWindow, gap: i32) {
+        if !self.require_layout_editing(window) {
+            return;
+        }
+        self.cancel_active_interactions(window);
+        let changed = self
+            .layout_session
+            .as_mut()
+            .is_some_and(|session| session.draft_mut().set_gap(gap));
+        if changed {
+            self.clear_chart_hover(window);
+            self.populate_cards(window);
+        }
+    }
+
+    fn set_default_rows_in_draft(&mut self, window: &AppWindow, rows: i32) {
+        if !self.require_layout_editing(window) {
+            return;
+        }
+        self.cancel_active_interactions(window);
+        let changed = self
+            .layout_session
+            .as_mut()
+            .is_some_and(|session| session.draft_mut().set_default_rows(rows));
+        if changed {
+            self.clear_chart_hover(window);
+            self.populate_cards(window);
+        }
+    }
+
+    fn reset_layout_draft(&mut self, window: &AppWindow) {
+        if !self.require_layout_editing(window) {
+            return;
+        }
+        self.cancel_active_interactions(window);
+        if let Some(session) = self.layout_session.as_mut() {
+            session.restore_defaults();
+            self.clear_chart_hover(window);
+            self.populate_cards(window);
+        }
+    }
+
+    fn save_layout_edit(&mut self, window: &AppWindow) {
+        if !self.require_layout_editing(window) {
+            return;
+        }
+        self.cancel_active_interactions(window);
+        let Some(session) = self.layout_session.take() else {
+            return;
+        };
+        self.preferences.layout = session.finish();
+        self.preferences = self.preferences.clone().normalized();
+        self.preferences_before_edit = None;
+        self.layout_editing = false;
+        window.set_layout_editing(false);
+        self.persist_preferences(window);
+        self.populate_chart_settings(window);
+        self.clear_chart_hover(window);
+        self.populate_cards(window);
+    }
+
+    fn cancel_layout_edit(&mut self, window: &AppWindow) {
+        if !self.layout_editing {
+            return;
+        }
+        self.cancel_active_interactions(window);
+        let saved_layout = self
+            .layout_session
+            .take()
+            .map(LayoutEditSession::cancel)
+            .unwrap_or_else(|| self.preferences.layout.clone());
+        restore_after_layout_cancel(
+            &mut self.preferences,
+            self.preferences_before_edit.take(),
+            saved_layout,
+        );
+        self.preferences = self.preferences.clone().normalized();
+        self.layout_editing = false;
+        window.set_layout_editing(false);
+        self.clear_chart_hover(window);
+        self.populate_chart_settings(window);
+        if let Err(message) = self.rebuild_view(window) {
+            self.show_toast(window, &message, 2);
+        }
+        self.populate_cards(window);
+    }
+
+    fn set_layout_canvas_width(&mut self, window: &AppWindow, width: f32) {
+        if !width.is_finite() || width <= 1.0 {
+            return;
+        }
+        let next = width.clamp(280.0, 10_000.0);
+        if (self.grid_width - next).abs() < 0.5 {
+            return;
+        }
+        self.grid_width = next;
+        self.populate_cards(window);
+    }
+
+    fn layout_scroll_changed(&mut self, window: &AppWindow, viewport_y: f32) {
+        if !viewport_y.is_finite() {
+            return;
+        }
+        let delta = viewport_y - self.layout_scroll_y;
+        self.layout_scroll_y = viewport_y;
+        if !self
+            .reorder_session
+            .as_ref()
+            .is_some_and(|session| session.active)
+        {
+            return;
+        }
+        let Some((x, y)) = self.reorder_pointer else {
+            return;
+        };
+        let (x, y) = reorder_pointer_after_scroll((x, y), delta);
+        self.reorder_pointer = Some((x, y));
+        let arranged = self.current_arranged_layout();
+        let _ = self
+            .reorder_session
+            .as_mut()
+            .is_some_and(|session| session.update(&arranged, x, y));
+        self.update_layout_drag_feedback(window);
+    }
+
+    fn reorder_started(&mut self, window: &AppWindow, id: &str, x: f32, y: f32) {
+        if !self.require_layout_editing(window)
+            || self.resize_session.is_some()
+            || !x.is_finite()
+            || !y.is_finite()
+        {
+            return;
+        }
+        let Some(card_id) = self.editing_card_id(window, id) else {
+            return;
+        };
+        if !self.layout_session.as_ref().is_some_and(|session| {
+            session
+                .draft()
+                .card(card_id)
+                .is_some_and(|card| card.visible)
+        }) {
+            return;
+        }
+        self.reorder_session = Some(ReorderSession::begin(card_id, f64::from(x), f64::from(y)));
+        self.reorder_pointer = Some((f64::from(x), f64::from(y)));
+        self.clear_layout_drag_feedback(window);
+    }
+
+    fn reorder_moved(&mut self, window: &AppWindow, id: &str, x: f32, y: f32) {
+        if !self.layout_editing || !x.is_finite() || !y.is_finite() {
+            return;
+        }
+        let Some(card_id) = CardId::from_id(id) else {
+            return;
+        };
+        if self
+            .reorder_session
+            .as_ref()
+            .is_none_or(|session| session.card_id != card_id)
+        {
+            return;
+        }
+        self.reorder_pointer = Some((f64::from(x), f64::from(y)));
+        let arranged = self.current_arranged_layout();
+        let _ = self
+            .reorder_session
+            .as_mut()
+            .is_some_and(|session| session.update(&arranged, f64::from(x), f64::from(y)));
+        self.update_layout_drag_feedback(window);
+    }
+
+    fn reorder_finished(&mut self, window: &AppWindow, id: &str) {
+        let Some(card_id) = CardId::from_id(id) else {
+            return;
+        };
+        let matches = self
+            .reorder_session
+            .as_ref()
+            .is_some_and(|session| session.card_id == card_id);
+        if !matches {
+            return;
+        }
+        let Some(session) = self.reorder_session.take() else {
+            return;
+        };
+        let changed = self
+            .layout_session
+            .as_mut()
+            .is_some_and(|edit| session.finish(edit.draft_mut()));
+        self.reorder_pointer = None;
+        self.clear_layout_drag_feedback(window);
+        if changed {
+            self.clear_chart_hover(window);
+            self.populate_cards(window);
+        }
+    }
+
+    fn reorder_canceled(&mut self, window: &AppWindow, id: &str) {
+        let Some(card_id) = CardId::from_id(id) else {
+            return;
+        };
+        let matches = self
+            .reorder_session
+            .as_ref()
+            .is_some_and(|session| session.card_id == card_id);
+        if !matches {
+            return;
+        }
+        if let Some(mut session) = self.reorder_session.take() {
+            session.cancel();
+        }
+        self.reorder_pointer = None;
+        self.clear_layout_drag_feedback(window);
+    }
+
+    fn resize_started(&mut self, window: &AppWindow, id: &str, x: f32) {
+        if !self.require_layout_editing(window) || self.reorder_session.is_some() || !x.is_finite()
+        {
+            return;
+        }
+        let Some(card_id) = self.editing_card_id(window, id) else {
+            return;
+        };
+        let layout = self.current_layout();
+        if !layout
+            .card(card_id)
+            .is_some_and(|card| card.visible && card.id.meta().can_resize)
+        {
+            return;
+        }
+        let session = ResizeSession::begin(
+            layout,
+            card_id,
+            self.grid_width,
+            f32::from(layout.gap as i16),
+            x,
+        );
+        if let Some(session) = session {
+            self.resize_session = Some(session);
+            self.clear_chart_hover(window);
+        }
+    }
+
+    fn resize_moved(&mut self, window: &AppWindow, id: &str, x: f32, canvas_width: f32) {
+        if !self.layout_editing || !x.is_finite() {
+            return;
+        }
+        let Some(card_id) = CardId::from_id(id) else {
+            return;
+        };
+        if self
+            .resize_session
+            .as_ref()
+            .is_none_or(|session| session.left_id != card_id)
+        {
+            return;
+        }
+        let mut width_changed = false;
+        if canvas_width.is_finite() && canvas_width > 1.0 {
+            let next_width = canvas_width.clamp(280.0, 10_000.0);
+            if (self.grid_width - next_width).abs() >= 0.5 {
+                self.grid_width = next_width;
+                width_changed = true;
+            }
+        }
+        let changed = match (self.layout_session.as_mut(), self.resize_session.as_mut()) {
+            (Some(edit), Some(session)) => session.update(edit.draft_mut(), x, false),
+            _ => false,
+        };
+        if changed || width_changed {
+            self.clear_chart_hover(window);
+            self.populate_cards(window);
+        }
+    }
+
+    fn resize_finished(&mut self, window: &AppWindow, id: &str) {
+        let Some(card_id) = CardId::from_id(id) else {
+            return;
+        };
+        let matches = self
+            .resize_session
+            .as_ref()
+            .is_some_and(|session| session.left_id == card_id);
+        if !matches {
+            return;
+        }
+        self.resize_session = None;
+        self.clear_chart_hover(window);
+        self.populate_cards(window);
+    }
+
+    fn resize_canceled(&mut self, window: &AppWindow, id: &str) {
+        let Some(card_id) = CardId::from_id(id) else {
+            return;
+        };
+        let matches = self
+            .resize_session
+            .as_ref()
+            .is_some_and(|session| session.left_id == card_id);
+        if !matches {
+            return;
+        }
+        if let (Some(edit), Some(mut session)) =
+            (self.layout_session.as_mut(), self.resize_session.take())
+        {
+            session.cancel(edit.draft_mut());
+        }
+        self.clear_chart_hover(window);
+        self.populate_cards(window);
+    }
+
+    fn editing_card_id(&mut self, window: &AppWindow, value: &str) -> Option<CardId> {
+        if !self.layout_editing {
+            return None;
+        }
+        match CardId::from_id(value) {
+            Some(id) => Some(id),
+            None => {
+                self.show_toast(window, "未知的卡片标识", 2);
+                None
+            }
+        }
+    }
+
+    fn require_layout_editing(&mut self, window: &AppWindow) -> bool {
+        let editing = self.layout_editing && self.layout_session.is_some();
+        if !editing {
+            self.show_toast(window, "请先进入布局编辑模式", 0);
+        }
+        editing
+    }
+
+    fn cancel_active_interactions(&mut self, window: &AppWindow) {
+        if let Some(mut resize) = self.resize_session.take() {
+            if let Some(edit) = self.layout_session.as_mut() {
+                resize.cancel(edit.draft_mut());
+            }
+        }
+        if let Some(mut reorder) = self.reorder_session.take() {
+            reorder.cancel();
+        }
+        self.reorder_pointer = None;
+        self.clear_layout_drag_feedback(window);
+    }
+
+    fn clear_layout_drag_feedback(&self, window: &AppWindow) {
+        window.set_layout_drag_id(SharedString::default());
+        window.set_layout_drop_target_id(SharedString::default());
+    }
+
+    fn update_layout_drag_feedback(&self, window: &AppWindow) {
+        let (dragging, target) = self.reorder_session.as_ref().map_or(("", ""), |session| {
+            if !session.active {
+                ("", "")
+            } else {
+                (
+                    session.card_id.id(),
+                    session.target_id.map(CardId::id).unwrap_or(""),
+                )
+            }
+        });
+        window.set_layout_drag_id(dragging.into());
+        window.set_layout_drop_target_id(target.into());
+    }
+
+    fn current_layout(&self) -> &LayoutPreferences {
+        self.layout_session
+            .as_ref()
+            .map_or(&self.preferences.layout, LayoutEditSession::draft)
+    }
+
+    fn current_arranged_layout(&self) -> ArrangedLayout {
+        arrange_layout(
+            self.current_layout(),
+            self.grid_width,
+            &self.settings,
+            self.view.as_ref().map(|view| &view.optional_cards),
+            self.layout_editing,
+        )
+    }
+
+    fn populate_cards(&mut self, window: &AppWindow) {
+        let layout = self.current_layout().clone();
+        let optional = self.view.as_ref().map(|view| &view.optional_cards);
+        let arranged = arrange_layout(
+            &layout,
+            self.grid_width,
+            &self.settings,
+            optional,
+            self.layout_editing,
+        );
+        let padding = if self.settings.visual { 18.0 } else { 15.0 };
+        self.trend_content_width = arranged
+            .cards
+            .iter()
+            .find(|card| card.id == CardId::Trend)
+            .map(|card| (card.width - padding * 2.0).max(1.0))
+            .unwrap_or((self.grid_width - padding * 2.0).max(1.0));
+        let reorder = self.reorder_session.as_ref();
+        let cards = arranged
+            .cards
+            .iter()
+            .map(|rect| {
+                let meta = rect.id.meta();
+                let config = layout.card(rect.id);
+                let support_view = optional_support_card(rect.id, optional);
+                let row_limit = rendered_row_limit(rect.id, rect.effective_rows, optional);
+                CardViewData {
+                    id: rect.id.id().into(),
+                    title: meta.title.into(),
+                    description: meta.description.into(),
+                    kind: rect.id.kind(),
+                    x: rect.x,
+                    y: rect.y,
+                    width: rect.width,
+                    height: rect.height,
+                    row_limit,
+                    width_label: config
+                        .map(|card| card.width.as_str())
+                        .unwrap_or_default()
+                        .into(),
+                    rows_label: format!("{} 行", row_limit).into(),
+                    can_resize: meta.can_resize,
+                    can_set_rows: meta.can_set_rows,
+                    resize_enabled: meta.can_resize
+                        && !reorder.is_some_and(|session| session.active),
+                    drag_active: reorder
+                        .is_some_and(|session| session.active && session.card_id == rect.id),
+                    drop_target: reorder.is_some_and(|session| {
+                        session.active && session.target_id == Some(rect.id)
+                    }),
+                    support: support_card_data(support_view, meta.title),
+                }
+            })
+            .collect::<Vec<_>>();
+        let hidden_cards = layout
+            .cards
+            .iter()
+            .filter(|card| !card.visible)
+            .map(|card| CardAddOptionData {
+                id: card.id.id().into(),
+                label: card.id.meta().title.into(),
+            })
+            .collect::<Vec<_>>();
+
+        let model = window.get_cards();
+        if model.row_count() == cards.len() {
+            for (index, card) in cards.into_iter().enumerate() {
+                if model.row_data(index).as_ref() != Some(&card) {
+                    model.set_row_data(index, card);
+                }
+            }
+        } else {
+            window.set_cards(ModelRc::new(VecModel::from(cards)));
+        }
+        window.set_cards_height(arranged.content_height);
+        window.set_hidden_cards(ModelRc::new(VecModel::from(hidden_cards)));
+        window.set_layout_gap(layout.gap);
+        window.set_layout_default_rows(layout.default_rows);
     }
 
     fn refresh_trend_presentation(&mut self, window: &AppWindow) {
         if self.view.is_some() {
             self.populate_trend(window);
         }
+        self.populate_cards(window);
     }
 
     fn populate_chart_settings(&self, window: &AppWindow) {
@@ -982,7 +1802,9 @@ impl RuntimeState {
             Ok(fields) => {
                 self.preferences.tooltip_fields = fields;
                 self.preferences = self.preferences.clone().normalized();
-                self.persist_preferences(window);
+                if !self.layout_editing {
+                    self.persist_preferences(window);
+                }
                 self.populate_chart_settings(window);
                 if self.hover.is_some() {
                     self.refresh_hover_tooltip(window);
@@ -1055,7 +1877,9 @@ impl RuntimeState {
         }
         next = normalize_heatmap_config(next);
         self.preferences.heatmap = next;
-        self.persist_preferences(window);
+        if !self.layout_editing {
+            self.persist_preferences(window);
+        }
         self.populate_chart_settings(window);
         self.clear_chart_hover(window);
         if let Err(message) = self.rebuild_view(window) {
@@ -1109,6 +1933,7 @@ impl RuntimeState {
             self.settings.display_currency(),
         );
         let tooltip_height = TOOLTIP_BASE_HEIGHT + rows.len() as f32 * TOOLTIP_ROW_HEIGHT;
+        let tooltip_width = responsive_tooltip_width(self.trend_content_width);
         let plot = curve_plot(
             f64::from(self.curve_layout.0),
             f64::from(self.curve_layout.1),
@@ -1120,7 +1945,7 @@ impl RuntimeState {
             anchor_y,
             f64::from(self.curve_layout.0),
             f64::from(self.curve_layout.1),
-            f64::from(TOOLTIP_WIDTH),
+            f64::from(tooltip_width),
             f64::from(tooltip_height),
         );
         self.hover = Some(ChartHover::Curve(index));
@@ -1187,6 +2012,7 @@ impl RuntimeState {
         let tooltip_height = TOOLTIP_BASE_HEIGHT + rows.len() as f32 * TOOLTIP_ROW_HEIGHT;
         let (center_x, center_y) = heatmap_cell_center(cell.col_index, cell.row_index);
         let (viewport_x, viewport_width) = self.heatmap_viewport;
+        let tooltip_width = responsive_tooltip_width(viewport_width.max(1.0));
         let position = position_heatmap_tooltip(
             TooltipAnchor {
                 x: center_x + f64::from(viewport_x),
@@ -1195,8 +2021,8 @@ impl RuntimeState {
                 half_height: 5.5,
             },
             f64::from(viewport_width.max(1.0)),
-            f64::from(HEATMAP_STAGE_HEIGHT),
-            f64::from(TOOLTIP_WIDTH),
+            f64::from(HEATMAP_TOOLTIP_HEIGHT),
+            f64::from(tooltip_width),
             f64::from(tooltip_height),
         );
         self.hover = Some(ChartHover::Heatmap(index));
@@ -1452,6 +2278,234 @@ impl RuntimeState {
     }
 }
 
+fn arrange_layout(
+    layout: &LayoutPreferences,
+    grid_width: f32,
+    settings: &UiSettings,
+    optional: Option<&OptionalCardsView>,
+    editing: bool,
+) -> ArrangedLayout {
+    let scale = settings.font_scale.clamp(0.75, 2.0);
+    let visual = settings.visual;
+    arrange_cards(
+        layout,
+        grid_width,
+        layout.gap as f32,
+        |card, rows, width| {
+            arrange_card_height(card.id, rows, width, scale, visual, editing, optional)
+        },
+    )
+}
+
+fn responsive_tooltip_width(available_width: f32) -> f32 {
+    if !available_width.is_finite() {
+        return TOOLTIP_WIDTH;
+    }
+    let available_width = available_width.max(1.0);
+    (available_width - 8.0)
+        .min(available_width * 0.43)
+        .clamp(96.0, TOOLTIP_WIDTH)
+}
+
+fn arrange_card_height(
+    id: CardId,
+    effective_rows: i32,
+    width: f32,
+    scale: f32,
+    visual: bool,
+    editing: bool,
+    optional: Option<&OptionalCardsView>,
+) -> f32 {
+    let padding = if visual { 18.0 } else { 15.0 };
+    match id {
+        CardId::Metrics => {
+            let narrow_threshold = 1080.0 - (206.0 * scale).max(196.0) - 44.0;
+            let base = if width < narrow_threshold {
+                680.0
+            } else {
+                262.0
+            };
+            base * scale
+        }
+        CardId::Trend => 342.0 * scale + if editing { 188.0 * scale } else { 0.0 },
+        CardId::Models => list_card_height(padding, 28.0, 42.0, effective_rows, scale),
+        CardId::Sessions => list_card_height(padding, 28.0, 46.0, effective_rows, scale),
+        CardId::Sources => list_card_height(padding, 28.0, 44.0, effective_rows, scale),
+        CardId::Unknown => 160.0,
+        _ => support_card_height(id, effective_rows, scale, padding, optional),
+    }
+    .max(96.0)
+}
+
+fn list_card_height(
+    padding: f32,
+    header_height: f32,
+    row_height: f32,
+    rows: i32,
+    scale: f32,
+) -> f32 {
+    let rows = rows.clamp(1, 30) as f32;
+    padding * 2.0
+        + header_height * scale
+        + 6.0
+        + rows * row_height * scale
+        + (rows - 1.0) * 2.0
+        + 6.0
+        + 16.0 * scale
+}
+
+fn support_card_height(
+    id: CardId,
+    effective_rows: i32,
+    scale: f32,
+    padding: f32,
+    optional: Option<&OptionalCardsView>,
+) -> f32 {
+    let view = optional_support_card(id, optional);
+    let actual_rows = view.map_or(0, |card| card.rows.len());
+    let facts = view.map_or(0, |card| card.facts.len());
+    let has_hero = view.is_some_and(|card| !card.hero.is_empty());
+    let has_note = view.is_some_and(|card| !card.note.is_empty());
+    let has_content = has_hero || facts > 0 || actual_rows > 0;
+    let can_set_rows = id.meta().can_set_rows;
+    let reserved_rows = if can_set_rows {
+        effective_rows.clamp(1, 30) as usize
+    } else {
+        0
+    };
+    let mut height = padding * 2.0 + 30.0 * scale;
+
+    if has_hero {
+        height += 8.0 + 58.0 * scale;
+    }
+    if facts > 0 {
+        height += 8.0 + facts as f32 * 30.0 * scale + facts.saturating_sub(1) as f32 * 4.0;
+    }
+
+    let rows = if has_content {
+        if can_set_rows {
+            reserved_rows
+        } else {
+            actual_rows
+        }
+    } else if can_set_rows {
+        reserved_rows
+    } else {
+        0
+    };
+    let rows_height = if rows > 0 {
+        rows as f32 * 42.0 * scale + rows.saturating_sub(1) as f32 * 4.0
+    } else {
+        0.0
+    };
+    if has_content {
+        if rows > 0 {
+            height += 8.0 + rows_height;
+            if actual_rows > rows {
+                height += 4.0 + 14.0 * scale;
+            }
+        }
+    } else {
+        height += 8.0 + 116.0_f32.max(rows_height);
+    }
+    if has_note {
+        height += 8.0 + 22.0 * scale;
+    }
+    height.ceil()
+}
+
+fn reorder_pointer_after_scroll(pointer: (f64, f64), viewport_delta: f32) -> (f64, f64) {
+    (pointer.0, pointer.1 - f64::from(viewport_delta))
+}
+
+fn restore_after_layout_cancel(
+    preferences: &mut Preferences,
+    snapshot: Option<Preferences>,
+    saved_layout: LayoutPreferences,
+) {
+    if let Some(snapshot) = snapshot {
+        *preferences = snapshot;
+    } else {
+        preferences.layout = saved_layout;
+    }
+}
+
+fn optional_support_card(
+    id: CardId,
+    optional: Option<&OptionalCardsView>,
+) -> Option<&SupportCardView> {
+    let cards = optional?;
+    Some(match id {
+        CardId::Integrity => &cards.integrity,
+        CardId::Tools => &cards.tools,
+        CardId::Projects => &cards.projects,
+        CardId::Quotas => &cards.quotas,
+        CardId::Cost => &cards.cost,
+        CardId::Efficiency => &cards.efficiency,
+        CardId::Devices => &cards.devices,
+        CardId::Activity => &cards.activity,
+        CardId::Resets => &cards.resets,
+        CardId::Budget => &cards.budget,
+        CardId::SubscriptionRoi => &cards.subscription_roi,
+        _ => return None,
+    })
+}
+
+fn rendered_row_limit(
+    id: CardId,
+    effective_rows: i32,
+    optional: Option<&OptionalCardsView>,
+) -> i32 {
+    if id.meta().can_set_rows {
+        effective_rows
+    } else {
+        optional_support_card(id, optional).map_or(0, |card| card.rows.len() as i32)
+    }
+}
+
+fn support_card_data(view: Option<&SupportCardView>, fallback_title: &str) -> SupportCardData {
+    let Some(view) = view else {
+        return SupportCardData {
+            title: fallback_title.into(),
+            empty_text: "正在加载卡片内容".into(),
+            ..Default::default()
+        };
+    };
+    let facts = view
+        .facts
+        .iter()
+        .map(|fact| CardFactData {
+            label: fact.label.as_str().into(),
+            value: fact.value.as_str().into(),
+        })
+        .collect::<Vec<_>>();
+    let rows = view
+        .rows
+        .iter()
+        .map(|row| CardRowData {
+            label: row.label.as_str().into(),
+            detail: row.detail.as_str().into(),
+            value: row.value.as_str().into(),
+            share: row.share.as_str().into(),
+            bar: row.bar,
+            status: row.status.as_str().into(),
+            status_kind: row.status_kind,
+        })
+        .collect::<Vec<_>>();
+    SupportCardData {
+        title: view.title.as_str().into(),
+        subtitle: view.subtitle.as_str().into(),
+        badge: view.badge.as_str().into(),
+        hero_label: view.hero_label.as_str().into(),
+        hero: view.hero.as_str().into(),
+        hero_note: view.hero_note.as_str().into(),
+        empty_text: view.empty_text.as_str().into(),
+        facts: ModelRc::new(VecModel::from(facts)),
+        rows: ModelRc::new(VecModel::from(rows)),
+        note: view.note.as_str().into(),
+    }
+}
+
 fn parse_scope_id(id: &str) -> Result<DeviceScope, String> {
     if id == "all" {
         return Ok(DeviceScope::All);
@@ -1657,6 +2711,13 @@ fn apply_theme(window: &AppWindow, settings: &UiSettings) {
 mod tests {
     use super::*;
 
+    fn titled_card(title: &str) -> SupportCardView {
+        SupportCardView {
+            title: title.to_owned(),
+            ..Default::default()
+        }
+    }
+
     #[test]
     fn parses_only_supported_device_scope_ids() {
         assert_eq!(parse_scope_id("all").unwrap(), DeviceScope::All);
@@ -1680,5 +2741,188 @@ mod tests {
             currency.rate_millionths,
             DisplayCurrency::DEFAULT_CNY_RATE_MILLIONTHS
         );
+    }
+
+    #[test]
+    fn layout_heights_reserve_rows_and_follow_font_scale() {
+        let one_row = arrange_card_height(CardId::Models, 1, 300.0, 1.0, true, false, None);
+        let five_rows = arrange_card_height(CardId::Models, 5, 300.0, 1.0, true, false, None);
+        let scaled_rows = arrange_card_height(CardId::Models, 5, 300.0, 1.16, true, false, None);
+        assert!(five_rows - one_row >= 4.0 * (42.0 + 2.0));
+        assert!(scaled_rows > five_rows);
+
+        let compact_metrics =
+            arrange_card_height(CardId::Metrics, 5, 700.0, 1.0, true, false, None);
+        let wide_metrics = arrange_card_height(CardId::Metrics, 5, 900.0, 1.0, true, false, None);
+        assert_eq!(compact_metrics, 680.0);
+        assert_eq!(wide_metrics, 262.0);
+
+        let normal_trend = arrange_card_height(CardId::Trend, 5, 600.0, 1.0, true, false, None);
+        let editing_trend = arrange_card_height(CardId::Trend, 5, 600.0, 1.0, true, true, None);
+        assert!(editing_trend >= normal_trend + 180.0);
+    }
+
+    #[test]
+    fn support_cards_reserve_configured_rows_without_hiding_fixed_rows() {
+        let mut tools = titled_card("工具用量分布");
+        tools.rows.push(crate::optional_cards::CardRowView {
+            label: "Codex".into(),
+            value: "10".into(),
+            ..Default::default()
+        });
+        let mut activity = titled_card("日均与峰值统计");
+        activity.rows = (0..14)
+            .map(|index| crate::optional_cards::CardRowView {
+                label: format!("12-{:02}", index + 1),
+                ..Default::default()
+            })
+            .collect();
+        let optional = OptionalCardsView {
+            tools: tools.clone(),
+            activity,
+            ..Default::default()
+        };
+
+        let one = support_card_height(CardId::Tools, 1, 1.0, 18.0, Some(&optional));
+        let five = support_card_height(CardId::Tools, 5, 1.0, 18.0, Some(&optional));
+
+        let mut tools_with_overflow = tools.clone();
+        tools_with_overflow
+            .rows
+            .extend((1..6).map(|index| crate::optional_cards::CardRowView {
+                label: format!("工具 {index}"),
+                ..Default::default()
+            }));
+        let overflow_optional = OptionalCardsView {
+            tools: tools_with_overflow,
+            ..Default::default()
+        };
+        let five_with_overflow =
+            support_card_height(CardId::Tools, 5, 1.0, 18.0, Some(&overflow_optional));
+
+        assert!(five - one >= 4.0 * (42.0 + 4.0));
+        assert_eq!(five_with_overflow - five, 4.0 + 14.0);
+        assert_eq!(
+            rendered_row_limit(CardId::Tools, 5, Some(&overflow_optional)),
+            5
+        );
+        assert_eq!(rendered_row_limit(CardId::Activity, 5, Some(&optional)), 14);
+        assert!(
+            support_card_height(CardId::Activity, 5, 1.0, 18.0, Some(&optional))
+                > support_card_height(CardId::Tools, 5, 1.0, 18.0, Some(&optional))
+        );
+    }
+
+    #[test]
+    fn reorder_pointer_tracks_content_when_negative_viewport_scrolls() {
+        assert_eq!(
+            reorder_pointer_after_scroll((24.0, 350.0), -100.0),
+            (24.0, 450.0)
+        );
+        assert_eq!(
+            reorder_pointer_after_scroll((24.0, 450.0), 100.0),
+            (24.0, 350.0)
+        );
+        assert_eq!(
+            reorder_pointer_after_scroll((24.0, 350.0), 0.0),
+            (24.0, 350.0)
+        );
+    }
+
+    #[test]
+    fn layout_cancel_restores_chart_tooltip_and_layout_snapshot_together() {
+        let saved = Preferences::default();
+        let mut current = saved.clone();
+        let mut edit = LayoutEditSession::begin(&saved.layout);
+        edit.draft_mut().set_gap(22);
+        edit.draft_mut().set_card_rows(CardId::Models, 8);
+        current.layout = edit.draft().clone();
+        current.heatmap.range = crate::trend::HeatmapRangeMode::Weeks12;
+        current.heatmap.color_scheme = crate::trend::HeatmapColorScheme::Cyan;
+        current.tooltip_fields = vec![TooltipField::Cost];
+
+        restore_after_layout_cancel(&mut current, Some(saved.clone()), edit.cancel());
+        assert_eq!(current, saved);
+    }
+
+    #[test]
+    fn every_optional_card_maps_to_a_support_model() {
+        let optional = OptionalCardsView {
+            integrity: titled_card("integrity"),
+            tools: titled_card("tools"),
+            projects: titled_card("projects"),
+            quotas: titled_card("quotas"),
+            cost: titled_card("cost"),
+            efficiency: titled_card("efficiency"),
+            devices: titled_card("devices"),
+            activity: titled_card("activity"),
+            resets: titled_card("resets"),
+            budget: titled_card("budget"),
+            subscription_roi: titled_card("subscription_roi"),
+        };
+        for id in [
+            CardId::Integrity,
+            CardId::Tools,
+            CardId::Projects,
+            CardId::Quotas,
+            CardId::Cost,
+            CardId::Efficiency,
+            CardId::Devices,
+            CardId::Activity,
+            CardId::Resets,
+            CardId::Budget,
+            CardId::SubscriptionRoi,
+        ] {
+            assert_eq!(
+                optional_support_card(id, Some(&optional))
+                    .expect("optional card mapping")
+                    .title,
+                id.id()
+            );
+        }
+        for id in [
+            CardId::Metrics,
+            CardId::Trend,
+            CardId::Models,
+            CardId::Sessions,
+            CardId::Sources,
+        ] {
+            assert!(optional_support_card(id, Some(&optional)).is_none());
+        }
+    }
+
+    #[test]
+    fn support_model_preserves_facts_rows_and_status() {
+        let mut view = titled_card("额度");
+        view.badge = "最新".into();
+        view.hero_label = "剩余".into();
+        view.hero = "42%".into();
+        view.facts.push(crate::optional_cards::CardFactView {
+            label: "范围".into(),
+            value: "全部".into(),
+        });
+        view.rows.push(crate::optional_cards::CardRowView {
+            label: "Codex".into(),
+            detail: "5 小时".into(),
+            value: "42%".into(),
+            share: "42%".into(),
+            bar: 0.42,
+            status: "预警".into(),
+            status_kind: 2,
+        });
+
+        let data = support_card_data(Some(&view), "fallback");
+        assert_eq!(data.title, "额度");
+        assert_eq!(data.badge, "最新");
+        assert_eq!(data.facts.row_count(), 1);
+        assert_eq!(data.rows.row_count(), 1);
+        let row = data.rows.row_data(0).expect("row data");
+        assert_eq!(row.label, "Codex");
+        assert_eq!(row.status_kind, 2);
+        assert!((row.bar - 0.42).abs() < 0.001);
+
+        let loading = support_card_data(None, "工具用量");
+        assert_eq!(loading.title, "工具用量");
+        assert!(loading.empty_text.contains("加载"));
     }
 }

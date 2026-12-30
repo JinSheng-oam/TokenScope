@@ -23,6 +23,7 @@ slint = { version = "=1.16.1", default-features = false, features = [
     "backend-winit",
     "software-renderer-systemfonts",
     "compat-1-2",
+    "unstable-winit-030",
 ] }
 tokenscope-core-domain = { path = "../../crates/core-domain" }
 tokenscope-local-store = { path = "../../crates/local-store" }

@@ -1110,15 +1110,39 @@ pub fn position_chart_tooltip(
     tooltip_height: f64,
 ) -> TooltipPosition {
     let gap = 10.0;
+    let horizontal = clamp_tooltip_axis(anchor_x - tooltip_width / 2.0, width, tooltip_width);
     let below = anchor_y + gap;
-    let preferred_top = if below + tooltip_height <= height - 4.0 {
-        below
-    } else {
-        anchor_y - tooltip_height - gap
-    };
+    if below + tooltip_height <= height - 4.0 {
+        return TooltipPosition {
+            left: horizontal,
+            top: below,
+        };
+    }
+    let above = anchor_y - tooltip_height - gap;
+    if above >= 4.0 {
+        return TooltipPosition {
+            left: horizontal,
+            top: above,
+        };
+    }
+    let centered_top = clamp_tooltip_axis(anchor_y - tooltip_height / 2.0, height, tooltip_height);
+    let right = anchor_x + gap;
+    if right + tooltip_width <= width - 4.0 {
+        return TooltipPosition {
+            left: right,
+            top: centered_top,
+        };
+    }
+    let left = anchor_x - gap - tooltip_width;
+    if left >= 4.0 {
+        return TooltipPosition {
+            left,
+            top: centered_top,
+        };
+    }
     TooltipPosition {
-        left: clamp_tooltip_axis(anchor_x - tooltip_width / 2.0, width, tooltip_width),
-        top: clamp_tooltip_axis(preferred_top, height, tooltip_height),
+        left: horizontal,
+        top: centered_top,
     }
 }
 
@@ -1662,5 +1686,10 @@ mod tests {
         }
         let chart = position_chart_tooltip(100.0, 5.0, width, height, 180.0, 90.0);
         assert!(chart.top >= 4.0 && chart.top + 90.0 <= height - 4.0 + 1e-6);
+
+        let tall = position_chart_tooltip(320.0, 100.0, 640.0, 204.0, 196.0, 194.0);
+        assert!(tall.left >= 330.0);
+        assert!(tall.left + 196.0 <= 636.0);
+        assert!(tall.top + 194.0 <= 200.0);
     }
 }

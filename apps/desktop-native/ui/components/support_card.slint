@@ -1,0 +1,309 @@
+import { Theme } from "../theme.slint";
+import { CardRowData, SupportCardData } from "../models.slint";
+import { StatusPill } from "controls.slint";
+
+component SupportSkeleton inherits Rectangle {
+    in property <length> block-height: 12px;
+    height: root.block-height;
+    border-radius: 6px;
+    background: Theme.skeleton;
+}
+
+component SupportRow inherits Rectangle {
+    in property <CardRowData> data;
+
+    height: 42px * Theme.scale;
+    border-radius: 8px;
+    background: Theme.surface-raised;
+    border-width: 1px;
+    border-color: Theme.border;
+    clip: true;
+
+    VerticalLayout {
+        padding-left: 9px;
+        padding-right: 9px;
+        padding-top: 4px;
+        padding-bottom: 5px;
+        spacing: 3px;
+
+        HorizontalLayout {
+            spacing: 7px;
+            VerticalLayout {
+                horizontal-stretch: 1;
+                alignment: center;
+                spacing: 0px;
+                Text {
+                    text: root.data.label;
+                    color: Theme.text;
+                    font-family: Theme.font-family;
+                    font-size: 11px * Theme.scale;
+                    font-weight: 600;
+                    overflow: elide;
+                    wrap: no-wrap;
+                }
+                Text {
+                    visible: root.data.detail != "";
+                    text: root.data.detail;
+                    color: Theme.text-muted;
+                    font-family: Theme.font-family;
+                    font-size: 9px * Theme.scale;
+                    overflow: elide;
+                    wrap: no-wrap;
+                }
+            }
+            Text {
+                width: 72px;
+                text: root.data.value;
+                color: Theme.text;
+                font-family: Theme.mono-family;
+                font-size: 11px * Theme.scale;
+                font-weight: 600;
+                horizontal-alignment: right;
+                vertical-alignment: center;
+                overflow: elide;
+                wrap: no-wrap;
+            }
+            Text {
+                visible: root.data.share != "";
+                width: 42px;
+                text: root.data.share;
+                color: Theme.accent;
+                font-family: Theme.mono-family;
+                font-size: 9px * Theme.scale;
+                horizontal-alignment: right;
+                vertical-alignment: center;
+                overflow: elide;
+                wrap: no-wrap;
+            }
+            StatusPill {
+                visible: root.data.status != "";
+                label: root.data.status;
+                kind: root.data.status-kind;
+                height: 20px;
+                min-width: 42px;
+            }
+        }
+
+        Rectangle {
+            height: 4px;
+            border-radius: 2px;
+            background: Theme.grid;
+
+            Rectangle {
+                width: parent.width * max(0, min(1, root.data.bar));
+                height: parent.height;
+                border-radius: 2px;
+                background: root.data.status-kind == 1
+                    ? Theme.success
+                    : (root.data.status-kind == 2
+                        ? Theme.warning
+                        : (root.data.status-kind == 3 ? Theme.danger : Theme.accent));
+            }
+        }
+    }
+}
+
+export component SupportCard inherits Rectangle {
+    in property <SupportCardData> card;
+    in property <bool> loading;
+    in property <int> row-limit: 5;
+
+    property <bool> has-hero: root.card.hero != "";
+    property <bool> has-content: root.has-hero || root.card.facts.length > 0 || root.card.rows.length > 0;
+
+    background: Theme.surface;
+    border-width: 1px;
+    border-color: Theme.border;
+    border-radius: Theme.card-radius;
+    clip: true;
+
+    if root.loading : VerticalLayout {
+        padding: Theme.card-padding;
+        spacing: 10px;
+        Text {
+            text: root.card.title;
+            color: Theme.text;
+            font-family: Theme.font-family;
+            font-size: 14px * Theme.scale;
+            font-weight: 650;
+            height: 28px;
+            vertical-alignment: center;
+        }
+        SupportSkeleton { block-height: 16px; width: 36%; }
+        for item in 4 : SupportSkeleton { block-height: 34px * Theme.scale; }
+    }
+
+    if !root.loading : VerticalLayout {
+        padding: Theme.card-padding;
+        spacing: 8px;
+
+        HorizontalLayout {
+            height: 30px * Theme.scale;
+            spacing: 8px;
+            VerticalLayout {
+                horizontal-stretch: 1;
+                alignment: center;
+                spacing: 0px;
+                Text {
+                    text: root.card.title;
+                    color: Theme.text;
+                    font-family: Theme.font-family;
+                    font-size: 14px * Theme.scale;
+                    font-weight: 650;
+                    overflow: elide;
+                    wrap: no-wrap;
+                }
+                Text {
+                    visible: root.card.subtitle != "";
+                    text: root.card.subtitle;
+                    color: Theme.text-muted;
+                    font-family: Theme.font-family;
+                    font-size: 10px * Theme.scale;
+                    overflow: elide;
+                    wrap: no-wrap;
+                }
+            }
+            Rectangle {
+                visible: root.card.badge != "";
+                height: 24px;
+                min-width: 52px;
+                max-width: 132px;
+                border-radius: 12px;
+                background: Theme.accent-soft;
+                Text {
+                    text: root.card.badge;
+                    color: Theme.accent;
+                    font-family: Theme.font-family;
+                    font-size: 10px * Theme.scale;
+                    font-weight: 650;
+                    horizontal-alignment: center;
+                    vertical-alignment: center;
+                    x: 7px;
+                    width: parent.width - 14px;
+                    height: parent.height;
+                    overflow: elide;
+                    wrap: no-wrap;
+                }
+            }
+        }
+
+        if root.has-hero : Rectangle {
+            height: 58px * Theme.scale;
+            border-radius: 10px;
+            background: Theme.surface-raised;
+            border-width: 1px;
+            border-color: Theme.border;
+
+            HorizontalLayout {
+                padding-left: 11px;
+                padding-right: 11px;
+                spacing: 8px;
+                VerticalLayout {
+                    horizontal-stretch: 1;
+                    alignment: center;
+                    spacing: 1px;
+                    Text {
+                        text: root.card.hero-label;
+                        color: Theme.text-muted;
+                        font-family: Theme.font-family;
+                        font-size: 9px * Theme.scale;
+                    }
+                    Text {
+                        text: root.card.hero;
+                        color: Theme.text;
+                        font-family: Theme.mono-family;
+                        font-size: 19px * Theme.scale;
+                        font-weight: 700;
+                        overflow: elide;
+                        wrap: no-wrap;
+                    }
+                }
+                Text {
+                    visible: root.card.hero-note != "";
+                    width: min(parent.width * 0.46, 150px);
+                    text: root.card.hero-note;
+                    color: Theme.text-muted;
+                    font-family: Theme.font-family;
+                    font-size: 9px * Theme.scale;
+                    horizontal-alignment: right;
+                    vertical-alignment: center;
+                    wrap: word-wrap;
+                }
+            }
+        }
+
+        if root.card.facts.length > 0 : VerticalLayout {
+            spacing: 4px;
+            for item in root.card.facts : Rectangle {
+                height: 30px * Theme.scale;
+                border-radius: 8px;
+                background: Theme.surface-raised;
+                HorizontalLayout {
+                    padding-left: 9px;
+                    padding-right: 9px;
+                    spacing: 8px;
+                    Text {
+                        horizontal-stretch: 1;
+                        text: item.label;
+                        color: Theme.text-muted;
+                        font-family: Theme.font-family;
+                        font-size: 10px * Theme.scale;
+                        vertical-alignment: center;
+                        overflow: elide;
+                        wrap: no-wrap;
+                    }
+                    Text {
+                        width: min(parent.width * 0.66, 220px);
+                        text: item.value;
+                        color: Theme.text;
+                        font-family: Theme.mono-family;
+                        font-size: 10px * Theme.scale;
+                        font-weight: 600;
+                        horizontal-alignment: right;
+                        vertical-alignment: center;
+                        overflow: elide;
+                        wrap: no-wrap;
+                    }
+                }
+            }
+        }
+
+        if !root.has-content : Rectangle {
+            vertical-stretch: 1;
+            min-height: 116px;
+            Text {
+                text: root.card.empty-text;
+                color: Theme.text-muted;
+                font-family: Theme.font-family;
+                font-size: 12px * Theme.scale;
+                horizontal-alignment: center;
+                vertical-alignment: center;
+                wrap: word-wrap;
+            }
+        }
+
+        if root.card.rows.length > 0 : VerticalLayout {
+            spacing: 4px;
+            for row[index] in root.card.rows : SupportRow {
+                visible: index < root.row-limit;
+                data: row;
+            }
+            if root.card.rows.length > root.row-limit : Text {
+                text: "还有 " + (root.card.rows.length - root.row-limit) + " 项未显示";
+                color: Theme.text-faint;
+                font-family: Theme.font-family;
+                font-size: 10px * Theme.scale;
+                height: 14px * Theme.scale;
+                vertical-alignment: center;
+            }
+        }
+
+        if root.card.note != "" : Text {
+            text: root.card.note;
+            color: Theme.text-faint;
+            font-family: Theme.font-family;
+            font-size: 9px * Theme.scale;
+            wrap: word-wrap;
+        }
+    }
+}

@@ -11,6 +11,7 @@ export component AppButton inherits Rectangle {
 
     height: root.compact ? 30px : 36px;
     min-width: root.compact ? 30px : 42px;
+    preferred-width: max(root.min-width, label-text.preferred-width + (root.compact ? 18px : 26px));
     border-radius: Theme.control-radius;
     border-width: 1px;
     border-color: root.selected || root.accent ? Theme.accent : Theme.border;
@@ -21,7 +22,7 @@ export component AppButton inherits Rectangle {
     accessible-role: button;
     accessible-label: root.label;
 
-    Text {
+    label-text := Text {
         text: root.label;
         color: root.accent ? Theme.accent-text : (root.selected ? Theme.accent : Theme.text);
         font-family: Theme.font-family;
@@ -37,6 +38,46 @@ export component AppButton inherits Rectangle {
     }
 
     touch := TouchArea {
+        enabled: root.enabled;
+        mouse-cursor: pointer;
+        clicked => { root.clicked(); }
+    }
+}
+
+export component MiniButton inherits Rectangle {
+    in property <string> label;
+    in property <bool> selected: false;
+    in property <bool> enabled: true;
+    in property <bool> dense: false;
+    callback clicked();
+
+    height: root.dense ? 22px : 24px;
+    min-width: root.dense ? 20px : 24px;
+    preferred-width: max(root.min-width, label-text.preferred-width + (root.dense ? 8px : 12px));
+    border-radius: 6px;
+    border-width: 1px;
+    border-color: root.selected ? Theme.accent : Theme.border;
+    background: root.selected ? Theme.accent-soft : Theme.surface;
+    opacity: root.enabled ? 1 : 0.42;
+    accessible-role: button;
+    accessible-label: root.label;
+
+    label-text := Text {
+        text: root.label;
+        color: root.selected ? Theme.accent : Theme.text;
+        font-family: Theme.font-family;
+        font-size: 10px * Theme.scale;
+        font-weight: root.selected ? 650 : 550;
+        horizontal-alignment: center;
+        vertical-alignment: center;
+        x: root.dense ? 4px : 6px;
+        width: parent.width - (root.dense ? 8px : 12px);
+        height: parent.height;
+        overflow: elide;
+        wrap: no-wrap;
+    }
+
+    TouchArea {
         enabled: root.enabled;
         mouse-cursor: pointer;
         clicked => { root.clicked(); }

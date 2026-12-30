@@ -1,14 +1,18 @@
-use super::source::{clone_source, discover, valid_relative};
+use super::source::{clone_source, discover, resolve_skill_dir_in_repo, valid_relative};
 use super::{Metadata, Source, MAX_BYTES, MAX_FILES, META};
-use crate::agent_customizations::{
-    is_link,
-    library::{has_user_skill_name, set_provider_enabled},
-    require_skill_provider_installed, roots, valid_skill_name, CustomizationId,
+use crate::{
+    agent_customizations::{
+        is_link,
+        library::{has_user_skill_name, set_provider_enabled},
+        require_skill_provider_installed, roots, valid_skill_name, CustomizationId,
+    },
+    update_network::UpdateNetworkConfig,
 };
 use sha2::{Digest, Sha256};
 use std::{
     collections::{BTreeMap, HashMap},
     fs,
+    io::Write,
     path::{Path, PathBuf},
     time::{SystemTime, UNIX_EPOCH},
 };
@@ -94,7 +98,26 @@ pub(super) fn copy_skill(
 }
 pub(super) fn write_meta(dir: &Path, meta: &Metadata) -> Result<(), String> {
     let data = serde_json::to_vec(meta).map_err(|_| "来源信息编码失败")?;
-    fs::write(dir.join(META), data).map_err(|e| format!("保存来源信息失败：{e}"))
+    let target = dir.join(META);
+    let nanos = SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .map_err(|_| "系统时间无效")?
+        .as_nanos();
+    let tmp = dir.join(format!("{META}.tmp-{}-{nanos}", std::process::id()));
+    let result = (|| {
+        let mut file =
+            fs::File::create(&tmp).map_err(|e| format!("创建来源临时文件失败：{e}"))?;
+        file.write_all(&data)
+            .map_err(|e| format!("写入来源信息失败：{e}"))?;
+        file.sync_all()
+            .map_err(|e| format!("刷新来源信息失败：{e}"))?;
+        drop(file);
+        fs::rename(&tmp, &target).map_err(|e| format!("保存来源信息失败：{e}"))
+    })();
+    if result.is_err() && tmp.exists() {
+        let _ = fs::remove_file(&tmp);
+    }
+    result
 }
 pub(super) fn stage(root: &Path) -> Result<PathBuf, String> {
     let n = SystemTime::now()
@@ -108,6 +131,7 @@ pub(super) fn install(
     source: Source,
     revision: &str,
     skill_path: &str,
+    proxy: Option<&UpdateNetworkConfig>,
 ) -> Result<(), String> {
     if !valid_relative(skill_path) {
         return Err("无效的 skill 路径".into());
@@ -118,7 +142,7 @@ pub(super) fn install(
     if fs::symlink_metadata(&target).is_ok() {
         return Err("目标 skill 已存在，请选择其他名称".into());
     }
-    let (_tmp, repo, latest) = clone_source(&source)?;
+    let (_tmp, repo, latest) = clone_source(&source, proxy)?;
     if latest != revision {
         return Err("仓库在预览后发生变化，请重新预览".into());
     }
@@ -126,7 +150,7 @@ pub(super) fn install(
     if !matches.iter().any(|c| c.path == skill_path) {
         return Err("skill 不在预览结果中".into());
     }
-    let from = repo.join(skill_path);
+    let from = resolve_skill_dir_in_repo(&repo, skill_path)?;
     let files = snapshot(&from)?;
     if !files.contains_key("SKILL.md") {
         return Err("缺少 SKILL.md".into());
@@ -163,6 +187,7 @@ pub(super) fn install_multi(
     skill_path: &str,
     target_providers: &[String],
     sync_modes: &HashMap<String, String>,
+    proxy: Option<&UpdateNetworkConfig>,
 ) -> Result<(), String> {
     if target_providers.is_empty() {
         return Err("请至少选择一个目标工具".into());
@@ -178,13 +203,34 @@ pub(super) fn install_multi(
         root: "tokenscope-skills".into(),
         name: name.into(),
     };
-    install(&central_id, source, revision, skill_path)?;
+    let central_dir = skill_root(&central_id)?.join(name);
+    install(&central_id, source, revision, skill_path, proxy)?;
+    let mut enabled: Vec<(String, String)> = Vec::new();
     for provider in target_providers {
         let mode = sync_modes
             .get(provider)
             .map(String::as_str)
             .unwrap_or("link");
-        set_provider_enabled(&central_id, provider, true, mode)?;
+        if let Err(err) = set_provider_enabled(&central_id, provider, true, mode) {
+            for (prev_provider, prev_mode) in enabled.into_iter().rev() {
+                if let Ok(p_roots) = roots(&prev_provider) {
+                    for root in p_roots.into_iter().filter(|r| r.kind == "skill" && !r.is_builtin()) {
+                        let entry = root.path.join(name);
+                        if is_link(&entry) {
+                            #[cfg(windows)]
+                            let _ = fs::remove_dir(&entry).or_else(|_| fs::remove_file(&entry));
+                            #[cfg(unix)]
+                            let _ = fs::remove_file(&entry);
+                        } else if prev_mode == "copy" && entry.is_dir() {
+                            let _ = fs::remove_dir_all(&entry);
+                        }
+                    }
+                }
+            }
+            let _ = fs::remove_dir_all(&central_dir);
+            return Err(format!("部署到 {provider} 失败，已回滚安装：{err}"));
+        }
+        enabled.push((provider.clone(), mode.to_string()));
     }
     Ok(())
 }

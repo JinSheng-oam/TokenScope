@@ -116,6 +116,39 @@ fn apply_proxy(
     }
 }
 
+pub(crate) fn apply_git_proxy(
+    command: &mut std::process::Command,
+    config: &UpdateNetworkConfig,
+) {
+    match config.mode {
+        UpdateProxyMode::System => {}
+        UpdateProxyMode::Direct => {
+            for key in [
+                "HTTP_PROXY",
+                "http_proxy",
+                "HTTPS_PROXY",
+                "https_proxy",
+                "ALL_PROXY",
+                "all_proxy",
+            ] {
+                command.env_remove(key);
+            }
+        }
+        UpdateProxyMode::Custom => {
+            for key in [
+                "HTTP_PROXY",
+                "http_proxy",
+                "HTTPS_PROXY",
+                "https_proxy",
+                "ALL_PROXY",
+                "all_proxy",
+            ] {
+                command.env(key, config.url.as_str());
+            }
+        }
+    }
+}
+
 pub(crate) fn build_update_check_client(
     config: &UpdateNetworkConfig,
 ) -> Result<reqwest::Client, String> {

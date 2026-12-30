@@ -1,7 +1,9 @@
 //! GitHub-backed skill discovery and updates; no downloaded code is executed.
-use crate::agent_customizations::CustomizationId;
+use crate::agent_customizations::{library::SKILL_MUTATION_LOCK, CustomizationId};
+use crate::update_network::load_config;
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;
+use tauri::AppHandle;
 
 mod legacy;
 mod source;
@@ -19,9 +21,14 @@ const MAX_BYTES: u64 = 20 * 1024 * 1024;
 
 #[tauri::command]
 pub(crate) async fn import_local_skill(path: String, name: String) -> Result<(), String> {
-    tauri::async_runtime::spawn_blocking(move || storage::import_local(&path, &name))
-        .await
-        .map_err(|_| "本机技能导入任务失败")?
+    tauri::async_runtime::spawn_blocking(move || {
+        let _guard = SKILL_MUTATION_LOCK
+            .lock()
+            .map_err(|_| "技能库操作锁暂不可用")?;
+        storage::import_local(&path, &name)
+    })
+    .await
+    .map_err(|_| "本机技能导入任务失败")?
 }
 
 #[derive(Clone, Serialize, Deserialize)]
@@ -100,13 +107,18 @@ pub(crate) fn read_local_source_record(dir: &std::path::Path) -> Option<LocalSou
 }
 
 #[tauri::command]
-pub(crate) async fn inspect_skill_source(input: String) -> Result<Inspection, String> {
-    tauri::async_runtime::spawn_blocking(move || inspect(&input))
+pub(crate) async fn inspect_skill_source(
+    app: AppHandle,
+    input: String,
+) -> Result<Inspection, String> {
+    let proxy = load_config(&app);
+    tauri::async_runtime::spawn_blocking(move || inspect(&input, Some(&proxy)))
         .await
         .map_err(|_| "预览任务失败")?
 }
 #[tauri::command]
 pub(crate) async fn install_skill_source(
+    app: AppHandle,
     id: CustomizationId,
     source: Source,
     revision: String,
@@ -114,7 +126,11 @@ pub(crate) async fn install_skill_source(
     target_providers: Option<Vec<String>>,
     sync_modes: Option<HashMap<String, String>>,
 ) -> Result<(), String> {
+    let proxy = load_config(&app);
     tauri::async_runtime::spawn_blocking(move || {
+        let _guard = SKILL_MUTATION_LOCK
+            .lock()
+            .map_err(|_| "技能库操作锁暂不可用")?;
         if let Some(providers) = target_providers.filter(|list| !list.is_empty()) {
             install_multi(
                 &id.name,
@@ -123,51 +139,76 @@ pub(crate) async fn install_skill_source(
                 &skill_path,
                 &providers,
                 &sync_modes.unwrap_or_default(),
+                Some(&proxy),
             )
         } else {
-            install(&id, source, &revision, &skill_path)
+            install(&id, source, &revision, &skill_path, Some(&proxy))
         }
     })
     .await
     .map_err(|_| "安装任务失败")?
 }
 #[tauri::command]
-pub(crate) async fn check_skill_update(id: CustomizationId) -> Result<UpdateInfo, String> {
-    tauri::async_runtime::spawn_blocking(move || check(&id))
+pub(crate) async fn check_skill_update(
+    app: AppHandle,
+    id: CustomizationId,
+) -> Result<UpdateInfo, String> {
+    let proxy = load_config(&app);
+    tauri::async_runtime::spawn_blocking(move || check(&id, Some(&proxy)))
         .await
         .map_err(|_| "检查任务失败")?
 }
 #[tauri::command]
 pub(crate) async fn check_skill_updates(
+    app: AppHandle,
     ids: Vec<CustomizationId>,
 ) -> Result<Vec<Result<UpdateInfo, String>>, String> {
-    tauri::async_runtime::spawn_blocking(move || check_batch(&ids))
+    let proxy = load_config(&app);
+    tauri::async_runtime::spawn_blocking(move || check_batch(&ids, Some(&proxy)))
         .await
         .map_err(|_| "检查任务失败".into())
 }
 
 #[tauri::command]
-pub(crate) async fn update_skill_source(id: CustomizationId) -> Result<UpdateOutcome, String> {
-    tauri::async_runtime::spawn_blocking(move || update(&id))
-        .await
-        .map_err(|_| "更新任务失败")?
+pub(crate) async fn update_skill_source(
+    app: AppHandle,
+    id: CustomizationId,
+) -> Result<UpdateOutcome, String> {
+    let proxy = load_config(&app);
+    tauri::async_runtime::spawn_blocking(move || {
+        let _guard = SKILL_MUTATION_LOCK
+            .lock()
+            .map_err(|_| "技能库操作锁暂不可用")?;
+        update(&id, Some(&proxy))
+    })
+    .await
+    .map_err(|_| "更新任务失败")?
 }
 
 #[tauri::command]
-pub(crate) async fn detect_skill_source(id: CustomizationId) -> Result<Option<String>, String> {
-    tauri::async_runtime::spawn_blocking(move || detect_source(&id))
+pub(crate) async fn detect_skill_source(
+    app: AppHandle,
+    id: CustomizationId,
+) -> Result<Option<String>, String> {
+    let proxy = load_config(&app);
+    tauri::async_runtime::spawn_blocking(move || detect_source(&id, Some(&proxy)))
         .await
         .map_err(|_| "检测来源任务失败")?
 }
 
 #[tauri::command]
 pub(crate) async fn adopt_skill_source(
+    app: AppHandle,
     id: CustomizationId,
     source_input: String,
     candidate_path: Option<String>,
 ) -> Result<UpdateInfo, String> {
+    let proxy = load_config(&app);
     tauri::async_runtime::spawn_blocking(move || {
-        adopt(&id, &source_input, candidate_path.as_deref())
+        let _guard = SKILL_MUTATION_LOCK
+            .lock()
+            .map_err(|_| "技能库操作锁暂不可用")?;
+        adopt(&id, &source_input, candidate_path.as_deref(), Some(&proxy))
     })
     .await
     .map_err(|_| "纳管任务失败")?

@@ -1,11 +1,21 @@
 use super::{Candidate, Inspection, Source};
-use crate::agent_customizations::valid_skill_name;
+use crate::{
+    agent_customizations::{is_link, valid_skill_name},
+    update_network::{apply_git_proxy, UpdateNetworkConfig},
+};
 use std::{
     env, fs,
+    io::Read,
     path::{Component, Path, PathBuf},
-    process::Command,
-    time::{SystemTime, UNIX_EPOCH},
+    process::{Command, Stdio},
+    thread,
+    time::{Duration, Instant, SystemTime, UNIX_EPOCH},
 };
+
+pub(super) const GIT_QUERY_TIMEOUT: Duration = Duration::from_secs(20);
+pub(super) const GIT_CLONE_TIMEOUT: Duration = Duration::from_secs(90);
+const GIT_OUTPUT_LIMIT: u64 = 2 * 1024 * 1024;
+const GIT_HOOKS_SINK: &str = if cfg!(windows) { "NUL" } else { "/dev/null" };
 
 fn safe_part(s: &str) -> bool {
     !s.is_empty()
@@ -56,15 +66,30 @@ pub(super) fn source_from(input: &str) -> Result<Source, String> {
             .or_else(|| parts.get(2).copied())
             .map(str::to_owned);
     } else if parts.len() > 2 {
-        if parts.len() < 5
+        if parts[2] == "blob" && parts.len() >= 5 && safe_part(parts[3]) {
+            let tail = &parts[4..];
+            if tail.iter().any(|s| !safe_part(s)) {
+                return Err("GitHub 文件地址无效".into());
+            }
+            branch = Some(parts[3].to_owned());
+            let dir_parts = if tail.last().is_some_and(|p| p.eq_ignore_ascii_case("SKILL.md")) {
+                &tail[..tail.len() - 1]
+            } else {
+                tail
+            };
+            if !dir_parts.is_empty() {
+                subpath = Some(dir_parts.join("/"));
+            }
+        } else if parts.len() < 5
             || parts[2] != "tree"
             || !safe_part(parts[3])
             || parts[4..].iter().any(|s| !safe_part(s))
         {
-            return Err("GitHub 子目录地址应为 /tree/分支/目录".into());
+            return Err("GitHub 子目录地址应为 /tree/分支/目录（含 / 的分支请改用仓库根目录）".into());
+        } else {
+            branch = Some(parts[3].to_owned());
+            subpath = Some(parts[4..].join("/"));
         }
-        branch = Some(parts[3].to_owned());
-        subpath = Some(parts[4..].join("/"));
     }
     Ok(Source {
         url: format!("https://github.com/{}/{repo}.git", parts[0]),
@@ -91,24 +116,194 @@ impl Drop for Temp {
         let _ = fs::remove_dir_all(&self.0);
     }
 }
-pub(super) fn git(args: &[&str], cwd: Option<&Path>) -> Result<String, String> {
-    let mut command = Command::new("git");
-    command.args(args).env("GIT_TERMINAL_PROMPT", "0");
-    if let Some(path) = cwd {
-        command.current_dir(path);
+fn redact_url_credentials(text: &str) -> String {
+    let mut out = String::with_capacity(text.len());
+    let mut rest = text;
+    while let Some(idx) = rest.find("://") {
+        let split = idx + 3;
+        out.push_str(&rest[..split]);
+        rest = &rest[split..];
+        let end = rest
+            .find(|c: char| c.is_whitespace() || c == '/' || c == '?' || c == '#')
+            .unwrap_or(rest.len());
+        let authority = &rest[..end];
+        if let Some((_, host)) = authority.rsplit_once('@') {
+            out.push_str("***@");
+            out.push_str(host);
+        } else {
+            out.push_str(authority);
+        }
+        rest = &rest[end..];
     }
+    out.push_str(rest);
+    out
+}
+
+pub(super) fn format_command_stderr(prefix: &str, stderr: &str) -> String {
+    let line = stderr
+        .lines()
+        .map(str::trim)
+        .rev()
+        .find(|line| !line.is_empty())
+        .unwrap_or("");
+    let lower = line.to_ascii_lowercase();
+    if lower.contains("repository not found") || lower.contains("not found") && lower.contains("404")
+    {
+        return format!("{prefix}：未找到远程仓库或无权访问");
+    }
+    if lower.contains("authentication failed")
+        || lower.contains("could not read username")
+        || lower.contains("returned error: 403")
+        || lower.contains("returned error: 401")
+    {
+        return format!("{prefix}：认证失败或访问被拒绝（401/403）");
+    }
+    if lower.contains("returned error: 429") || lower.contains("rate limit") {
+        return format!("{prefix}：触发远端限流（429），请稍后重试");
+    }
+    if lower.contains("could not resolve host")
+        || lower.contains("failed to connect")
+        || lower.contains("connection timed out")
+        || lower.contains("proxy")
+    {
+        return format!("{prefix}：网络连接或代理失败，请检查网络与代理设置");
+    }
+    if line.is_empty() {
+        return format!("{prefix}，请检查地址、网络和环境配置");
+    }
+    let clean: String = redact_url_credentials(line).chars().take(180).collect();
+    format!("{prefix}：{clean}")
+}
+
+pub(super) fn run_command_with_timeout(
+    mut command: Command,
+    timeout: Duration,
+    output_limit: u64,
+    timeout_label: &str,
+) -> Result<(std::process::ExitStatus, Vec<u8>, Vec<u8>), String> {
+    command
+        .stdin(Stdio::null())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped());
     #[cfg(windows)]
     {
         use std::os::windows::process::CommandExt;
-        command.creation_flags(0x08000000);
+        command.creation_flags(0x0800_0000);
     }
-    let output = command.output().map_err(|e| format!("无法运行 Git：{e}"))?;
-    if !output.status.success() {
-        return Err("Git 获取仓库失败，请检查地址、网络和 Git 安装".into());
+    let mut child = command
+        .spawn()
+        .map_err(|e| format!("无法启动外部命令：{e}"))?;
+    let stdout = child.stdout.take();
+    let stderr = child.stderr.take();
+    let stdout_handle = thread::spawn(move || {
+        let mut buf = Vec::new();
+        if let Some(stream) = stdout {
+            let _ = stream.take(output_limit).read_to_end(&mut buf);
+        }
+        buf
+    });
+    let stderr_handle = thread::spawn(move || {
+        let mut buf = Vec::new();
+        if let Some(stream) = stderr {
+            let _ = stream.take(output_limit).read_to_end(&mut buf);
+        }
+        buf
+    });
+    let deadline = Instant::now() + timeout;
+    let status = loop {
+        match child.try_wait() {
+            Ok(Some(status)) => break status,
+            Ok(None) => {
+                if Instant::now() >= deadline {
+                    let _ = child.kill();
+                    let _ = child.wait();
+                    let _ = stdout_handle.join();
+                    let _ = stderr_handle.join();
+                    return Err(format!("{timeout_label}超时（超过 {} 秒）", timeout.as_secs()));
+                }
+                thread::sleep(Duration::from_millis(40));
+            }
+            Err(e) => {
+                let _ = child.kill();
+                let _ = child.wait();
+                let _ = stdout_handle.join();
+                let _ = stderr_handle.join();
+                return Err(format!("等待 {timeout_label} 失败：{e}"));
+            }
+        }
+    };
+    let out = stdout_handle.join().unwrap_or_default();
+    let err = stderr_handle.join().unwrap_or_default();
+    Ok((status, out, err))
+}
+
+pub(super) fn run_git(
+    args: &[&str],
+    cwd: Option<&Path>,
+    proxy: Option<&UpdateNetworkConfig>,
+    timeout: Duration,
+) -> Result<String, String> {
+    let mut command = Command::new("git");
+    command
+        .args([
+            "-c",
+            "protocol.file.allow=never",
+            "-c",
+            "core.symlinks=false",
+            "-c",
+            &format!("core.hooksPath={GIT_HOOKS_SINK}"),
+            "-c",
+            "core.fsmonitor=false",
+            "-c",
+            "filter.lfs.smudge=",
+            "-c",
+            "filter.lfs.clean=",
+            "-c",
+            "filter.lfs.process=",
+            "-c",
+            "filter.lfs.required=false",
+        ])
+        .args(args)
+        .env("GIT_TERMINAL_PROMPT", "0");
+    if let Some(cfg) = proxy {
+        apply_git_proxy(&mut command, cfg);
     }
-    String::from_utf8(output.stdout)
+    if let Some(path) = cwd {
+        command.current_dir(path);
+    }
+    let (status, stdout, stderr) =
+        run_command_with_timeout(command, timeout, GIT_OUTPUT_LIMIT, "Git 操作")?;
+    if !status.success() {
+        let stderr_text = String::from_utf8_lossy(&stderr);
+        return Err(format_command_stderr("Git 获取仓库失败", &stderr_text));
+    }
+    String::from_utf8(stdout)
         .map(|s| s.trim().to_owned())
         .map_err(|_| "Git 输出格式无效".into())
+}
+
+pub(super) fn resolve_skill_dir_in_repo(repo: &Path, skill_path: &str) -> Result<PathBuf, String> {
+    if !valid_relative(skill_path) {
+        return Err("无效的 skill 路径".into());
+    }
+    let repo_canon = fs::canonicalize(repo).map_err(|_| "仓库目录不存在")?;
+    let mut current = repo.to_path_buf();
+    for component in Path::new(skill_path).components() {
+        match component {
+            Component::Normal(part) => {
+                current.push(part);
+                if is_link(&current) {
+                    return Err("来源 skill 路径包含符号链接，已拒绝".into());
+                }
+            }
+            _ => return Err("无效的 skill 路径".into()),
+        }
+    }
+    let actual = fs::canonicalize(&current).map_err(|_| "仓库子目录不存在")?;
+    if !actual.starts_with(&repo_canon) {
+        return Err("仓库子目录越过来源边界".into());
+    }
+    Ok(actual)
 }
 pub(super) fn validate_source(source: &Source) -> Result<(), String> {
     let canonical = source_from(&source.url)?;
@@ -125,15 +320,11 @@ pub(super) fn validate_source(source: &Source) -> Result<(), String> {
     Ok(())
 }
 
-pub(super) fn remote_revision(source: &Source) -> Result<String, String> {
-    let mut args = vec![
-        "-c",
-        "protocol.file.allow=never",
-        "ls-remote",
-        "--exit-code",
-        "--",
-        &source.url,
-    ];
+pub(super) fn remote_revision(
+    source: &Source,
+    proxy: Option<&UpdateNetworkConfig>,
+) -> Result<String, String> {
+    let mut args = vec!["ls-remote", "--exit-code", "--", &source.url];
     let names = match &source.branch {
         Some(branch) => vec![
             format!("refs/heads/{branch}"),
@@ -143,7 +334,7 @@ pub(super) fn remote_revision(source: &Source) -> Result<String, String> {
         None => vec!["HEAD".into()],
     };
     args.extend(names.iter().map(String::as_str));
-    let response = git(&args, None)?;
+    let response = run_git(&args, None, proxy, GIT_QUERY_TIMEOUT)?;
     names
         .iter()
         .find_map(|name| {
@@ -155,25 +346,21 @@ pub(super) fn remote_revision(source: &Source) -> Result<String, String> {
         .ok_or_else(|| "找不到来源分支或标签的版本".into())
 }
 
-pub(super) fn clone_source(source: &Source) -> Result<(Temp, PathBuf, String), String> {
+pub(super) fn clone_source(
+    source: &Source,
+    proxy: Option<&UpdateNetworkConfig>,
+) -> Result<(Temp, PathBuf, String), String> {
     validate_source(source)?;
     let tmp = Temp::new()?;
     let repo = tmp.0.join("repo");
     let target = repo.to_str().ok_or("临时路径无法表示")?;
-    let mut args = vec![
-        "-c",
-        "protocol.file.allow=never",
-        "clone",
-        "--quiet",
-        "--depth",
-        "1",
-    ];
+    let mut args = vec!["clone", "--quiet", "--depth", "1"];
     if let Some(branch) = source.branch.as_deref() {
         args.extend(["--branch", branch]);
     }
     args.extend(["--", &source.url, target]);
-    git(&args, None)?;
-    let revision = git(&["rev-parse", "HEAD"], Some(&repo))?;
+    run_git(&args, None, proxy, GIT_CLONE_TIMEOUT)?;
+    let revision = run_git(&["rev-parse", "HEAD"], Some(&repo), proxy, GIT_QUERY_TIMEOUT)?;
     Ok((tmp, repo, revision))
 }
 pub(super) fn valid_relative(path: &str) -> bool {
@@ -268,13 +455,41 @@ pub(super) fn discover(repo: &Path, source: &Source) -> Result<Vec<Candidate>, S
     }
     Ok(found)
 }
-pub(super) fn inspect(input: &str) -> Result<Inspection, String> {
+pub(super) fn inspect(
+    input: &str,
+    proxy: Option<&UpdateNetworkConfig>,
+) -> Result<Inspection, String> {
     let source = source_from(input)?;
-    let (_tmp, repo, revision) = clone_source(&source)?;
+    let (_tmp, repo, revision) = clone_source(&source, proxy)?;
     let candidates = discover(&repo, &source)?;
     Ok(Inspection {
         source,
         revision,
         candidates,
     })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn redacts_credentials_and_classifies_git_stderr() {
+        let msg = format_command_stderr(
+            "Git 获取仓库失败",
+            "fatal: unable to access 'https://user:secret@github.com/a/b.git/': Failed to connect",
+        );
+        assert!(!msg.contains("secret"));
+        assert!(msg.contains("网络") || msg.contains("代理"));
+        assert!(format_command_stderr("失败", "fatal: Repository not found").contains("未找到"));
+        assert!(format_command_stderr("失败", "error: returned error: 429").contains("限流"));
+    }
+
+    #[test]
+    fn parses_blob_skill_md_urls() {
+        let parsed =
+            source_from("https://github.com/owner/repo/blob/main/skills/demo/SKILL.md").unwrap();
+        assert_eq!(parsed.branch.as_deref(), Some("main"));
+        assert_eq!(parsed.subpath.as_deref(), Some("skills/demo"));
+    }
 }

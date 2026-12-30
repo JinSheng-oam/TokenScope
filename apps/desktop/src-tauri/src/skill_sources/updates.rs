@@ -1,7 +1,13 @@
-use super::source::{clone_source, discover, git, remote_revision, source_from, validate_source};
+use super::source::{
+    clone_source, discover, remote_revision, resolve_skill_dir_in_repo, run_git, source_from,
+    validate_source, GIT_CLONE_TIMEOUT, GIT_QUERY_TIMEOUT,
+};
 use super::storage::{copy_skill, read_meta, skill_root, snapshot, stage, write_meta};
 use super::{legacy_sources, LegacySource, Metadata, Source, UpdateInfo, UpdateOutcome};
-use crate::agent_customizations::{display_path, resolve, CustomizationId};
+use crate::{
+    agent_customizations::{display_path, is_link, resolve, CustomizationId},
+    update_network::UpdateNetworkConfig,
+};
 use std::{
     collections::HashMap,
     fs,
@@ -9,8 +15,15 @@ use std::{
     sync::{Arc, Mutex, OnceLock},
 };
 
-pub(super) fn check(id: &CustomizationId) -> Result<UpdateInfo, String> {
-    CheckContext::default().check(id)
+pub(super) fn check(
+    id: &CustomizationId,
+    proxy: Option<&UpdateNetworkConfig>,
+) -> Result<UpdateInfo, String> {
+    CheckContext {
+        proxy: proxy.cloned(),
+        ..Default::default()
+    }
+    .check(id)
 }
 
 type RemoteQuery = Arc<OnceLock<Result<String, String>>>;
@@ -19,6 +32,7 @@ type RemoteQuery = Arc<OnceLock<Result<String, String>>>;
 struct CheckContext {
     remote_queries: Mutex<HashMap<(String, Option<String>), RemoteQuery>>,
     legacy: OnceLock<HashMap<PathBuf, LegacySource>>,
+    proxy: Option<UpdateNetworkConfig>,
 }
 
 impl CheckContext {
@@ -31,7 +45,9 @@ impl CheckContext {
             .entry((source.url.clone(), source.branch.clone()))
             .or_default()
             .clone();
-        query.get_or_init(|| remote_revision(source)).clone()
+        query
+            .get_or_init(|| remote_revision(source, self.proxy.as_ref()))
+            .clone()
     }
 
     fn check(&self, id: &CustomizationId) -> Result<UpdateInfo, String> {
@@ -41,8 +57,14 @@ impl CheckContext {
     }
 }
 
-pub(super) fn check_batch(ids: &[CustomizationId]) -> Vec<Result<UpdateInfo, String>> {
-    let context = CheckContext::default();
+pub(super) fn check_batch(
+    ids: &[CustomizationId],
+    proxy: Option<&UpdateNetworkConfig>,
+) -> Vec<Result<UpdateInfo, String>> {
+    let context = CheckContext {
+        proxy: proxy.cloned(),
+        ..Default::default()
+    };
     let next = std::sync::atomic::AtomicUsize::new(0);
     let results: Vec<OnceLock<_>> = ids.iter().map(|_| OnceLock::new()).collect();
     std::thread::scope(|scope| {
@@ -95,19 +117,25 @@ fn check_source(dir: &std::path::Path, context: &CheckContext) -> Result<UpdateI
         });
     }
     if dir.join(".git").exists() {
-        let dirty = !git(&["status", "--porcelain"], Some(dir))
+        let proxy = context.proxy.as_ref();
+        let dirty = !run_git(&["status", "--porcelain"], Some(dir), proxy, GIT_QUERY_TIMEOUT)
             .unwrap_or_default()
             .trim()
             .is_empty();
-        let origin = git(&["config", "--get", "remote.origin.url"], Some(dir))
-            .ok()
-            .map(|s| s.trim().to_string())
-            .filter(|s| !s.is_empty());
-        let local_rev = git(&["rev-parse", "HEAD"], Some(dir))
+        let origin = run_git(
+            &["config", "--get", "remote.origin.url"],
+            Some(dir),
+            proxy,
+            GIT_QUERY_TIMEOUT,
+        )
+        .ok()
+        .map(|s| s.trim().to_string())
+        .filter(|s| !s.is_empty());
+        let local_rev = run_git(&["rev-parse", "HEAD"], Some(dir), proxy, GIT_QUERY_TIMEOUT)
             .map(|s| s.trim().to_string())
             .unwrap_or_default();
         let remote_rev = (!dirty)
-            .then(|| git(&["ls-remote", "origin", "HEAD"], Some(dir)))
+            .then(|| run_git(&["ls-remote", "origin", "HEAD"], Some(dir), proxy, GIT_QUERY_TIMEOUT))
             .and_then(Result::ok)
             .and_then(|out| out.split_whitespace().next().map(str::to_owned))
             .unwrap_or_default();
@@ -161,22 +189,25 @@ fn check_source(dir: &std::path::Path, context: &CheckContext) -> Result<UpdateI
         detail: "没有可验证的来源记录，无法自动更新".into(),
     })
 }
-pub(super) fn update(id: &CustomizationId) -> Result<UpdateOutcome, String> {
+pub(super) fn update(
+    id: &CustomizationId,
+    proxy: Option<&UpdateNetworkConfig>,
+) -> Result<UpdateOutcome, String> {
     skill_root(id)?;
     let (_, resolved_path) = resolve(id)?;
     let target = resolved_path.parent().ok_or("无效路径")?.to_path_buf();
     let target_parent = target.parent().ok_or("无效路径")?.to_path_buf();
     if read_meta(&target)?.is_none() && target.join(".git").exists() {
-        let dirty = !git(&["status", "--porcelain"], Some(&target))
+        let dirty = !run_git(&["status", "--porcelain"], Some(&target), proxy, GIT_QUERY_TIMEOUT)
             .unwrap_or_default()
             .trim()
             .is_empty();
         if dirty {
             return Err("本地 Git 工作区有修改，请先提交或还原后再更新".into());
         }
-        let before = git(&["rev-parse", "HEAD"], Some(&target))?;
-        git(&["pull", "--ff-only"], Some(&target))?;
-        let after = git(&["rev-parse", "HEAD"], Some(&target))?;
+        let before = run_git(&["rev-parse", "HEAD"], Some(&target), proxy, GIT_QUERY_TIMEOUT)?;
+        run_git(&["pull", "--ff-only"], Some(&target), proxy, GIT_CLONE_TIMEOUT)?;
+        let after = run_git(&["rev-parse", "HEAD"], Some(&target), proxy, GIT_QUERY_TIMEOUT)?;
         return Ok(if before != after {
             UpdateOutcome::changed("Git 仓库已更新至最新版本")
         } else {
@@ -192,7 +223,7 @@ pub(super) fn update(id: &CustomizationId) -> Result<UpdateOutcome, String> {
     if snapshot(&target)? != meta.files {
         return Err("本地文件已修改，请先备份或还原后再更新".into());
     }
-    let (_tmp, repo, revision) = clone_source(&meta.source)?;
+    let (_tmp, repo, revision) = clone_source(&meta.source, proxy)?;
     if revision == meta.revision {
         return Ok(UpdateOutcome::current());
     }
@@ -202,8 +233,24 @@ pub(super) fn update(id: &CustomizationId) -> Result<UpdateOutcome, String> {
     {
         return Err("来源中找不到原 skill".into());
     }
-    let from = repo.join(&meta.skill_path);
+    let from = resolve_skill_dir_in_repo(&repo, &meta.skill_path)?;
     let files = snapshot(&from)?;
+    if files == meta.files {
+        // Monorepo HEAD moved outside this skill; advance baseline without rewriting files.
+        write_meta(
+            &target,
+            &Metadata {
+                source: meta.source,
+                revision,
+                skill_path: meta.skill_path,
+                files,
+            },
+        )?;
+        return Ok(UpdateOutcome {
+            detail: "远端仓库其他目录有变更，当前技能无变化，已同步版本记录".into(),
+            updated_at_ms: None,
+        });
+    }
     let staging = stage(&target_parent)?;
     let backup = stage(&target_parent)?.with_extension("backup");
     let result = (|| {
@@ -227,8 +274,12 @@ pub(super) fn update(id: &CustomizationId) -> Result<UpdateOutcome, String> {
             }
             return Err(format!("更新失败，原文件已恢复：{e}"));
         }
-        fs::remove_dir_all(&backup)
-            .map_err(|_| format!("更新完成，原文件备份保留在 {}", display_path(&backup)))?;
+        if fs::remove_dir_all(&backup).is_err() {
+            return Ok(UpdateOutcome::changed(&format!(
+                "skill 已更新（原文件备份保留在 {}）",
+                display_path(&backup)
+            )));
+        }
         Ok(UpdateOutcome::changed("skill 已更新"))
     })();
     if staging.exists() {
@@ -237,12 +288,20 @@ pub(super) fn update(id: &CustomizationId) -> Result<UpdateOutcome, String> {
     result
 }
 
-pub(super) fn detect_source(id: &CustomizationId) -> Result<Option<String>, String> {
+pub(super) fn detect_source(
+    id: &CustomizationId,
+    proxy: Option<&UpdateNetworkConfig>,
+) -> Result<Option<String>, String> {
     let (_, path) = resolve(id)?;
     let dir = path.parent().ok_or("无效路径")?;
     let git_dir = dir.join(".git");
     if git_dir.exists() {
-        if let Ok(url) = git(&["config", "--get", "remote.origin.url"], Some(dir)) {
+        if let Ok(url) = run_git(
+            &["config", "--get", "remote.origin.url"],
+            Some(dir),
+            proxy,
+            GIT_QUERY_TIMEOUT,
+        ) {
             let trimmed = url.trim();
             if !trimmed.is_empty() {
                 let https_url = if let Some(rem) = trimmed.strip_prefix("git@github.com:") {
@@ -265,10 +324,11 @@ pub(super) fn adopt(
     id: &CustomizationId,
     source_input: &str,
     candidate_path: Option<&str>,
+    proxy: Option<&UpdateNetworkConfig>,
 ) -> Result<UpdateInfo, String> {
     skill_root(id)?;
     let source = source_from(source_input)?;
-    let (_tmp, repo, latest) = clone_source(&source)?;
+    let (_tmp, repo, latest) = clone_source(&source, proxy)?;
     let candidates = discover(&repo, &source)?;
 
     let matched = if let Some(cp) = candidate_path {
@@ -287,24 +347,43 @@ pub(super) fn adopt(
 
     let (_, path) = resolve(id)?;
     let dir = path.parent().ok_or("无效路径")?;
-    let canonical_dir = if dir.is_symlink() {
+    let canonical_dir = if is_link(dir) {
         fs::canonicalize(dir).map_err(|e| format!("解析符号链接失败：{e}"))?
     } else {
         dir.to_path_buf()
     };
 
-    let files = snapshot(&canonical_dir)?;
+    let remote_dir = resolve_skill_dir_in_repo(&repo, &matched.path)?;
+    let remote_files = snapshot(&remote_dir)?;
+    let local_files = snapshot(&canonical_dir)?;
+    let baseline_matches = local_files == remote_files;
+    // Record remote snapshot so divergent local files immediately surface as local_changes.
     write_meta(
         &canonical_dir,
         &Metadata {
-            source,
+            source: source.clone(),
             revision: latest,
             skill_path: matched.path,
-            files,
+            files: remote_files,
         },
     )?;
 
-    check(id)
+    Ok(UpdateInfo {
+        kind: "independent".into(),
+        source: Some(source.url),
+        status: if baseline_matches {
+            "current"
+        } else {
+            "local_changes"
+        }
+        .into(),
+        detail: if baseline_matches {
+            "已纳管，当前文件与远端一致"
+        } else {
+            "已纳管，但本地文件与远端基线不同，更新已锁定"
+        }
+        .into(),
+    })
 }
 
 #[cfg(test)]

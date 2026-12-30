@@ -1,4 +1,6 @@
-use super::source::{source_from, valid_relative, validate_source};
+use super::source::{
+    format_command_stderr, run_command_with_timeout, source_from, valid_relative, validate_source,
+};
 use super::{Source, UpdateOutcome};
 use rusqlite::{Connection, OpenFlags};
 use std::{
@@ -6,7 +8,11 @@ use std::{
     fs,
     path::{Path, PathBuf},
     process::Command,
+    time::Duration,
 };
+
+const LEGACY_CLI_TIMEOUT: Duration = Duration::from_secs(60);
+const LEGACY_CLI_OUTPUT_LIMIT: u64 = 2 * 1024 * 1024;
 
 #[derive(Clone)]
 pub(crate) struct LegacySource {
@@ -141,7 +147,12 @@ impl LegacySource {
     }
 
     pub(super) fn update(&self) -> Result<UpdateOutcome, String> {
-        if self.id.is_empty() || self.id.starts_with('-') {
+        if self.id.is_empty()
+            || self.id.starts_with('-')
+            || self.id.chars().any(|c| {
+                c.is_control() || c.is_whitespace() || matches!(c, '/' | '\\')
+            })
+        {
             return Err("旧技能的来源标识无效".into());
         }
         let bin = manager_dir().ok_or("找不到旧技能的管理目录")?.join("bin");
@@ -154,20 +165,19 @@ impl LegacySource {
             return Err("此技能仍由 Skills Manager 管理。请在原工具中更新".into());
         }
         let mut command = Command::new(exe);
-        command.args(["--json", "skills", "update", &self.id]);
-        #[cfg(windows)]
-        {
-            use std::os::windows::process::CommandExt;
-            command.creation_flags(0x08000000);
-        }
-        let output = command
-            .output()
-            .map_err(|e| format!("启动 Skills Manager 失败：{e}"))?;
-        if !output.status.success() {
-            return Err("Skills Manager 更新失败，请检查原工具中的来源和本地修改".into());
+        command.args(["--json", "skills", "update", "--", &self.id]);
+        let (status, stdout, stderr) = run_command_with_timeout(
+            command,
+            LEGACY_CLI_TIMEOUT,
+            LEGACY_CLI_OUTPUT_LIMIT,
+            "Skills Manager 更新",
+        )?;
+        if !status.success() {
+            let stderr_text = String::from_utf8_lossy(&stderr);
+            return Err(format_command_stderr("Skills Manager 更新失败", &stderr_text));
         }
         let report: serde_json::Value =
-            serde_json::from_slice(&output.stdout).map_err(|_| "Skills Manager 返回格式无效")?;
+            serde_json::from_slice(&stdout).map_err(|_| "Skills Manager 返回格式无效")?;
         let rows = report
             .as_array()
             .map_or_else(|| std::slice::from_ref(&report), Vec::as_slice);

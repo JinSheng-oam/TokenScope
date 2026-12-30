@@ -503,6 +503,36 @@ pub(super) fn valid_relative(path: &str) -> bool {
                 .all(|c| matches!(c, Component::Normal(_)))
             && !path.contains('\\'))
 }
+fn frontmatter_name(body: &str) -> Option<&str> {
+    let text = body.strip_prefix('\u{feff}').unwrap_or(body);
+    let mut lines = text.lines();
+    if lines.next()?.trim() != "---" {
+        return None;
+    }
+    for line in lines {
+        let trimmed = line.trim();
+        if trimmed == "---" || trimmed == "..." {
+            break;
+        }
+        if line.starts_with(' ')
+            || line.starts_with('\t')
+            || trimmed.is_empty()
+            || trimmed.starts_with('#')
+        {
+            continue;
+        }
+        let Some((key, value)) = line.split_once(':') else {
+            continue;
+        };
+        if key.trim() != "name" {
+            continue;
+        }
+        let cleaned = value.trim().trim_matches('"').trim_matches('\'').trim();
+        return (!cleaned.is_empty()).then_some(cleaned);
+    }
+    None
+}
+
 pub(super) fn discover(repo: &Path, source: &Source) -> Result<Vec<Candidate>, String> {
     let start = source.subpath.as_deref().unwrap_or("");
     if !valid_relative(start) {
@@ -527,7 +557,7 @@ pub(super) fn discover(repo: &Path, source: &Source) -> Result<Vec<Candidate>, S
                 .map_err(|_| "无效的仓库目录")?
                 .to_string_lossy()
                 .replace('\\', "/");
-            let name = if path.is_empty() {
+            let dir_name = if path.is_empty() {
                 source
                     .url
                     .rsplit('/')
@@ -541,14 +571,42 @@ pub(super) fn discover(repo: &Path, source: &Source) -> Result<Vec<Candidate>, S
                     .ok_or("skill 名称不是 UTF-8")?
                     .to_owned()
             };
-            if source.skill.as_ref().is_none_or(|want| want == &name) && valid_skill_name(&name) {
-                let manifest = dir.join("SKILL.md");
-                let metadata = fs::symlink_metadata(&manifest).map_err(|_| "无法读取 SKILL.md")?;
-                if metadata.file_type().is_symlink() || metadata.len() > 1024 * 1024 {
+            let manifest = dir.join("SKILL.md");
+            let name_matches_dir = source
+                .skill
+                .as_deref()
+                .is_none_or(|want| want == dir_name.as_str());
+            if name_matches_dir && !valid_skill_name(&dir_name) {
+                continue;
+            }
+            let metadata = match fs::symlink_metadata(&manifest) {
+                Ok(meta) => meta,
+                Err(_) if name_matches_dir => return Err("无法读取 SKILL.md".into()),
+                Err(_) => continue,
+            };
+            if metadata.file_type().is_symlink() || metadata.len() > 1024 * 1024 {
+                if name_matches_dir {
                     return Err("SKILL.md 是符号链接或超过 1 MiB".into());
                 }
-                let body =
-                    fs::read_to_string(manifest).map_err(|_| "SKILL.md 不是可读的 UTF-8 文件")?;
+                continue;
+            }
+            let body = match fs::read_to_string(manifest) {
+                Ok(text) => text,
+                Err(_) if name_matches_dir => return Err("SKILL.md 不是可读的 UTF-8 文件".into()),
+                Err(_) => continue,
+            };
+            // skills.sh slugs often match SKILL.md frontmatter `name` rather than the directory name.
+            let matched_name = match source.skill.as_deref() {
+                None => Some(dir_name),
+                Some(want) if want == dir_name => Some(dir_name),
+                Some(want)
+                    if frontmatter_name(&body) == Some(want) && valid_skill_name(want) =>
+                {
+                    Some(want.to_owned())
+                }
+                Some(_) => None,
+            };
+            if let Some(name) = matched_name {
                 let preview = body.chars().take(12000).collect();
                 found.push(Candidate {
                     path,
@@ -649,5 +707,25 @@ mod tests {
             None
         );
         assert_eq!(parse_git_info_refs(b"00zzbad", &["HEAD".into()]), None);
+    }
+
+    #[test]
+    fn discover_matches_frontmatter_skill_name_when_folder_differs() {
+        let temp = Temp::new().unwrap();
+        let skill_dir = temp.0.join("skills/composition-patterns");
+        fs::create_dir_all(&skill_dir).unwrap();
+        fs::write(
+            skill_dir.join("SKILL.md"),
+            "---\nname: vercel-composition-patterns\ndescription: demo\n---\nbody\n",
+        )
+        .unwrap();
+        let source = source_from("vercel-labs/agent-skills/vercel-composition-patterns").unwrap();
+        let found = discover(&temp.0, &source).unwrap();
+        assert_eq!(found.len(), 1);
+        assert_eq!(found[0].path, "skills/composition-patterns");
+        assert_eq!(found[0].name, "vercel-composition-patterns");
+
+        let mismatch = source_from("vercel-labs/agent-skills/nonexistent-skill").unwrap();
+        assert!(discover(&temp.0, &mismatch).is_err());
     }
 }

@@ -1,0 +1,33 @@
+[package]
+name = "tokenscope-desktop-native"
+version = "0.1.0"
+edition = "2021"
+license = "MIT"
+rust-version = "1.90"
+description = "Read-only native Slint overview prototype for TokenScope"
+
+[lib]
+name = "tokenscope_desktop_native"
+path = "src/lib.rs"
+
+[[bin]]
+name = "tokenscope-desktop-native"
+path = "src/main.rs"
+
+[dependencies]
+chrono = { version = "0.4", default-features = false, features = ["std", "clock"] }
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+slint = { version = "=1.16.1", default-features = false, features = [
+    "std",
+    "backend-winit",
+    "software-renderer-systemfonts",
+    "compat-1-2",
+] }
+tokenscope-core-domain = { path = "../../crates/core-domain" }
+tokenscope-local-store = { path = "../../crates/local-store" }
+
+[build-dependencies]
+slint-build = "=1.16.1"
+
+[workspace]

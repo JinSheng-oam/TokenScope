@@ -142,6 +142,10 @@ pub(super) fn read_sources(root: &Path) -> rusqlite::Result<HashMap<PathBuf, Leg
 }
 
 impl LegacySource {
+    pub(super) fn same_skill(&self, other: &Self) -> bool {
+        self.id == other.id
+    }
+
     pub(crate) fn url(&self) -> &str {
         &self.source.url
     }
@@ -189,5 +193,74 @@ impl LegacySource {
         } else {
             Err("Skills Manager 未应用更新，请检查原工具中的状态".into())
         }
+    }
+}
+
+pub(super) fn find_legacy_by_dir_name<'a>(
+    legacy: &'a HashMap<PathBuf, LegacySource>,
+    dir: &Path,
+) -> Option<&'a LegacySource> {
+    let want = dir.file_name()?.to_str()?.to_ascii_lowercase();
+    let mut matched: Option<&LegacySource> = None;
+    for (path, source) in legacy {
+        let matches_name = path
+            .file_name()
+            .and_then(|n| n.to_str())
+            .is_some_and(|n| n.to_ascii_lowercase() == want);
+        if !matches_name {
+            continue;
+        }
+        match matched {
+            None => matched = Some(source),
+            Some(prev) if prev.same_skill(source) => {
+                if prev.revision.is_none() && source.revision.is_some() {
+                    matched = Some(source);
+                }
+            }
+            Some(_) => return None,
+        }
+    }
+    matched
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn sample_legacy(id: &str, url: &str, revision: Option<&str>) -> LegacySource {
+        LegacySource {
+            id: id.into(),
+            kind: "skillssh".into(),
+            reference: url.into(),
+            source: source_from(url).unwrap(),
+            subpath: None,
+            revision: revision.map(str::to_owned),
+        }
+    }
+
+    #[test]
+    fn find_legacy_by_dir_name_handles_copies_and_rejects_ambiguity() {
+        let mut index = HashMap::new();
+        let rev = "a".repeat(40);
+        index.insert(
+            PathBuf::from("manager/my-skill"),
+            sample_legacy("skill-1", "example/skills/my-skill", Some(&rev)),
+        );
+        index.insert(
+            PathBuf::from("copied/my-skill"),
+            sample_legacy("skill-1", "example/skills/my-skill", None),
+        );
+        let found = find_legacy_by_dir_name(&index, Path::new("library/My-Skill")).unwrap();
+        assert_eq!(found.revision.as_deref(), Some(rev.as_str()));
+
+        index.insert(
+            PathBuf::from("manager-a/dup"),
+            sample_legacy("dup-1", "example/a/dup", None),
+        );
+        index.insert(
+            PathBuf::from("manager-b/dup"),
+            sample_legacy("dup-2", "example/b/dup", None),
+        );
+        assert!(find_legacy_by_dir_name(&index, Path::new("library/dup")).is_none());
     }
 }

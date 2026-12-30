@@ -901,6 +901,44 @@ fn same_canonical_dir(a: &Path, b: &Path) -> bool {
     display_path(&ca).eq_ignore_ascii_case(&display_path(&cb))
 }
 
+/// Returns distinct canonical directories for other deployments of the same non-builtin skill.
+pub(crate) fn sibling_skill_dirs(id: &CustomizationId, primary_dir: &Path) -> Vec<PathBuf> {
+    if !valid_skill_name(&id.name) {
+        return Vec::new();
+    }
+    let norm_path = |path: &Path| {
+        if cfg!(windows) {
+            display_path(path).to_ascii_lowercase()
+        } else {
+            display_path(path)
+        }
+    };
+    let mut seen = HashSet::new();
+    seen.insert(norm_path(primary_dir));
+    let mut dirs = Vec::new();
+    for provider in std::iter::once("library").chain(PROVIDERS.iter().copied()) {
+        let Ok(provider_roots) = roots(provider) else {
+            continue;
+        };
+        for root in provider_roots {
+            if root.kind != "skill" || root.is_builtin() {
+                continue;
+            }
+            let skill_dir = root.path.join(&id.name);
+            if !skill_dir.join("SKILL.md").is_file()
+                && !skill_dir.join("SKILL.md.disabled").is_file()
+            {
+                continue;
+            }
+            let canon = fs::canonicalize(&skill_dir).unwrap_or(skill_dir);
+            if seen.insert(norm_path(&canon)) {
+                dirs.push(canon);
+            }
+        }
+    }
+    dirs
+}
+
 fn ensure_central_anchor(source_dir: &Path, skill_name: &str) -> Result<PathBuf, String> {
     if is_under_central_hub(source_dir) {
         return Ok(source_dir.to_path_buf());

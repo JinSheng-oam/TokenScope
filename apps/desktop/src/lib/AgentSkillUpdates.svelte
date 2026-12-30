@@ -34,7 +34,7 @@
       const detected = await invoke<string | null>('detect_skill_source', { id: selected.id });
       if (detected) {
         adoptSourceInput = detected;
-        notice = `已自动检测到 Git 来源: ${detected}，请确认后点击纳管。`;
+        notice = `已自动检测到来源: ${detected}，请确认后点击纳管。`;
       }
     } catch (e) {
       error = `自动检测来源失败：${String(e)}`;
@@ -120,7 +120,7 @@
       {/if}
     </div>
     <div class="update-actions">
-      {#if updateInfo.status === 'unsupported' && selected.kind === 'skill'}
+      {#if selected.kind === 'skill' && (updateInfo.status === 'unsupported' || (updateInfo.kind === 'manager' && (updateInfo.status === 'unknown' || updateInfo.status === 'local_changes')))}
         <button type="button" class="btn-secondary btn-compact" disabled={busy || updateBusy} onclick={() => void beginAdoptSkill()}>
           绑定来源
         </button>

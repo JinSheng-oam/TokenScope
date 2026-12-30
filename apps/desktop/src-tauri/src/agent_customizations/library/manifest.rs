@@ -45,7 +45,10 @@ pub(crate) async fn save_skill_presets(
     presets: Vec<SkillPreset>,
 ) -> Result<Vec<SkillPreset>, String> {
     let path = presets_path(&app)?;
-    tauri::async_runtime::spawn_blocking(move || core::save_presets(&path, &presets))
-        .await
-        .map_err(|_| "保存预设任务失败")?
+    tauri::async_runtime::spawn_blocking(move || {
+        let _guard = core::lock_presets()?;
+        core::save_presets(&path, &presets)
+    })
+    .await
+    .map_err(|_| "保存预设任务失败")?
 }

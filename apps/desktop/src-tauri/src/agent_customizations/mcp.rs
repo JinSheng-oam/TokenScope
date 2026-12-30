@@ -79,7 +79,13 @@ pub(crate) async fn set_mcp_provider_enabled(
     enabled: bool,
 ) -> Result<McpLibrary, String> {
     tauri::async_runtime::spawn_blocking(move || {
-        core::set_provider_enabled(&name, source_entry, &target_provider, profile.as_deref(), enabled)
+        core::set_provider_enabled(
+            &name,
+            source_entry,
+            &target_provider,
+            profile.as_deref(),
+            enabled,
+        )
     })
     .await
     .map_err(|_| "切换 MCP 工具启用状态失败")?
@@ -135,7 +141,12 @@ pub(crate) async fn save_mcp_provider_server(
     profile: Option<String>,
 ) -> Result<McpLibrary, String> {
     tauri::async_runtime::spawn_blocking(move || {
-        core::save_provider_server(&target_provider, original_name.as_deref(), entry, profile.as_deref())
+        core::save_provider_server(
+            &target_provider,
+            original_name.as_deref(),
+            entry,
+            profile.as_deref(),
+        )
     })
     .await
     .map_err(|_| "保存工具独立 MCP 配置失败")?

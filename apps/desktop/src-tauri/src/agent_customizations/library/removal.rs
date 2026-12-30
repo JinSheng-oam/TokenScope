@@ -1,7 +1,5 @@
 //! Thin Tauri command wrappers over `tokenscope_config::agent_customizations::library::removal`.
-use tokenscope_config::agent_customizations::library::removal::{
-    self as core, TrashedSkillEntry,
-};
+use tokenscope_config::agent_customizations::library::removal::{self as core, TrashedSkillEntry};
 
 #[tauri::command]
 pub(crate) async fn preview_skill_removal(key: String) -> Result<Vec<String>, String> {

@@ -90,8 +90,7 @@ fn list_assets_in_dir(base_dir: &Path) -> Result<Vec<SkillAssetEntry>, String> {
                 continue;
             };
             let rel = rel_path.to_string_lossy().replace('\\', "/");
-            if rel.eq_ignore_ascii_case("SKILL.md")
-                || rel.eq_ignore_ascii_case("SKILL.md.disabled")
+            if rel.eq_ignore_ascii_case("SKILL.md") || rel.eq_ignore_ascii_case("SKILL.md.disabled")
             {
                 continue;
             }

@@ -209,7 +209,11 @@ pub fn list(provider: &str) -> Result<Vec<CustomizationEntry>, String> {
     });
     Ok(result)
 }
-pub fn prepare_instr(provider: &str, root_id: &str, name: &str) -> Result<CustomizationEntry, String> {
+pub fn prepare_instr(
+    provider: &str,
+    root_id: &str,
+    name: &str,
+) -> Result<CustomizationEntry, String> {
     let name = name.trim();
     if !valid_instruction_name(name) {
         return Err("无效的文件名，必须以 .md 结尾且仅包含字母、数字、点、连字符和下划线".into());

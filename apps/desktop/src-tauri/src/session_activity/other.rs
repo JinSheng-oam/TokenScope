@@ -111,8 +111,8 @@ fn dsh_speed_from_event(
         let mut first_ms: Option<i64> = None;
         let mut last_ms: Option<i64> = None;
         for item in stream {
-            let item_start = dsh_json_time(item.get("time"))
-                .or_else(|| dsh_json_time(item.get("time0")));
+            let item_start =
+                dsh_json_time(item.get("time")).or_else(|| dsh_json_time(item.get("time0")));
             let Some(start) = item_start else {
                 continue;
             };
@@ -215,11 +215,7 @@ fn parse_dsh_session_snapshot<R: Read>(raw_reader: R) -> Option<DshSessionSnapsh
         };
         let data = value.get("data").unwrap_or(&serde_json::Value::Null);
         if event_type == "session/end-seed" {
-            if data
-                .get("inherited")
-                .and_then(serde_json::Value::as_bool)
-                == Some(true)
-            {
+            if data.get("inherited").and_then(serde_json::Value::as_bool) == Some(true) {
                 own_started = true;
                 output_speed = None;
                 last_step_start_ms = None;
@@ -326,7 +322,10 @@ fn collect_latest_dsh_files(
                     .and_then(|t| t.duration_since(UNIX_EPOCH).ok())
                     .map(|d| d.as_millis() as u64)
                     .unwrap_or(0);
-                if best.as_ref().is_none_or(|(prev_gen, _, _, _)| generation > *prev_gen) {
+                if best
+                    .as_ref()
+                    .is_none_or(|(prev_gen, _, _, _)| generation > *prev_gen)
+                {
                     best = Some((generation, modified, file_entry.path(), compressed));
                 }
             }
@@ -1502,8 +1501,7 @@ fn collect_claude_jsonl_for_backfill(
         if file_type.is_dir() {
             collect_claude_jsonl_for_backfill(base_root, &path, targets, remaining, out);
         } else if file_type.is_file() && path.extension().is_some_and(|ext| ext == "jsonl") {
-            let Some(relative) = path.strip_prefix(base_root).ok().and_then(|p| p.to_str())
-            else {
+            let Some(relative) = path.strip_prefix(base_root).ok().and_then(|p| p.to_str()) else {
                 continue;
             };
             let Ok(session_id) = session_key("claude", relative.as_bytes()) else {
@@ -1724,7 +1722,10 @@ mod tests {
 
     #[test]
     fn parses_dsh_generation_names() {
-        assert_eq!(super::parse_dsh_generation("session.jsonl"), Some((0, false)));
+        assert_eq!(
+            super::parse_dsh_generation("session.jsonl"),
+            Some((0, false))
+        );
         assert_eq!(
             super::parse_dsh_generation("session.v4.jsonl.zstd"),
             Some((4, true))

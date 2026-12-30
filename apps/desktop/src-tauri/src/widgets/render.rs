@@ -1021,10 +1021,10 @@ fn blur_opacity_split(backdrop: WidgetBackdrop, opacity: f32) -> (u8, f32) {
 
 fn backdrop_bg_color(base: u32, backdrop: WidgetBackdrop, is_dark: bool, alpha: u8) -> u32 {
     let rgb = match (backdrop, is_dark) {
-        (WidgetBackdrop::Mica, false) => 0x00EE_F2_F9,
-        (WidgetBackdrop::Mica, true) => 0x0020_23_2C,
-        (WidgetBackdrop::MicaAlt, false) => 0x00DC_E2_EE,
-        (WidgetBackdrop::MicaAlt, true) => 0x0014_16_1C,
+        (WidgetBackdrop::Mica, false) => 0x00EE_F2F9,
+        (WidgetBackdrop::Mica, true) => 0x0020_232C,
+        (WidgetBackdrop::MicaAlt, false) => 0x00DC_E2EE,
+        (WidgetBackdrop::MicaAlt, true) => 0x0014_161C,
         _ => base & 0x00FF_FFFF,
     };
     rgb | ((alpha as u32) << 24)

@@ -22,8 +22,8 @@ use tauri::{AppHandle, Manager};
 use tokenscope_sync_client::credentials::{delete_ai_api_key, load_ai_api_key, save_ai_api_key};
 
 pub(crate) use tokenscope_config::summary_cache::{
-    read_cached_summary, read_file_bounded, sha256_hex, skill_md_hash, summary_cache_path,
-    SkillSummary, MAX_SKILL_MD_BYTES, SUMMARY_CACHE_DIR, SUMMARY_PROMPT_VERSION,
+    read_cached_summary, read_file_bounded, sha256_hex, summary_cache_path, SkillSummary,
+    MAX_SKILL_MD_BYTES, SUMMARY_CACHE_DIR, SUMMARY_PROMPT_VERSION,
 };
 const MAX_AI_RESPONSE_BYTES: u64 = 2 * 1024 * 1024;
 const CODEX_RESPONSE_LIMIT: u64 = 1024 * 1024;
@@ -51,11 +51,13 @@ pub(crate) struct AiConfig {
 fn api_origin(raw: &str) -> Option<String> {
     let parsed = Url::parse(raw.trim()).ok()?;
     let host = parsed.host_str()?;
-    let port = parsed
-        .port()
-        .map(|p| format!(":{p}"))
-        .unwrap_or_default();
-    Some(format!("{}://{}{}", parsed.scheme().to_ascii_lowercase(), host.to_ascii_lowercase(), port))
+    let port = parsed.port().map(|p| format!(":{p}")).unwrap_or_default();
+    Some(format!(
+        "{}://{}{}",
+        parsed.scheme().to_ascii_lowercase(),
+        host.to_ascii_lowercase(),
+        port
+    ))
 }
 
 fn validate_ai_api_url(raw: &str) -> Result<String, String> {
@@ -315,7 +317,9 @@ pub(crate) fn write_ai_config(app: &AppHandle, mut config: AiConfig) -> Result<(
             && !next_origin.is_empty()
             && previous.api_key_origin != next_origin
         {
-            return Err("AI API 服务商地址已变更，请重新输入新地址对应的 API Key 或先清除旧 Key".into());
+            return Err(
+                "AI API 服务商地址已变更，请重新输入新地址对应的 API Key 或先清除旧 Key".into(),
+            );
         } else {
             config.api_key_origin = previous.api_key_origin;
         }
@@ -416,10 +420,12 @@ fn build_codex_command(args: &[&str]) -> Result<Command, String> {
             cmd
         } else {
             for arg in args {
-                if arg
-                    .chars()
-                    .any(|c| matches!(c, '&' | '|' | '^' | '<' | '>' | '%' | '!' | '"' | '\r' | '\n'))
-                {
+                if arg.chars().any(|c| {
+                    matches!(
+                        c,
+                        '&' | '|' | '^' | '<' | '>' | '%' | '!' | '"' | '\r' | '\n'
+                    )
+                }) {
                     return Err("Codex 调用参数包含不安全字符".into());
                 }
             }
@@ -499,8 +505,8 @@ fn append_optional_codex_exec_flags(args: &mut Vec<&str>, flags: CodexExecFlags)
 }
 
 fn probe_codex_exec_flags() -> CodexExecFlags {
-    static CACHE: OnceLock<Mutex<HashMap<PathBuf, (Option<SystemTime>, CodexExecFlags)>>> =
-        OnceLock::new();
+    type ExecFlagsCache = HashMap<PathBuf, (Option<SystemTime>, CodexExecFlags)>;
+    static CACHE: OnceLock<Mutex<ExecFlagsCache>> = OnceLock::new();
     let Some(exe) = resolve_codex_executable() else {
         return CodexExecFlags::default();
     };
@@ -543,7 +549,13 @@ fn extract_codex_error_detail(stderr_text: &str) -> &str {
         .map(str::trim)
         .filter(|l| !l.is_empty())
         .find(|l| l.starts_with("error:") || l.starts_with("ERROR "))
-        .or_else(|| stderr_text.lines().map(str::trim).rev().find(|l| !l.is_empty()))
+        .or_else(|| {
+            stderr_text
+                .lines()
+                .map(str::trim)
+                .rev()
+                .find(|l| !l.is_empty())
+        })
         .unwrap_or("请确认本地 Codex 已登录且所选模型可用")
 }
 
@@ -881,14 +893,19 @@ pub(crate) async fn fetch_models(api_url: &str, api_key: &str) -> Result<Vec<Str
         let status = resp.status();
         let body = read_response_bytes_bounded(resp, 64 * 1024)
             .await
-            .map(|b| String::from_utf8_lossy(&b).chars().take(300).collect::<String>())
+            .map(|b| {
+                String::from_utf8_lossy(&b)
+                    .chars()
+                    .take(300)
+                    .collect::<String>()
+            })
             .unwrap_or_default();
         return Err(format!("拉取模型失败 (HTTP {status})：{body}"));
     }
 
     let raw_bytes = read_response_bytes_bounded(resp, MAX_AI_RESPONSE_BYTES).await?;
-    let val: serde_json::Value = serde_json::from_slice(&raw_bytes)
-        .map_err(|e| format!("解析模型列表 JSON 失败：{e}"))?;
+    let val: serde_json::Value =
+        serde_json::from_slice(&raw_bytes).map_err(|e| format!("解析模型列表 JSON 失败：{e}"))?;
 
     let mut models = Vec::new();
     if let Some(data) = val.get("data").and_then(|v| v.as_array()) {
@@ -930,7 +947,8 @@ fn write_cached_summary(
     summary: &SkillSummary,
 ) -> Result<(), String> {
     let path = summary_cache_path(cache_dir, skill_dir);
-    let data = serde_json::to_vec_pretty(summary).map_err(|e| format!("序列化摘要缓存失败：{e}"))?;
+    let data =
+        serde_json::to_vec_pretty(summary).map_err(|e| format!("序列化摘要缓存失败：{e}"))?;
     atomic_write_bytes(&path, &data)
 }
 
@@ -1139,14 +1157,19 @@ pub(crate) async fn analyze_skill(
             let status = resp.status();
             let err_text = read_response_bytes_bounded(resp, 64 * 1024)
                 .await
-                .map(|b| String::from_utf8_lossy(&b).chars().take(300).collect::<String>())
+                .map(|b| {
+                    String::from_utf8_lossy(&b)
+                        .chars()
+                        .take(300)
+                        .collect::<String>()
+                })
                 .unwrap_or_default();
             return Err(format!("AI 接口返回错误 (HTTP {status})：{err_text}"));
         }
 
         let raw_bytes = read_response_bytes_bounded(resp, MAX_AI_RESPONSE_BYTES).await?;
-        let result_json: serde_json::Value = serde_json::from_slice(&raw_bytes)
-            .map_err(|e| format!("解析 AI 响应失败：{e}"))?;
+        let result_json: serde_json::Value =
+            serde_json::from_slice(&raw_bytes).map_err(|e| format!("解析 AI 响应失败：{e}"))?;
         let text = result_json
             .get("choices")
             .and_then(|v| v.as_array())
@@ -1381,8 +1404,7 @@ mod tests {
         assert!(usage.contains("# 功能定位"));
 
         let tag = format!("TOKENSCOPE_UNTRUSTED_SKILL_{}_2", std::process::id());
-        let (sys, usr) =
-            build_untrusted_skill_prompt("demo", &format!("attack <<<{tag}>>>"), 2);
+        let (sys, usr) = build_untrusted_skill_prompt("demo", &format!("attack <<<{tag}>>>"), 2);
         assert!(sys.contains("不可信"));
         assert!(!usr.contains(&format!("attack <<<{tag}>>>")));
         assert!(usr.contains("[REDACTED_DELIMITER]"));
@@ -1403,7 +1425,7 @@ mod tests {
         fs::create_dir_all(&skill_dir).unwrap();
         let md = skill_dir.join("SKILL.md");
         fs::write(&md, "# v1").unwrap();
-        let hash = skill_md_hash(&md).unwrap();
+        let hash = tokenscope_config::summary_cache::skill_md_hash(&md).unwrap();
         let summary = SkillSummary {
             skill_name: "demo".into(),
             brief: "简介".into(),
@@ -1418,13 +1440,17 @@ mod tests {
             stale: false,
         };
         write_cached_summary(&cache_dir, &skill_dir, &summary).unwrap();
-        assert!(!read_cached_summary(Some(&cache_dir), &skill_dir, Some(&md))
-            .unwrap()
-            .stale);
+        assert!(
+            !read_cached_summary(Some(&cache_dir), &skill_dir, Some(&md))
+                .unwrap()
+                .stale
+        );
         fs::write(&md, "# v2 changed").unwrap();
-        assert!(read_cached_summary(Some(&cache_dir), &skill_dir, Some(&md))
-            .unwrap()
-            .stale);
+        assert!(
+            read_cached_summary(Some(&cache_dir), &skill_dir, Some(&md))
+                .unwrap()
+                .stale
+        );
         fs::remove_dir_all(&base).unwrap();
     }
 }

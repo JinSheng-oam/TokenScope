@@ -52,9 +52,7 @@ pub(super) fn snapshot(root: &Path) -> Result<BTreeMap<String, String>, String> 
                 .to_str()
                 .ok_or("skill 路径不是 UTF-8")?
                 .replace('\\', "/");
-            if rel == META
-                || rel == LOCAL_IMPORT_META
-                || rel == crate::summary_cache::SUMMARY_FILE
+            if rel == META || rel == LOCAL_IMPORT_META || rel == crate::summary_cache::SUMMARY_FILE
             {
                 continue;
             }
@@ -110,8 +108,7 @@ pub(super) fn write_meta(dir: &Path, meta: &Metadata) -> Result<(), String> {
         .as_nanos();
     let tmp = dir.join(format!("{META}.tmp-{}-{nanos}", std::process::id()));
     let result = (|| {
-        let mut file =
-            fs::File::create(&tmp).map_err(|e| format!("创建来源临时文件失败：{e}"))?;
+        let mut file = fs::File::create(&tmp).map_err(|e| format!("创建来源临时文件失败：{e}"))?;
         file.write_all(&data)
             .map_err(|e| format!("写入来源信息失败：{e}"))?;
         file.sync_all()
@@ -219,7 +216,10 @@ pub(super) fn install_multi(
         if let Err(err) = set_provider_enabled(&central_id, provider, true, mode) {
             for (prev_provider, prev_mode) in enabled.into_iter().rev() {
                 if let Ok(p_roots) = roots(&prev_provider) {
-                    for root in p_roots.into_iter().filter(|r| r.kind == "skill" && !r.is_builtin()) {
+                    for root in p_roots
+                        .into_iter()
+                        .filter(|r| r.kind == "skill" && !r.is_builtin())
+                    {
                         let entry = root.path.join(name);
                         if is_link(&entry) {
                             #[cfg(windows)]

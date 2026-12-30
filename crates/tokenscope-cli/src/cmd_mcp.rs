@@ -34,19 +34,20 @@ fn read_json_input(source: &str) -> Result<String, CliError> {
             .map_err(|e| CliError::runtime(format!("读取标准输入失败：{e}")))?;
         Ok(buf)
     } else {
-        let meta = fs::metadata(source)
-            .map_err(|e| CliError::runtime(format!("读取文件失败：{e}")))?;
+        let meta =
+            fs::metadata(source).map_err(|e| CliError::runtime(format!("读取文件失败：{e}")))?;
         if meta.len() > 2 * 1024 * 1024 {
             return Err(CliError::usage("JSON 输入超过 2 MiB 上限"));
         }
-        fs::read_to_string(source)
-            .map_err(|e| CliError::runtime(format!("读取文件失败：{e}")))
+        fs::read_to_string(source).map_err(|e| CliError::runtime(format!("读取文件失败：{e}")))
     }
 }
 
 fn parse_kv(raw: &str, label: &str) -> Result<(String, String), CliError> {
     let Some((k, v)) = raw.split_once('=') else {
-        return Err(CliError::usage(format!("{label} 参数必须为 KEY=VALUE 格式")));
+        return Err(CliError::usage(format!(
+            "{label} 参数必须为 KEY=VALUE 格式"
+        )));
     };
     let key = k.trim();
     if key.is_empty() {
@@ -118,8 +119,7 @@ fn cmd_list(json_mode: bool, raw: &[String]) -> Result<(), CliError> {
             .items
             .into_iter()
             .filter(|item| {
-                provider_filter
-                    .is_none_or(|p| item.deployments.iter().any(|d| d.provider == p))
+                provider_filter.is_none_or(|p| item.deployments.iter().any(|d| d.provider == p))
             })
             .collect();
         let payload = McpLibrary {
@@ -172,7 +172,10 @@ fn cmd_list(json_mode: bool, raw: &[String]) -> Result<(), CliError> {
             };
             let central = if r.in_central { "central" } else { "local" };
             let div = if r.has_divergence { " [diverged]" } else { "" };
-            println!("{:<24} {:<6} {:<7} agents={}{div}", r.name, r.transport, central, agents);
+            println!(
+                "{:<24} {:<6} {:<7} agents={}{div}",
+                r.name, r.transport, central, agents
+            );
         }
     })
 }
@@ -180,7 +183,9 @@ fn cmd_list(json_mode: bool, raw: &[String]) -> Result<(), CliError> {
 fn cmd_show(json_mode: bool, raw: &[String]) -> Result<(), CliError> {
     let args = ParsedArgs::parse(raw, &["provider", "profile"], &["include-secrets"])?;
     let [name] = args.positionals.as_slice() else {
-        return Err(CliError::usage("用法：tokenscope-cli mcp show <name> [--provider P] [--include-secrets]"));
+        return Err(CliError::usage(
+            "用法：tokenscope-cli mcp show <name> [--provider P] [--include-secrets]",
+        ));
     };
     let provider_filter = args.opt("provider");
     if let Some(p) = provider_filter {
@@ -201,7 +206,12 @@ fn cmd_show(json_mode: bool, raw: &[String]) -> Result<(), CliError> {
             .find(|d| d.provider == p)
             .ok_or_else(|| CliError::not_found(format!("{name} 未部署到 {p}")))?;
         return print_ok(json_mode, dep, |d| {
-            println!("{} @ {} [{}]", d.name, d.provider, if d.enabled { "enabled" } else { "disabled" });
+            println!(
+                "{} @ {} [{}]",
+                d.name,
+                d.provider,
+                if d.enabled { "enabled" } else { "disabled" }
+            );
             println!("  transport: {}", d.transport);
             if let Some(cmd) = &d.entry.command {
                 println!("  command:   {} {}", cmd, d.entry.args.join(" "));
@@ -210,15 +220,34 @@ fn cmd_show(json_mode: bool, raw: &[String]) -> Result<(), CliError> {
                 println!("  url:       {url}");
             }
             if !d.entry.env.is_empty() {
-                println!("  env:       {}", d.entry.env.keys().cloned().collect::<Vec<_>>().join(", "));
+                println!(
+                    "  env:       {}",
+                    d.entry.env.keys().cloned().collect::<Vec<_>>().join(", ")
+                );
             }
             if !d.entry.headers.is_empty() {
-                println!("  headers:   {}", d.entry.headers.keys().cloned().collect::<Vec<_>>().join(", "));
+                println!(
+                    "  headers:   {}",
+                    d.entry
+                        .headers
+                        .keys()
+                        .cloned()
+                        .collect::<Vec<_>>()
+                        .join(", ")
+                );
             }
         });
     }
     print_ok(json_mode, item, |i| {
-        println!("{} [{}]", i.name, if i.in_central { "central" } else { "provider-only" });
+        println!(
+            "{} [{}]",
+            i.name,
+            if i.in_central {
+                "central"
+            } else {
+                "provider-only"
+            }
+        );
         println!("  transport: {}", i.canonical.transport);
         if let Some(cmd) = &i.canonical.command {
             println!("  command:   {} {}", cmd, i.canonical.args.join(" "));
@@ -227,15 +256,38 @@ fn cmd_show(json_mode: bool, raw: &[String]) -> Result<(), CliError> {
             println!("  url:       {url}");
         }
         if !i.canonical.env.is_empty() {
-            println!("  env keys:  {}", i.canonical.env.keys().cloned().collect::<Vec<_>>().join(", "));
+            println!(
+                "  env keys:  {}",
+                i.canonical
+                    .env
+                    .keys()
+                    .cloned()
+                    .collect::<Vec<_>>()
+                    .join(", ")
+            );
         }
         if !i.canonical.headers.is_empty() {
-            println!("  headers:   {}", i.canonical.headers.keys().cloned().collect::<Vec<_>>().join(", "));
+            println!(
+                "  headers:   {}",
+                i.canonical
+                    .headers
+                    .keys()
+                    .cloned()
+                    .collect::<Vec<_>>()
+                    .join(", ")
+            );
         }
         for d in &i.deployments {
             let state = if d.enabled { "on" } else { "off" };
-            let diff = if d.differs_from_canonical { " (diff)" } else { "" };
-            println!("    - {:<15} {:<3} {}{diff}", d.provider, state, d.transport);
+            let diff = if d.differs_from_canonical {
+                " (diff)"
+            } else {
+                ""
+            };
+            println!(
+                "    - {:<15} {:<3} {}{diff}",
+                d.provider, state, d.transport
+            );
         }
     })
 }
@@ -267,6 +319,11 @@ fn cmd_upsert(json_mode: bool, raw: &[String]) -> Result<(), CliError> {
     let agents = args.opts("agent");
     validate_mcp_providers(agents)?;
     let provider_override = args.opt("provider-override");
+    if args.has_flag("no-central") && agents.is_empty() && provider_override.is_none() {
+        return Err(CliError::usage(
+            "--no-central 需要 --agent 或 --provider-override",
+        ));
+    }
     if let Some(p) = provider_override {
         validate_mcp_providers(&[p.to_owned()])?;
     }
@@ -279,19 +336,19 @@ fn cmd_upsert(json_mode: bool, raw: &[String]) -> Result<(), CliError> {
         let mut item = match parsed.len() {
             1 => parsed.pop().unwrap(),
             0 => return Err(CliError::usage("JSON 中未包含 MCP 服务器定义")),
-            _ => {
-                parsed
-                    .into_iter()
-                    .find(|e| e.name == *name)
-                    .ok_or_else(|| CliError::usage("JSON 包含多个 MCP 服务器，且没有匹配名称的条目"))?
-            }
+            _ => parsed
+                .into_iter()
+                .find(|e| e.name == *name)
+                .ok_or_else(|| CliError::usage("JSON 包含多个 MCP 服务器，且没有匹配名称的条目"))?,
         };
         item.name = name.clone();
         item
     } else {
         let transport = args
             .opt("transport")
-            .ok_or_else(|| CliError::usage("缺少 --transport stdio|http|sse（或改用 --from-json）"))?
+            .ok_or_else(|| {
+                CliError::usage("缺少 --transport stdio|http|sse（或改用 --from-json）")
+            })?
             .to_ascii_lowercase();
         let command = args.opt("command").map(str::to_owned);
         let url = args.opt("url").map(str::to_owned);
@@ -299,7 +356,9 @@ fn cmd_upsert(json_mode: bool, raw: &[String]) -> Result<(), CliError> {
             return Err(CliError::usage("stdio 传输方式必须指定 --command"));
         }
         if matches!(transport.as_str(), "http" | "sse") && url.is_none() {
-            return Err(CliError::usage(format!("{transport} 传输方式必须指定 --url")));
+            return Err(CliError::usage(format!(
+                "{transport} 传输方式必须指定 --url"
+            )));
         }
         let mut env = BTreeMap::new();
         for kv in args.opts("env") {
@@ -374,6 +433,7 @@ fn cmd_toggle(json_mode: bool, raw: &[String], enabled: bool) -> Result<(), CliE
     let current = mcp::list_library(profile)?;
     let existing = find_item(&current, name)?;
     let source_entry = existing.canonical.clone();
+    let name = existing.name.clone();
 
     let updated = if all {
         let targets: Vec<String> = current
@@ -382,11 +442,11 @@ fn cmd_toggle(json_mode: bool, raw: &[String], enabled: bool) -> Result<(), CliE
             .filter(|p| p.installed && p.ready)
             .map(|p| p.provider.clone())
             .collect();
-        mcp::set_all_enabled(name, source_entry, &targets, profile, enabled)?
+        mcp::set_all_enabled(&name, source_entry, &targets, profile, enabled)?
     } else {
         let mut last = current;
         for agent in agents {
-            last = mcp::set_provider_enabled(name, source_entry.clone(), agent, profile, enabled)?;
+            last = mcp::set_provider_enabled(&name, source_entry.clone(), agent, profile, enabled)?;
         }
         last
     };
@@ -395,7 +455,7 @@ fn cmd_toggle(json_mode: bool, raw: &[String], enabled: bool) -> Result<(), CliE
     } else {
         mcp::redact_library(&updated)
     };
-    let item = find_item(&updated, name)?;
+    let item = find_item(&updated, &name)?;
     print_ok(json_mode, item, |i| {
         println!(
             "已{} MCP 服务器：{}",
@@ -424,8 +484,13 @@ fn cmd_remove(json_mode: bool, raw: &[String]) -> Result<(), CliError> {
 
     let current = mcp::list_library(profile)?;
     let existing = find_item(&current, name)?;
+    let name = &existing.name;
     let target_providers: Vec<String> = if agents.is_empty() {
-        existing.deployments.iter().map(|d| d.provider.clone()).collect()
+        existing
+            .deployments
+            .iter()
+            .map(|d| d.provider.clone())
+            .collect()
     } else {
         agents.to_vec()
     };
@@ -436,13 +501,22 @@ fn cmd_remove(json_mode: bool, raw: &[String]) -> Result<(), CliError> {
         "deleteCentral": delete_central,
     });
     if args.has_flag("dry-run") {
-        return print_ok(json_mode, &json!({ "dryRun": true, "scope": scope }), |_| {
-            println!("将移除 MCP（dry-run）：{name} (providers: {}, central: {delete_central})", target_providers.join(", "));
-        });
+        return print_ok(
+            json_mode,
+            &json!({ "dryRun": true, "scope": scope }),
+            |_| {
+                println!(
+                    "将移除 MCP（dry-run）：{name} (providers: {}, central: {delete_central})",
+                    target_providers.join(", ")
+                );
+            },
+        );
     }
     if !args.has_flag("yes") {
-        return Err(CliError::confirm_required("移除 MCP 配置需要显式传 --yes（建议先 --dry-run 预览）")
-            .with_details(scope));
+        return Err(CliError::confirm_required(
+            "移除 MCP 配置需要显式传 --yes（建议先 --dry-run 预览）",
+        )
+        .with_details(scope));
     }
 
     let updated = mcp::delete_library_server(name, agents, profile, delete_central)?;
@@ -451,9 +525,13 @@ fn cmd_remove(json_mode: bool, raw: &[String]) -> Result<(), CliError> {
     } else {
         mcp::redact_library(&updated)
     };
-    print_ok(json_mode, &json!({ "removed": scope, "remainingCount": updated.items.len() }), |_| {
-        println!("已移除 MCP 服务器：{name}");
-    })
+    print_ok(
+        json_mode,
+        &json!({ "removed": scope, "remainingCount": updated.items.len() }),
+        |_| {
+            println!("已移除 MCP 服务器：{name}");
+        },
+    )
 }
 
 fn cmd_import(json_mode: bool, raw: &[String]) -> Result<(), CliError> {
@@ -470,6 +548,9 @@ fn cmd_import(json_mode: bool, raw: &[String]) -> Result<(), CliError> {
     let agents = args.opts("agent");
     validate_mcp_providers(agents)?;
     let include_secrets = args.has_flag("include-secrets");
+    if args.has_flag("no-central") && agents.is_empty() {
+        return Err(CliError::usage("--no-central 需要至少一个 --agent"));
+    }
     let raw_json = read_json_input(source)?;
     let entries = mcp::parse_json_entries(&raw_json)?;
     if entries.is_empty() {

@@ -74,11 +74,7 @@ pub fn replace_file(from: &Path, to: &Path, exists: bool) -> std::io::Result<()>
     }
 }
 
-pub fn save(
-    id: &CustomizationId,
-    expected: Option<String>,
-    content: String,
-) -> Result<(), String> {
+pub fn save(id: &CustomizationId, expected: Option<String>, content: String) -> Result<(), String> {
     let (root, path) = resolve(id)?;
     if root.kind == "skill" && expected.is_none() {
         require_skill_provider_installed(&id.provider)?;

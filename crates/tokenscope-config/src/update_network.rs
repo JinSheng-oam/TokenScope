@@ -181,7 +181,10 @@ fn format_windows_proxy_override(raw: &str) -> Option<String> {
         }
         if trimmed.eq_ignore_ascii_case("<local>") {
             for local in ["localhost", "127.0.0.1", "::1"] {
-                if !entries.iter().any(|e: &String| e.eq_ignore_ascii_case(local)) {
+                if !entries
+                    .iter()
+                    .any(|e: &String| e.eq_ignore_ascii_case(local))
+                {
                     entries.push(local.to_string());
                 }
             }

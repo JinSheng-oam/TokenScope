@@ -1,5 +1,5 @@
 //! GitHub-backed skill discovery and updates; no downloaded code is executed.
-use crate::agent_customizations::{library::SKILL_MUTATION_LOCK, CustomizationId};
+use crate::agent_customizations::{library::lock_skills, CustomizationId};
 use crate::update_network::UpdateNetworkConfig;
 use serde::{Deserialize, Serialize};
 use std::collections::{BTreeMap, HashMap};
@@ -17,9 +17,7 @@ const MAX_FILES: usize = 500;
 const MAX_BYTES: u64 = 20 * 1024 * 1024;
 
 pub fn import_local(path: &str, name: &str) -> Result<(), String> {
-    let _guard = SKILL_MUTATION_LOCK
-        .lock()
-        .map_err(|_| "技能库操作锁暂不可用")?;
+    let _guard = lock_skills()?;
     storage::import_local(path, name)
 }
 
@@ -115,9 +113,7 @@ pub fn install_source(
     sync_modes: Option<&HashMap<String, String>>,
     proxy: Option<&UpdateNetworkConfig>,
 ) -> Result<(), String> {
-    let _guard = SKILL_MUTATION_LOCK
-        .lock()
-        .map_err(|_| "技能库操作锁暂不可用")?;
+    let _guard = lock_skills()?;
     if let Some(providers) = target_providers.filter(|list| !list.is_empty()) {
         let empty = HashMap::new();
         storage::install_multi(
@@ -140,9 +136,7 @@ pub fn adopt_source(
     candidate_path: Option<&str>,
     proxy: Option<&UpdateNetworkConfig>,
 ) -> Result<UpdateInfo, String> {
-    let _guard = SKILL_MUTATION_LOCK
-        .lock()
-        .map_err(|_| "技能库操作锁暂不可用")?;
+    let _guard = lock_skills()?;
     adopt(id, source_input, candidate_path, proxy)
 }
 

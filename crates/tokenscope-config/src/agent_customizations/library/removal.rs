@@ -1,4 +1,6 @@
-use super::{build_skill_library, display_path, is_link, remove_link_only, roots, PROVIDERS, SKILL_MUTATION_LOCK};
+use super::{
+    build_skill_library, display_path, is_link, lock_skills, remove_link_only, roots, PROVIDERS,
+};
 use serde::Serialize;
 use std::{
     collections::{BTreeMap, BTreeSet},
@@ -191,9 +193,7 @@ fn parse_slot_meta(slot_name: &str) -> (i64, Option<&str>) {
     let _pid = parts.next();
     let _idx = parts.next();
     let root_name = parts.next();
-    let trashed_at_ms = nanos
-        .map(|n| (n / 1_000_000) as i64)
-        .unwrap_or(0);
+    let trashed_at_ms = nanos.map(|n| (n / 1_000_000) as i64).unwrap_or(0);
     (trashed_at_ms, root_name)
 }
 
@@ -300,9 +300,7 @@ pub fn preview_removal(key: &str) -> Result<Vec<String>, String> {
 }
 
 pub fn delete_skill(key: &str, expected_paths: &[String]) -> Result<Vec<String>, String> {
-    let _guard = SKILL_MUTATION_LOCK
-        .lock()
-        .map_err(|_| "技能删除操作暂不可用")?;
+    let _guard = lock_skills()?;
     let paths = plan(key)?;
     if display_paths(&paths) != expected_paths {
         return Err("技能部署范围已变化，请刷新后重新确认".into());
@@ -319,17 +317,13 @@ pub fn list_trashed() -> Result<Vec<TrashedSkillEntry>, String> {
 }
 
 pub fn restore_trashed(slot_path: &str) -> Result<String, String> {
-    let _guard = SKILL_MUTATION_LOCK
-        .lock()
-        .map_err(|_| "技能库操作锁暂不可用")?;
+    let _guard = lock_skills()?;
     let map = known_trash_roots()?;
     restore_from_map(&map, slot_path)
 }
 
 pub fn purge_trashed(slot_path: &str) -> Result<(), String> {
-    let _guard = SKILL_MUTATION_LOCK
-        .lock()
-        .map_err(|_| "技能库操作锁暂不可用")?;
+    let _guard = lock_skills()?;
     let map = known_trash_roots()?;
     purge_from_map(&map, slot_path)
 }

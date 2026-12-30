@@ -225,12 +225,9 @@ fn backfill_speeds(missing: &[(String, String)]) -> Vec<(String, String, OutputS
         || !ag_targets.is_empty()
         || !pi_targets.is_empty()
     {
-        for (tool_id, session_id, speed) in read_other_speeds_for_sessions(
-            &claude_targets,
-            &dsh_targets,
-            &ag_targets,
-            &pi_targets,
-        ) {
+        for (tool_id, session_id, speed) in
+            read_other_speeds_for_sessions(&claude_targets, &dsh_targets, &ag_targets, &pi_targets)
+        {
             found.push((tool_id.to_owned(), session_id, speed));
         }
     }

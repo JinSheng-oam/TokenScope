@@ -4,7 +4,9 @@ use std::collections::HashMap;
 use tauri::AppHandle;
 use tokenscope_config::{
     agent_customizations::CustomizationId,
-    skill_sources::{self as core, DetectedSkillSource, Inspection, Source, UpdateInfo, UpdateOutcome},
+    skill_sources::{
+        self as core, DetectedSkillSource, Inspection, Source, UpdateInfo, UpdateOutcome,
+    },
 };
 
 #[tauri::command]

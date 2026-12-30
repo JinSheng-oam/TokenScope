@@ -13,10 +13,7 @@ use std::{
     fs,
     io::Read,
     path::{Path, PathBuf},
-    sync::{
-        atomic::{AtomicU64, Ordering},
-        Mutex,
-    },
+    sync::atomic::{AtomicU64, Ordering},
     time::{SystemTime, UNIX_EPOCH},
 };
 
@@ -30,7 +27,9 @@ use diagnostics::{
 };
 
 pub const PROVIDERS: &[&str] = &["codex", "claude", "antigravity", "pi", "deepseek"];
-pub static SKILL_MUTATION_LOCK: Mutex<()> = Mutex::new(());
+pub(crate) fn lock_skills() -> Result<fs::File, String> {
+    crate::mutation_lock("skills")
+}
 static BACKUP_SEQ: AtomicU64 = AtomicU64::new(0);
 
 #[derive(Clone, Debug, Serialize)]
@@ -578,7 +577,10 @@ fn collect_skill_hashes(
         }
         let path = entry.path();
         if is_link(&path) {
-            return Err(format!("技能目录包含符号链接，无法安全校验：{}", display_path(&path)));
+            return Err(format!(
+                "技能目录包含符号链接，无法安全校验：{}",
+                display_path(&path)
+            ));
         }
         let ft = entry
             .file_type()
@@ -686,8 +688,7 @@ fn create_junction(src_dir: &Path, dst_dir: &Path) -> Result<(), String> {
         fn CloseHandle(h_object: isize) -> i32;
     }
 
-    let target_canon =
-        fs::canonicalize(src_dir).map_err(|e| format!("解析源技能目录失败：{e}"))?;
+    let target_canon = fs::canonicalize(src_dir).map_err(|e| format!("解析源技能目录失败：{e}"))?;
     let print_name = display_path(&target_canon);
     let substitute_name = if let Some(unc) = print_name.strip_prefix(r"\\") {
         format!(r"\??\UNC\{unc}")
@@ -707,8 +708,7 @@ fn create_junction(src_dir: &Path, dst_dir: &Path) -> Result<(), String> {
         .and_then(|n| u16::try_from(n).ok())
         .ok_or("源技能目录路径过长")?;
     let path_buf_len = usize::from(sub_bytes) + 2 + usize::from(print_bytes) + 2;
-    let reparse_data_len =
-        u16::try_from(8 + path_buf_len).map_err(|_| "源技能目录路径过长")?;
+    let reparse_data_len = u16::try_from(8 + path_buf_len).map_err(|_| "源技能目录路径过长")?;
     let mut buffer = vec![0u8; 8 + usize::from(reparse_data_len)];
     buffer[0..4].copy_from_slice(&IO_REPARSE_TAG_MOUNT_POINT.to_le_bytes());
     buffer[4..6].copy_from_slice(&reparse_data_len.to_le_bytes());
@@ -933,8 +933,8 @@ fn sibling_providers_sharing_dir(target_provider: &str, dir: &Path) -> Result<Ve
     let Some(entry_parent) = dir.parent() else {
         return Ok(Vec::new());
     };
-    let target_parent = fs::canonicalize(entry_parent)
-        .unwrap_or_else(|_| entry_parent.to_path_buf());
+    let target_parent =
+        fs::canonicalize(entry_parent).unwrap_or_else(|_| entry_parent.to_path_buf());
     let mut shared = Vec::new();
     for sibling in ["codex", "pi", "deepseek"] {
         if sibling == target_provider || !skill_provider_installed(sibling) {
@@ -1132,8 +1132,8 @@ pub fn set_provider_enabled(
                 continue;
             }
             if is_link(&dir) {
-                let canon = fs::canonicalize(&dir)
-                    .map_err(|e| format!("解析技能链接目标失败：{e}"))?;
+                let canon =
+                    fs::canonicalize(&dir).map_err(|e| format!("解析技能链接目标失败：{e}"))?;
                 ensure_sibling_deployments(
                     target_provider,
                     &dir,
@@ -1236,7 +1236,11 @@ pub fn set_all_providers_enabled(
             let has_entry = p_roots.iter().any(|r| {
                 r.kind == "skill"
                     && !r.is_builtin()
-                    && (r.path.join(&stable_source_id.name).join("SKILL.md").is_file()
+                    && (r
+                        .path
+                        .join(&stable_source_id.name)
+                        .join("SKILL.md")
+                        .is_file()
                         || r.path
                             .join(&stable_source_id.name)
                             .join("SKILL.md.disabled")
@@ -1331,8 +1335,7 @@ pub fn convert_provider_sync_mode(
             if !dir.join("SKILL.md").is_file() {
                 continue;
             }
-            let canon = fs::canonicalize(&dir)
-                .map_err(|e| format!("解析技能目录失败：{e}"))?;
+            let canon = fs::canonicalize(&dir).map_err(|e| format!("解析技能目录失败：{e}"))?;
             let anchor = ensure_central_anchor(&canon, &name)?;
             if sync_mode == "copy" && is_link(&dir) {
                 remove_link_only(&dir)?;
@@ -1353,9 +1356,7 @@ pub fn set_skill_provider_enabled(
     enabled: bool,
     sync_mode: &str,
 ) -> Result<bool, String> {
-    let _guard = SKILL_MUTATION_LOCK
-        .lock()
-        .map_err(|_| "技能库操作锁暂不可用")?;
+    let _guard = lock_skills()?;
     set_provider_enabled(source_id, target_provider, enabled, sync_mode)
 }
 
@@ -1366,9 +1367,7 @@ pub fn set_skill_all_enabled(
     target_providers: Vec<String>,
     provider_sync_modes: &HashMap<String, String>,
 ) -> Result<bool, String> {
-    let _guard = SKILL_MUTATION_LOCK
-        .lock()
-        .map_err(|_| "技能库操作锁暂不可用")?;
+    let _guard = lock_skills()?;
     set_all_providers_enabled(
         source_id,
         enabled,
@@ -1383,9 +1382,7 @@ pub fn apply_provider_sync_mode(
     sync_mode: &str,
     managed_keys: &[String],
 ) -> Result<usize, String> {
-    let _guard = SKILL_MUTATION_LOCK
-        .lock()
-        .map_err(|_| "技能库操作锁暂不可用")?;
+    let _guard = lock_skills()?;
     convert_provider_sync_mode(target_provider, sync_mode, managed_keys)
 }
 
@@ -1419,7 +1416,9 @@ mod tests {
 
         assert_eq!(extract_frontmatter_description("# No frontmatter"), "");
         assert_eq!(
-            extract_frontmatter_description("\u{feff}---\nname: bom\ndescription: With BOM\n---\nBody"),
+            extract_frontmatter_description(
+                "\u{feff}---\nname: bom\ndescription: With BOM\n---\nBody"
+            ),
             "With BOM"
         );
         assert_eq!(
@@ -1461,7 +1460,10 @@ mod tests {
         fs::write(central.join("SKILL.md"), "v1").unwrap();
         fs::write(local.join("SKILL.md"), "v2 edited").unwrap();
         assert!(replace_copy_with_link(&local, &central).is_err());
-        assert_eq!(fs::read_to_string(local.join("SKILL.md")).unwrap(), "v2 edited");
+        assert_eq!(
+            fs::read_to_string(local.join("SKILL.md")).unwrap(),
+            "v2 edited"
+        );
         fs::remove_dir_all(&base).unwrap();
     }
 
@@ -1482,7 +1484,10 @@ mod tests {
         fs::write(src.join("SKILL.md"), "junction ok").unwrap();
         create_junction(&src, &dst).unwrap();
         assert!(is_link(&dst));
-        assert_eq!(fs::read_to_string(dst.join("SKILL.md")).unwrap(), "junction ok");
+        assert_eq!(
+            fs::read_to_string(dst.join("SKILL.md")).unwrap(),
+            "junction ok"
+        );
         remove_link_only(&dst).unwrap();
         assert!(src.join("SKILL.md").is_file());
         fs::remove_dir_all(&base).unwrap();

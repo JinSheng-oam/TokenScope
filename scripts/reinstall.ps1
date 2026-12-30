@@ -14,14 +14,14 @@ Builds and replaces the currently installed Windows TokenScope binaries.
 .DESCRIPTION
 Uses the registered installation directory. Stops only the desktop instance
 and its own Agent, makes a SQLite online backup, and replaces the matching
-desktop executable, Agent, and manifest. Restarts a running application.
+desktop executable, Agent, CLI, and manifests. Restarts a running application.
 The NSIS registration and user configuration are left in place.
 
 .PARAMETER Bundle
 Installer bundle to build when SkipBuild is not specified. Defaults to NSIS.
 
 .PARAMETER SkipBuild
-Uses the existing release binaries and staged Agent manifest.
+Uses the existing release binaries and staged Agent and CLI manifests.
 
 .PARAMETER ValidateOnly
 Checks the installed target, processes, and release artifacts without stopping
@@ -91,20 +91,34 @@ if ($manifest.buildProfile -ne 'release' -or $manifest.targetPlatform -ne 'win32
     $manifest.appVersion -ne $appConfig.version) {
     throw '构建的 Agent 清单与当前桌面版本或系统平台不匹配。'
 }
+$cliManifestPath = Join-Path $resourceRoot 'cli-build.json'
+$cliManifest = Get-Content -LiteralPath $cliManifestPath -Raw | ConvertFrom-Json
+if ($cliManifest.buildProfile -ne 'release' -or $cliManifest.targetPlatform -ne 'win32' -or
+    $cliManifest.targetArch -ne $arch -or $cliManifest.binary -ne 'tokenscope-cli.exe' -or
+    $cliManifest.appVersion -ne $appConfig.version) {
+    throw '构建的 CLI 清单与当前桌面版本或系统平台不匹配。'
+}
 $files = @(
     @{ Source = (Join-Path $resourceRoot 'tokenscope-agent.exe'); Target = $agentPath; Backup = 'tokenscope-agent.exe' },
     @{ Source = $manifestPath; Target = (Join-Path $installedResources 'agent-build.json'); Backup = 'agent-build.json' },
+    @{ Source = (Join-Path $resourceRoot 'tokenscope-cli.exe'); Target = (Join-Path $installedResources 'tokenscope-cli.exe'); Backup = 'tokenscope-cli.exe'; AllowNew = $true },
+    @{ Source = $cliManifestPath; Target = (Join-Path $installedResources 'cli-build.json'); Backup = 'cli-build.json'; AllowNew = $true },
     @{ Source = (Join-Path $releaseRoot 'tokenscope-desktop.exe'); Target = $desktopPath; Backup = 'tokenscope-desktop.exe' }
 )
 foreach ($file in $files) {
-    foreach ($path in @($file.Source, $file.Target)) {
+    $file.IsNew = $file['AllowNew'] -and -not (Test-Path -LiteralPath $file.Target)
+    $paths = if ($file.IsNew) { $file.Source } else { $file.Source, $file.Target }
+    foreach ($path in $paths) {
         $item = Get-Item -LiteralPath $path
         if ($item.PSIsContainer -or ($item.Attributes -band [IO.FileAttributes]::ReparsePoint)) {
             throw "程序文件无效或是重解析点: $path"
         }
     }
     $file.SourceHash = (Get-FileHash -LiteralPath $file.Source -Algorithm SHA256).Hash
-    $file.OriginalHash = (Get-FileHash -LiteralPath $file.Target -Algorithm SHA256).Hash
+    $file.OriginalHash = if ($file.IsNew) { $null } else { (Get-FileHash -LiteralPath $file.Target -Algorithm SHA256).Hash }
+}
+if ($files[2].SourceHash -ne $cliManifest.sha256) {
+    throw '构建的 CLI 与其清单校验值不一致。'
 }
 if ($files[0].SourceHash -ne $manifest.sha256) {
     throw '构建的 Agent 与其清单校验值不一致。'
@@ -149,17 +163,21 @@ if ($installedAgents.Count -gt 1 -or ($installedAgents.Count -and (Test-Path -Li
     throw 'Agent 数量异常或已有停止请求，未修改运行状态。'
 }
 
-# The manifest's staging timestamp can change even when Cargo reused both executables.
-$executablesMatch = @($files | Where-Object { $_.Backup -ne 'agent-build.json' -and $_.SourceHash -ne $_.OriginalHash }).Count -eq 0
-$installedManifest = Get-Content -LiteralPath $files[1].Target -Raw | ConvertFrom-Json -AsHashtable -ErrorAction SilentlyContinue
-$manifestMatches = $null -ne $installedManifest
-foreach ($key in @('appVersion', 'agentVersion', 'buildProfile', 'targetPlatform', 'targetArch', 'binary', 'sha256')) {
-    if (-not $manifestMatches -or $installedManifest[$key] -ne $manifest.$key) {
-        $manifestMatches = $false
-        break
+function Test-InstalledManifest($File, $Expected, [string]$VersionKey) {
+    if ($File.IsNew) { return $false }
+    try {
+        $installed = Get-Content -LiteralPath $File.Target -Raw | ConvertFrom-Json -AsHashtable
+        foreach ($key in @('appVersion', $VersionKey, 'buildProfile', 'targetPlatform', 'targetArch', 'binary', 'sha256')) {
+            if ($installed[$key] -ne $Expected.$key) { return $false }
+        }
+        return $true
+    } catch {
+        return $false
     }
 }
-$alreadyCurrent = $executablesMatch -and $manifestMatches
+$executablesMatch = @($files | Where-Object { $_.Backup -like '*.exe' -and $_.SourceHash -ne $_.OriginalHash }).Count -eq 0
+$alreadyCurrent = $executablesMatch -and (Test-InstalledManifest $files[1] $manifest 'agentVersion') -and
+    (Test-InstalledManifest $files[3] $cliManifest 'cliVersion')
 
 if ($ValidateOnly) {
     $status = if ($alreadyCurrent) { '已安装程序与构建产物一致。' } else { '检测到待更新的构建产物。' }
@@ -231,9 +249,11 @@ try {
     Write-Host '正在备份原程序并暂存新版文件…'
     foreach ($file in $files) {
         $file.BackupPath = Join-Path $backupDir $file.Backup
-        Copy-Item -LiteralPath $file.Target -Destination $file.BackupPath
-        if ((Get-FileHash -LiteralPath $file.BackupPath -Algorithm SHA256).Hash -ne $file.OriginalHash) {
-            throw '原程序备份校验失败。'
+        if (-not $file.IsNew) {
+            Copy-Item -LiteralPath $file.Target -Destination $file.BackupPath
+            if ((Get-FileHash -LiteralPath $file.BackupPath -Algorithm SHA256).Hash -ne $file.OriginalHash) {
+                throw '原程序备份校验失败。'
+            }
         }
         $file.Stage = Join-Path (Split-Path -Parent $file.Target) ".tokenscope-$operationId-$($file.Backup)"
         if (Test-Path -LiteralPath $file.Stage) { throw '暂存文件已存在。' }
@@ -282,13 +302,17 @@ const { DatabaseSync, backup } = require('node:sqlite');
 
     Write-Host '正在替换并校验程序文件…'
     foreach ($file in $files) {
-        if ((Get-FileHash -LiteralPath $file.Target -Algorithm SHA256).Hash -ne $file.OriginalHash) {
-            throw '安装文件在更新期间发生变化。'
+        if ($file.IsNew) {
+            [IO.File]::Move($file.Stage, $file.Target)
+        } else {
+            if ((Get-FileHash -LiteralPath $file.Target -Algorithm SHA256).Hash -ne $file.OriginalHash) {
+                throw '安装文件在更新期间发生变化。'
+            }
+            $file.ReplacedCopy = Join-Path (Split-Path -Parent $file.Target) ".tokenscope-$operationId-replaced-$($file.Backup)"
+            if (Test-Path -LiteralPath $file.ReplacedCopy) { throw '替换备份文件已存在。' }
+            $stages.Add($file.ReplacedCopy)
+            [IO.File]::Replace($file.Stage, $file.Target, $file.ReplacedCopy)
         }
-        $file.ReplacedCopy = Join-Path (Split-Path -Parent $file.Target) ".tokenscope-$operationId-replaced-$($file.Backup)"
-        if (Test-Path -LiteralPath $file.ReplacedCopy) { throw '替换备份文件已存在。' }
-        $stages.Add($file.ReplacedCopy)
-        [IO.File]::Replace($file.Stage, $file.Target, $file.ReplacedCopy)
         $replaced.Add($file)
         if ((Get-FileHash -LiteralPath $file.Target -Algorithm SHA256).Hash -ne $file.SourceHash) {
             throw '替换后的程序校验失败。'
@@ -303,6 +327,13 @@ catch {
         for ($index = $replaced.Count - 1; $index -ge 0; $index--) {
             $file = $replaced[$index]
             try {
+                if ($file.IsNew) {
+                    if ((Get-FileHash -LiteralPath $file.Target -Algorithm SHA256).Hash -ne $file.SourceHash) {
+                        throw '新增文件已在外部更改，未移除。'
+                    }
+                    Remove-Item -LiteralPath $file.Target
+                    continue
+                }
                 $rollback = Join-Path (Split-Path -Parent $file.Target) ".tokenscope-$operationId-rollback-$($file.Backup)"
                 $discard = Join-Path (Split-Path -Parent $file.Target) ".tokenscope-$operationId-discard-$($file.Backup)"
                 if ((Test-Path -LiteralPath $rollback) -or (Test-Path -LiteralPath $discard)) {

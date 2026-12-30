@@ -34,7 +34,11 @@ fn read_deployment_mode_is_3p(path: &Path) -> bool {
     };
     parse_json(&raw)
         .ok()
-        .and_then(|v| v.get("deploymentMode").and_then(Value::as_str).map(str::to_owned))
+        .and_then(|v| {
+            v.get("deploymentMode")
+                .and_then(Value::as_str)
+                .map(str::to_owned)
+        })
         .is_some_and(|mode| mode.eq_ignore_ascii_case("3p"))
 }
 
@@ -1107,6 +1111,7 @@ pub fn save_config(
     expected: &str,
     draft: &str,
 ) -> Result<McpView, String> {
+    let _guard = crate::mutation_lock("mcp")?;
     let target = Target::for_provider(provider, profile)?;
     let root = target.root()?;
     let raw = read_path(&root, &target.path)?;
@@ -1159,6 +1164,7 @@ pub fn upsert_server(
     original_name: Option<&str>,
     entry: McpServerEntry,
 ) -> Result<McpView, String> {
+    let _guard = crate::mutation_lock("mcp")?;
     let target = Target::for_provider(provider, profile)?;
     let root = target.root()?;
     let raw = read_path(&root, &target.path)?;
@@ -1185,6 +1191,7 @@ pub fn delete_server(
     expected: &str,
     name: &str,
 ) -> Result<McpView, String> {
+    let _guard = crate::mutation_lock("mcp")?;
     let target = Target::for_provider(provider, profile)?;
     let root = target.root()?;
     let raw = read_path(&root, &target.path)?;
@@ -1466,14 +1473,11 @@ fn set_mcp_all_enabled_with_homes(
     enabled: bool,
     check_system: bool,
 ) -> Result<McpLibrary, String> {
-    let candidates: Vec<&str> = if target_providers.is_empty() {
-        PROVIDERS.to_vec()
-    } else {
-        target_providers.iter().map(String::as_str).collect()
-    };
-
     let mut ready_targets = Vec::new();
-    for provider in candidates {
+    for provider in target_providers {
+        if !homes.provider_installed(provider, check_system) {
+            continue;
+        }
         let Ok(target) = Target::for_provider_with_homes(homes, provider, profile) else {
             continue;
         };
@@ -1550,6 +1554,9 @@ fn save_mcp_library_server_with_homes(
     save_to_central: bool,
     check_system: bool,
 ) -> Result<McpLibrary, String> {
+    if !save_to_central && target_providers.is_empty() {
+        return Err("请选择至少一个 MCP 保存目标".into());
+    }
     let mut central_probe = entry.clone();
     validate_entry(Format::Json, &mut central_probe)?;
 
@@ -1570,14 +1577,6 @@ fn save_mcp_library_server_with_homes(
     if save_to_central {
         let central = Target::central_with_homes(homes)?;
         upsert_target_server(&central, original_name, central_probe)?;
-    } else if let Some(orig) = original_name {
-        let central = Target::central_with_homes(homes)?;
-        let root = central.root()?;
-        let raw = read_path(&root, &central.path)?;
-        let view = central.view(raw.as_deref())?;
-        if find_matching_server(&view.servers, orig).is_some() {
-            upsert_target_server(&central, Some(orig), central_probe)?;
-        }
     }
 
     for (target, provider_entry) in targets_to_write {
@@ -1622,6 +1621,9 @@ fn import_mcp_library_batch_with_homes(
 ) -> Result<McpBatchImportResult, String> {
     if entries.is_empty() {
         return Err("没有可导入的 MCP 服务器".into());
+    }
+    if !save_to_central && target_providers.is_empty() {
+        return Err("请选择至少一个 MCP 导入目标".into());
     }
     let mut validated_entries = Vec::with_capacity(entries.len());
     for mut entry in entries {
@@ -1769,6 +1771,7 @@ pub fn set_provider_enabled(
     profile: Option<&str>,
     enabled: bool,
 ) -> Result<McpLibrary, String> {
+    let _guard = crate::mutation_lock("mcp")?;
     let homes = McpHomes::from_env()?;
     set_mcp_provider_enabled_with_homes(
         &homes,
@@ -1788,6 +1791,7 @@ pub fn set_all_enabled(
     profile: Option<&str>,
     enabled: bool,
 ) -> Result<McpLibrary, String> {
+    let _guard = crate::mutation_lock("mcp")?;
     let homes = McpHomes::from_env()?;
     set_mcp_all_enabled_with_homes(
         &homes,
@@ -1809,6 +1813,7 @@ pub fn save_library_server(
     profile: Option<&str>,
     save_to_central: bool,
 ) -> Result<McpLibrary, String> {
+    let _guard = crate::mutation_lock("mcp")?;
     let homes = McpHomes::from_env()?;
     save_mcp_library_server_with_homes(
         &homes,
@@ -1829,6 +1834,7 @@ pub fn save_provider_server(
     entry: McpServerEntry,
     profile: Option<&str>,
 ) -> Result<McpLibrary, String> {
+    let _guard = crate::mutation_lock("mcp")?;
     let homes = McpHomes::from_env()?;
     save_mcp_provider_server_with_homes(
         &homes,
@@ -1847,6 +1853,7 @@ pub fn import_library_batch(
     save_to_central: bool,
     overwrite_existing: bool,
 ) -> Result<McpBatchImportResult, String> {
+    let _guard = crate::mutation_lock("mcp")?;
     let homes = McpHomes::from_env()?;
     import_mcp_library_batch_with_homes(
         &homes,
@@ -1865,6 +1872,7 @@ pub fn delete_library_server(
     profile: Option<&str>,
     delete_central: bool,
 ) -> Result<McpLibrary, String> {
+    let _guard = crate::mutation_lock("mcp")?;
     let homes = McpHomes::from_env()?;
     delete_mcp_library_server_with_homes(
         &homes,

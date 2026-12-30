@@ -2,11 +2,11 @@
 pub(crate) mod library;
 pub(crate) mod mcp;
 
+use tokenscope_config::agent_customizations as core;
 pub(crate) use tokenscope_config::agent_customizations::{
     display_path, is_link, read_path, replace_file, resolve, save_path, CustomizationEntry,
     CustomizationId, Root,
 };
-use tokenscope_config::agent_customizations as core;
 
 #[tauri::command]
 pub(crate) async fn list_customizations(

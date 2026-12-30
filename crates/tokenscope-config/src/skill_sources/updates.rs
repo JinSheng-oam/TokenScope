@@ -1,13 +1,13 @@
 use super::source::{
-    clone_source_sparse, discover, remote_revision_with_client, resolve_skill_dir_in_repo,
-    run_git, source_from, validate_source, GIT_CLONE_TIMEOUT, GIT_QUERY_TIMEOUT,
+    clone_source_sparse, discover, remote_revision_with_client, resolve_skill_dir_in_repo, run_git,
+    source_from, validate_source, GIT_CLONE_TIMEOUT, GIT_QUERY_TIMEOUT,
 };
 use super::storage::{copy_skill, read_meta, skill_root, snapshot, stage, write_meta};
 use super::{DetectedSkillSource, Metadata, Source, UpdateInfo, UpdateOutcome};
 use crate::{
     agent_customizations::{
         display_path, is_link,
-        library::{sibling_skill_dirs, SKILL_MUTATION_LOCK},
+        library::{lock_skills, sibling_skill_dirs},
         resolve, CustomizationId,
     },
     update_network::{build_git_http_client, UpdateNetworkConfig},
@@ -135,10 +135,15 @@ fn check_source(dir: &Path, context: &CheckContext) -> Result<UpdateInfo, String
     }
     if dir.join(".git").exists() {
         let proxy = context.proxy.as_ref();
-        let dirty = !run_git(&["status", "--porcelain"], Some(dir), proxy, GIT_QUERY_TIMEOUT)
-            .unwrap_or_default()
-            .trim()
-            .is_empty();
+        let dirty = !run_git(
+            &["status", "--porcelain"],
+            Some(dir),
+            proxy,
+            GIT_QUERY_TIMEOUT,
+        )
+        .unwrap_or_default()
+        .trim()
+        .is_empty();
         let origin = run_git(
             &["config", "--get", "remote.origin.url"],
             Some(dir),
@@ -164,10 +169,15 @@ fn check_source(dir: &Path, context: &CheckContext) -> Result<UpdateInfo, String
         {
             context.revision(&src).unwrap_or_default()
         } else {
-            run_git(&["ls-remote", "origin", "HEAD"], Some(dir), proxy, GIT_QUERY_TIMEOUT)
-                .ok()
-                .and_then(|out| out.split_whitespace().next().map(str::to_owned))
-                .unwrap_or_default()
+            run_git(
+                &["ls-remote", "origin", "HEAD"],
+                Some(dir),
+                proxy,
+                GIT_QUERY_TIMEOUT,
+            )
+            .ok()
+            .and_then(|out| out.split_whitespace().next().map(str::to_owned))
+            .unwrap_or_default()
         };
         let status = if dirty {
             "local_changes"
@@ -245,19 +255,37 @@ pub fn update(
     let target = resolved_path.parent().ok_or("无效路径")?.to_path_buf();
     let target_parent = target.parent().ok_or("无效路径")?.to_path_buf();
     if read_meta(&target)?.is_none() && target.join(".git").exists() {
-        let _guard = SKILL_MUTATION_LOCK
-            .lock()
-            .map_err(|_| "技能库操作锁暂不可用")?;
-        let dirty = !run_git(&["status", "--porcelain"], Some(&target), proxy, GIT_QUERY_TIMEOUT)
-            .unwrap_or_default()
-            .trim()
-            .is_empty();
+        let _guard = lock_skills()?;
+        let dirty = !run_git(
+            &["status", "--porcelain"],
+            Some(&target),
+            proxy,
+            GIT_QUERY_TIMEOUT,
+        )
+        .unwrap_or_default()
+        .trim()
+        .is_empty();
         if dirty {
             return Err("本地 Git 工作区有修改，请先提交或还原后再更新".into());
         }
-        let before = run_git(&["rev-parse", "HEAD"], Some(&target), proxy, GIT_QUERY_TIMEOUT)?;
-        run_git(&["pull", "--ff-only"], Some(&target), proxy, GIT_CLONE_TIMEOUT)?;
-        let after = run_git(&["rev-parse", "HEAD"], Some(&target), proxy, GIT_QUERY_TIMEOUT)?;
+        let before = run_git(
+            &["rev-parse", "HEAD"],
+            Some(&target),
+            proxy,
+            GIT_QUERY_TIMEOUT,
+        )?;
+        run_git(
+            &["pull", "--ff-only"],
+            Some(&target),
+            proxy,
+            GIT_CLONE_TIMEOUT,
+        )?;
+        let after = run_git(
+            &["rev-parse", "HEAD"],
+            Some(&target),
+            proxy,
+            GIT_QUERY_TIMEOUT,
+        )?;
         return Ok(if before != after {
             UpdateOutcome::changed("Git 仓库已更新至最新版本")
         } else {
@@ -270,7 +298,7 @@ pub fn update(
     if snapshot(&target)? != meta.files {
         return Err("本地文件已修改，请先备份或还原后再更新".into());
     }
-    // Clone outside SKILL_MUTATION_LOCK so independent skill updates run concurrently.
+    // Clone outside lock_skills so independent skill updates run concurrently.
     let subpath_hint = (!meta.skill_path.is_empty()).then_some(meta.skill_path.as_str());
     let (_tmp, repo, revision) = clone_source_sparse(&meta.source, subpath_hint, proxy)?;
     if revision == meta.revision {
@@ -284,9 +312,7 @@ pub fn update(
     }
     let from = resolve_skill_dir_in_repo(&repo, &meta.skill_path)?;
     let files = snapshot(&from)?;
-    let _guard = SKILL_MUTATION_LOCK
-        .lock()
-        .map_err(|_| "技能库操作锁暂不可用")?;
+    let _guard = lock_skills()?;
     let current_meta = read_meta(&target)?.ok_or("来源记录在更新期间被移除，已取消")?;
     if current_meta.revision != meta.revision || current_meta.files != meta.files {
         return Err("来源记录在更新期间发生变化，已取消".into());
@@ -362,14 +388,21 @@ fn detect_frontmatter_source(skill_md: &Path) -> Option<String> {
         if trimmed == "---" || trimmed == "..." {
             break;
         }
-        if line.starts_with(' ') || line.starts_with('\t') || trimmed.is_empty() || trimmed.starts_with('#') {
+        if line.starts_with(' ')
+            || line.starts_with('\t')
+            || trimmed.is_empty()
+            || trimmed.starts_with('#')
+        {
             continue;
         }
         let Some((key, value)) = line.split_once(':') else {
             continue;
         };
         let key = key.trim().to_ascii_lowercase();
-        if !matches!(key.as_str(), "source" | "repository" | "repo" | "homepage" | "url") {
+        if !matches!(
+            key.as_str(),
+            "source" | "repository" | "repo" | "homepage" | "url"
+        ) {
             continue;
         }
         let cleaned = value

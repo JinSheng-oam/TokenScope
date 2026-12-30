@@ -47,7 +47,14 @@ check('Local IANA timezone used for background startup', 'iana_time_zone::get_ti
 check('Agent cooperative shutdown passed', '--shutdown-file' in lib and '--shutdown-file' in main)
 check('Shutdown marker consumed by daemon', 'shutdown::consume' in main)
 check('Autostart frontend API wired', 'get_autostart_enabled' in api and 'set_autostart_enabled' in api)
-check('Autostart setting visible', '登录系统后在后台启动采集器' in settings)
+check('Autostart setting visible', all(marker in settings for marker in (
+    'aria-label="开机自启动"', 'aria-checked={autostartEnabled}', 'onclick={() => void onToggleAutostart()}',
+)))
+check('CLI binary and metadata included',
+      {'resources/tokenscope-cli*', 'resources/cli-build.json'}.issubset(cfg['bundle']['resources']))
+check('CLI staging wired for development and release',
+      'stage-cli.mjs --debug' in package['scripts']['pretauri:dev'] and
+      'stage-cli.mjs --release' in package['scripts']['pretauri:build'])
 check('Debug staging script wired', 'stage-agent.mjs --debug' in package['scripts']['pretauri:dev'])
 check('Release staging script wired', 'stage-agent.mjs --release' in package['scripts']['pretauri:build'])
 check('Desktop CI builds installers', 'npx tauri build --bundles' in workflow)

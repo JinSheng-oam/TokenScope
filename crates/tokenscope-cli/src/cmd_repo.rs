@@ -103,10 +103,19 @@ pub fn run_repo(json_mode: bool, tail: &[String]) -> Result<(), CliError> {
 
     print_ok(json_mode, &status, |s| {
         println!("TokenScope 中央库: {}", s.tokenscope_home);
-        println!("  Skills 目录:     {} ({} 用户 / {} 已绑定 / {} 内置)", s.central_skills_dir, s.skills_count, s.bound_skills_count, s.builtin_skills_count);
-        println!("  MCP 统一库:      {} ({} 总计 / {} 在中央库)", s.central_mcp_path, s.mcp_servers_count, s.mcp_central_count);
+        println!(
+            "  Skills 目录:     {} ({} 用户 / {} 已绑定 / {} 内置)",
+            s.central_skills_dir, s.skills_count, s.bound_skills_count, s.builtin_skills_count
+        );
+        println!(
+            "  MCP 统一库:      {} ({} 总计 / {} 在中央库)",
+            s.central_mcp_path, s.mcp_servers_count, s.mcp_central_count
+        );
         println!("  CLI 目录:        {}", s.cli_bin_dir);
-        println!("  已检测 Agent:    {}", s.installed_skill_providers.join(", "));
+        println!(
+            "  已检测 Agent:    {}",
+            s.installed_skill_providers.join(", ")
+        );
         match &s.update_proxy_url {
             Some(url) => println!("  更新代理:        {} ({url})", s.update_proxy_mode),
             None => println!("  更新代理:        {}", s.update_proxy_mode),
@@ -168,7 +177,10 @@ pub fn run_agents(json_mode: bool, tail: &[String]) -> Result<(), CliError> {
             } else {
                 "no"
             };
-            println!("{:<15} skills={:<3} mcp={:<20} {}", a.provider, skill_flag, mcp_flag, a.mcp_path);
+            println!(
+                "{:<15} skills={:<3} mcp={:<20} {}",
+                a.provider, skill_flag, mcp_flag, a.mcp_path
+            );
             if let Some(err) = &a.mcp_error {
                 println!("  ! mcp error: {err}");
             }

@@ -251,7 +251,8 @@ fn cmd_list(json_mode: bool, raw: &[String]) -> Result<(), CliError> {
         .filter(|i| include_builtin || !i.builtin)
         .filter(|i| !enabled_only || i.enabled)
         .filter(|i| {
-            provider_filter.is_none_or(|p| i.deployments.iter().any(|d| d.provider == p && d.enabled))
+            provider_filter
+                .is_none_or(|p| i.deployments.iter().any(|d| d.provider == p && d.enabled))
         })
         .filter(|i| source_type_filter.is_none_or(|t| i.source.source_type == t))
         .filter(|i| {
@@ -300,7 +301,10 @@ fn cmd_list(json_mode: bool, raw: &[String]) -> Result<(), CliError> {
                 s.deployed_to.join(",")
             };
             let bound = if s.bound { "bound" } else { "unbound" };
-            println!("{:<30} {:<10} {:<7} agents={}", s.name, s.source_type, bound, agents);
+            println!(
+                "{:<30} {:<10} {:<7} agents={}",
+                s.name, s.source_type, bound, agents
+            );
         }
     })
 }
@@ -315,7 +319,10 @@ fn cmd_show(json_mode: bool, raw: &[String]) -> Result<(), CliError> {
     print_ok(json_mode, item, |s| {
         println!("{} ({})", s.name, s.key);
         println!("  路径:   {}", s.path);
-        println!("  来源:   {} / {}", s.source.source_type, s.source.source_group);
+        println!(
+            "  来源:   {} / {}",
+            s.source.source_type, s.source.source_group
+        );
         if let Some(url) = &s.source.resolved_url {
             println!("  仓库:   {url}");
         }
@@ -326,7 +333,10 @@ fn cmd_show(json_mode: bool, raw: &[String]) -> Result<(), CliError> {
         println!("  部署:   {}", s.deployments.len());
         for d in &s.deployments {
             let state = if d.enabled { "enabled" } else { "disabled" };
-            println!("    - {:<12} {:<8} {} ({})", d.provider, state, d.sync_mode, d.path);
+            println!(
+                "    - {:<12} {:<8} {} ({})",
+                d.provider, state, d.sync_mode, d.path
+            );
         }
     })
 }
@@ -364,7 +374,10 @@ fn cmd_status(json_mode: bool, raw: &[String]) -> Result<(), CliError> {
         println!("{} [{}]", s.name, s.source_type);
         for d in &s.deployments {
             let state = if d.enabled { "on" } else { "off" };
-            println!("  {:<12} {:<3} {:<4} {}", d.provider, state, d.sync_mode, d.path);
+            println!(
+                "  {:<12} {:<3} {:<4} {}",
+                d.provider, state, d.sync_mode, d.path
+            );
         }
     })
 }
@@ -372,7 +385,9 @@ fn cmd_status(json_mode: bool, raw: &[String]) -> Result<(), CliError> {
 fn cmd_inspect(json_mode: bool, raw: &[String]) -> Result<(), CliError> {
     let args = ParsedArgs::parse(raw, &[], &[])?;
     let [source] = args.positionals.as_slice() else {
-        return Err(CliError::usage("用法：tokenscope-cli skills inspect <source>"));
+        return Err(CliError::usage(
+            "用法：tokenscope-cli skills inspect <source>",
+        ));
     };
     let proxy = load_default_update_network_config();
     let inspection = skill_sources::inspect(source, Some(&proxy))?;
@@ -385,11 +400,7 @@ fn cmd_inspect(json_mode: bool, raw: &[String]) -> Result<(), CliError> {
 }
 
 fn cmd_install(json_mode: bool, raw: &[String]) -> Result<(), CliError> {
-    let args = ParsedArgs::parse(
-        raw,
-        &["name", "skill-path", "agent", "mode"],
-        &["local"],
-    )?;
+    let args = ParsedArgs::parse(raw, &["name", "skill-path", "agent", "mode"], &["local"])?;
     let [source_ref] = args.positionals.as_slice() else {
         return Err(CliError::usage(
             "用法：tokenscope-cli skills install <source> [--name N] [--skill-path P] [--agent A]... [--mode link|copy] [--local]",
@@ -523,7 +534,11 @@ fn resolve_target_items<'a>(
 fn cmd_check(json_mode: bool, raw: &[String]) -> Result<(), CliError> {
     let args = ParsedArgs::parse(raw, &[], &["all"])?;
     let items = load_items(false)?;
-    let targets = resolve_target_items(&items, &args.positionals, args.has_flag("all") || args.positionals.is_empty())?;
+    let targets = resolve_target_items(
+        &items,
+        &args.positionals,
+        args.has_flag("all") || args.positionals.is_empty(),
+    )?;
     let ids: Vec<CustomizationId> = targets.iter().map(|i| i.primary_id.clone()).collect();
     let proxy = load_default_update_network_config();
     let results = skill_sources::check_batch(&ids, Some(&proxy));
@@ -555,7 +570,11 @@ fn cmd_check(json_mode: bool, raw: &[String]) -> Result<(), CliError> {
                 let detail = r["info"]["detail"].as_str().unwrap_or("");
                 println!("{:<30} {:<16} {}", name, status, detail);
             } else {
-                println!("{:<30} error            {}", name, r["error"].as_str().unwrap_or(""));
+                println!(
+                    "{:<30} error            {}",
+                    name,
+                    r["error"].as_str().unwrap_or("")
+                );
             }
         }
     })
@@ -564,7 +583,11 @@ fn cmd_check(json_mode: bool, raw: &[String]) -> Result<(), CliError> {
 fn cmd_update(json_mode: bool, raw: &[String]) -> Result<(), CliError> {
     let args = ParsedArgs::parse(raw, &[], &["all"])?;
     let items = load_items(false)?;
-    let targets = resolve_target_items(&items, &args.positionals, args.has_flag("all"))?;
+    let all = args.has_flag("all");
+    let mut targets = resolve_target_items(&items, &args.positionals, all)?;
+    if all {
+        targets.retain(|item| item.source.source_type == "git");
+    }
     let proxy = load_default_update_network_config();
 
     let mut rows = Vec::with_capacity(targets.len());
@@ -591,9 +614,22 @@ fn cmd_update(json_mode: bool, raw: &[String]) -> Result<(), CliError> {
         }
     }
 
-    if failed > 0 && rows.len() == 1 {
-        let msg = rows[0]["error"].as_str().unwrap_or("更新失败").to_owned();
-        return Err(CliError::runtime(msg).with_details(json!({ "results": rows })));
+    if failed > 0 {
+        let errors = rows
+            .iter()
+            .filter_map(|row| {
+                Some(format!(
+                    "{}: {}",
+                    row["name"].as_str()?,
+                    row["error"].as_str()?
+                ))
+            })
+            .collect::<Vec<_>>()
+            .join("；");
+        return Err(
+            CliError::runtime(format!("{failed} 个技能更新失败：{errors}"))
+                .with_details(json!({ "results": rows })),
+        );
     }
     print_ok(json_mode, &rows, |list| {
         for r in list {
@@ -604,9 +640,18 @@ fn cmd_update(json_mode: bool, raw: &[String]) -> Result<(), CliError> {
                 } else {
                     "current"
                 };
-                println!("{:<30} {:<8} {}", name, flag, r["detail"].as_str().unwrap_or(""));
+                println!(
+                    "{:<30} {:<8} {}",
+                    name,
+                    flag,
+                    r["detail"].as_str().unwrap_or("")
+                );
             } else {
-                println!("{:<30} failed   {}", name, r["error"].as_str().unwrap_or(""));
+                println!(
+                    "{:<30} failed   {}",
+                    name,
+                    r["error"].as_str().unwrap_or("")
+                );
             }
         }
     })
@@ -615,14 +660,23 @@ fn cmd_update(json_mode: bool, raw: &[String]) -> Result<(), CliError> {
 fn cmd_detect_source(json_mode: bool, raw: &[String]) -> Result<(), CliError> {
     let args = ParsedArgs::parse(raw, &[], &["all"])?;
     let items = load_items(false)?;
-    let targets = resolve_target_items(&items, &args.positionals, args.has_flag("all") || args.positionals.is_empty())?;
+    let targets = resolve_target_items(
+        &items,
+        &args.positionals,
+        args.has_flag("all") || args.positionals.is_empty(),
+    )?;
     let ids: Vec<CustomizationId> = targets.iter().map(|i| i.primary_id.clone()).collect();
     let proxy = load_default_update_network_config();
     let detected = skill_sources::detect_sources_batch(&ids, Some(&proxy));
     print_ok(json_mode, &detected, |list| {
         for d in list {
             if let Some(src) = &d.detected_source {
-                println!("{:<30} {} ({})", d.id.name, src, d.detected_via.as_deref().unwrap_or("-"));
+                println!(
+                    "{:<30} {} ({})",
+                    d.id.name,
+                    src,
+                    d.detected_via.as_deref().unwrap_or("-")
+                );
             } else if let Some(err) = &d.error {
                 println!("{:<30} error: {}", d.id.name, err);
             } else {
@@ -649,7 +703,12 @@ fn cmd_bind_source(json_mode: bool, raw: &[String]) -> Result<(), CliError> {
         Some(&proxy),
     )?;
     print_ok(json_mode, &info, |i| {
-        println!("已绑定 {} -> {} ({})", item.name, i.source.as_deref().unwrap_or(source_input), i.status);
+        println!(
+            "已绑定 {} -> {} ({})",
+            item.name,
+            i.source.as_deref().unwrap_or(source_input),
+            i.status
+        );
     })
 }
 
@@ -657,10 +716,14 @@ fn cmd_deploy(json_mode: bool, raw: &[String]) -> Result<(), CliError> {
     let args = ParsedArgs::parse(raw, &["agent", "mode"], &[])?;
     let agents = args.opts("agent");
     if agents.is_empty() {
-        return Err(CliError::usage("skills deploy 至少需要一个 --agent <provider>"));
+        return Err(CliError::usage(
+            "skills deploy 至少需要一个 --agent <provider>",
+        ));
     }
     if args.positionals.is_empty() {
-        return Err(CliError::usage("用法：tokenscope-cli skills deploy <name>... --agent A [--mode link|copy]"));
+        return Err(CliError::usage(
+            "用法：tokenscope-cli skills deploy <name>... --agent A [--mode link|copy]",
+        ));
     }
     validate_skill_providers(agents)?;
     let mode = validate_sync_mode(args.opt("mode").unwrap_or("link"))?;
@@ -690,7 +753,12 @@ fn cmd_deploy(json_mode: bool, raw: &[String]) -> Result<(), CliError> {
     }
     print_ok(json_mode, &applied, |rows| {
         for r in rows {
-            println!("已部署 {} -> {} ({})", r["name"].as_str().unwrap_or(""), r["provider"].as_str().unwrap_or(""), r["syncMode"].as_str().unwrap_or(""));
+            println!(
+                "已部署 {} -> {} ({})",
+                r["name"].as_str().unwrap_or(""),
+                r["provider"].as_str().unwrap_or(""),
+                r["syncMode"].as_str().unwrap_or("")
+            );
         }
     })
 }
@@ -699,10 +767,14 @@ fn cmd_undeploy(json_mode: bool, raw: &[String]) -> Result<(), CliError> {
     let args = ParsedArgs::parse(raw, &["agent"], &[])?;
     let agents = args.opts("agent");
     if agents.is_empty() {
-        return Err(CliError::usage("skills undeploy 至少需要一个 --agent <provider>"));
+        return Err(CliError::usage(
+            "skills undeploy 至少需要一个 --agent <provider>",
+        ));
     }
     if args.positionals.is_empty() {
-        return Err(CliError::usage("用法：tokenscope-cli skills undeploy <name>... --agent A"));
+        return Err(CliError::usage(
+            "用法：tokenscope-cli skills undeploy <name>... --agent A",
+        ));
     }
     validate_skill_providers(agents)?;
 
@@ -715,7 +787,8 @@ fn cmd_undeploy(json_mode: bool, raw: &[String]) -> Result<(), CliError> {
     let mut applied = Vec::new();
     for item in selected {
         for agent in agents {
-            let enabled = library::set_skill_provider_enabled(&item.primary_id, agent, false, "link")?;
+            let enabled =
+                library::set_skill_provider_enabled(&item.primary_id, agent, false, "link")?;
             applied.push(json!({
                 "key": item.key,
                 "name": item.name,
@@ -726,7 +799,11 @@ fn cmd_undeploy(json_mode: bool, raw: &[String]) -> Result<(), CliError> {
     }
     print_ok(json_mode, &applied, |rows| {
         for r in rows {
-            println!("已停用 {} @ {}", r["name"].as_str().unwrap_or(""), r["provider"].as_str().unwrap_or(""));
+            println!(
+                "已停用 {} @ {}",
+                r["name"].as_str().unwrap_or(""),
+                r["provider"].as_str().unwrap_or("")
+            );
         }
     })
 }
@@ -734,7 +811,9 @@ fn cmd_undeploy(json_mode: bool, raw: &[String]) -> Result<(), CliError> {
 fn cmd_remove(json_mode: bool, raw: &[String]) -> Result<(), CliError> {
     let args = ParsedArgs::parse(raw, &[], &["dry-run", "yes"])?;
     let [name] = args.positionals.as_slice() else {
-        return Err(CliError::usage("用法：tokenscope-cli skills remove <name> [--dry-run] [--yes]"));
+        return Err(CliError::usage(
+            "用法：tokenscope-cli skills remove <name> [--dry-run] [--yes]",
+        ));
     };
     let items = load_items(false)?;
     let item = resolve_item(&items, name)?;
@@ -752,8 +831,10 @@ fn cmd_remove(json_mode: bool, raw: &[String]) -> Result<(), CliError> {
         });
     }
     if !args.has_flag("yes") {
-        return Err(CliError::confirm_required("移入回收站需要显式传 --yes（建议先 --dry-run 预览）")
-            .with_details(json!({ "key": item.key, "paths": paths })));
+        return Err(CliError::confirm_required(
+            "移入回收站需要显式传 --yes（建议先 --dry-run 预览）",
+        )
+        .with_details(json!({ "key": item.key, "paths": paths })));
     }
     let backups = removal::delete_skill(&item.key, &paths)?;
     let payload = json!({ "key": item.key, "name": item.name, "removedPaths": paths, "backupPaths": backups });
@@ -764,7 +845,9 @@ fn cmd_remove(json_mode: bool, raw: &[String]) -> Result<(), CliError> {
 
 fn cmd_trash(json_mode: bool, raw: &[String]) -> Result<(), CliError> {
     let Some(sub) = raw.first().map(String::as_str) else {
-        return Err(CliError::usage("用法：tokenscope-cli skills trash <list|restore|purge>"));
+        return Err(CliError::usage(
+            "用法：tokenscope-cli skills trash <list|restore|purge>",
+        ));
     };
     let tail = &raw[1..];
     match sub {
@@ -785,7 +868,9 @@ fn cmd_trash(json_mode: bool, raw: &[String]) -> Result<(), CliError> {
         "restore" => {
             let args = ParsedArgs::parse(tail, &[], &[])?;
             let [slot] = args.positionals.as_slice() else {
-                return Err(CliError::usage("用法：tokenscope-cli skills trash restore <slot-path>"));
+                return Err(CliError::usage(
+                    "用法：tokenscope-cli skills trash restore <slot-path>",
+                ));
             };
             let restored = removal::restore_trashed(slot)?;
             let payload = json!({ "restoredPath": restored });
@@ -796,10 +881,14 @@ fn cmd_trash(json_mode: bool, raw: &[String]) -> Result<(), CliError> {
         "purge" => {
             let args = ParsedArgs::parse(tail, &[], &["yes"])?;
             let [slot] = args.positionals.as_slice() else {
-                return Err(CliError::usage("用法：tokenscope-cli skills trash purge <slot-path> --yes"));
+                return Err(CliError::usage(
+                    "用法：tokenscope-cli skills trash purge <slot-path> --yes",
+                ));
             };
             if !args.has_flag("yes") {
-                return Err(CliError::confirm_required("彻底清除回收站条目不可撤销，请传 --yes"));
+                return Err(CliError::confirm_required(
+                    "彻底清除回收站条目不可撤销，请传 --yes",
+                ));
             }
             removal::purge_trashed(slot)?;
             let payload = json!({ "purgedSlot": slot });
@@ -813,7 +902,9 @@ fn cmd_trash(json_mode: bool, raw: &[String]) -> Result<(), CliError> {
 
 fn cmd_presets(json_mode: bool, raw: &[String]) -> Result<(), CliError> {
     let Some(sub) = raw.first().map(String::as_str) else {
-        return Err(CliError::usage("用法：tokenscope-cli skills presets <list|save|delete|apply>"));
+        return Err(CliError::usage(
+            "用法：tokenscope-cli skills presets <list|save|delete|apply>",
+        ));
     };
     let tail = &raw[1..];
     let path = require_presets_path()?;
@@ -834,7 +925,9 @@ fn cmd_presets(json_mode: bool, raw: &[String]) -> Result<(), CliError> {
         "save" => {
             let args = ParsedArgs::parse(tail, &[], &[])?;
             let [preset_name] = args.positionals.as_slice() else {
-                return Err(CliError::usage("用法：tokenscope-cli skills presets save <preset-name>"));
+                return Err(CliError::usage(
+                    "用法：tokenscope-cli skills presets save <preset-name>",
+                ));
             };
             let trimmed = preset_name.trim();
             if trimmed.is_empty() {
@@ -853,6 +946,7 @@ fn cmd_presets(json_mode: bool, raw: &[String]) -> Result<(), CliError> {
                 providers.dedup();
                 matrix.insert(item.key, providers);
             }
+            let _guard = manifest::lock_presets()?;
             let mut presets = manifest::load_presets(&path)?;
             let entry = SkillPreset {
                 name: trimmed.to_owned(),
@@ -866,17 +960,24 @@ fn cmd_presets(json_mode: bool, raw: &[String]) -> Result<(), CliError> {
             }
             manifest::save_presets(&path, &presets)?;
             print_ok(json_mode, &entry, |p| {
-                println!("已保存场景预设：{}（{} 个技能）", p.name, p.enabled_matrix.len());
+                println!(
+                    "已保存场景预设：{}（{} 个技能）",
+                    p.name,
+                    p.enabled_matrix.len()
+                );
             })
         }
         "delete" => {
             let args = ParsedArgs::parse(tail, &[], &["yes"])?;
             let [preset_name] = args.positionals.as_slice() else {
-                return Err(CliError::usage("用法：tokenscope-cli skills presets delete <preset-name> --yes"));
+                return Err(CliError::usage(
+                    "用法：tokenscope-cli skills presets delete <preset-name> --yes",
+                ));
             };
             if !args.has_flag("yes") {
                 return Err(CliError::confirm_required("删除预设需要传 --yes"));
             }
+            let _guard = manifest::lock_presets()?;
             let mut presets = manifest::load_presets(&path)?;
             let before = presets.len();
             presets.retain(|p| p.name != preset_name.as_str());
@@ -918,7 +1019,12 @@ fn cmd_presets(json_mode: bool, raw: &[String]) -> Result<(), CliError> {
                         continue;
                     }
                     if !dry_run {
-                        library::set_skill_provider_enabled(&item.primary_id, provider, want, mode)?;
+                        library::set_skill_provider_enabled(
+                            &item.primary_id,
+                            provider,
+                            want,
+                            mode,
+                        )?;
                     }
                     changes.push(json!({
                         "key": item.key,
@@ -930,7 +1036,12 @@ fn cmd_presets(json_mode: bool, raw: &[String]) -> Result<(), CliError> {
             }
             let payload = json!({ "preset": preset.name, "dryRun": dry_run, "changes": changes });
             print_ok(json_mode, &payload, |_| {
-                println!("预设 {} {}：{} 项变更", preset.name, if dry_run { "预览" } else { "已应用" }, changes.len());
+                println!(
+                    "预设 {} {}：{} 项变更",
+                    preset.name,
+                    if dry_run { "预览" } else { "已应用" },
+                    changes.len()
+                );
             })
         }
         other => Err(CliError::usage(format!("未知 presets 子命令：{other}"))),
@@ -939,7 +1050,9 @@ fn cmd_presets(json_mode: bool, raw: &[String]) -> Result<(), CliError> {
 
 fn cmd_manifest(json_mode: bool, raw: &[String]) -> Result<(), CliError> {
     let Some(sub) = raw.first().map(String::as_str) else {
-        return Err(CliError::usage("用法：tokenscope-cli skills manifest <export|preview>"));
+        return Err(CliError::usage(
+            "用法：tokenscope-cli skills manifest <export|preview>",
+        ));
     };
     let tail = &raw[1..];
     match sub {
@@ -959,13 +1072,18 @@ fn cmd_manifest(json_mode: bool, raw: &[String]) -> Result<(), CliError> {
         "preview" => {
             let args = ParsedArgs::parse(tail, &[], &[])?;
             let [file] = args.positionals.as_slice() else {
-                return Err(CliError::usage("用法：tokenscope-cli skills manifest preview <file>"));
+                return Err(CliError::usage(
+                    "用法：tokenscope-cli skills manifest preview <file>",
+                ));
             };
             let content = fs::read_to_string(file)
                 .map_err(|e| CliError::runtime(format!("读取清单文件失败：{e}")))?;
             let preview = manifest::preview_import(&content)?;
             print_ok(json_mode, &preview, |p| {
-                println!("清单总计 {}：已安装 {} / 可远程安装 {} / 缺失本地 {}", p.total, p.installed, p.missing_remote, p.missing_local);
+                println!(
+                    "清单总计 {}：已安装 {} / 可远程安装 {} / 缺失本地 {}",
+                    p.total, p.installed, p.missing_remote, p.missing_local
+                );
             })
         }
         other => Err(CliError::usage(format!("未知 manifest 子命令：{other}"))),

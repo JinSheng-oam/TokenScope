@@ -315,12 +315,6 @@ extern "system" {
     fn GetClassNameW(h_wnd: Hwnd, lp_class_name: *mut u16, n_max_count: i32) -> i32;
     fn MonitorFromWindow(h_wnd: Hwnd, dw_flags: u32) -> Hmonitor;
     fn GetMonitorInfoW(h_monitor: Hmonitor, lpmi: *mut MonitorInfo) -> i32;
-    fn EnumDisplayMonitors(
-        hdc: isize,
-        lprc_clip: *const Rect,
-        lpfn_enum: unsafe extern "system" fn(Hmonitor, isize, *mut Rect, Lparam) -> i32,
-        dw_data: Lparam,
-    ) -> i32;
     fn GetDpiForWindow(hwnd: Hwnd) -> u32;
     fn GetCursorPos(lp_point: *mut Point) -> i32;
     fn SetCapture(h_wnd: Hwnd) -> Hwnd;
@@ -389,7 +383,7 @@ unsafe fn set_window_accent(hwnd: Hwnd, state: u32, gradient_color: u32) {
         if module == 0 {
             return None;
         }
-        let proc = GetProcAddress(module, b"SetWindowCompositionAttribute\0".as_ptr());
+        let proc = GetProcAddress(module, c"SetWindowCompositionAttribute".as_ptr().cast());
         if proc.is_null() {
             return None;
         }
@@ -666,7 +660,7 @@ unsafe fn enum_work_areas() -> Vec<PxRect> {
     unsafe extern "system" fn cb(
         hmon: Hmonitor,
         _hdc: isize,
-        _rect: *mut Rect,
+        _rect: *mut crate::lifecycle::win_recovery::Rect,
         data: Lparam,
     ) -> i32 {
         let out = &mut *(data as *mut Vec<PxRect>);
@@ -682,7 +676,7 @@ unsafe fn enum_work_areas() -> Vec<PxRect> {
         1
     }
     let mut areas: Vec<PxRect> = Vec::new();
-    EnumDisplayMonitors(
+    crate::lifecycle::win_recovery::EnumDisplayMonitors(
         0,
         ptr::null(),
         cb,

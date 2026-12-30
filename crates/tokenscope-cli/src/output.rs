@@ -72,7 +72,11 @@ impl From<String> for CliError {
     }
 }
 
-pub fn print_ok<T: Serialize, F: FnOnce(&T)>(json_mode: bool, data: &T, human: F) -> Result<(), CliError> {
+pub fn print_ok<T: Serialize, F: FnOnce(&T)>(
+    json_mode: bool,
+    data: &T,
+    human: F,
+) -> Result<(), CliError> {
     if json_mode {
         let envelope = json!({ "ok": true, "data": data });
         let out = serde_json::to_string_pretty(&envelope)

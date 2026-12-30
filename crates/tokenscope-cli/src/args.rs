@@ -9,7 +9,11 @@ pub struct ParsedArgs {
 }
 
 impl ParsedArgs {
-    pub fn parse(raw: &[String], value_opts: &[&str], bool_flags: &[&str]) -> Result<Self, CliError> {
+    pub fn parse(
+        raw: &[String],
+        value_opts: &[&str],
+        bool_flags: &[&str],
+    ) -> Result<Self, CliError> {
         let mut parsed = Self::default();
         let mut iter = raw.iter().enumerate().peekable();
         let mut after_sep = false;
@@ -68,7 +72,10 @@ impl ParsedArgs {
     }
 
     pub fn opt(&self, name: &str) -> Option<&str> {
-        self.options.get(name).and_then(|v| v.last()).map(String::as_str)
+        self.options
+            .get(name)
+            .and_then(|v| v.last())
+            .map(String::as_str)
     }
 
     pub fn opts(&self, name: &str) -> &[String] {
@@ -84,7 +91,8 @@ pub fn extract_globals(raw: &[String]) -> (bool, bool, bool, Vec<String>) {
     let mut rest = Vec::with_capacity(raw.len());
     let mut after_sep = false;
 
-    for tok in raw {
+    let mut tokens = raw.iter();
+    while let Some(tok) = tokens.next() {
         if after_sep {
             rest.push(tok.clone());
             continue;
@@ -95,6 +103,11 @@ pub fn extract_globals(raw: &[String]) -> (bool, bool, bool, Vec<String>) {
             continue;
         }
         match tok.as_str() {
+            "--arg" if matches!(rest.as_slice(), [group, sub, ..] if group == "mcp" && sub == "upsert") =>
+            {
+                rest.push(tok.clone());
+                rest.extend(tokens.next().cloned());
+            }
             "--json" => json = true,
             "-h" | "--help" => help = true,
             "-V" | "--version" => version = true,

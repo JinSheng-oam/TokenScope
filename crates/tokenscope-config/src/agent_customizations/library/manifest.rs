@@ -78,7 +78,8 @@ fn atomic_write_json<T: Serialize>(path: &Path, value: &T) -> Result<(), String>
     ));
     let result = (|| {
         let mut file = fs::File::create(&tmp).map_err(|e| format!("创建临时文件失败：{e}"))?;
-        file.write_all(&data).map_err(|e| format!("写入失败：{e}"))?;
+        file.write_all(&data)
+            .map_err(|e| format!("写入失败：{e}"))?;
         file.sync_all().map_err(|e| format!("刷新失败：{e}"))?;
         drop(file);
         fs::rename(&tmp, path).map_err(|e| format!("保存失败：{e}"))
@@ -122,7 +123,10 @@ fn build_manifest_from_library(summary_cache: Option<&Path>) -> Result<SkillsMan
     Ok(SkillsManifest { version: 1, skills })
 }
 
-fn diff_manifest(raw_json: &str, existing_names: &HashSet<String>) -> Result<ManifestImportPreview, String> {
+fn diff_manifest(
+    raw_json: &str,
+    existing_names: &HashSet<String>,
+) -> Result<ManifestImportPreview, String> {
     if raw_json.len() > MAX_MANIFEST_BYTES {
         return Err("清单文件超过 2 MiB 限制".into());
     }
@@ -181,13 +185,16 @@ pub fn preview_import(raw_json: &str) -> Result<ManifestImportPreview, String> {
     diff_manifest(raw_json, &existing)
 }
 
+pub fn lock_presets() -> Result<fs::File, String> {
+    crate::mutation_lock("presets")
+}
+
 pub fn load_presets(path: &Path) -> Result<Vec<SkillPreset>, String> {
     if !path.is_file() {
         return Ok(Vec::new());
     }
     let data = fs::read(path).map_err(|e| format!("读取预设失败：{e}"))?;
-    let presets: Vec<SkillPreset> = serde_json::from_slice(&data).unwrap_or_default();
-    Ok(presets)
+    serde_json::from_slice(&data).map_err(|err| format!("无法解析已有预设：{err}"))
 }
 
 pub fn save_presets(path: &Path, presets: &[SkillPreset]) -> Result<Vec<SkillPreset>, String> {

@@ -33,8 +33,7 @@ pub(crate) fn reveal_window_now(app: &AppHandle) -> Result<(), String> {
             let _ = window_for_ui.set_focus();
             let _ = window_for_ui.set_always_on_top(false);
         })
-        .map_err(|e| format!("调度显示 TokenScope 窗口失败：{e}"))?;
-        return Ok(());
+        .map_err(|e| format!("调度显示 TokenScope 窗口失败：{e}"))
     }
     #[cfg(not(windows))]
     {
@@ -139,7 +138,7 @@ pub(crate) fn build_tray(app: &mut tauri::App) -> Result<(), Box<dyn std::error:
 }
 
 #[cfg(any(windows, test))]
-mod win_recovery {
+pub(crate) mod win_recovery {
     #[repr(C)]
     #[derive(Clone, Copy, Debug, PartialEq, Eq)]
     pub(super) struct Point {
@@ -149,7 +148,7 @@ mod win_recovery {
 
     #[repr(C)]
     #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-    pub(super) struct Rect {
+    pub(crate) struct Rect {
         pub(super) left: i32,
         pub(super) top: i32,
         pub(super) right: i32,
@@ -217,12 +216,18 @@ mod win_recovery {
         } else {
             1.0
         };
-        let work_w = work.right.saturating_sub(work.left).max(MIN_VALID_WINDOW_WIDTH);
-        let work_h = work.bottom.saturating_sub(work.top).max(MIN_VALID_WINDOW_HEIGHT);
-        let w = ((DEFAULT_WINDOW_WIDTH * scale).round() as i32)
-            .clamp(MIN_VALID_WINDOW_WIDTH, work_w);
-        let h = ((DEFAULT_WINDOW_HEIGHT * scale).round() as i32)
-            .clamp(MIN_VALID_WINDOW_HEIGHT, work_h);
+        let work_w = work
+            .right
+            .saturating_sub(work.left)
+            .max(MIN_VALID_WINDOW_WIDTH);
+        let work_h = work
+            .bottom
+            .saturating_sub(work.top)
+            .max(MIN_VALID_WINDOW_HEIGHT);
+        let w =
+            ((DEFAULT_WINDOW_WIDTH * scale).round() as i32).clamp(MIN_VALID_WINDOW_WIDTH, work_w);
+        let h =
+            ((DEFAULT_WINDOW_HEIGHT * scale).round() as i32).clamp(MIN_VALID_WINDOW_HEIGHT, work_h);
         let left = work.left + (work_w - w) / 2;
         let top = work.top + (work_h - h) / 2;
         Rect {
@@ -273,7 +278,7 @@ mod win_recovery {
 
     #[cfg(windows)]
     extern "system" {
-        fn EnumDisplayMonitors(
+        pub(crate) fn EnumDisplayMonitors(
             hdc: isize,
             lprc_clip: *const Rect,
             lpfn_enum: unsafe extern "system" fn(isize, isize, *mut Rect, isize) -> i32,
@@ -428,7 +433,10 @@ mod win_recovery {
         fn rejects_minimized_sentinel_tiny_and_offscreen_rects() {
             let monitors = [rect(-1920, 0, 0, 1032), rect(0, 0, 1920, 1032)];
             // Actual corrupted state observed when tao cleared WS_MINIMIZE.
-            assert!(!rect_is_valid(rect(-32000, -32000, -31840, -31972), &monitors));
+            assert!(!rect_is_valid(
+                rect(-32000, -32000, -31840, -31972),
+                &monitors
+            ));
             // Collapsed below sane minimum even if on screen.
             assert!(!rect_is_valid(rect(100, 100, 260, 128), &monitors));
             // Unplugged monitor area outside virtual screen.
@@ -453,10 +461,7 @@ mod win_recovery {
                 rect(360, 116, 1560, 916)
             );
             // High DPI larger than monitor work area clamps cleanly inside work area.
-            assert_eq!(
-                centered_work_rect(target_work, 2.0),
-                rect(0, 0, 1920, 1032)
-            );
+            assert_eq!(centered_work_rect(target_work, 2.0), rect(0, 0, 1920, 1032));
         }
     }
 }

@@ -73,7 +73,10 @@ pub(super) fn source_from(input: &str) -> Result<Source, String> {
                 return Err("GitHub 文件地址无效".into());
             }
             branch = Some(parts[3].to_owned());
-            let dir_parts = if tail.last().is_some_and(|p| p.eq_ignore_ascii_case("SKILL.md")) {
+            let dir_parts = if tail
+                .last()
+                .is_some_and(|p| p.eq_ignore_ascii_case("SKILL.md"))
+            {
                 &tail[..tail.len() - 1]
             } else {
                 tail
@@ -86,7 +89,9 @@ pub(super) fn source_from(input: &str) -> Result<Source, String> {
             || !safe_part(parts[3])
             || parts[4..].iter().any(|s| !safe_part(s))
         {
-            return Err("GitHub 子目录地址应为 /tree/分支/目录（含 / 的分支请改用仓库根目录）".into());
+            return Err(
+                "GitHub 子目录地址应为 /tree/分支/目录（含 / 的分支请改用仓库根目录）".into(),
+            );
         } else {
             branch = Some(parts[3].to_owned());
             subpath = Some(parts[4..].join("/"));
@@ -148,7 +153,8 @@ pub(super) fn format_command_stderr(prefix: &str, stderr: &str) -> String {
         .find(|line| !line.is_empty())
         .unwrap_or("");
     let lower = line.to_ascii_lowercase();
-    if lower.contains("repository not found") || lower.contains("not found") && lower.contains("404")
+    if lower.contains("repository not found")
+        || lower.contains("not found") && lower.contains("404")
     {
         return format!("{prefix}：未找到远程仓库或无权访问");
     }
@@ -221,7 +227,10 @@ pub(super) fn run_command_with_timeout(
                     let _ = child.wait();
                     let _ = stdout_handle.join();
                     let _ = stderr_handle.join();
-                    return Err(format!("{timeout_label}超时（超过 {} 秒）", timeout.as_secs()));
+                    return Err(format!(
+                        "{timeout_label}超时（超过 {} 秒）",
+                        timeout.as_secs()
+                    ));
                 }
                 thread::sleep(Duration::from_millis(poll_ms));
                 poll_ms = (poll_ms * 2).min(25);
@@ -484,7 +493,12 @@ pub(super) fn clone_source_sparse(
         args.extend(["--", &source.url, target]);
         run_git(&args, None, proxy, GIT_CLONE_TIMEOUT)?;
     }
-    let revision = run_git(&["rev-parse", "HEAD"], Some(&repo), proxy, GIT_QUERY_TIMEOUT)?;
+    let revision = run_git(
+        &["rev-parse", "HEAD"],
+        Some(&repo),
+        proxy,
+        GIT_QUERY_TIMEOUT,
+    )?;
     Ok((tmp, repo, revision))
 }
 
@@ -598,9 +612,7 @@ pub(super) fn discover(repo: &Path, source: &Source) -> Result<Vec<Candidate>, S
             let matched_name = match source.skill.as_deref() {
                 None => Some(dir_name),
                 Some(want) if want == dir_name => Some(dir_name),
-                Some(want)
-                    if frontmatter_name(&body) == Some(want) && valid_skill_name(want) =>
-                {
+                Some(want) if frontmatter_name(&body) == Some(want) && valid_skill_name(want) => {
                     Some(want.to_owned())
                 }
                 Some(_) => None,
@@ -644,10 +656,7 @@ pub(super) fn discover(repo: &Path, source: &Source) -> Result<Vec<Candidate>, S
     }
     Ok(found)
 }
-pub fn inspect(
-    input: &str,
-    proxy: Option<&UpdateNetworkConfig>,
-) -> Result<Inspection, String> {
+pub fn inspect(input: &str, proxy: Option<&UpdateNetworkConfig>) -> Result<Inspection, String> {
     let source = source_from(input)?;
     let (_tmp, repo, revision) = clone_source(&source, proxy)?;
     let candidates = discover(&repo, &source)?;
@@ -690,7 +699,9 @@ mod tests {
         let raw = format!(
             "{}0000{}{}",
             pkt("# service=git-upload-pack\n"),
-            pkt(&format!("{head} HEAD\0symref=HEAD:refs/heads/main agent=git/2.45\n")),
+            pkt(&format!(
+                "{head} HEAD\0symref=HEAD:refs/heads/main agent=git/2.45\n"
+            )),
             pkt(&format!("{main} refs/heads/main\n"))
         );
         assert_eq!(

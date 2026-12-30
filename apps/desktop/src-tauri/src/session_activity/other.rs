@@ -24,9 +24,377 @@ const CLAUDE_TTFT_MAX_MS: u64 = 5 * 60_000;
 const CLAUDE_SPEED_MAX_TPS: u64 = 5_000;
 const PI_SEED_MAX_AGE_MS: u64 = 30 * 60_000;
 const PI_SEED_MAX_FILES: usize = 4;
+const DSH_MAX_DECOMPRESSED_BYTES: u64 = 64 * 1024 * 1024;
+const DSH_MAX_LINE_BYTES: usize = 16 * 1024 * 1024;
 const OTHER_ACTIVITY_RETENTION_MS: u64 = 30 * 60_000;
 static PI_SPEED_SEEDED: AtomicBool = AtomicBool::new(false);
 static CLAUDE_SPEED_SEEDED: AtomicBool = AtomicBool::new(false);
+static DSH_SPEED_SEEDED: AtomicBool = AtomicBool::new(false);
+
+fn parse_dsh_generation(name: &str) -> Option<(u32, bool)> {
+    let (stem, compressed) = if let Some(stem) = name.strip_suffix(".jsonl.zstd") {
+        (stem, true)
+    } else {
+        (name.strip_suffix(".jsonl")?, false)
+    };
+    if stem == "session" {
+        return Some((0, compressed));
+    }
+    let digits = stem.strip_prefix("session.v")?;
+    if digits.is_empty() || digits.starts_with('0') || !digits.bytes().all(|b| b.is_ascii_digit()) {
+        return None;
+    }
+    let generation = digits.parse::<u32>().ok()?;
+    (generation > 0).then_some((generation, compressed))
+}
+
+fn contains_bytes(haystack: &[u8], needle: &[u8]) -> bool {
+    !needle.is_empty() && haystack.windows(needle.len()).any(|w| w == needle)
+}
+
+fn dsh_json_time(value: Option<&serde_json::Value>) -> Option<i64> {
+    let value = value?;
+    value
+        .as_i64()
+        .or_else(|| value.as_u64().and_then(|n| i64::try_from(n).ok()))
+        .filter(|t| *t >= 0)
+}
+
+fn dsh_bounded_line<R: BufRead>(reader: &mut R) -> Option<(Vec<u8>, bool)> {
+    let mut output = Vec::new();
+    loop {
+        let chunk = reader.fill_buf().ok()?;
+        if chunk.is_empty() {
+            return if output.is_empty() {
+                None
+            } else {
+                Some((output, false))
+            };
+        }
+        let until = chunk
+            .iter()
+            .position(|&b| b == b'\n')
+            .map_or(chunk.len(), |idx| idx + 1);
+        if output
+            .len()
+            .checked_add(until)
+            .is_none_or(|len| len > DSH_MAX_LINE_BYTES)
+        {
+            return None;
+        }
+        let complete = chunk[until - 1] == b'\n';
+        output.extend_from_slice(&chunk[..until]);
+        reader.consume(until);
+        if complete {
+            return Some((output, true));
+        }
+    }
+}
+
+struct DshSessionSnapshot {
+    session_id: String,
+    active: Option<bool>,
+    output_speed: Option<OutputSpeed>,
+}
+
+fn dsh_speed_from_event(
+    data: &serde_json::Value,
+    event_time: Option<i64>,
+    last_step_start_ms: Option<i64>,
+) -> Option<OutputSpeed> {
+    let output_tokens = data
+        .get("usage")
+        .and_then(|u| u.get("outputTokens"))
+        .and_then(serde_json::Value::as_u64)
+        .filter(|&v| v > 0)?;
+    if let Some(stream) = data.get("stream").and_then(serde_json::Value::as_array) {
+        let mut first_ms: Option<i64> = None;
+        let mut last_ms: Option<i64> = None;
+        for item in stream {
+            let item_start = dsh_json_time(item.get("time"))
+                .or_else(|| dsh_json_time(item.get("time0")));
+            let Some(start) = item_start else {
+                continue;
+            };
+            let item_end = if item.get("time").is_some() {
+                start
+            } else if let Some(deltas) = item.get("dt").and_then(serde_json::Value::as_array) {
+                let sum: i64 = deltas
+                    .iter()
+                    .filter_map(|v| v.as_i64().filter(|&d| d >= 0))
+                    .fold(0i64, i64::saturating_add);
+                start.saturating_add(sum)
+            } else {
+                start
+            };
+            first_ms = Some(first_ms.map_or(start, |cur| cur.min(start)));
+            last_ms = Some(last_ms.map_or(item_end, |cur| cur.max(item_end)));
+        }
+        if let (Some(first), Some(last)) = (first_ms, last_ms) {
+            if let Some(generation_ms) = last.checked_sub(first).and_then(|d| u64::try_from(d).ok())
+            {
+                if claude_sane_speed(output_tokens, generation_ms, CLAUDE_SPEED_MAX_MS) {
+                    let ttft_ms = last_step_start_ms.and_then(|step_start| {
+                        let wait = u64::try_from(first.checked_sub(step_start)?).ok()?;
+                        (wait <= CLAUDE_TTFT_MAX_MS).then_some(wait)
+                    });
+                    return Some(OutputSpeed {
+                        output_tokens,
+                        generation_ms,
+                        completed_at_ms: last,
+                        kind: "dsh_decode",
+                        request_count: Some(1),
+                        ttft_ms,
+                    });
+                }
+            }
+        }
+    }
+    let step_start = last_step_start_ms?;
+    let completed = event_time?;
+    let total_ms = u64::try_from(completed.checked_sub(step_start)?).ok()?;
+    if !claude_sane_speed(output_tokens, total_ms, CLAUDE_TTFT_MAX_MS) {
+        return None;
+    }
+    Some(OutputSpeed {
+        output_tokens,
+        generation_ms: total_ms,
+        completed_at_ms: completed,
+        kind: "request_est",
+        request_count: Some(1),
+        ttft_ms: None,
+    })
+}
+
+fn parse_dsh_session_snapshot<R: Read>(raw_reader: R) -> Option<DshSessionSnapshot> {
+    let mut reader = BufReader::new(raw_reader.take(DSH_MAX_DECOMPRESSED_BYTES));
+    let (header_line, complete) = dsh_bounded_line(&mut reader)?;
+    if !complete {
+        return None;
+    }
+    let header: serde_json::Value = serde_json::from_slice(&header_line).ok()?;
+    if header.get("type")?.as_str()? != "session" {
+        return None;
+    }
+    let id = header.get("id")?.as_str()?;
+    if id.is_empty() || id.len() > 200 || id.chars().any(char::is_control) {
+        return None;
+    }
+    let session_id = session_key("deepseek-harness", id.as_bytes()).ok()?;
+    let mut own_started = !header
+        .get("isSeeded")
+        .and_then(serde_json::Value::as_bool)
+        .unwrap_or(false)
+        || header.get("seedLength").is_some();
+    let seed_length = header
+        .get("seedLength")
+        .and_then(serde_json::Value::as_u64)
+        .unwrap_or(0);
+    let mut last_step_start_ms: Option<i64> = None;
+    let mut active: Option<bool> = None;
+    let mut output_speed: Option<OutputSpeed> = None;
+
+    while let Some((line, complete)) = dsh_bounded_line(&mut reader) {
+        if !complete {
+            break;
+        }
+        if !contains_bytes(&line, b"\"turn/")
+            && !contains_bytes(&line, b"\"step/start\"")
+            && !contains_bytes(&line, b"\"assistant/")
+            && !contains_bytes(&line, b"\"tool/")
+            && !contains_bytes(&line, b"\"user/message\"")
+            && !contains_bytes(&line, b"\"session/end-seed\"")
+        {
+            continue;
+        }
+        let Ok(value) = serde_json::from_slice::<serde_json::Value>(&line) else {
+            continue;
+        };
+        let Some(event_type) = value.get("type").and_then(serde_json::Value::as_str) else {
+            continue;
+        };
+        let data = value.get("data").unwrap_or(&serde_json::Value::Null);
+        if event_type == "session/end-seed" {
+            if data
+                .get("inherited")
+                .and_then(serde_json::Value::as_bool)
+                == Some(true)
+            {
+                own_started = true;
+                output_speed = None;
+                last_step_start_ms = None;
+            }
+            continue;
+        }
+        let seq = value
+            .get("seq")
+            .and_then(serde_json::Value::as_u64)
+            .unwrap_or(u64::MAX);
+        if !own_started || seq < seed_length {
+            continue;
+        }
+        let event_time = dsh_json_time(value.get("time"));
+        match event_type {
+            "turn/start" | "step/start" => {
+                active = Some(true);
+                if event_time.is_some() {
+                    last_step_start_ms = event_time;
+                }
+            }
+            "user/message" | "tool/call" | "tool/result" => {
+                active = Some(true);
+                if event_type == "user/message" && last_step_start_ms.is_none() {
+                    last_step_start_ms = event_time;
+                }
+            }
+            "assistant/message" | "assistant/attempt" => {
+                active = Some(true);
+                if let Some(speed) = dsh_speed_from_event(data, event_time, last_step_start_ms) {
+                    output_speed = Some(speed);
+                }
+            }
+            "turn/end" => {
+                active = Some(false);
+            }
+            _ => {}
+        }
+    }
+
+    Some(DshSessionSnapshot {
+        session_id,
+        active,
+        output_speed,
+    })
+}
+
+fn read_dsh_session_snapshot(path: &Path, compressed: bool) -> Option<DshSessionSnapshot> {
+    let file = File::open(path).ok()?;
+    if compressed {
+        let decoder = zstd::stream::read::Decoder::new(file).ok()?;
+        parse_dsh_session_snapshot(decoder)
+    } else {
+        parse_dsh_session_snapshot(file)
+    }
+}
+
+fn collect_latest_dsh_files(
+    root: &Path,
+    min_modified_ms: Option<u64>,
+    out: &mut Vec<(u64, std::path::PathBuf, bool)>,
+) {
+    let Ok(projects) = fs::read_dir(root) else {
+        return;
+    };
+    for project_entry in projects.flatten() {
+        let Ok(project_type) = project_entry.file_type() else {
+            continue;
+        };
+        if project_type.is_symlink() || !project_type.is_dir() {
+            continue;
+        }
+        let Ok(sessions) = fs::read_dir(project_entry.path()) else {
+            continue;
+        };
+        for session_entry in sessions.flatten() {
+            let Ok(session_type) = session_entry.file_type() else {
+                continue;
+            };
+            if session_type.is_symlink() || !session_type.is_dir() {
+                continue;
+            }
+            let Ok(files) = fs::read_dir(session_entry.path()) else {
+                continue;
+            };
+            let mut best: Option<(u32, u64, std::path::PathBuf, bool)> = None;
+            for file_entry in files.flatten() {
+                let Ok(file_type) = file_entry.file_type() else {
+                    continue;
+                };
+                if file_type.is_symlink() || !file_type.is_file() {
+                    continue;
+                }
+                let Some(name) = file_entry.file_name().to_str().map(str::to_owned) else {
+                    continue;
+                };
+                let Some((generation, compressed)) = parse_dsh_generation(&name) else {
+                    continue;
+                };
+                let modified = file_entry
+                    .metadata()
+                    .ok()
+                    .and_then(|m| m.modified().ok())
+                    .and_then(|t| t.duration_since(UNIX_EPOCH).ok())
+                    .map(|d| d.as_millis() as u64)
+                    .unwrap_or(0);
+                if best.as_ref().is_none_or(|(prev_gen, _, _, _)| generation > *prev_gen) {
+                    best = Some((generation, modified, file_entry.path(), compressed));
+                }
+            }
+            if let Some((_, modified, path, compressed)) = best {
+                if min_modified_ms.is_none_or(|limit| modified >= limit) {
+                    out.push((modified, path, compressed));
+                }
+            }
+        }
+    }
+}
+
+fn seed_recent_dsh_speeds(now: u64) {
+    if DSH_SPEED_SEEDED.swap(true, Ordering::AcqRel) {
+        return;
+    }
+    let Some(home) = tool_home("DSH_HOME", ".dsh") else {
+        return;
+    };
+    let root = home.join("sessions");
+    if !root.is_dir() {
+        return;
+    }
+    let mut candidates = Vec::new();
+    collect_latest_dsh_files(
+        &root,
+        Some(now.saturating_sub(PI_SEED_MAX_AGE_MS)),
+        &mut candidates,
+    );
+    candidates.sort_unstable_by(|a, b| b.0.cmp(&a.0));
+    candidates.truncate(PI_SEED_MAX_FILES);
+    if candidates.is_empty() {
+        return;
+    }
+    let states = OTHER_ACTIVITY.get_or_init(|| Mutex::new(HashMap::new()));
+    let Ok(mut states) = states.lock() else {
+        return;
+    };
+    for (modified, path, compressed) in candidates {
+        let Some(snap) = read_dsh_session_snapshot(&path, compressed) else {
+            continue;
+        };
+        let Some(speed) = snap.output_speed else {
+            continue;
+        };
+        if states.contains_key(&snap.session_id) {
+            continue;
+        }
+        let explicit_active = if now.saturating_sub(modified) > 20 * 60_000 {
+            Some(false)
+        } else {
+            snap.active
+        };
+        let generating = is_generating(&snap.session_id, explicit_active, modified, now);
+        states.insert(
+            snap.session_id.clone(),
+            SessionActivity {
+                tool_id: "deepseek-harness",
+                session_id: snap.session_id,
+                state: if generating { "generating" } else { "recent" },
+                observed_at_ms: modified,
+                display_name: None,
+                model_id: None,
+                output_speed: Some(speed),
+            },
+        );
+    }
+}
 
 fn parse_rfc3339_ms(value: &serde_json::Value) -> Option<i64> {
     value
@@ -559,36 +927,43 @@ fn activity_from_path(
     if !metadata.file_type().is_file() || metadata.file_type().is_symlink() {
         return None;
     }
-    let session_id = match *tool_id {
-        "claude" => {
-            if source_path.extension().is_none_or(|e| e != "jsonl") {
-                return None;
-            }
-            let relative = source_path.strip_prefix(root).ok()?.to_str()?;
-            session_key("claude", relative.as_bytes()).ok()?
-        }
-        "deepseek-harness" | "pi" => {
-            if source_path.extension().is_none_or(|e| e != "jsonl") {
-                return None;
-            }
-            jsonl_session_id(tool_id, &source_path)?
-        }
-        _ => return None,
-    };
-    let output_speed = match *tool_id {
-        "pi" => read_pi_speed(&source_path),
-        "claude" => read_claude_speed(&source_path),
-        _ => None,
-    };
     let modified_ms = metadata
         .modified()
         .ok()
         .and_then(|time| time.duration_since(UNIX_EPOCH).ok())
         .map(|dur| dur.as_millis() as u64)
         .unwrap_or(now);
-    let explicit_active = match *tool_id {
-        "pi" | "claude" => read_jsonl_active(tool_id, &source_path),
-        _ => None,
+    let (session_id, output_speed, explicit_active) = match *tool_id {
+        "claude" => {
+            if source_path.extension().is_none_or(|e| e != "jsonl") {
+                return None;
+            }
+            let relative = source_path.strip_prefix(root).ok()?.to_str()?;
+            let session_id = session_key("claude", relative.as_bytes()).ok()?;
+            (
+                session_id,
+                read_claude_speed(&source_path),
+                read_jsonl_active("claude", &source_path),
+            )
+        }
+        "pi" => {
+            if source_path.extension().is_none_or(|e| e != "jsonl") {
+                return None;
+            }
+            let session_id = jsonl_session_id("pi", &source_path)?;
+            (
+                session_id,
+                read_pi_speed(&source_path),
+                read_jsonl_active("pi", &source_path),
+            )
+        }
+        "deepseek-harness" => {
+            let file_name = source_path.file_name().and_then(|n| n.to_str())?;
+            let (_, compressed) = parse_dsh_generation(file_name)?;
+            let snap = read_dsh_session_snapshot(&source_path, compressed)?;
+            (snap.session_id, snap.output_speed, snap.active)
+        }
+        _ => return None,
     };
     let state = if is_generating(&session_id, explicit_active, modified_ms, now) {
         "generating"
@@ -1147,6 +1522,7 @@ fn collect_claude_jsonl_for_backfill(
 
 pub(super) fn read_other_speeds_for_sessions(
     claude_targets: &std::collections::HashSet<String>,
+    dsh_targets: &std::collections::HashSet<String>,
     ag_targets: &std::collections::HashSet<String>,
     pi_targets: &std::collections::HashSet<String>,
 ) -> Vec<(&'static str, String, OutputSpeed)> {
@@ -1166,6 +1542,32 @@ pub(super) fn read_other_speeds_for_sessions(
                 );
                 for (session_id, speed) in matched {
                     found.push(("claude", session_id, speed));
+                }
+            }
+        }
+    }
+    if !dsh_targets.is_empty() {
+        if let Some(home) = tool_home("DSH_HOME", ".dsh") {
+            let root = home.join("sessions");
+            if root.is_dir() {
+                let mut candidates = Vec::new();
+                collect_latest_dsh_files(&root, None, &mut candidates);
+                candidates.sort_unstable_by(|a, b| b.0.cmp(&a.0));
+                let mut remaining = dsh_targets.len();
+                for (_, path, compressed) in candidates {
+                    if remaining == 0 {
+                        break;
+                    }
+                    let Some(snap) = read_dsh_session_snapshot(&path, compressed) else {
+                        continue;
+                    };
+                    if !dsh_targets.contains(&snap.session_id) {
+                        continue;
+                    }
+                    if let Some(speed) = snap.output_speed {
+                        found.push(("deepseek-harness", snap.session_id, speed));
+                        remaining = remaining.saturating_sub(1);
+                    }
                 }
             }
         }
@@ -1237,6 +1639,7 @@ pub(super) fn other_activities(now: u64) -> Vec<SessionActivity> {
     ensure_other_watchers();
     seed_recent_pi_speeds(now);
     seed_recent_claude_speeds(now);
+    seed_recent_dsh_speeds(now);
     // Quiet generations still need a heartbeat if no file events are received.
     if ANTIGRAVITY_REFRESH.should_refresh(now) {
         let mut active = Vec::new();
@@ -1317,6 +1720,80 @@ mod tests {
         refresh.mark_dirty();
         assert!(refresh.should_refresh(11_000));
         assert!(!refresh.should_refresh(11_001));
+    }
+
+    #[test]
+    fn parses_dsh_generation_names() {
+        assert_eq!(super::parse_dsh_generation("session.jsonl"), Some((0, false)));
+        assert_eq!(
+            super::parse_dsh_generation("session.v4.jsonl.zstd"),
+            Some((4, true))
+        );
+        assert_eq!(super::parse_dsh_generation("session.v0.jsonl"), None);
+        assert_eq!(super::parse_dsh_generation("session.v04.jsonl.zstd"), None);
+        assert_eq!(super::parse_dsh_generation("notes.jsonl.zstd"), None);
+    }
+
+    #[test]
+    fn parses_concatenated_zstd_dsh_activity_and_decode_speed() {
+        use std::io::Write;
+        let frame1 = concat!(
+            "{\"type\":\"session\",\"version\":4,\"id\":\"dsh-s1\",\"createdAt\":1797397900000,\"isSeeded\":false}\n",
+            "{\"type\":\"step/start\",\"seq\":1,\"time\":1797397936793,\"data\":{\"turn\":2,\"step\":8}}\n"
+        );
+        let frame2 = concat!(
+            "{\"type\":\"assistant/message\",\"seq\":2,\"time\":1797397946082,\"data\":{\"turn\":2,\"step\":8,\"usage\":{\"outputTokens\":663},\"stream\":[{\"type\":\"chunk\",\"time\":1797397940553,\"chunk\":{\"type\":\"block-start\"}},{\"type\":\"text-chunks\",\"time0\":1797397943351,\"dt\":[10,20],\"texts\":[\"a\",\"b\"]},{\"type\":\"chunk\",\"time\":1797397946082,\"chunk\":{\"type\":\"finish\"}}]}}\n",
+            "{\"type\":\"turn/end\",\"seq\":3,\"time\":1797397946084,\"data\":{\"turn\":2}}\n",
+            "{\"type\":\"session/end-seed\",\"seq\":4,\"time\":1797923325639,\"data\":{}}\n"
+        );
+        let mut compressed = Vec::new();
+        for frame in [frame1, frame2] {
+            let mut enc = zstd::stream::write::Encoder::new(&mut compressed, 1).unwrap();
+            enc.write_all(frame.as_bytes()).unwrap();
+            enc.finish().unwrap();
+        }
+        let decoder = zstd::stream::read::Decoder::new(compressed.as_slice()).unwrap();
+        let snap = super::parse_dsh_session_snapshot(decoder).unwrap();
+        assert_eq!(snap.active, Some(false));
+        let speed = snap.output_speed.unwrap();
+        assert_eq!(
+            (
+                speed.output_tokens,
+                speed.generation_ms,
+                speed.ttft_ms,
+                speed.kind
+            ),
+            (663, 5_529, Some(3_760), "dsh_decode")
+        );
+
+        // Active turn without turn/end and missing stream falls back to request_est.
+        let active_legacy = concat!(
+            "{\"type\":\"session\",\"version\":1,\"id\":\"dsh-s2\",\"isSeeded\":false}\n",
+            "{\"type\":\"step/start\",\"seq\":1,\"time\":1000,\"data\":{\"turn\":1,\"step\":1}}\n",
+            "{\"type\":\"assistant/message\",\"seq\":2,\"time\":6000,\"data\":{\"turn\":1,\"step\":1,\"usage\":{\"outputTokens\":250}}}\n"
+        );
+        let snap2 = super::parse_dsh_session_snapshot(active_legacy.as_bytes()).unwrap();
+        assert_eq!(snap2.active, Some(true));
+        let speed2 = snap2.output_speed.unwrap();
+        assert_eq!(
+            (
+                speed2.output_tokens,
+                speed2.generation_ms,
+                speed2.ttft_ms,
+                speed2.kind
+            ),
+            (250, 5_000, None, "request_est")
+        );
+
+        // Seeded fork ignores inherited parent messages before session/end-seed.
+        let seeded = concat!(
+            "{\"type\":\"session\",\"version\":4,\"id\":\"dsh-s3\",\"isSeeded\":true}\n",
+            "{\"type\":\"step/start\",\"seq\":1,\"time\":1000,\"data\":{\"turn\":1,\"step\":1}}\n",
+            "{\"type\":\"assistant/message\",\"seq\":2,\"time\":6000,\"data\":{\"turn\":1,\"step\":1,\"usage\":{\"outputTokens\":250}}}\n",
+            "{\"type\":\"session/end-seed\",\"seq\":3,\"time\":7000,\"data\":{\"inherited\":true}}\n"
+        );
+        let snap3 = super::parse_dsh_session_snapshot(seeded.as_bytes()).unwrap();
+        assert!(snap3.output_speed.is_none());
     }
 
     #[test]

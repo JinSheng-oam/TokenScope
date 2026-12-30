@@ -73,6 +73,15 @@ describe('sessionRates', () => {
         output_speed: { output_tokens: 520, generation_ms: 16_093, completed_at_ms: now - 15 * 60_000, kind: 'request_est', request_count: 1 },
       },
       {
+        tool_id: 'deepseek-harness',
+        session_id: 's-dsh-decode',
+        state: 'recent',
+        observed_at_ms: now,
+        display_name: null,
+        model_id: null,
+        output_speed: { output_tokens: 663, generation_ms: 5_529, completed_at_ms: now - 5_000, kind: 'dsh_decode', request_count: 1, ttft_ms: 3_760 },
+      },
+      {
         tool_id: 'pi',
         session_id: 's-pi',
         state: 'recent',
@@ -110,6 +119,9 @@ describe('sessionRates', () => {
     expect(sessionRateTitle(rates, { tool_id: 'claude', session_id: 's-claude-decode' })).toContain('Claude Code');
     expect(sessionRateLabel(rates, { tool_id: 'claude', session_id: 's-claude-req' }, now)).toBe('请求 ≈ 32.3 Token/s');
     expect(sessionRateTitle(rates, { tool_id: 'claude', session_id: 's-claude-req' })).toContain('Claude Code');
+    expect(sessionRateLabel(rates, { tool_id: 'deepseek-harness', session_id: 's-dsh-decode' }, now)).toBe('输出 ≈ 120 Token/s');
+    expect(sessionRateLabel(rates, { tool_id: 'deepseek-harness', session_id: 's-dsh-decode' }, now, 'total')).toBe('端到端 ≈ 71.4 Token/s');
+    expect(sessionRateTitle(rates, { tool_id: 'deepseek-harness', session_id: 's-dsh-decode' })).toContain('DeepSeek Harness');
     expect(sessionRateLabel(rates, { tool_id: 'pi', session_id: 's-pi' }, now)).toBe('请求 ≈ 27.3 Token/s');
     expect(sessionRateTitle(rates, { tool_id: 'pi', session_id: 's-pi' })).toContain('durationMs');
   });

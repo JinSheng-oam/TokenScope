@@ -71,7 +71,7 @@ export type SessionActivity = {
     output_tokens: number;
     generation_ms: number;
     completed_at_ms: number;
-    kind?: 'decode' | 'ag_decode' | 'claude_decode' | 'turn_est' | 'request_est' | 'live_turn_est';
+    kind?: 'decode' | 'ag_decode' | 'claude_decode' | 'dsh_decode' | 'turn_est' | 'request_est' | 'live_turn_est';
     request_count?: number;
     ttft_ms?: number;
   };

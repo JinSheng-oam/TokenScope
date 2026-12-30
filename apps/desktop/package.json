@@ -14,8 +14,8 @@
     "tauri:dev": "tauri dev",
     "tauri:build": "tauri build",
     "reinstall:windows": "pwsh -File ../../scripts/reinstall.ps1",
-    "pretauri:dev": "cargo build -p tokenscope-agent && node ../../scripts/stage-agent.mjs --debug",
-    "pretauri:build": "cargo build --release -p tokenscope-agent && node ../../scripts/stage-agent.mjs --release"
+    "pretauri:dev": "cargo build -p tokenscope-agent -p tokenscope-cli && node ../../scripts/stage-agent.mjs --debug && node ../../scripts/stage-cli.mjs --debug",
+    "pretauri:build": "cargo build --release -p tokenscope-agent -p tokenscope-cli && node ../../scripts/stage-agent.mjs --release && node ../../scripts/stage-cli.mjs --release"
   },
   "dependencies": {
     "@tauri-apps/api": "2.12.0",

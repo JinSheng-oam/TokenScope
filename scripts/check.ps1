@@ -54,12 +54,15 @@ function Invoke-DesktopChecks {
     Invoke-Step 'Desktop Vitest' { npm --prefix apps/desktop test }
     Invoke-Step 'Desktop Vite build' { npm --prefix apps/desktop run build }
 
-    $stagedMeta = Join-Path $RepoRoot 'apps/desktop/src-tauri/resources/agent-build.json'
-    if ($StageAgent -or -not (Test-Path $stagedMeta)) {
-        Invoke-Step 'Build & stage debug tokenscope-agent' {
-            cargo build --locked -p tokenscope-agent
+    $stagedAgentMeta = Join-Path $RepoRoot 'apps/desktop/src-tauri/resources/agent-build.json'
+    $stagedCliMeta = Join-Path $RepoRoot 'apps/desktop/src-tauri/resources/cli-build.json'
+    if ($StageAgent -or -not (Test-Path $stagedAgentMeta) -or -not (Test-Path $stagedCliMeta)) {
+        Invoke-Step 'Build & stage debug tokenscope-agent and tokenscope-cli' {
+            cargo build --locked -p tokenscope-agent -p tokenscope-cli
             if ($LASTEXITCODE -ne 0) { return }
             node scripts/stage-agent.mjs --debug
+            if ($LASTEXITCODE -ne 0) { return }
+            node scripts/stage-cli.mjs --debug
         }
     }
 

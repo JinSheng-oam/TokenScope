@@ -10,11 +10,11 @@ use std::{
 
 const MAX_FILE: usize = 1024 * 1024;
 
-pub(super) fn read(id: &CustomizationId) -> Result<Option<String>, String> {
+pub fn read(id: &CustomizationId) -> Result<Option<String>, String> {
     let (root, path) = resolve(id)?;
     read_path(&root, &path)
 }
-pub(crate) fn read_path(root: &Root, path: &Path) -> Result<Option<String>, String> {
+pub fn read_path(root: &Root, path: &Path) -> Result<Option<String>, String> {
     check_target(root, path)?;
     match fs::metadata(path) {
         Ok(meta) if meta.is_file() && meta.len() <= MAX_FILE as u64 => fs::read_to_string(path)
@@ -27,7 +27,7 @@ pub(crate) fn read_path(root: &Root, path: &Path) -> Result<Option<String>, Stri
 }
 
 #[cfg(windows)]
-pub(crate) fn replace_file(from: &Path, to: &Path, exists: bool) -> std::io::Result<()> {
+pub fn replace_file(from: &Path, to: &Path, exists: bool) -> std::io::Result<()> {
     use std::os::windows::ffi::OsStrExt;
     #[link(name = "kernel32")]
     unsafe extern "system" {
@@ -66,7 +66,7 @@ pub(crate) fn replace_file(from: &Path, to: &Path, exists: bool) -> std::io::Res
     }
 }
 #[cfg(not(windows))]
-pub(crate) fn replace_file(from: &Path, to: &Path, exists: bool) -> std::io::Result<()> {
+pub fn replace_file(from: &Path, to: &Path, exists: bool) -> std::io::Result<()> {
     if exists {
         fs::rename(from, to)
     } else {
@@ -74,7 +74,7 @@ pub(crate) fn replace_file(from: &Path, to: &Path, exists: bool) -> std::io::Res
     }
 }
 
-pub(super) fn save(
+pub fn save(
     id: &CustomizationId,
     expected: Option<String>,
     content: String,
@@ -85,7 +85,7 @@ pub(super) fn save(
     }
     save_path(&root, &path, expected, content)
 }
-pub(crate) fn save_path(
+pub fn save_path(
     root: &Root,
     path: &Path,
     expected: Option<String>,

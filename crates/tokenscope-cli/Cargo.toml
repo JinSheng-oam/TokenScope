@@ -1,0 +1,15 @@
+[package]
+name = "tokenscope-cli"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+rust-version.workspace = true
+
+[[bin]]
+name = "tokenscope-cli"
+path = "src/main.rs"
+
+[dependencies]
+tokenscope-config = { path = "../tokenscope-config" }
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"

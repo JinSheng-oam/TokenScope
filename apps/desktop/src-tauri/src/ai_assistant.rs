@@ -1,11 +1,10 @@
 //! OpenAI-compatible AI assistant module for fetching models, URL auto-completion,
 //! and generating structured Chinese summaries & usage guides for Agent skills.
 
-use crate::agent_customizations::{display_path, resolve, CustomizationId};
+use crate::agent_customizations::{resolve, CustomizationId};
 use reqwest::Url;
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
-use sha2::{Digest, Sha256};
 use std::{
     collections::HashMap,
     env, fs,
@@ -22,10 +21,10 @@ use std::{
 use tauri::{AppHandle, Manager};
 use tokenscope_sync_client::credentials::{delete_ai_api_key, load_ai_api_key, save_ai_api_key};
 
-pub(crate) const SUMMARY_FILE: &str = ".tokenscope-ai-summary.json";
-const SUMMARY_CACHE_DIR: &str = "skill-summaries";
-const SUMMARY_PROMPT_VERSION: u32 = 2;
-const MAX_SKILL_MD_BYTES: u64 = 1024 * 1024;
+pub(crate) use tokenscope_config::summary_cache::{
+    read_cached_summary, read_file_bounded, sha256_hex, skill_md_hash, summary_cache_path,
+    SkillSummary, MAX_SKILL_MD_BYTES, SUMMARY_CACHE_DIR, SUMMARY_PROMPT_VERSION,
+};
 const MAX_AI_RESPONSE_BYTES: u64 = 2 * 1024 * 1024;
 const CODEX_RESPONSE_LIMIT: u64 = 1024 * 1024;
 const CODEX_MODEL_TIMEOUT: Duration = Duration::from_secs(15);
@@ -141,18 +140,6 @@ fn atomic_write_bytes(target: &Path, data: &[u8]) -> Result<(), String> {
     result
 }
 
-fn read_file_bounded(path: &Path, limit: u64) -> Result<Vec<u8>, String> {
-    let file = fs::File::open(path).map_err(|e| format!("读取文件失败：{e}"))?;
-    let mut buf = Vec::new();
-    file.take(limit.saturating_add(1))
-        .read_to_end(&mut buf)
-        .map_err(|e| format!("读取文件失败：{e}"))?;
-    if buf.len() as u64 > limit {
-        return Err(format!("文件超过大小上限（{} 字节）", limit));
-    }
-    Ok(buf)
-}
-
 async fn read_response_bytes_bounded(
     mut resp: reqwest::Response,
     limit: u64,
@@ -173,26 +160,6 @@ async fn read_response_bytes_bounded(
 
 fn is_codex_mode(mode: &str) -> bool {
     mode.trim().eq_ignore_ascii_case("codex")
-}
-
-#[derive(Clone, Debug, Serialize, Deserialize)]
-pub(crate) struct SkillSummary {
-    pub(crate) skill_name: String,
-    #[serde(default)]
-    pub(crate) brief: String,
-    pub(crate) overview: String,
-    #[serde(default)]
-    pub(crate) scenarios: String,
-    pub(crate) usage_guide: String,
-    pub(crate) raw_response: String,
-    pub(crate) model: String,
-    pub(crate) updated_at_ms: i64,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub(crate) content_hash: Option<String>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub(crate) prompt_version: Option<u32>,
-    #[serde(default)]
-    pub(crate) stale: bool,
 }
 
 fn shared_http_client() -> Result<&'static reqwest::Client, String> {
@@ -299,27 +266,6 @@ pub(crate) fn summary_cache_dir(app: &AppHandle) -> Result<PathBuf, String> {
         .app_local_data_dir()
         .map_err(|e| format!("无法获取应用本地数据目录：{e}"))?;
     Ok(dir.join(SUMMARY_CACHE_DIR))
-}
-
-fn summary_cache_path(cache_dir: &Path, skill_dir: &Path) -> PathBuf {
-    let canon = fs::canonicalize(skill_dir).unwrap_or_else(|_| skill_dir.to_path_buf());
-    let key = display_path(&canon);
-    let normalized = if cfg!(windows) {
-        key.to_ascii_lowercase()
-    } else {
-        key
-    };
-    let digest = Sha256::digest(normalized.as_bytes());
-    cache_dir.join(format!("{digest:x}.json"))
-}
-
-fn sha256_hex(bytes: &[u8]) -> String {
-    format!("{:x}", Sha256::digest(bytes))
-}
-
-fn skill_md_hash(skill_md: &Path) -> Option<String> {
-    let bytes = read_file_bounded(skill_md, MAX_SKILL_MD_BYTES).ok()?;
-    Some(sha256_hex(&bytes))
 }
 
 pub(crate) fn read_ai_config(app: &AppHandle) -> Result<AiConfig, String> {
@@ -976,46 +922,6 @@ pub(crate) async fn fetch_models(api_url: &str, api_key: &str) -> Result<Vec<Str
     models.sort();
     models.dedup();
     Ok(models)
-}
-
-pub(crate) fn read_cached_summary(
-    cache_dir: Option<&Path>,
-    skill_dir: &Path,
-    skill_md_path: Option<&Path>,
-) -> Option<SkillSummary> {
-    let mut candidates = Vec::with_capacity(2);
-    if let Some(dir) = cache_dir {
-        candidates.push(summary_cache_path(dir, skill_dir));
-    }
-    candidates.push(skill_dir.join(SUMMARY_FILE));
-    let mut parsed = None;
-    for path in candidates {
-        if !path.is_file() {
-            continue;
-        }
-        let Ok(data) = read_file_bounded(&path, MAX_SKILL_MD_BYTES) else {
-            eprintln!("TokenScope summary cache skipped (unreadable or oversized): {}", display_path(&path));
-            continue;
-        };
-        match serde_json::from_slice::<SkillSummary>(&data) {
-            Ok(summary) => {
-                parsed = Some(summary);
-                break;
-            }
-            Err(_) => {
-                eprintln!("TokenScope summary cache corrupted, ignoring: {}", display_path(&path));
-            }
-        }
-    }
-    let mut summary = parsed?;
-    let current_hash = skill_md_path.and_then(skill_md_hash);
-    summary.stale = summary.prompt_version != Some(SUMMARY_PROMPT_VERSION)
-        || match (current_hash.as_deref(), summary.content_hash.as_deref()) {
-            (Some(now), Some(saved)) => now != saved,
-            (Some(_), None) => true,
-            _ => false,
-        };
-    Some(summary)
 }
 
 fn write_cached_summary(

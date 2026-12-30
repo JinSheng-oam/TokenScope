@@ -50,7 +50,9 @@
     "longDescription": "TokenScope 在本机采集 AI 开发工具的 Token 使用数据，提供用量统计、模型分析和 Antigravity 额度监控。",
     "resources": [
       "resources/tokenscope-agent*",
-      "resources/agent-build.json"
+      "resources/agent-build.json",
+      "resources/tokenscope-cli*",
+      "resources/cli-build.json"
     ],
     "icon": [
       "icons/tokenscope-v1/32x32.png",

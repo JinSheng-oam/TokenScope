@@ -4,24 +4,24 @@ use std::{
     path::{Path, PathBuf},
 };
 
-pub(super) fn home() -> Result<PathBuf, String> {
+pub fn home() -> Result<PathBuf, String> {
     env::var_os(if cfg!(windows) { "USERPROFILE" } else { "HOME" })
         .map(PathBuf::from)
         .ok_or_else(|| "无法确定用户目录".into())
 }
-pub(super) fn configured(var: &str, fallback: PathBuf) -> PathBuf {
+pub fn configured(var: &str, fallback: PathBuf) -> PathBuf {
     env::var_os(var)
         .filter(|v| !v.is_empty())
         .map(PathBuf::from)
         .unwrap_or(fallback)
 }
-pub(super) fn path_has_command(names: &[&str]) -> bool {
+pub fn path_has_command(names: &[&str]) -> bool {
     env::var_os("PATH").is_some_and(|path| {
         env::split_paths(&path).any(|dir| names.iter().any(|name| dir.join(name).is_file()))
     })
 }
 
-pub(super) fn skill_provider_installed(provider: &str) -> bool {
+pub fn skill_provider_installed(provider: &str) -> bool {
     let Ok(h) = home() else { return false };
     let (commands, config, markers): (&[&str], _, &[&str]) = match provider {
         "codex" => (
@@ -102,7 +102,7 @@ fn deepseek_bundled_skills() -> Option<PathBuf> {
     })
 }
 
-pub(crate) fn roots(provider: &str) -> Result<Vec<Root>, String> {
+pub fn roots(provider: &str) -> Result<Vec<Root>, String> {
     let h = home()?;
     let shared = configured("DSH_AGENTS_HOME", h.join(".agents"));
     let codex = configured("CODEX_HOME", h.join(".codex"));
@@ -190,11 +190,14 @@ pub(crate) fn roots(provider: &str) -> Result<Vec<Root>, String> {
             }
             result
         }
-        "library" => vec![skill("tokenscope-skills", h.join(".tokenscope/skills"))],
+        "library" => vec![skill(
+            "tokenscope-skills",
+            configured("TOKENSCOPE_HOME", h.join(".tokenscope")).join("skills"),
+        )],
         _ => return Err("不支持的工具".into()),
     })
 }
-pub(crate) fn valid_skill_name(name: &str) -> bool {
+pub fn valid_skill_name(name: &str) -> bool {
     !name.is_empty()
         && name.len() <= 128
         && name != ".system"
@@ -223,7 +226,7 @@ pub(crate) fn valid_instruction_name(name: &str) -> bool {
             .chars()
             .all(|c| c.is_alphanumeric() || c == '-' || c == '_' || c == '.')
 }
-pub(crate) fn resolve(id: &CustomizationId) -> Result<(Root, PathBuf), String> {
+pub fn resolve(id: &CustomizationId) -> Result<(Root, PathBuf), String> {
     let root = roots(&id.provider)?
         .into_iter()
         .find(|r| r.id == id.root)
@@ -261,7 +264,7 @@ pub(super) fn canonical_target(path: &Path) -> Result<PathBuf, String> {
     };
     Ok(path)
 }
-pub(crate) fn is_link(path: &Path) -> bool {
+pub fn is_link(path: &Path) -> bool {
     let Ok(meta) = fs::symlink_metadata(path) else {
         return false;
     };
@@ -285,7 +288,7 @@ pub(super) fn check_target(root: &Root, path: &Path) -> Result<(), String> {
     }
     Ok(())
 }
-pub(crate) fn display_path(path: &Path) -> String {
+pub fn display_path(path: &Path) -> String {
     let text = path.to_string_lossy();
     if let Some(unc) = text.strip_prefix(r"\\?\UNC\") {
         format!(r"\\{unc}")

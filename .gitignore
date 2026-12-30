@@ -29,9 +29,11 @@ coverage/
 *.AppImage
 *.msi
 
-# Staged native Agent is embedded into the installer at build time
+# Staged native Agent and CLI are embedded into the installer at build time
 apps/desktop/src-tauri/resources/tokenscope-agent*
 apps/desktop/src-tauri/resources/agent-build.json
+apps/desktop/src-tauri/resources/tokenscope-cli*
+apps/desktop/src-tauri/resources/cli-build.json
 
 deploy/.env
 deploy/backups/

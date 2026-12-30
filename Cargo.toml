@@ -12,6 +12,8 @@ members = [
   "crates/sync-client",
   "crates/local-ipc",
   "crates/tokenscope-agent",
+  "crates/tokenscope-config",
+  "crates/tokenscope-cli",
 ]
 # Tauri shell is an independently built Cargo package due to OS WebView dependencies.
 exclude = ["apps/desktop/src-tauri"]

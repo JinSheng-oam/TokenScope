@@ -359,7 +359,7 @@ fn parse_git_info_refs(body: &[u8], names: &[String]) -> Option<String> {
 }
 
 fn remote_revision_http(
-    client: &reqwest::Client,
+    client: &reqwest::blocking::Client,
     source: &Source,
     names: &[String],
 ) -> Option<String> {
@@ -367,32 +367,31 @@ fn remote_revision_http(
         return None;
     }
     let endpoint = format!("{}/info/refs?service=git-upload-pack", source.url);
-    tauri::async_runtime::block_on(async {
-        let mut resp = client.get(&endpoint).send().await.ok()?;
-        if !resp.status().is_success() {
-            return None;
-        }
-        if resp
-            .content_length()
-            .is_some_and(|len| len > GIT_INFO_REFS_LIMIT as u64)
-        {
-            return None;
-        }
-        let mut buf = Vec::new();
-        while let Some(chunk) = resp.chunk().await.ok()? {
-            if buf.len() + chunk.len() > GIT_INFO_REFS_LIMIT {
-                return None;
-            }
-            buf.extend_from_slice(&chunk);
-        }
-        parse_git_info_refs(&buf, names)
-    })
+    let resp = client.get(&endpoint).send().ok()?;
+    if !resp.status().is_success() {
+        return None;
+    }
+    if resp
+        .content_length()
+        .is_some_and(|len| len > GIT_INFO_REFS_LIMIT as u64)
+    {
+        return None;
+    }
+    let mut buf = Vec::new();
+    let read = resp
+        .take((GIT_INFO_REFS_LIMIT + 1) as u64)
+        .read_to_end(&mut buf)
+        .ok()?;
+    if read > GIT_INFO_REFS_LIMIT {
+        return None;
+    }
+    parse_git_info_refs(&buf, names)
 }
 
 pub(super) fn remote_revision_with_client(
     source: &Source,
     proxy: Option<&UpdateNetworkConfig>,
-    client: Option<&reqwest::Client>,
+    client: Option<&reqwest::blocking::Client>,
 ) -> Result<String, String> {
     let names = match &source.branch {
         Some(branch) => vec![
@@ -645,7 +644,7 @@ pub(super) fn discover(repo: &Path, source: &Source) -> Result<Vec<Candidate>, S
     }
     Ok(found)
 }
-pub(super) fn inspect(
+pub fn inspect(
     input: &str,
     proxy: Option<&UpdateNetworkConfig>,
 ) -> Result<Inspection, String> {

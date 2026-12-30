@@ -17,7 +17,7 @@ use std::{
     time::{SystemTime, UNIX_EPOCH},
 };
 
-pub(crate) const LOCAL_IMPORT_META: &str = ".tokenscope-local-import.json";
+pub const LOCAL_IMPORT_META: &str = ".tokenscope-local-import.json";
 
 pub(super) fn skill_root(id: &CustomizationId) -> Result<PathBuf, String> {
     if !valid_skill_name(&id.name) {
@@ -54,7 +54,7 @@ pub(super) fn snapshot(root: &Path) -> Result<BTreeMap<String, String>, String> 
                 .replace('\\', "/");
             if rel == META
                 || rel == LOCAL_IMPORT_META
-                || rel == crate::ai_assistant::SUMMARY_FILE
+                || rel == crate::summary_cache::SUMMARY_FILE
             {
                 continue;
             }

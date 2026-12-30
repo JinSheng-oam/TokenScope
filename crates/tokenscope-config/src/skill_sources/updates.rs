@@ -20,7 +20,7 @@ use std::{
     sync::{Arc, Mutex, OnceLock},
 };
 
-pub(super) fn check(
+pub fn check(
     id: &CustomizationId,
     proxy: Option<&UpdateNetworkConfig>,
 ) -> Result<UpdateInfo, String> {
@@ -36,7 +36,7 @@ type RemoteQuery = Arc<OnceLock<Result<String, String>>>;
 #[derive(Default)]
 struct CheckContext {
     remote_queries: Mutex<HashMap<(String, Option<String>), RemoteQuery>>,
-    http_client: OnceLock<Option<reqwest::Client>>,
+    http_client: OnceLock<Option<reqwest::blocking::Client>>,
     proxy: Option<UpdateNetworkConfig>,
 }
 
@@ -45,7 +45,7 @@ fn canonical_dir(dir: &Path) -> PathBuf {
 }
 
 impl CheckContext {
-    fn http_client(&self) -> Option<&reqwest::Client> {
+    fn http_client(&self) -> Option<&reqwest::blocking::Client> {
         self.http_client
             .get_or_init(|| build_git_http_client(self.proxy.as_ref()).ok())
             .as_ref()
@@ -74,7 +74,7 @@ impl CheckContext {
     }
 }
 
-pub(super) fn check_batch(
+pub fn check_batch(
     ids: &[CustomizationId],
     proxy: Option<&UpdateNetworkConfig>,
 ) -> Vec<Result<UpdateInfo, String>> {
@@ -236,7 +236,7 @@ fn replace_dir_from_source(
     }
     result
 }
-pub(super) fn update(
+pub fn update(
     id: &CustomizationId,
     proxy: Option<&UpdateNetworkConfig>,
 ) -> Result<UpdateOutcome, String> {
@@ -425,14 +425,14 @@ fn detect_source_inner(
     Ok(None)
 }
 
-pub(super) fn detect_source(
+pub fn detect_source(
     id: &CustomizationId,
     proxy: Option<&UpdateNetworkConfig>,
 ) -> Result<Option<String>, String> {
     Ok(detect_source_inner(id, proxy)?.map(|(url, _)| url))
 }
 
-pub(super) fn detect_sources_batch(
+pub fn detect_sources_batch(
     ids: &[CustomizationId],
     proxy: Option<&UpdateNetworkConfig>,
 ) -> Vec<DetectedSkillSource> {
@@ -460,7 +460,7 @@ pub(super) fn detect_sources_batch(
         .collect()
 }
 
-pub(super) fn adopt(
+pub fn adopt(
     id: &CustomizationId,
     source_input: &str,
     candidate_path: Option<&str>,

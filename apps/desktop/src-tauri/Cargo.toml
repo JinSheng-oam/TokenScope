@@ -20,6 +20,7 @@ tauri-plugin-notification = "2"
 tokenscope-local-ipc = { path = "../../../crates/local-ipc" }
 tokenscope-local-store = { path = "../../../crates/local-store" }
 tokenscope-core-domain = { path = "../../../crates/core-domain" }
+tokenscope-config = { path = "../../../crates/tokenscope-config" }
 rusqlite = { version = "0.32", features = ["bundled"] }
 notify = "8.2"
 tokenscope-sync-client = { path = "../../../crates/sync-client" }

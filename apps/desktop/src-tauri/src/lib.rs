@@ -5,6 +5,7 @@ mod agent_control;
 mod agent_customizations;
 mod ai_assistant;
 mod budgets;
+mod cli_bridge;
 mod dashboard;
 mod diagnostics;
 mod export;
@@ -66,6 +67,7 @@ pub fn run() {
             }
             let handle = app.handle().clone();
             tauri::async_runtime::spawn_blocking(move || {
+                cli_bridge::publish_bundled_cli(&handle);
                 let process = handle.state::<AgentProcess>();
                 let time_zone =
                     iana_time_zone::get_timezone().unwrap_or_else(|_| "UTC".to_string());

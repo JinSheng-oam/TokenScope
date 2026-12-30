@@ -12,40 +12,40 @@ const MAX_SCRIPT_FILES: usize = 64;
 const MAX_SCRIPT_READ_BYTES: usize = 32 * 1024;
 
 #[derive(Clone, Debug, Default, PartialEq, Eq, Serialize)]
-pub(crate) struct SkillTokenEstimate {
-    pub(crate) frontmatter_tokens: usize,
-    pub(crate) body_tokens: usize,
-    pub(crate) total_tokens: usize,
+pub struct SkillTokenEstimate {
+    pub frontmatter_tokens: usize,
+    pub body_tokens: usize,
+    pub total_tokens: usize,
 }
 
 #[derive(Clone, Debug, Default, PartialEq, Eq, Serialize)]
-pub(crate) struct SkillFrontmatterMeta {
+pub struct SkillFrontmatterMeta {
     #[serde(skip_serializing_if = "Option::is_none")]
-    pub(crate) name: Option<String>,
+    pub name: Option<String>,
     #[serde(skip_serializing_if = "Option::is_none")]
-    pub(crate) version: Option<String>,
+    pub version: Option<String>,
     #[serde(skip_serializing_if = "Option::is_none")]
-    pub(crate) model: Option<String>,
+    pub model: Option<String>,
     #[serde(skip_serializing_if = "Option::is_none")]
-    pub(crate) license: Option<String>,
+    pub license: Option<String>,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
-    pub(crate) allowed_tools: Vec<String>,
+    pub allowed_tools: Vec<String>,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
-    pub(crate) tags: Vec<String>,
+    pub tags: Vec<String>,
     #[serde(skip_serializing_if = "Option::is_none")]
-    pub(crate) disable_model_invocation: Option<bool>,
+    pub disable_model_invocation: Option<bool>,
     #[serde(skip_serializing_if = "Option::is_none")]
-    pub(crate) user_invocable: Option<bool>,
+    pub user_invocable: Option<bool>,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize)]
-pub(crate) struct SkillDiagnostic {
-    pub(crate) code: &'static str,
-    pub(crate) severity: &'static str,
-    pub(crate) message: String,
+pub struct SkillDiagnostic {
+    pub code: &'static str,
+    pub severity: &'static str,
+    pub message: String,
 }
 
-pub(crate) fn estimate_tokens(text: &str) -> usize {
+pub fn estimate_tokens(text: &str) -> usize {
     if text.trim().is_empty() {
         return 0;
     }
@@ -62,7 +62,7 @@ pub(crate) fn estimate_tokens(text: &str) -> usize {
         }
     }
     // Lightweight local approximation: CJK ~1.5 tokens/char, ASCII/Latin ~0.25 tokens/char.
-    ((cjk * 3) + 1) / 2 + (other + 3) / 4
+    (cjk * 3).div_ceil(2) + other.div_ceil(4)
 }
 
 fn split_frontmatter(content: &str) -> (Option<&str>, &str) {

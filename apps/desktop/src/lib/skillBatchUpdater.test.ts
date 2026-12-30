@@ -92,7 +92,7 @@ describe('skillBatchUpdater', () => {
         Ok: { kind: 'git', source: 'https://github.com/owner/repo', status: 'available', detail: '有更新' },
       }],
       updateOne: async () => {
-        throw new Error('Skills Manager 未应用更新：network error');
+        throw new Error('network error');
       },
       onChange: (progress) => { latest = progress; },
     });

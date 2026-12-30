@@ -1,12 +1,9 @@
-use super::legacy::find_legacy_by_dir_name;
 use super::source::{
     clone_source_sparse, discover, remote_revision_with_client, resolve_skill_dir_in_repo,
     run_git, source_from, validate_source, GIT_CLONE_TIMEOUT, GIT_QUERY_TIMEOUT,
 };
 use super::storage::{copy_skill, read_meta, skill_root, snapshot, stage, write_meta};
-use super::{
-    legacy_sources, DetectedSkillSource, LegacySource, Metadata, Source, UpdateInfo, UpdateOutcome,
-};
+use super::{DetectedSkillSource, Metadata, Source, UpdateInfo, UpdateOutcome};
 use crate::{
     agent_customizations::{
         display_path, is_link,
@@ -39,7 +36,6 @@ type RemoteQuery = Arc<OnceLock<Result<String, String>>>;
 #[derive(Default)]
 struct CheckContext {
     remote_queries: Mutex<HashMap<(String, Option<String>), RemoteQuery>>,
-    legacy: OnceLock<HashMap<PathBuf, LegacySource>>,
     http_client: OnceLock<Option<reqwest::Client>>,
     proxy: Option<UpdateNetworkConfig>,
 }
@@ -74,8 +70,7 @@ impl CheckContext {
     fn check(&self, id: &CustomizationId) -> Result<UpdateInfo, String> {
         let (_, path) = resolve(id)?;
         let dir = canonical_dir(path.parent().ok_or("无效路径")?);
-        let siblings = sibling_skill_dirs(id, &dir);
-        check_source(&dir, &siblings, self)
+        check_source(&dir, self)
     }
 }
 
@@ -108,46 +103,7 @@ pub(super) fn check_batch(
         .collect()
 }
 
-fn check_legacy_entry(
-    legacy: &LegacySource,
-    context: &CheckContext,
-) -> Result<UpdateInfo, String> {
-    let (status, detail) = if let Some(installed) = legacy.revision.as_deref() {
-        if context
-            .revision(&legacy.source)?
-            .eq_ignore_ascii_case(installed)
-        {
-            ("current", "当前已是最新版本")
-        } else {
-            ("available", "检测到仓库更新")
-        }
-    } else {
-        context.revision(&legacy.source)?;
-        ("unknown", "已找到远端来源，旧技能缺少已安装的版本记录")
-    };
-    Ok(UpdateInfo {
-        kind: "manager".into(),
-        source: Some(legacy.reference.clone()),
-        status: status.into(),
-        detail: detail.into(),
-    })
-}
-
-fn find_sibling_legacy<'a>(
-    siblings: &'a [PathBuf],
-    legacy_map: &'a HashMap<PathBuf, LegacySource>,
-) -> Option<(&'a Path, &'a LegacySource)> {
-    siblings.iter().find_map(|sib| {
-        let key = canonical_dir(sib);
-        legacy_map.get(&key).map(|entry| (sib.as_path(), entry))
-    })
-}
-
-fn check_source(
-    dir: &Path,
-    siblings: &[PathBuf],
-    context: &CheckContext,
-) -> Result<UpdateInfo, String> {
+fn check_source(dir: &Path, context: &CheckContext) -> Result<UpdateInfo, String> {
     if let Some(meta) = read_meta(dir)? {
         let changed = snapshot(dir)? != meta.files;
         let latest = if changed {
@@ -235,26 +191,6 @@ fn check_source(
             detail: detail.into(),
         });
     }
-    let legacy_map = context.legacy.get_or_init(legacy_sources);
-    let legacy_key = canonical_dir(dir);
-    if let Some(legacy) = legacy_map.get(&legacy_key) {
-        return check_legacy_entry(legacy, context);
-    }
-    if let Some((sibling_dir, legacy)) = find_sibling_legacy(siblings, legacy_map) {
-        let same_content = match (snapshot(dir), snapshot(sibling_dir)) {
-            (Ok(local_files), Ok(sibling_files)) => local_files == sibling_files,
-            _ => false,
-        };
-        if !same_content {
-            return Ok(UpdateInfo {
-                kind: "manager".into(),
-                source: Some(legacy.reference.clone()),
-                status: "local_changes".into(),
-                detail: "中央库副本与 Skills Manager 来源目录内容不一致，已锁定自动更新；可绑定来源以校准基线".into(),
-            });
-        }
-        return check_legacy_entry(legacy, context);
-    }
     Ok(UpdateInfo {
         kind: "unknown".into(),
         source: None,
@@ -329,42 +265,7 @@ pub(super) fn update(
         });
     }
     let Some(meta) = read_meta(&target)? else {
-        let _guard = SKILL_MUTATION_LOCK
-            .lock()
-            .map_err(|_| "技能库操作锁暂不可用")?;
-        let legacy_map = legacy_sources();
-        let legacy_key = canonical_dir(&target);
-        if let Some(legacy) = legacy_map.get(&legacy_key) {
-            return legacy.update(proxy);
-        }
-        let siblings = sibling_skill_dirs(id, &legacy_key);
-        let Some((sibling_dir, legacy)) = find_sibling_legacy(&siblings, &legacy_map) else {
-            return Err("本地或未绑定来源，请先绑定远程仓库后再更新".into());
-        };
-        let local_files = snapshot(&target)?;
-        let sibling_files = snapshot(sibling_dir)?;
-        if local_files != sibling_files {
-            return Err("中央库副本与 Skills Manager 来源目录内容不一致，请先备份或绑定来源后再更新".into());
-        }
-        let outcome = legacy.update(proxy)?;
-        let refreshed_files = snapshot(sibling_dir)?;
-        if refreshed_files != local_files {
-            if let Some(backup) = replace_dir_from_source(
-                &target,
-                &target_parent,
-                sibling_dir,
-                &refreshed_files,
-                None,
-                Some(&local_files),
-            )? {
-                return Ok(UpdateOutcome::changed(&format!(
-                    "Skills Manager 已更新并同步中央库副本（原文件备份保留在 {}）",
-                    display_path(&backup)
-                )));
-            }
-            return Ok(UpdateOutcome::changed("Skills Manager 已更新并同步中央库副本"));
-        }
-        return Ok(outcome);
+        return Err("本地或未绑定来源，请先绑定远程仓库后再更新".into());
     };
     if snapshot(&target)? != meta.files {
         return Err("本地文件已修改，请先备份或还原后再更新".into());
@@ -503,18 +404,14 @@ fn detect_git_origin(dir: &Path, proxy: Option<&UpdateNetworkConfig>) -> Option<
     normalize_git_remote(&url)
 }
 
-fn detect_source_with_legacy(
+fn detect_source_inner(
     id: &CustomizationId,
     proxy: Option<&UpdateNetworkConfig>,
-    legacy: &HashMap<PathBuf, LegacySource>,
 ) -> Result<Option<(String, &'static str)>, String> {
     let (_, path) = resolve(id)?;
     let dir = canonical_dir(path.parent().ok_or("无效路径")?);
     if let Some(normalized) = detect_git_origin(&dir, proxy) {
         return Ok(Some((normalized, "git")));
-    }
-    if let Some(source) = legacy.get(&dir) {
-        return Ok(Some((source.reference.clone(), "manager")));
     }
     let siblings = sibling_skill_dirs(id, &dir);
     for sib in &siblings {
@@ -522,14 +419,8 @@ fn detect_source_with_legacy(
             return Ok(Some((normalized, "git")));
         }
     }
-    if let Some((_, source)) = find_sibling_legacy(&siblings, legacy) {
-        return Ok(Some((source.reference.clone(), "manager")));
-    }
     if let Some(source) = detect_frontmatter_source(&path) {
         return Ok(Some((source, "frontmatter")));
-    }
-    if let Some(source) = find_legacy_by_dir_name(legacy, &dir) {
-        return Ok(Some((source.reference.clone(), "manager_name")));
     }
     Ok(None)
 }
@@ -538,17 +429,15 @@ pub(super) fn detect_source(
     id: &CustomizationId,
     proxy: Option<&UpdateNetworkConfig>,
 ) -> Result<Option<String>, String> {
-    let legacy = legacy_sources();
-    Ok(detect_source_with_legacy(id, proxy, &legacy)?.map(|(url, _)| url))
+    Ok(detect_source_inner(id, proxy)?.map(|(url, _)| url))
 }
 
 pub(super) fn detect_sources_batch(
     ids: &[CustomizationId],
     proxy: Option<&UpdateNetworkConfig>,
 ) -> Vec<DetectedSkillSource> {
-    let legacy = legacy_sources();
     ids.iter()
-        .map(|id| match detect_source_with_legacy(id, proxy, &legacy) {
+        .map(|id| match detect_source_inner(id, proxy) {
             Ok(Some((source, via))) => DetectedSkillSource {
                 id: id.clone(),
                 detected_source: Some(source),
@@ -658,7 +547,7 @@ mod tests {
         )
         .unwrap();
         let context = CheckContext::default();
-        let result = check_source(&temp.0, &[], &context).unwrap();
+        let result = check_source(&temp.0, &context).unwrap();
         assert_eq!(result.status, "local_changes");
         assert!(context.remote_queries.lock().unwrap().is_empty());
     }
@@ -675,105 +564,6 @@ mod tests {
         );
         assert_eq!(context.revision(&b).unwrap(), rev);
         assert_eq!(context.remote_queries.lock().unwrap().len(), 1);
-    }
-
-    #[test]
-    fn a_legacy_install_uses_its_recorded_source_and_revision() {
-        let temp = Temp::new().unwrap();
-        let dir = fs::canonicalize(&temp.0).unwrap();
-        let copy = dir.join("copied");
-        fs::create_dir(&copy).unwrap();
-        let copy = fs::canonicalize(copy).unwrap();
-        let db = rusqlite::Connection::open(dir.join("skills-manager.db")).unwrap();
-        db.execute_batch(
-            "CREATE TABLE skills (
-                id TEXT, source_type TEXT, source_ref TEXT, source_ref_resolved TEXT,
-                source_subpath TEXT, source_branch TEXT, source_revision TEXT, central_path TEXT,
-                content_hash TEXT
-            );
-            CREATE TABLE skill_targets (skill_id TEXT, target_path TEXT, source_hash TEXT);",
-        )
-        .unwrap();
-        let installed = "a".repeat(40);
-        db.execute(
-            "INSERT INTO skills VALUES ('id', 'skillssh', 'example/skills/my-skill',
-             'https://github.com/example/skills.git', 'skills\\my-skill', 'main', ?1, ?2, 'latest')",
-            rusqlite::params![installed, dir.to_str()],
-        )
-        .unwrap();
-        db.execute(
-            "INSERT INTO skill_targets VALUES ('id', ?1, 'stale')",
-            [copy.to_str()],
-        )
-        .unwrap();
-        let context = CheckContext::default();
-        let legacy = super::super::legacy::read_sources(&dir).unwrap();
-        let source = &legacy[&dir];
-        assert_eq!(source.subpath.as_deref(), Some("skills/my-skill"));
-        context.remote_queries.lock().unwrap().insert(
-            (source.source.url.clone(), source.source.branch.clone()),
-            Arc::new(OnceLock::from(Ok("b".repeat(40)))),
-        );
-        assert!(context.legacy.set(legacy).is_ok());
-        let info = check_source(&dir, &[], &context).unwrap();
-        assert_eq!(info.status, "available");
-        assert_eq!(info.source.as_deref(), Some("example/skills/my-skill"));
-        assert_eq!(check_source(&copy, &[], &context).unwrap().status, "unknown");
-    }
-
-    #[test]
-    fn sibling_legacy_source_checks_matching_copy_and_locks_diverged_copy() {
-        let temp = Temp::new().unwrap();
-        let central = temp.0.join("manager/my-skill");
-        let same_copy = temp.0.join("library/my-skill");
-        let diverged_copy = temp.0.join("diverged/my-skill");
-        fs::create_dir_all(&central).unwrap();
-        fs::create_dir_all(&same_copy).unwrap();
-        fs::create_dir_all(&diverged_copy).unwrap();
-        fs::write(central.join("SKILL.md"), "# Same").unwrap();
-        fs::write(same_copy.join("SKILL.md"), "# Same").unwrap();
-        fs::write(diverged_copy.join("SKILL.md"), "# Edited").unwrap();
-        let central = fs::canonicalize(&central).unwrap();
-        let same_copy = fs::canonicalize(&same_copy).unwrap();
-        let diverged_copy = fs::canonicalize(&diverged_copy).unwrap();
-
-        let db = rusqlite::Connection::open(temp.0.join("skills-manager.db")).unwrap();
-        db.execute_batch(
-            "CREATE TABLE skills (
-                id TEXT, source_type TEXT, source_ref TEXT, source_ref_resolved TEXT,
-                source_subpath TEXT, source_branch TEXT, source_revision TEXT, central_path TEXT,
-                content_hash TEXT
-            );
-            CREATE TABLE skill_targets (skill_id TEXT, target_path TEXT, source_hash TEXT);",
-        )
-        .unwrap();
-        let installed = "a".repeat(40);
-        db.execute(
-            "INSERT INTO skills VALUES ('id', 'skillssh', 'example/skills/my-skill',
-             'https://github.com/example/skills.git', 'skills/my-skill', 'main', ?1, ?2, 'h')",
-            rusqlite::params![installed, central.to_str()],
-        )
-        .unwrap();
-
-        let context = CheckContext::default();
-        let legacy = super::super::legacy::read_sources(&temp.0).unwrap();
-        let source = &legacy[&central];
-        context.remote_queries.lock().unwrap().insert(
-            (source.source.url.clone(), source.source.branch.clone()),
-            Arc::new(OnceLock::from(Ok("b".repeat(40)))),
-        );
-        assert!(context.legacy.set(legacy).is_ok());
-
-        let siblings = vec![central];
-        let matched = check_source(&same_copy, &siblings, &context).unwrap();
-        assert_eq!(matched.kind, "manager");
-        assert_eq!(matched.status, "available");
-        assert_eq!(matched.source.as_deref(), Some("example/skills/my-skill"));
-
-        let diverged = check_source(&diverged_copy, &siblings, &context).unwrap();
-        assert_eq!(diverged.kind, "manager");
-        assert_eq!(diverged.status, "local_changes");
-        assert_eq!(diverged.source.as_deref(), Some("example/skills/my-skill"));
     }
 
     #[test]

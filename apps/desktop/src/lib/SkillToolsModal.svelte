@@ -60,7 +60,7 @@
   type DetectedSourceRow = {
     item: SkillLibraryItem;
     detected_source: string | null;
-    detected_via: 'git' | 'manager' | 'manager_name' | 'frontmatter' | null;
+    detected_via: 'git' | 'frontmatter' | null;
     error: string | null;
     selected: boolean;
     bindStatus: 'idle' | 'binding' | 'done' | 'error';
@@ -69,8 +69,6 @@
 
   const VIA_LABEL: Record<string, string> = {
     git: 'Git',
-    manager: 'skills-manager',
-    manager_name: 'skills-manager 同名',
     frontmatter: 'Frontmatter',
   };
 
@@ -120,7 +118,7 @@
         Array<{
           id: SkillLibraryItem['primary_id'];
           detected_source: string | null;
-          detected_via: 'git' | 'manager' | 'manager_name' | 'frontmatter' | null;
+          detected_via: 'git' | 'frontmatter' | null;
           error: string | null;
         }>
       >('detect_skill_sources_batch', {
@@ -555,7 +553,7 @@
           </div>
 
           {#if scanningSources}
-            <p class="empty-tip">正在检查 .git、skills-manager 与 Frontmatter…</p>
+            <p class="empty-tip">正在检查 .git 与 Frontmatter…</p>
           {:else if unboundCandidates.length === 0}
             <p class="empty-tip">所有用户技能均已绑定来源</p>
           {:else if detectedSourceRows.length === 0 && sourcesScanned}
@@ -573,12 +571,7 @@
                     <div class="source-scan-title">
                       <strong>{row.item.name}</strong>
                       {#if row.detected_via}
-                        <span
-                          class="tag"
-                          title={row.detected_via === 'manager_name'
-                            ? '同名匹配自 Skills Manager，绑定时会拉取远端校验'
-                            : undefined}
-                        >{VIA_LABEL[row.detected_via] ?? row.detected_via}</span>
+                        <span class="tag">{VIA_LABEL[row.detected_via] ?? row.detected_via}</span>
                       {/if}
                       {#if row.bindStatus === 'done'}
                         <span class="tag ok">已绑定</span>

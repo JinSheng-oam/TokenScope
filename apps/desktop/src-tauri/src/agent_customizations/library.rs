@@ -4,7 +4,7 @@ use super::{
 };
 use crate::{
     ai_assistant::{read_cached_summary, summary_cache_dir, SkillSummary},
-    skill_sources::{legacy_sources, read_local_source_record, LegacySource, LOCAL_IMPORT_META},
+    skill_sources::{read_local_source_record, LOCAL_IMPORT_META},
 };
 use serde::Serialize;
 use sha2::{Digest, Sha256};
@@ -221,11 +221,7 @@ fn read_git_origin_url(dir: &Path) -> Option<String> {
     None
 }
 
-fn resolve_source_info(
-    dir: Option<&Path>,
-    builtin: bool,
-    legacy: &HashMap<PathBuf, LegacySource>,
-) -> SkillSourceInfo {
+fn resolve_source_info(dir: Option<&Path>, builtin: bool) -> SkillSourceInfo {
     if builtin {
         return SkillSourceInfo {
             source_type: "builtin".into(),
@@ -266,24 +262,6 @@ fn resolve_source_info(
             };
         }
 
-        if let Some(source) = legacy.get(dir) {
-            let (source_group, resolved_url) = extract_github_owner_repo(source.url())
-                .map(|(group, url)| (group, Some(url)))
-                .unwrap_or_else(|| ("未分类".into(), Some(source.url().to_owned())));
-            return SkillSourceInfo {
-                source_type: if matches!(source.kind.as_str(), "skillssh" | "skills.sh") {
-                    "skills.sh"
-                } else {
-                    "git"
-                }
-                .into(),
-                source_group,
-                source_ref: Some(source.reference.clone()),
-                resolved_url,
-                subpath: source.subpath.clone(),
-                revision: source.revision.clone(),
-            };
-        }
         if dir.join(LOCAL_IMPORT_META).is_file() {
             return SkillSourceInfo {
                 source_type: "import".into(),
@@ -329,7 +307,6 @@ pub(crate) struct SkillLibrary {
 }
 
 pub(crate) fn build_skill_library(summary_cache_dir: Option<&Path>) -> Result<SkillLibrary, String> {
-    let legacy = legacy_sources();
     let installed_providers: Vec<_> = PROVIDERS
         .iter()
         .copied()
@@ -358,7 +335,7 @@ pub(crate) fn build_skill_library(summary_cache_dir: Option<&Path>) -> Result<Sk
         let summary = dir
             .as_deref()
             .and_then(|d| read_cached_summary(summary_cache_dir, d, skill_md));
-        let source = resolve_source_info(dir.as_deref(), false, &legacy);
+        let source = resolve_source_info(dir.as_deref(), false);
         let (token_estimate, frontmatter_meta, diagnostics) = analyze_skill_metadata(
             dir.as_deref(),
             skill_md,
@@ -439,8 +416,7 @@ pub(crate) fn build_skill_library(summary_cache_dir: Option<&Path>) -> Result<Sk
                 if existing.source.source_type == "local"
                     && existing.source.source_group == "未分类"
                 {
-                    let candidate_source =
-                        resolve_source_info(dir.as_deref(), entry.builtin, &legacy);
+                    let candidate_source = resolve_source_info(dir.as_deref(), entry.builtin);
                     if candidate_source.source_type != "local"
                         || candidate_source.source_group != "未分类"
                     {
@@ -470,7 +446,7 @@ pub(crate) fn build_skill_library(summary_cache_dir: Option<&Path>) -> Result<Sk
             let summary = dir
                 .as_deref()
                 .and_then(|d| read_cached_summary(summary_cache_dir, d, skill_md));
-            let source = resolve_source_info(dir.as_deref(), entry.builtin, &legacy);
+            let source = resolve_source_info(dir.as_deref(), entry.builtin);
             let (token_estimate, frontmatter_meta, diagnostics) = analyze_skill_metadata(
                 dir.as_deref(),
                 skill_md,

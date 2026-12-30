@@ -129,7 +129,7 @@
       {/if}
     </div>
     <div class="update-actions">
-      {#if selected.kind === 'skill' && (updateInfo.status === 'unsupported' || (updateInfo.kind === 'manager' && (updateInfo.status === 'unknown' || updateInfo.status === 'local_changes')))}
+      {#if selected.kind === 'skill' && updateInfo.status === 'unsupported'}
         <button type="button" class="btn-secondary btn-compact" disabled={busy || updateBusy} onclick={() => void beginAdoptSkill()}>
           绑定来源
         </button>

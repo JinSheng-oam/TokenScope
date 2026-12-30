@@ -1,9 +1,8 @@
-use super::{build_skill_library, display_path, is_link, roots, PROVIDERS};
+use super::{build_skill_library, display_path, is_link, roots, PROVIDERS, SKILL_MUTATION_LOCK};
 use std::{
     collections::BTreeSet,
     fs,
     path::PathBuf,
-    sync::Mutex,
     time::{SystemTime, UNIX_EPOCH},
 };
 
@@ -11,7 +10,6 @@ use std::{
 use std::path::Path;
 
 const TRASH: &str = ".tokenscope-trash";
-static DELETE_LOCK: Mutex<()> = Mutex::new(());
 
 fn plan(key: &str) -> Result<BTreeSet<PathBuf>, String> {
     let item = build_skill_library()?
@@ -175,7 +173,9 @@ pub(crate) async fn delete_library_skill(
     expected_paths: Vec<String>,
 ) -> Result<Vec<String>, String> {
     tauri::async_runtime::spawn_blocking(move || {
-        let _guard = DELETE_LOCK.lock().map_err(|_| "技能删除操作暂不可用")?;
+        let _guard = SKILL_MUTATION_LOCK
+            .lock()
+            .map_err(|_| "技能删除操作暂不可用")?;
         let paths = plan(&key)?;
         if display_paths(&paths) != expected_paths {
             return Err("技能部署范围已变化，请刷新后重新确认".into());

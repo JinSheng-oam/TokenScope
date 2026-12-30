@@ -1030,15 +1030,21 @@
                 class="toolbar-btn"
                 class:is-checking={$skillUpdateProgress.phase === 'checking'}
                 aria-busy={$skillUpdateProgress.phase === 'checking'}
+                aria-label={$skillUpdateProgress.phase === 'checking'
+                  ? `正在检查 ${$skillUpdateProgress.total} 个技能`
+                  : '检查全部'}
                 disabled={$skillUpdateProgress.phase !== 'idle' || userItems.length === 0}
                 onclick={() => void handleCheckAllUpdates()}
-                title={$skillUpdateProgress.lastCheckedAt ? "上次检查 " + formatSkillUpdateTime($skillUpdateProgress.lastCheckedAt) : "检查技能是否有远程更新"}
+                title={$skillUpdateProgress.phase === 'checking'
+                  ? `正在检查 ${$skillUpdateProgress.total} 个技能…`
+                  : ($skillUpdateProgress.lastCheckedAt ? "上次检查 " + formatSkillUpdateTime($skillUpdateProgress.lastCheckedAt) : "检查技能是否有远程更新")}
               >
                 <span class="btn-svg" class:spin={$skillUpdateProgress.phase === 'checking'} aria-hidden="true">{@html icons.refresh}</span>
                 <span class="update-check-label">
-                  {$skillUpdateProgress.phase === 'checking'
-                    ? `正在检查 ${$skillUpdateProgress.total} 个技能…`
-                    : '检查全部'}
+                  <span class="update-check-slot">
+                    <span class="update-check-text" class:is-hidden={$skillUpdateProgress.phase === 'checking'} aria-hidden={$skillUpdateProgress.phase === 'checking'}>检查全部</span>
+                    <span class="update-check-text" class:is-hidden={$skillUpdateProgress.phase !== 'checking'} aria-hidden={$skillUpdateProgress.phase !== 'checking'}>检查中…</span>
+                  </span>
                   {#if latestSkillUpdate}
                     <small class="last-skill-update">上次更新 <time datetime={new Date(latestSkillUpdate).toISOString()}>{formatSkillUpdateTime(latestSkillUpdate)}</time></small>
                   {/if}
@@ -1796,6 +1802,21 @@
     display: grid;
     text-align: start;
     line-height: 1.2;
+  }
+
+  .update-check-slot {
+    display: inline-grid;
+    align-items: center;
+  }
+
+  .update-check-text {
+    grid-area: 1 / 1;
+    transition: opacity var(--transition-fast);
+  }
+
+  .update-check-text.is-hidden {
+    opacity: 0;
+    visibility: hidden;
   }
 
   .last-skill-update {

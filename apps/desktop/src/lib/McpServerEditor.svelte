@@ -1,6 +1,5 @@
 <script lang="ts">
-  import { ALL_PROVIDERS, PROVIDER_BADGE_MAP } from './providerBadges';
-  import type { Provider } from './agentCustomizationEntries';
+  import { ALL_MCP_PROVIDERS, MCP_PROVIDER_BADGE_MAP } from './providerBadges';
   import { confirmDialog } from './dialogStore';
   import { icons } from './icons';
   import {
@@ -15,6 +14,7 @@
     validateUnifiedFormDraft,
     type McpFormDraft,
     type McpLibraryItem,
+    type McpProvider,
     type McpProviderStatus,
     type McpServerEntry,
   } from './mcpForm';
@@ -24,42 +24,42 @@
   export let existingNames: string[] = [];
   export let allItems: readonly McpLibraryItem[] = [];
   export let providerStatuses: readonly McpProviderStatus[] = [];
-  export let defaultTargetProviders: Provider[] = [];
-  export let initialEditScope: 'unified' | Provider = 'unified';
+  export let defaultTargetProviders: McpProvider[] = [];
+  export let initialEditScope: 'unified' | McpProvider = 'unified';
   export let busy = false;
   export let dirty = false;
   export let error = '';
   export let onSaveSingle: (payload: {
     originalName: string | null;
     entry: McpServerEntry;
-    targetProviders: Provider[];
-    removeFromProviders: Provider[];
+    targetProviders: McpProvider[];
+    removeFromProviders: McpProvider[];
     providerStates: Record<string, boolean>;
     saveToCentral: boolean;
   }) => Promise<void>;
   export let onSaveProvider:
     | ((payload: {
-        targetProvider: Provider;
+        targetProvider: McpProvider;
         originalName: string | null;
         entry: McpServerEntry;
       }) => Promise<void>)
     | undefined = undefined;
   export let onImportBatch: (payload: {
     entries: McpServerEntry[];
-    targetProviders: Provider[];
+    targetProviders: McpProvider[];
     saveToCentral: boolean;
     overwriteExisting: boolean;
   }) => Promise<void>;
   export let onDeleteSingle:
-    | ((item: McpLibraryItem, targetProvider?: Provider) => Promise<void>)
+    | ((item: McpLibraryItem, targetProvider?: McpProvider) => Promise<void>)
     | undefined = undefined;
   export let onCancel: () => void = () => {};
 
   $: readyProviders = providerStatuses.filter((s) => s.ready).map((s) => s.provider);
 
-  let editScope: 'unified' | Provider = 'unified';
+  let editScope: 'unified' | McpProvider = 'unified';
   let form: McpFormDraft = createEmptyFormDraft('stdio');
-  let selectedProviders = new Set<Provider>();
+  let selectedProviders = new Set<McpProvider>();
   let providerEnabledStates: Record<string, boolean> = {};
   let saveToCentral = true;
   let initialSnapshot = '';
@@ -77,9 +77,9 @@
   $: parsedBatchError = parsedBatch && 'error' in parsedBatch ? parsedBatch.error : '';
 
   function buildScopeSnapshot(
-    scope: 'unified' | Provider,
+    scope: 'unified' | McpProvider,
     draft: McpFormDraft,
-    targets: Set<Provider>,
+    targets: Set<McpProvider>,
     states: Record<string, boolean>,
     central: boolean,
   ): string {
@@ -108,7 +108,7 @@
     saveToCentral = item.inCentral || deployed.length === 0;
   }
 
-  function applyScopeState(scope: 'unified' | Provider, item: McpLibraryItem) {
+  function applyScopeState(scope: 'unified' | McpProvider, item: McpLibraryItem) {
     editScope = scope;
     snippetNotice = '';
     error = '';
@@ -140,7 +140,7 @@
     batchRawJson = '';
 
     if (mode === 'edit' && editingItem) {
-      const resolvedScope: 'unified' | Provider =
+      const resolvedScope: 'unified' | McpProvider =
         initialEditScope !== 'unified' && readyProviders.includes(initialEditScope)
           ? initialEditScope
           : 'unified';
@@ -174,7 +174,7 @@
   $: mode, editingItem, readyProviders, initialEditScope, syncFromProps();
 
   $: editingProvider =
-    mode === 'edit' && editScope !== 'unified' ? (editScope as Provider) : null;
+    mode === 'edit' && editScope !== 'unified' ? (editScope as McpProvider) : null;
   $: activeProviderDeployment =
     editingItem && editingProvider ? getMcpDeployment(editingItem, editingProvider) : undefined;
   $: activeTargetProviders = readyProviders.filter((p) => selectedProviders.has(p));
@@ -193,11 +193,11 @@
           saveToCentral,
         ) !== initialSnapshot;
 
-  function statusFor(provider: Provider): McpProviderStatus | undefined {
+  function statusFor(provider: McpProvider): McpProviderStatus | undefined {
     return providerStatuses.find((s) => s.provider === provider);
   }
 
-  function toggleTargetProvider(provider: Provider) {
+  function toggleTargetProvider(provider: McpProvider) {
     if (!readyProviders.includes(provider)) return;
     const next = new Set(selectedProviders);
     if (next.has(provider)) {
@@ -219,7 +219,7 @@
     }
   }
 
-  function toggleProviderState(provider: Provider) {
+  function toggleProviderState(provider: McpProvider) {
     providerEnabledStates = {
       ...providerEnabledStates,
       [provider]: !providerEnabledStates[provider],
@@ -286,7 +286,7 @@
         : '已解析并填充表单，请核对后保存。';
   }
 
-  async function switchEditScope(nextScope: 'unified' | Provider) {
+  async function switchEditScope(nextScope: 'unified' | McpProvider) {
     if (mode !== 'edit' || !editingItem || nextScope === editScope || busy) return;
     if (nextScope !== 'unified' && !readyProviders.includes(nextScope)) return;
     if (dirty) {
@@ -308,7 +308,7 @@
       env: form.env.map((row) => ({ ...row })),
       headers: form.headers.map((row) => ({ ...row })),
     };
-    const sourceLabel = PROVIDER_BADGE_MAP[editingProvider].label;
+    const sourceLabel = MCP_PROVIDER_BADGE_MAP[editingProvider].label;
     applyScopeState('unified', editingItem);
     form = { ...promotedForm, name: editingItem.name };
     snippetNotice = `已将 ${sourceLabel} 的配置填入统一表单，确认同步目标后点击「保存并同步」即可统一覆盖。`;
@@ -467,7 +467,7 @@
           {@html icons.trash}
           <span>
             {canRemoveSingleOnly && editingProvider
-              ? `从 ${PROVIDER_BADGE_MAP[editingProvider].shortLabel} 移除`
+              ? `从 ${MCP_PROVIDER_BADGE_MAP[editingProvider].shortLabel} 移除`
               : '删除'}
           </span>
         </button>
@@ -495,7 +495,7 @@
               <span class="pill-note warn">含差异</span>
             {/if}
           </button>
-          {#each ALL_PROVIDERS as p (p.id)}
+          {#each ALL_MCP_PROVIDERS as p (p.id)}
             {@const st = statusFor(p.id)}
             {@const ready = Boolean(st?.ready)}
             {@const dep = getMcpDeployment(editingItem, p.id)}
@@ -530,7 +530,7 @@
     {/if}
 
     {#if editingProvider && editingItem}
-      {@const activeInfo = PROVIDER_BADGE_MAP[editingProvider]}
+      {@const activeInfo = MCP_PROVIDER_BADGE_MAP[editingProvider]}
       <div class="single-scope-banner">
         <div class="single-scope-info">
           <span class="pf-icon" style={`--p-color: ${activeInfo.color}`}>{@html activeInfo.icon}</span>
@@ -584,7 +584,7 @@
             {allTargetsSelected ? '取消全选' : `全部选择 (${readyProviders.length})`}
           </button>
         {/if}
-        {#each ALL_PROVIDERS as p (p.id)}
+        {#each ALL_MCP_PROVIDERS as p (p.id)}
           {@const st = statusFor(p.id)}
           {@const ready = Boolean(st?.ready)}
           {@const selected = selectedProviders.has(p.id)}
@@ -619,7 +619,7 @@
           <span class="states-label">各工具独立开关：</span>
           <div class="states-row">
             {#each activeTargetProviders as pid (pid)}
-              {@const pInfo = PROVIDER_BADGE_MAP[pid]}
+              {@const pInfo = MCP_PROVIDER_BADGE_MAP[pid]}
               {@const dep = getMcpDeployment(editingItem, pid)}
               {@const isOn = Boolean(providerEnabledStates[pid])}
               <div class="provider-state-chip" class:on={isOn}>
@@ -1007,7 +1007,7 @@
             <span>创建后默认启用</span>
           </label>
         {:else if editingProvider}
-          <span class="footer-note">仅更新 {PROVIDER_BADGE_MAP[editingProvider].label} 配置文件，统一库与其余工具保持不变</span>
+          <span class="footer-note">仅更新 {MCP_PROVIDER_BADGE_MAP[editingProvider].label} 配置文件，统一库与其余工具保持不变</span>
         {:else}
           <span class="footer-note">保存后会同步更新勾选工具与统一库</span>
         {/if}
@@ -1018,7 +1018,7 @@
             {#if busy}
               保存中…
             {:else if mode === 'edit' && editingProvider}
-              仅保存 {PROVIDER_BADGE_MAP[editingProvider].shortLabel}
+              仅保存 {MCP_PROVIDER_BADGE_MAP[editingProvider].shortLabel}
             {:else if mode === 'edit'}
               保存并同步
             {:else}

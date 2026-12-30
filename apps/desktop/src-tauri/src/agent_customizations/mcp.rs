@@ -8,12 +8,132 @@ use std::{
 };
 use toml_edit::{Array, DocumentMut, Item, Table, Value as TomlValue};
 
-const PROVIDERS: &[&str] = &["codex", "claude", "antigravity", "pi", "deepseek"];
+const PROVIDERS: &[&str] = &[
+    "codex",
+    "claude",
+    "claude-desktop",
+    "antigravity",
+    "pi",
+    "deepseek",
+];
+
+const MAX_DESKTOP_MODE_PROBE_BYTES: u64 = 64 * 1024;
+
+fn read_deployment_mode_is_3p(path: &Path) -> bool {
+    let Ok(meta) = std::fs::symlink_metadata(path) else {
+        return false;
+    };
+    if meta.file_type().is_symlink() || !meta.is_file() || meta.len() > MAX_DESKTOP_MODE_PROBE_BYTES
+    {
+        return false;
+    }
+    let Ok(raw) = std::fs::read_to_string(path) else {
+        return false;
+    };
+    parse_json(&raw)
+        .ok()
+        .and_then(|v| v.get("deploymentMode").and_then(Value::as_str).map(str::to_owned))
+        .is_some_and(|mode| mode.eq_ignore_ascii_case("3p"))
+}
+
+#[cfg(any(windows, test))]
+fn resolve_claude_desktop_windows(
+    home: &Path,
+    local_app_data: Option<&Path>,
+    app_data: Option<&Path>,
+) -> (PathBuf, bool) {
+    if let Some(lad) = local_app_data {
+        let packages_dir = lad.join("Packages");
+        if let Ok(entries) = std::fs::read_dir(&packages_dir) {
+            let mut pkgs: Vec<PathBuf> = entries
+                .flatten()
+                .filter_map(|entry| {
+                    let ft = entry.file_type().ok()?;
+                    if ft.is_symlink() || !ft.is_dir() {
+                        return None;
+                    }
+                    let name = entry.file_name();
+                    let name = name.to_str()?;
+                    name.to_ascii_lowercase()
+                        .starts_with("claude_")
+                        .then(|| entry.path())
+                })
+                .collect();
+            pkgs.sort();
+            for pkg in pkgs {
+                let local_claude_cfg = pkg
+                    .join("LocalCache")
+                    .join("Local")
+                    .join("Claude")
+                    .join("claude_desktop_config.json");
+                let local_3p_dir = pkg.join("LocalCache").join("Local").join("Claude-3p");
+                let local_3p_cfg = local_3p_dir.join("claude_desktop_config.json");
+                let roaming_dir = pkg.join("LocalCache").join("Roaming").join("Claude");
+                let roaming_cfg = roaming_dir.join("claude_desktop_config.json");
+
+                if read_deployment_mode_is_3p(&local_claude_cfg)
+                    || read_deployment_mode_is_3p(&local_3p_cfg)
+                {
+                    return (local_3p_cfg, true);
+                }
+                if roaming_cfg.is_file() || roaming_dir.is_dir() {
+                    return (roaming_cfg, true);
+                }
+                if local_3p_cfg.is_file() || local_3p_dir.is_dir() {
+                    return (local_3p_cfg, true);
+                }
+            }
+        }
+    }
+    let classic_dir = app_data
+        .map(|p| p.join("Claude"))
+        .unwrap_or_else(|| home.join("AppData").join("Roaming").join("Claude"));
+    let classic_cfg = classic_dir.join("claude_desktop_config.json");
+    let installed = classic_cfg.is_file()
+        || classic_dir.is_dir()
+        || local_app_data.is_some_and(|p| p.join("AnthropicClaude").is_dir());
+    (classic_cfg, installed)
+}
+
+fn resolve_claude_desktop_config(home: &Path) -> (PathBuf, bool) {
+    #[cfg(windows)]
+    {
+        let local_app_data = std::env::var_os("LOCALAPPDATA")
+            .filter(|v| !v.is_empty())
+            .map(PathBuf::from);
+        let app_data = std::env::var_os("APPDATA")
+            .filter(|v| !v.is_empty())
+            .map(PathBuf::from);
+        resolve_claude_desktop_windows(home, local_app_data.as_deref(), app_data.as_deref())
+    }
+    #[cfg(target_os = "macos")]
+    {
+        let cfg = home
+            .join("Library")
+            .join("Application Support")
+            .join("Claude")
+            .join("claude_desktop_config.json");
+        let installed = cfg.is_file()
+            || cfg.parent().is_some_and(Path::is_dir)
+            || Path::new("/Applications/Claude.app").is_dir();
+        (cfg, installed)
+    }
+    #[cfg(not(any(windows, target_os = "macos")))]
+    {
+        let cfg = super::paths::configured("XDG_CONFIG_HOME", home.join(".config"))
+            .join("Claude")
+            .join("claude_desktop_config.json");
+        let installed = cfg.is_file() || cfg.parent().is_some_and(Path::is_dir);
+        (cfg, installed)
+    }
+}
 
 #[derive(Clone, Debug)]
 struct McpHomes {
     codex: PathBuf,
     claude: PathBuf,
+    claude_desktop: PathBuf,
+    claude_desktop_installed: bool,
     gemini: PathBuf,
     pi: PathBuf,
     dsh: PathBuf,
@@ -24,9 +144,12 @@ impl McpHomes {
     fn from_env() -> Result<Self, String> {
         use super::paths::{configured, home};
         let home = home()?;
+        let (claude_desktop, claude_desktop_installed) = resolve_claude_desktop_config(&home);
         Ok(Self {
             codex: configured("CODEX_HOME", home.join(".codex")),
             claude: configured("CLAUDE_CONFIG_DIR", home.clone()),
+            claude_desktop,
+            claude_desktop_installed,
             gemini: configured("TOKENSCOPE_GEMINI_HOME", home.join(".gemini")),
             pi: configured("PI_CODING_AGENT_DIR", home.join(".pi/agent")),
             dsh: configured("DSH_HOME", home.join(".dsh")),
@@ -39,6 +162,8 @@ impl McpHomes {
         Self {
             codex: root.join(".codex"),
             claude: root.join(".claude_home"),
+            claude_desktop: root.join("Claude/claude_desktop_config.json"),
+            claude_desktop_installed: false,
             gemini: root.join(".gemini"),
             pi: root.join(".pi/agent"),
             dsh: root.join(".dsh"),
@@ -47,6 +172,10 @@ impl McpHomes {
     }
 
     fn provider_installed(&self, provider: &str, check_system: bool) -> bool {
+        if provider == "claude-desktop" {
+            return (check_system && self.claude_desktop_installed)
+                || self.claude_desktop.is_file();
+        }
         if check_system && super::paths::skill_provider_installed(provider) {
             return true;
         }
@@ -182,6 +311,7 @@ impl Target {
         match provider {
             "codex" => (display_path(&homes.codex.join("config.toml")), "TOML"),
             "claude" => (display_path(&homes.claude.join(".claude.json")), "JSON"),
+            "claude-desktop" => (display_path(&homes.claude_desktop), "JSON"),
             "antigravity" => (
                 display_path(&homes.gemini.join("config/mcp_config.json")),
                 "JSON",
@@ -209,6 +339,7 @@ impl Target {
         let (path, format) = match provider {
             "codex" => (homes.codex.join("config.toml"), Format::Toml),
             "claude" => (homes.claude.join(".claude.json"), Format::Json),
+            "claude-desktop" => (homes.claude_desktop.clone(), Format::Json),
             "antigravity" => (homes.gemini.join("config/mcp_config.json"), Format::Json),
             "pi" => (homes.pi.join("mcp.json"), Format::Json),
             "deepseek" => {
@@ -2071,6 +2202,8 @@ mod tests {
         let homes = McpHomes {
             codex: codex_home,
             claude: claude_home.clone(),
+            claude_desktop: root.join("Claude/claude_desktop_config.json"),
+            claude_desktop_installed: false,
             gemini: antigravity_home,
             pi: pi_home,
             dsh: deepseek_home,
@@ -2125,6 +2258,97 @@ mod tests {
         );
         assert!(!claude_dep.enabled);
         assert!(claude_dep.differs_from_canonical);
+
+        let _ = std::fs::remove_dir_all(root);
+    }
+
+    #[test]
+    fn claude_desktop_resolves_msix_3p_roaming_and_classic_and_omits_stdio_type() {
+        let root = std::env::temp_dir().join(format!(
+            "tokenscope-claude-desktop-mcp-{}-{}",
+            std::process::id(),
+            std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .unwrap()
+                .as_nanos()
+        ));
+        std::fs::create_dir_all(&root).unwrap();
+        let root = std::fs::canonicalize(&root).unwrap();
+
+        let lad = root.join("LocalAppData");
+        let appdata = root.join("RoamingAppData");
+        let classic_dir = appdata.join("Claude");
+        std::fs::create_dir_all(&classic_dir).unwrap();
+        std::fs::write(
+            classic_dir.join("claude_desktop_config.json"),
+            r#"{"mcpServers":{}}"#,
+        )
+        .unwrap();
+
+        // Classic fallback when no MSIX package exists.
+        let (path, installed) = resolve_claude_desktop_windows(&root, Some(&lad), Some(&appdata));
+        assert!(installed);
+        assert_eq!(path, classic_dir.join("claude_desktop_config.json"));
+
+        // MSIX standard Roaming path takes precedence when present without 3p mode.
+        let pkg = lad.join("Packages/Claude_demo123/LocalCache");
+        let msix_roaming = pkg.join("Roaming/Claude");
+        std::fs::create_dir_all(&msix_roaming).unwrap();
+        std::fs::write(
+            msix_roaming.join("claude_desktop_config.json"),
+            r#"{"preferences":{}}"#,
+        )
+        .unwrap();
+        let (path, installed) = resolve_claude_desktop_windows(&root, Some(&lad), Some(&appdata));
+        assert!(installed);
+        assert_eq!(path, msix_roaming.join("claude_desktop_config.json"));
+
+        // MSIX 3p mode redirects active config to Local/Claude-3p.
+        let msix_local = pkg.join("Local/Claude");
+        let msix_3p = pkg.join("Local/Claude-3p");
+        std::fs::create_dir_all(&msix_local).unwrap();
+        std::fs::create_dir_all(&msix_3p).unwrap();
+        std::fs::write(
+            msix_local.join("claude_desktop_config.json"),
+            r#"{"deploymentMode":"3p"}"#,
+        )
+        .unwrap();
+        let cfg_3p = msix_3p.join("claude_desktop_config.json");
+        std::fs::write(&cfg_3p, r#"{"deploymentMode":"3p","mcpServers":{}}"#).unwrap();
+
+        let (path, installed) = resolve_claude_desktop_windows(&root, Some(&lad), Some(&appdata));
+        assert!(installed);
+        assert_eq!(path, cfg_3p);
+
+        // Saving a stdio server to claude-desktop keeps deploymentMode and omits `type`.
+        let mut homes = McpHomes::from_root(&root);
+        homes.claude_desktop = cfg_3p.clone();
+        homes.claude_desktop_installed = true;
+        let entry = McpServerEntry {
+            name: "obsidian".into(),
+            transport: "stdio".into(),
+            command: Some("npx".into()),
+            args: vec!["-y".into(), "obsidian-mcp".into()],
+            url: None,
+            env: BTreeMap::new(),
+            headers: BTreeMap::new(),
+            cwd: None,
+            enabled: true,
+            has_extra_fields: false,
+        };
+        save_mcp_provider_server_with_homes(
+            &homes,
+            "claude-desktop",
+            None,
+            entry,
+            Some("desktop"),
+            false,
+        )
+        .unwrap();
+        let saved: Value = parse_json(&std::fs::read_to_string(&cfg_3p).unwrap()).unwrap();
+        assert_eq!(saved["deploymentMode"], "3p");
+        assert_eq!(saved["mcpServers"]["obsidian"]["command"], "npx");
+        assert!(saved["mcpServers"]["obsidian"].get("type").is_none());
 
         let _ = std::fs::remove_dir_all(root);
     }

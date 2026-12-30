@@ -4,7 +4,6 @@
   import { onMount } from 'svelte';
   import { invoke } from '@tauri-apps/api/core';
   import { confirmDialog } from './dialogStore';
-  import type { Provider } from './agentCustomizationEntries';
   import { icons } from './icons';
   import {
     createEmptyFormDraft,
@@ -15,11 +14,12 @@
     transportBadgeLabel,
     validateFormDraft,
     type McpFormDraft,
+    type McpProvider,
     type McpServerEntry,
     type McpView,
   } from './mcpForm';
 
-  export let provider: Provider;
+  export let provider: McpProvider;
   export let dirty = false;
   export let title = 'MCP 配置';
   export let initialMode: 'visual' | 'raw' = 'visual';

@@ -1,18 +1,18 @@
 <script lang="ts">
   import { icons } from './icons';
-  import { ALL_PROVIDERS } from './providerBadges';
-  import type { Provider } from './agentCustomizationEntries';
+  import { ALL_MCP_PROVIDERS } from './providerBadges';
   import {
     formatServerSummary,
     getMcpDeployment,
     isMcpEnabledInScope,
     transportBadgeLabel,
     type McpLibraryItem,
+    type McpProvider,
     type McpProviderStatus,
   } from './mcpForm';
 
   export let item: McpLibraryItem;
-  export let providerScope: 'all' | Provider = 'all';
+  export let providerScope: 'all' | McpProvider = 'all';
   export let providerStatuses: readonly McpProviderStatus[] = [];
   export let multiSelect = false;
   export let selected = false;
@@ -21,7 +21,7 @@
   export let onOpen: (item: McpLibraryItem) => void = () => {};
   export let onMenu: (item: McpLibraryItem, event: MouseEvent | KeyboardEvent) => void = () => {};
   export let onToggleEnabled: (item: McpLibraryItem) => void = () => {};
-  export let onToggleProvider: (item: McpLibraryItem, provider: Provider) => void = () => {};
+  export let onToggleProvider: (item: McpLibraryItem, provider: McpProvider) => void = () => {};
   export let onToggleSelect: (key: string) => void = () => {};
 
   $: scopeEnabled = isMcpEnabledInScope(item, providerScope);
@@ -32,7 +32,7 @@
   );
   $: deployedCount = item.deployments.length;
 
-  function statusFor(provider: Provider): McpProviderStatus | undefined {
+  function statusFor(provider: McpProvider): McpProviderStatus | undefined {
     return providerStatuses.find((s) => s.provider === provider);
   }
 
@@ -92,7 +92,7 @@
 
   <div class="row-meta-col">
     <div class="provider-strip" aria-label="快速切换各工具启用状态">
-      {#each ALL_PROVIDERS as p (p.id)}
+      {#each ALL_MCP_PROVIDERS as p (p.id)}
         {@const st = statusFor(p.id)}
         {@const dep = getMcpDeployment(item, p.id)}
         {@const ready = Boolean(st?.ready)}

@@ -1,5 +1,6 @@
 import type { Provider } from './agentCustomizationEntries';
 
+export type McpProvider = Provider | 'claude-desktop';
 export type McpTransport = 'stdio' | 'http' | 'sse' | 'streamable-http';
 
 export interface McpServerEntry {
@@ -24,7 +25,7 @@ export interface McpView {
 }
 
 export interface McpProviderStatus {
-  provider: Provider;
+  provider: McpProvider;
   installed: boolean;
   ready: boolean;
   path: string;
@@ -34,7 +35,7 @@ export interface McpProviderStatus {
 }
 
 export interface McpDeployment {
-  provider: Provider;
+  provider: McpProvider;
   name: string;
   enabled: boolean;
   transport: string;
@@ -73,7 +74,7 @@ export interface McpFilterState {
   status: McpStatusFilter;
   transport: McpTransportFilter;
   onlyDivergent: boolean;
-  provider: 'all' | Provider;
+  provider: 'all' | McpProvider;
 }
 
 export type McpManagement = Map<string, boolean>;
@@ -136,7 +137,7 @@ export function entryToFormDraft(entry: McpServerEntry): McpFormDraft {
 
 export function formDraftToEntry(
   draft: McpFormDraft,
-  provider: Provider | 'library' = 'library',
+  provider: McpProvider | 'library' = 'library',
 ): McpServerEntry {
   const isRemote = draft.transport !== 'stdio';
   const transport: McpTransport = isRemote
@@ -169,7 +170,7 @@ export function formDraftToEntry(
 
 export function validateUnifiedFormDraft(
   draft: McpFormDraft,
-  targetProviders: readonly Provider[],
+  targetProviders: readonly McpProvider[],
   existingNames: string[],
   originalName: string | null,
 ): string | null {
@@ -215,7 +216,7 @@ export function validateUnifiedFormDraft(
 
 export function validateFormDraft(
   draft: McpFormDraft,
-  provider: Provider,
+  provider: McpProvider,
   existingNames: string[],
   originalName: string | null,
 ): string | null {
@@ -358,22 +359,22 @@ export function parseMcpJsonSnippet(
 
 export function getMcpDeployment(
   item: McpLibraryItem,
-  provider: Provider,
+  provider: McpProvider,
 ): McpDeployment | undefined {
   return item.deployments.find((d) => d.provider === provider);
 }
 
-export function isMcpProviderDeployed(item: McpLibraryItem, provider: Provider): boolean {
+export function isMcpProviderDeployed(item: McpLibraryItem, provider: McpProvider): boolean {
   return item.deployments.some((d) => d.provider === provider);
 }
 
-export function isMcpProviderEnabled(item: McpLibraryItem, provider: Provider): boolean {
+export function isMcpProviderEnabled(item: McpLibraryItem, provider: McpProvider): boolean {
   return item.deployments.some((d) => d.provider === provider && d.enabled);
 }
 
 export function isMcpEnabledInScope(
   item: McpLibraryItem,
-  providerScope: 'all' | Provider,
+  providerScope: 'all' | McpProvider,
 ): boolean {
   if (providerScope === 'all') return item.enabled;
   return isMcpProviderEnabled(item, providerScope);

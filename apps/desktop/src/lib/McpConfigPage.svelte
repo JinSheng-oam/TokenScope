@@ -10,8 +10,7 @@
   import { copyToClipboard } from './clipboardCopy';
   import { confirmDialog } from './dialogStore';
   import { icons } from './icons';
-  import { ALL_PROVIDERS, PROVIDER_BADGE_MAP } from './providerBadges';
-  import type { Provider } from './agentCustomizationEntries';
+  import { ALL_MCP_PROVIDERS, MCP_PROVIDER_BADGE_MAP } from './providerBadges';
   import {
     filterMcpItems,
     getMcpDeployment,
@@ -26,6 +25,7 @@
     type McpLibrary,
     type McpLibraryItem,
     type McpManagement,
+    type McpProvider,
     type McpProviderStatus,
     type McpServerEntry,
     type McpTransportFilter,
@@ -41,9 +41,10 @@
   } = $props();
 
   const VIEW_STORAGE_KEY = 'tokenscope:mcp-library-view';
-  const rawProviders: { id: Provider; label: string }[] = [
+  const rawProviders: { id: McpProvider; label: string }[] = [
     { id: 'codex', label: 'Codex' },
     { id: 'claude', label: 'Claude Code' },
+    { id: 'claude-desktop', label: 'Claude Desktop' },
     { id: 'antigravity', label: 'Antigravity' },
     { id: 'pi', label: 'Pi Agent' },
     { id: 'deepseek', label: 'DeepSeek Harness' },
@@ -76,17 +77,17 @@
   // Sub-views & overlays
   let panelMode = $state<'none' | 'create' | 'edit' | 'batch-import'>('none');
   let editingItemKey = $state<string | null>(null);
-  let initialEditScope = $state<'unified' | Provider>('unified');
+  let initialEditScope = $state<'unified' | McpProvider>('unified');
   let editorDirty = $state(false);
 
   let rawMode = $state(false);
-  let rawProvider = $state<Provider>('codex');
+  let rawProvider = $state<McpProvider>('codex');
   let rawDirty = $state(false);
 
   // Multi-select
   let multiSelect = $state(false);
   let selectedKeys = $state(new Set<string>());
-  let bulkTargetProviders = $state(new Set<Provider>(ALL_PROVIDERS.map((p) => p.id)));
+  let bulkTargetProviders = $state(new Set<McpProvider>(ALL_MCP_PROVIDERS.map((p) => p.id)));
 
   // Context menu
   let context = $state<{ key: string; x: number; y: number; origin: HTMLElement } | null>(null);
@@ -108,7 +109,7 @@
   let activeProviderLabel = $derived(
     filter.provider === 'all'
       ? ''
-      : (PROVIDER_BADGE_MAP[filter.provider]?.label ?? filter.provider),
+      : (MCP_PROVIDER_BADGE_MAP[filter.provider]?.label ?? filter.provider),
   );
   let scopedProviderStatus = $derived(
     filter.provider === 'all'
@@ -216,7 +217,7 @@
     });
   }
 
-  async function enterRawMode(target?: Provider) {
+  async function enterRawMode(target?: McpProvider) {
     if (panelMode !== 'none' && !(await confirmDiscardEditor())) return;
     panelMode = 'none';
     editingItemKey = null;
@@ -235,7 +236,7 @@
     void refresh();
   }
 
-  async function switchRawProvider(next: Provider) {
+  async function switchRawProvider(next: McpProvider) {
     if (rawProvider === next) return;
     if (!(await confirmDiscardRaw())) return;
     rawDirty = false;
@@ -269,11 +270,11 @@
     filter = { ...filter, status: 'all', transport: 'all', onlyDivergent: false };
   }
 
-  function statusFor(provider: Provider): McpProviderStatus | undefined {
+  function statusFor(provider: McpProvider): McpProviderStatus | undefined {
     return providerStatuses.find((s) => s.provider === provider);
   }
 
-  async function toggleProviderEnabled(item: McpLibraryItem, targetProvider: Provider) {
+  async function toggleProviderEnabled(item: McpLibraryItem, targetProvider: McpProvider) {
     if (busy || !isMcpManaged(item, management)) return;
     const st = statusFor(targetProvider);
     if (!st?.ready) return;
@@ -291,7 +292,7 @@
         profile: deepseekProfile,
         enabled: nextEnabled,
       });
-      const label = PROVIDER_BADGE_MAP[targetProvider].label;
+      const label = MCP_PROVIDER_BADGE_MAP[targetProvider].label;
       if (!deployed && nextEnabled) {
         notice = `已将「${item.name}」部署并启用到 ${label}。`;
       } else {
@@ -334,8 +335,8 @@
   async function handleSaveSingle(payload: {
     originalName: string | null;
     entry: McpServerEntry;
-    targetProviders: Provider[];
-    removeFromProviders: Provider[];
+    targetProviders: McpProvider[];
+    removeFromProviders: McpProvider[];
     providerStates: Record<string, boolean>;
     saveToCentral: boolean;
   }) {
@@ -378,7 +379,7 @@
   }
 
   async function handleSaveProvider(payload: {
-    targetProvider: Provider;
+    targetProvider: McpProvider;
     originalName: string | null;
     entry: McpServerEntry;
   }) {
@@ -400,7 +401,7 @@
       editingItemKey = null;
       initialEditScope = 'unified';
       managementView = 'managed';
-      notice = `已保存「${payload.entry.name}」在 ${PROVIDER_BADGE_MAP[payload.targetProvider].label} 的独立配置。`;
+      notice = `已保存「${payload.entry.name}」在 ${MCP_PROVIDER_BADGE_MAP[payload.targetProvider].label} 的独立配置。`;
     } catch (e) {
       error = String(e);
     } finally {
@@ -410,7 +411,7 @@
 
   async function handleImportBatch(payload: {
     entries: McpServerEntry[];
-    targetProviders: Provider[];
+    targetProviders: McpProvider[];
     saveToCentral: boolean;
     overwriteExisting: boolean;
   }) {
@@ -446,7 +447,7 @@
     }
   }
 
-  async function deleteServer(item: McpLibraryItem, explicitTargetProvider?: Provider) {
+  async function deleteServer(item: McpLibraryItem, explicitTargetProvider?: McpProvider) {
     if (busy) return;
     const scopedProvider =
       explicitTargetProvider ?? (filter.provider !== 'all' ? filter.provider : null);
@@ -454,7 +455,7 @@
     const isSingleProviderOnly =
       scopedProvider !== null &&
       (item.inCentral || item.deployments.some((d) => d.provider !== scopedProvider));
-    const scopedLabel = scopedProvider ? PROVIDER_BADGE_MAP[scopedProvider].label : '';
+    const scopedLabel = scopedProvider ? MCP_PROVIDER_BADGE_MAP[scopedProvider].label : '';
     const confirmed = await confirmDialog({
       title: isSingleProviderOnly
         ? `从 ${scopedLabel} 移除「${item.name}」？`
@@ -515,7 +516,7 @@
     selectedKeys = new Set();
   }
 
-  function toggleBulkTargetProvider(p: Provider) {
+  function toggleBulkTargetProvider(p: McpProvider) {
     const next = new Set(bulkTargetProviders);
     if (next.has(p)) next.delete(p);
     else next.add(p);
@@ -601,7 +602,7 @@
     panelMode = 'create';
   }
 
-  function openEditEditor(item: McpLibraryItem, scope?: 'unified' | Provider) {
+  function openEditEditor(item: McpLibraryItem, scope?: 'unified' | McpProvider) {
     error = '';
     notice = '';
     editingItemKey = item.key;
@@ -693,7 +694,7 @@
     ];
   }
 
-  function setProviderFilter(next: 'all' | Provider) {
+  function setProviderFilter(next: 'all' | McpProvider) {
     filter = {
       ...filter,
       provider: filter.provider === next ? 'all' : next,
@@ -892,7 +893,7 @@
               >
                 全部应用
               </button>
-              {#each ALL_PROVIDERS as p (p.id)}
+              {#each ALL_MCP_PROVIDERS as p (p.id)}
                 {@const st = statusFor(p.id)}
                 {@const ready = Boolean(st?.ready)}
                 <button
@@ -1133,7 +1134,7 @@
             <div class="bulk-actions">
               {#if filter.provider === 'all'}
                 <div class="bulk-app-picker" title="选择批量启用或停用的目标工具">
-                  {#each ALL_PROVIDERS.filter((p) => readyProviders.includes(p.id)) as p (p.id)}
+                  {#each ALL_MCP_PROVIDERS.filter((p) => readyProviders.includes(p.id)) as p (p.id)}
                     <button
                       type="button"
                       class="bulk-app-chip"

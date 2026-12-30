@@ -372,4 +372,55 @@ describe('McpConfigPage unified management', () => {
     });
     expect(invoke).not.toHaveBeenCalledWith('save_mcp_library_server', expect.anything());
   });
+
+  it('toggles Claude Desktop MCP independently from Claude Code CLI', async () => {
+    const lib = makeLibrary();
+    lib.providers.splice(2, 0, {
+      provider: 'claude-desktop',
+      installed: true,
+      ready: true,
+      path: 'C:/Users/demo/AppData/Local/Packages/Claude_demo/LocalCache/Local/Claude-3p/claude_desktop_config.json',
+      format: 'JSON',
+      revision: 'r-claude-desktop',
+      error: null,
+    });
+    const afterEnable = makeLibrary();
+    afterEnable.providers.splice(2, 0, {
+      provider: 'claude-desktop',
+      installed: true,
+      ready: true,
+      path: 'C:/Users/demo/AppData/Local/Packages/Claude_demo/LocalCache/Local/Claude-3p/claude_desktop_config.json',
+      format: 'JSON',
+      revision: 'r-claude-desktop',
+      error: null,
+    });
+    afterEnable.items[0].deployments.push({
+      provider: 'claude-desktop',
+      name: 'filesystem',
+      enabled: true,
+      transport: 'stdio',
+      differsFromCanonical: false,
+      entry: { ...afterEnable.items[0].canonical },
+    });
+
+    vi.mocked(invoke).mockResolvedValueOnce(lib).mockResolvedValueOnce(afterEnable);
+
+    const view = render(McpConfigPage, { props: { runtimeAvailable: true } });
+    expect(await view.findByText('filesystem')).toBeTruthy();
+
+    const desktopChip = view.getByTitle('Claude Desktop：未配置 · 点击部署并启用');
+    await fireEvent.click(desktopChip);
+
+    await waitFor(() => {
+      expect(invoke).toHaveBeenCalledWith(
+        'set_mcp_provider_enabled',
+        expect.objectContaining({
+          name: 'filesystem',
+          targetProvider: 'claude-desktop',
+          enabled: true,
+        }),
+      );
+    });
+    expect(await view.findByText('已启用 2/3 工具')).toBeTruthy();
+  });
 });

@@ -1,4 +1,5 @@
 import type { Provider } from './agentCustomizationEntries';
+import type { McpProvider } from './mcpForm';
 
 export type ProviderBadgeInfo = {
   id: Provider;
@@ -7,6 +8,10 @@ export type ProviderBadgeInfo = {
   color: string;
   bg: string;
   icon: string;
+};
+
+export type McpProviderBadgeInfo = Omit<ProviderBadgeInfo, 'id'> & {
+  id: McpProvider;
 };
 
 export const ALL_PROVIDERS: ProviderBadgeInfo[] = [
@@ -55,3 +60,22 @@ export const ALL_PROVIDERS: ProviderBadgeInfo[] = [
 export const PROVIDER_BADGE_MAP: Record<Provider, ProviderBadgeInfo> = Object.fromEntries(
   ALL_PROVIDERS.map((p) => [p.id, p])
 ) as Record<Provider, ProviderBadgeInfo>;
+
+const CLAUDE_DESKTOP_BADGE: McpProviderBadgeInfo = {
+  id: 'claude-desktop',
+  label: 'Claude Desktop',
+  shortLabel: 'Desktop',
+  color: '#b85d40',
+  bg: 'rgba(184, 93, 64, 0.14)',
+  icon: `<svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.45" stroke-linecap="round" stroke-linejoin="round"><rect x="2" y="2.5" width="12" height="8.5" rx="1.6"/><path d="M5.5 13.5h5M8 11v2.5"/><path d="M8 4.8v3.9M6.3 6.75h3.4"/></svg>`,
+};
+
+export const ALL_MCP_PROVIDERS: McpProviderBadgeInfo[] = [
+  ALL_PROVIDERS[0],
+  CLAUDE_DESKTOP_BADGE,
+  ...ALL_PROVIDERS.slice(1),
+];
+
+export const MCP_PROVIDER_BADGE_MAP: Record<McpProvider, McpProviderBadgeInfo> = Object.fromEntries(
+  ALL_MCP_PROVIDERS.map((p) => [p.id, p])
+) as Record<McpProvider, McpProviderBadgeInfo>;

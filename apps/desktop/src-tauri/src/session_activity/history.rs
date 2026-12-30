@@ -45,6 +45,7 @@ fn completed_kind(raw: &str) -> Option<&'static str> {
     match raw {
         "decode" => Some("decode"),
         "ag_decode" => Some("ag_decode"),
+        "claude_decode" => Some("claude_decode"),
         "turn_est" => Some("turn_est"),
         "request_est" => Some("request_est"),
         _ => None,

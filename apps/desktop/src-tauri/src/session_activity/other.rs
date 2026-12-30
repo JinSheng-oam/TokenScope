@@ -17,10 +17,163 @@ use tokenscope_core_domain::{session_key, stable_record_id};
 const PI_SPEED_TAIL_BYTES: u64 = 128 * 1024;
 const PI_SPEED_MIN_MS: u64 = 200;
 const PI_SPEED_MAX_TPS: u64 = 5_000;
+const CLAUDE_SPEED_TAIL_BYTES: u64 = 256 * 1024;
+const CLAUDE_SPEED_MIN_MS: u64 = 200;
+const CLAUDE_SPEED_MAX_MS: u64 = 15 * 60_000;
+const CLAUDE_TTFT_MAX_MS: u64 = 5 * 60_000;
+const CLAUDE_SPEED_MAX_TPS: u64 = 5_000;
 const PI_SEED_MAX_AGE_MS: u64 = 30 * 60_000;
 const PI_SEED_MAX_FILES: usize = 4;
 const OTHER_ACTIVITY_RETENTION_MS: u64 = 30 * 60_000;
 static PI_SPEED_SEEDED: AtomicBool = AtomicBool::new(false);
+static CLAUDE_SPEED_SEEDED: AtomicBool = AtomicBool::new(false);
+
+fn parse_rfc3339_ms(value: &serde_json::Value) -> Option<i64> {
+    value
+        .as_str()
+        .and_then(|s| chrono::DateTime::parse_from_rfc3339(s).ok())
+        .map(|dt| dt.timestamp_millis())
+}
+
+struct ClaudeMsgGroup {
+    order: usize,
+    trigger_ts: Option<i64>,
+    first_ts: i64,
+    last_ts: i64,
+    first_row_dur_ms: Option<u64>,
+    output_tokens: u64,
+    has_stop_reason: bool,
+}
+
+fn claude_sane_speed(output_tokens: u64, duration_ms: u64, max_ms: u64) -> bool {
+    output_tokens > 0
+        && duration_ms >= CLAUDE_SPEED_MIN_MS
+        && duration_ms <= max_ms
+        && (output_tokens as u128) * 1_000 <= (duration_ms as u128) * (CLAUDE_SPEED_MAX_TPS as u128)
+}
+
+fn parse_claude_speed_from_tail(tail: &[u8], truncated: bool) -> Option<OutputSpeed> {
+    let body = if truncated {
+        let pos = tail.iter().position(|b| *b == b'\n')?;
+        &tail[pos + 1..]
+    } else {
+        tail
+    };
+    let mut last_user_ts: Option<i64> = None;
+    let mut groups: HashMap<String, ClaudeMsgGroup> = HashMap::new();
+    let mut next_order = 0usize;
+    for line in body.split(|b| *b == b'\n') {
+        if line.iter().all(u8::is_ascii_whitespace) {
+            continue;
+        }
+        let Ok(row) = serde_json::from_slice::<serde_json::Value>(line) else {
+            continue;
+        };
+        let Some(row_type) = row["type"].as_str() else {
+            continue;
+        };
+        match row_type {
+            "user" => {
+                if let Some(ts) = parse_rfc3339_ms(&row["timestamp"]) {
+                    last_user_ts = Some(ts);
+                }
+            }
+            "assistant" => {
+                let Some(ts) = parse_rfc3339_ms(&row["timestamp"]) else {
+                    continue;
+                };
+                let msg = &row["message"];
+                let Some(msg_id) = msg["id"].as_str().filter(|s| !s.is_empty()) else {
+                    continue;
+                };
+                let row_output = msg["usage"]["output_tokens"].as_u64().unwrap_or(0);
+                let row_has_stop = msg["stop_reason"].as_str().is_some_and(|s| !s.is_empty());
+                let row_dur_ms = row["thinkingDurationMs"]
+                    .as_u64()
+                    .or_else(|| row["toolInputStreamMs"].as_u64())
+                    .filter(|d| *d > 0 && *d <= CLAUDE_SPEED_MAX_MS);
+                if let Some(group) = groups.get_mut(msg_id) {
+                    if ts < group.first_ts {
+                        group.first_ts = ts;
+                        group.first_row_dur_ms = row_dur_ms;
+                    }
+                    if ts > group.last_ts {
+                        group.last_ts = ts;
+                    }
+                    if row_output > group.output_tokens {
+                        group.output_tokens = row_output;
+                    }
+                    group.has_stop_reason |= row_has_stop;
+                } else {
+                    groups.insert(
+                        msg_id.to_owned(),
+                        ClaudeMsgGroup {
+                            order: next_order,
+                            trigger_ts: last_user_ts,
+                            first_ts: ts,
+                            last_ts: ts,
+                            first_row_dur_ms: row_dur_ms,
+                            output_tokens: row_output,
+                            has_stop_reason: row_has_stop,
+                        },
+                    );
+                    next_order += 1;
+                }
+            }
+            _ => continue,
+        }
+    }
+
+    let mut best: Option<((i64, usize), OutputSpeed)> = None;
+    for group in groups.into_values() {
+        if !group.has_stop_reason || group.output_tokens == 0 {
+            continue;
+        }
+        let speed = group
+            .first_row_dur_ms
+            .and_then(|dur_ms| {
+                let first_start = group.first_ts.checked_sub(i64::try_from(dur_ms).ok()?)?;
+                let generation_ms = u64::try_from(group.last_ts.checked_sub(first_start)?).ok()?;
+                if !claude_sane_speed(group.output_tokens, generation_ms, CLAUDE_SPEED_MAX_MS) {
+                    return None;
+                }
+                let ttft_ms = group.trigger_ts.and_then(|trigger| {
+                    let wait = u64::try_from(first_start.checked_sub(trigger)?).ok()?;
+                    (wait <= CLAUDE_TTFT_MAX_MS).then_some(wait)
+                });
+                Some(OutputSpeed {
+                    output_tokens: group.output_tokens,
+                    generation_ms,
+                    completed_at_ms: group.last_ts,
+                    kind: "claude_decode",
+                    request_count: Some(1),
+                    ttft_ms,
+                })
+            })
+            .or_else(|| {
+                let trigger = group.trigger_ts?;
+                let total_ms = u64::try_from(group.last_ts.checked_sub(trigger)?).ok()?;
+                if !claude_sane_speed(group.output_tokens, total_ms, CLAUDE_TTFT_MAX_MS) {
+                    return None;
+                }
+                Some(OutputSpeed {
+                    output_tokens: group.output_tokens,
+                    generation_ms: total_ms,
+                    completed_at_ms: group.last_ts,
+                    kind: "request_est",
+                    request_count: Some(1),
+                    ttft_ms: None,
+                })
+            });
+        if let Some(speed) = speed {
+            let rank = (group.last_ts, group.order);
+            if best.as_ref().is_none_or(|(prev, _)| rank > *prev) {
+                best = Some((rank, speed));
+            }
+        }
+    }
+    best.map(|(_, speed)| speed)
+}
 
 fn parse_pi_speed_from_tail(tail: &[u8], truncated: bool) -> Option<OutputSpeed> {
     let body = if truncated {
@@ -145,6 +298,11 @@ fn read_pi_speed(path: &Path) -> Option<OutputSpeed> {
     parse_pi_speed_from_tail(&buf, truncated)
 }
 
+fn read_claude_speed(path: &Path) -> Option<OutputSpeed> {
+    let (buf, truncated) = read_tail_bytes(path, CLAUDE_SPEED_TAIL_BYTES)?;
+    parse_claude_speed_from_tail(&buf, truncated)
+}
+
 fn read_jsonl_active(tool_id: &str, path: &Path) -> Option<bool> {
     let (buf, truncated) = read_tail_bytes(path, PI_SPEED_TAIL_BYTES)?;
     parse_jsonl_active_from_tail(tool_id, &buf, truncated)
@@ -219,6 +377,62 @@ fn seed_recent_pi_speeds(now: u64) {
             session_id.clone(),
             SessionActivity {
                 tool_id: "pi",
+                session_id,
+                state: if generating { "generating" } else { "recent" },
+                observed_at_ms: modified,
+                display_name: None,
+                model_id: None,
+                output_speed: Some(speed),
+            },
+        );
+    }
+}
+
+fn seed_recent_claude_speeds(now: u64) {
+    if CLAUDE_SPEED_SEEDED.swap(true, Ordering::AcqRel) {
+        return;
+    }
+    let Some(home) = tool_home("CLAUDE_CONFIG_DIR", ".claude") else {
+        return;
+    };
+    let root = home.join("projects");
+    if !root.is_dir() {
+        return;
+    }
+    let mut candidates = Vec::new();
+    collect_recent_jsonl(&root, now, &mut candidates);
+    candidates.sort_unstable_by(|a, b| b.0.cmp(&a.0));
+    candidates.truncate(PI_SEED_MAX_FILES);
+    if candidates.is_empty() {
+        return;
+    }
+    let states = OTHER_ACTIVITY.get_or_init(|| Mutex::new(HashMap::new()));
+    let Ok(mut states) = states.lock() else {
+        return;
+    };
+    for (modified, path) in candidates {
+        let Some(relative) = path.strip_prefix(&root).ok().and_then(|p| p.to_str()) else {
+            continue;
+        };
+        let Ok(session_id) = session_key("claude", relative.as_bytes()) else {
+            continue;
+        };
+        if states.contains_key(&session_id) {
+            continue;
+        }
+        let Some(speed) = read_claude_speed(&path) else {
+            continue;
+        };
+        let explicit_active = if now.saturating_sub(modified) > 20 * 60_000 {
+            Some(false)
+        } else {
+            read_jsonl_active("claude", &path)
+        };
+        let generating = is_generating(&session_id, explicit_active, modified, now);
+        states.insert(
+            session_id.clone(),
+            SessionActivity {
+                tool_id: "claude",
                 session_id,
                 state: if generating { "generating" } else { "recent" },
                 observed_at_ms: modified,
@@ -361,10 +575,10 @@ fn activity_from_path(
         }
         _ => return None,
     };
-    let output_speed = if *tool_id == "pi" {
-        read_pi_speed(&source_path)
-    } else {
-        None
+    let output_speed = match *tool_id {
+        "pi" => read_pi_speed(&source_path),
+        "claude" => read_claude_speed(&source_path),
+        _ => None,
     };
     let modified_ms = metadata
         .modified()
@@ -886,11 +1100,76 @@ fn collect_pi_jsonl_for_backfill(
     }
 }
 
+fn collect_claude_jsonl_for_backfill(
+    base_root: &Path,
+    dir: &Path,
+    targets: &std::collections::HashSet<String>,
+    remaining: &mut usize,
+    out: &mut Vec<(String, OutputSpeed)>,
+) {
+    if *remaining == 0 {
+        return;
+    }
+    let Ok(entries) = fs::read_dir(dir) else {
+        return;
+    };
+    for entry in entries.flatten() {
+        if *remaining == 0 {
+            break;
+        }
+        let Ok(file_type) = entry.file_type() else {
+            continue;
+        };
+        if file_type.is_symlink() {
+            continue;
+        }
+        let path = entry.path();
+        if file_type.is_dir() {
+            collect_claude_jsonl_for_backfill(base_root, &path, targets, remaining, out);
+        } else if file_type.is_file() && path.extension().is_some_and(|ext| ext == "jsonl") {
+            let Some(relative) = path.strip_prefix(base_root).ok().and_then(|p| p.to_str())
+            else {
+                continue;
+            };
+            let Ok(session_id) = session_key("claude", relative.as_bytes()) else {
+                continue;
+            };
+            if !targets.contains(&session_id) {
+                continue;
+            }
+            if let Some(speed) = read_claude_speed(&path) {
+                out.push((session_id, speed));
+                *remaining = remaining.saturating_sub(1);
+            }
+        }
+    }
+}
+
 pub(super) fn read_other_speeds_for_sessions(
+    claude_targets: &std::collections::HashSet<String>,
     ag_targets: &std::collections::HashSet<String>,
     pi_targets: &std::collections::HashSet<String>,
 ) -> Vec<(&'static str, String, OutputSpeed)> {
     let mut found = Vec::new();
+    if !claude_targets.is_empty() {
+        if let Some(home) = tool_home("CLAUDE_CONFIG_DIR", ".claude") {
+            let root = home.join("projects");
+            if root.is_dir() {
+                let mut remaining = claude_targets.len();
+                let mut matched = Vec::new();
+                collect_claude_jsonl_for_backfill(
+                    &root,
+                    &root,
+                    claude_targets,
+                    &mut remaining,
+                    &mut matched,
+                );
+                for (session_id, speed) in matched {
+                    found.push(("claude", session_id, speed));
+                }
+            }
+        }
+    }
     if !ag_targets.is_empty() {
         let mut seen = std::collections::HashSet::new();
         for (root, tool, _) in active_roots() {
@@ -957,6 +1236,7 @@ pub(super) fn read_other_speeds_for_sessions(
 pub(super) fn other_activities(now: u64) -> Vec<SessionActivity> {
     ensure_other_watchers();
     seed_recent_pi_speeds(now);
+    seed_recent_claude_speeds(now);
     // Quiet generations still need a heartbeat if no file events are received.
     if ANTIGRAVITY_REFRESH.should_refresh(now) {
         let mut active = Vec::new();
@@ -1037,6 +1317,49 @@ mod tests {
         refresh.mark_dirty();
         assert!(refresh.should_refresh(11_000));
         assert!(!refresh.should_refresh(11_001));
+    }
+
+    #[test]
+    fn parses_claude_decode_speed_with_ttft_and_interleaved_tool_result() {
+        let log = [
+            r#"{"type":"user","timestamp":"2026-12-30T01:53:19.841Z"}"#,
+            r#"{"type":"assistant","timestamp":"2026-12-30T01:53:26.947Z","thinkingDurationMs":5295,"message":{"id":"msg_1","stop_reason":"tool_use","usage":{"output_tokens":933},"content":[{"type":"thinking"}]}}"#,
+            r#"{"type":"user","timestamp":"2026-12-30T01:53:27.100Z"}"#,
+            r#"{"type":"assistant","timestamp":"2026-12-30T01:53:27.920Z","toolInputStreamMs":973,"message":{"id":"msg_1","stop_reason":"tool_use","usage":{"output_tokens":933},"content":[{"type":"tool_use"}]}}"#,
+            // Incomplete newer streaming response must be skipped.
+            r#"{"type":"assistant","timestamp":"2026-12-30T01:53:30.000Z","thinkingDurationMs":500,"message":{"id":"msg_2","stop_reason":null,"usage":{"output_tokens":0},"content":[{"type":"thinking"}]}}"#,
+        ]
+        .join("\n");
+        let speed = super::parse_claude_speed_from_tail(log.as_bytes(), false).unwrap();
+        assert_eq!(
+            (
+                speed.output_tokens,
+                speed.generation_ms,
+                speed.ttft_ms,
+                speed.kind
+            ),
+            (933, 6_268, Some(1_811), "claude_decode")
+        );
+    }
+
+    #[test]
+    fn falls_back_to_request_est_for_older_claude_logs() {
+        let log = [
+            r#"{"type":"user","timestamp":"2026-08-10T09:39:01.807Z"}"#,
+            r#"{"type":"assistant","timestamp":"2026-08-10T09:39:16.694Z","message":{"id":"m1","stop_reason":null,"usage":{"output_tokens":0},"content":[{"type":"thinking"}]}}"#,
+            r#"{"type":"assistant","timestamp":"2026-08-10T09:39:17.900Z","message":{"id":"m1","stop_reason":"end_turn","usage":{"output_tokens":520},"content":[{"type":"text"}]}}"#,
+        ]
+        .join("\n");
+        let speed = super::parse_claude_speed_from_tail(log.as_bytes(), false).unwrap();
+        assert_eq!(
+            (
+                speed.output_tokens,
+                speed.generation_ms,
+                speed.ttft_ms,
+                speed.kind
+            ),
+            (520, 16_093, None, "request_est")
+        );
     }
 
     #[test]

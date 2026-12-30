@@ -300,7 +300,7 @@ fn has_separate_ttft(speed: &OutputSpeed) -> bool {
 fn speed_kind_label(kind: &str, include_ttft: bool) -> &'static str {
     match kind {
         "live_turn_est" => "实时",
-        "ag_decode" => {
+        "ag_decode" | "claude_decode" => {
             if include_ttft {
                 "端到端"
             } else {

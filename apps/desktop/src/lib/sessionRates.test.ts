@@ -55,6 +55,24 @@ describe('sessionRates', () => {
         output_speed: { output_tokens: 1576, generation_ms: 4489, completed_at_ms: now - 5_000, kind: 'ag_decode', request_count: 1, ttft_ms: 11_627 },
       },
       {
+        tool_id: 'claude',
+        session_id: 's-claude-decode',
+        state: 'recent',
+        observed_at_ms: now,
+        display_name: null,
+        model_id: null,
+        output_speed: { output_tokens: 933, generation_ms: 6_268, completed_at_ms: now - 5_000, kind: 'claude_decode', request_count: 1, ttft_ms: 1_811 },
+      },
+      {
+        tool_id: 'claude',
+        session_id: 's-claude-req',
+        state: 'recent',
+        observed_at_ms: now,
+        display_name: null,
+        model_id: null,
+        output_speed: { output_tokens: 520, generation_ms: 16_093, completed_at_ms: now - 15 * 60_000, kind: 'request_est', request_count: 1 },
+      },
+      {
         tool_id: 'pi',
         session_id: 's-pi',
         state: 'recent',
@@ -87,6 +105,11 @@ describe('sessionRates', () => {
     expect(sessionRateLabel(rates, { tool_id: 'codex', session_id: 's-live' }, now)).toBe('实时 ≈ 40.0 Token/s');
     expect(isLiveSessionRate(rates, { tool_id: 'codex', session_id: 's-live' }, now)).toBe(true);
     expect(isLiveSessionRate(rates, { tool_id: 'codex', session_id: 's-turn' }, now)).toBe(false);
+    expect(sessionRateLabel(rates, { tool_id: 'claude', session_id: 's-claude-decode' }, now)).toBe('输出 ≈ 149 Token/s');
+    expect(sessionRateLabel(rates, { tool_id: 'claude', session_id: 's-claude-decode' }, now, 'total')).toBe('端到端 ≈ 115 Token/s');
+    expect(sessionRateTitle(rates, { tool_id: 'claude', session_id: 's-claude-decode' })).toContain('Claude Code');
+    expect(sessionRateLabel(rates, { tool_id: 'claude', session_id: 's-claude-req' }, now)).toBe('请求 ≈ 32.3 Token/s');
+    expect(sessionRateTitle(rates, { tool_id: 'claude', session_id: 's-claude-req' })).toContain('Claude Code');
     expect(sessionRateLabel(rates, { tool_id: 'pi', session_id: 's-pi' }, now)).toBe('请求 ≈ 27.3 Token/s');
     expect(sessionRateTitle(rates, { tool_id: 'pi', session_id: 's-pi' })).toContain('durationMs');
   });

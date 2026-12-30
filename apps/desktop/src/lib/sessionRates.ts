@@ -137,6 +137,10 @@ export function sessionRateTitle(
         return `Antigravity 近 ${speed.request_count} 次有效响应（解码 ≥1s，已过滤缓冲异常）纯解码速度中位数：输出 Token（含推理）÷（完成时间 − 首字到达时间）${ttftSuffix}${historySuffix}。`;
       }
       return `Antigravity 最近一次有效响应（解码 ≥1s）纯解码速度：输出 Token（含推理）÷（完成时间 − 首字到达时间）${ttftSuffix}${historySuffix}。`;
+    case 'claude_decode':
+      return includeTtft
+        ? `Claude Code 最近一次响应端到端速度：输出 Token ÷（生成耗时 + 首字等待）${ttftSuffix}${historySuffix}。`
+        : `Claude Code 最近一次响应生成速度：输出 Token ÷（由思考/工具流式耗时拆分的生成耗时）${ttftSuffix}${historySuffix}。`;
     case 'live_turn_est':
       return `Codex 进行中实时估算速度${reqSuffix}：本轮已生成输出 Token ÷（最近响应时间 − 回合开始 − 工具执行并集时间）。`;
     case 'turn_est':
@@ -144,7 +148,9 @@ export function sessionRateTitle(
         ? `Codex 回合端到端估算速度${reqSuffix}：回合输出 Token（含推理）÷（总耗时 − 工具执行并集时间，含首字等待）${ttftSuffix}${historySuffix}。`
         : `Codex 回合估算输出速度${reqSuffix}：回合输出 Token（含推理）÷（总耗时 − 首字等待 − 工具执行并集时间）${historySuffix}。`;
     case 'request_est':
-      return `Pi Agent 最近一次请求估算输出速度：输出 Token ÷ 请求总耗时 durationMs（含首字等待）${historySuffix}。`;
+      return session.tool_id === 'claude'
+        ? `Claude Code 最近一次请求估算输出速度：输出 Token ÷ 请求总耗时（含首字等待）${historySuffix}。`
+        : `Pi Agent 最近一次请求估算输出速度：输出 Token ÷ 请求总耗时 durationMs（含首字等待）${historySuffix}。`;
     case 'decode':
     default:
       return includeTtft
@@ -166,6 +172,7 @@ export function sessionRateLabel(
   const display = perSecond < 1 ? '<1' : perSecond < 100 ? perSecond.toFixed(1) : formatCompactTokens(perSecond);
   switch (speed.kind) {
     case 'ag_decode':
+    case 'claude_decode':
       return includeTtft ? `端到端 ≈ ${display} Token/s` : `输出 ≈ ${display} Token/s`;
     case 'live_turn_est':
       return `实时 ≈ ${display} Token/s`;

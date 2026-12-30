@@ -190,12 +190,16 @@ fn speed_history_path(app: &AppHandle) -> Option<PathBuf> {
 
 fn backfill_speeds(missing: &[(String, String)]) -> Vec<(String, String, OutputSpeed)> {
     let mut codex_targets = HashSet::new();
+    let mut claude_targets = HashSet::new();
     let mut ag_targets = HashSet::new();
     let mut pi_targets = HashSet::new();
     for (tool_id, session_id) in missing {
         match tool_id.as_str() {
             "codex" => {
                 codex_targets.insert(session_id.clone());
+            }
+            "claude" => {
+                claude_targets.insert(session_id.clone());
             }
             "antigravity" => {
                 ag_targets.insert(session_id.clone());
@@ -212,8 +216,9 @@ fn backfill_speeds(missing: &[(String, String)]) -> Vec<(String, String, OutputS
             found.push(("codex".to_owned(), session_id, speed));
         }
     }
-    if !ag_targets.is_empty() || !pi_targets.is_empty() {
-        for (tool_id, session_id, speed) in read_other_speeds_for_sessions(&ag_targets, &pi_targets)
+    if !claude_targets.is_empty() || !ag_targets.is_empty() || !pi_targets.is_empty() {
+        for (tool_id, session_id, speed) in
+            read_other_speeds_for_sessions(&claude_targets, &ag_targets, &pi_targets)
         {
             found.push((tool_id.to_owned(), session_id, speed));
         }
@@ -247,7 +252,10 @@ pub(crate) async fn get_session_speed_history(
     };
     let mut requested = Vec::with_capacity(sessions.len().min(200));
     for item in sessions.into_iter().take(200) {
-        if !matches!(item.tool_id.as_str(), "codex" | "antigravity" | "pi") {
+        if !matches!(
+            item.tool_id.as_str(),
+            "codex" | "claude" | "antigravity" | "pi"
+        ) {
             continue;
         }
         if item.session_id.is_empty()

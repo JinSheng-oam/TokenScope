@@ -8,6 +8,8 @@ import {
     SessionRowData,
     SourceRowData,
     TrendData,
+    TooltipFieldOptionData,
+    TooltipRowData,
 } from "models.slint";
 import { AppButton, MenuAction, TextField } from "components/controls.slint";
 import {
@@ -138,6 +140,31 @@ export component AppWindow inherits Window {
     in-out property <string> toast-text;
     in-out property <int> toast-kind: 0;
     in-out property <bool> currency-cny: false;
+    in-out property <bool> layout-editing: false;
+    in-out property <string> trend-view-mode: "curve";
+    in-out property <bool> chart-tooltip-visible: false;
+    in-out property <string> chart-tooltip-date;
+    in-out property <string> chart-tooltip-weekday;
+    in-out property <[TooltipRowData]> chart-tooltip-rows;
+    in-out property <length> chart-tooltip-left;
+    in-out property <length> chart-tooltip-top;
+    in-out property <bool> hover-curve: false;
+    in-out property <float> hover-curve-x: 0.0;
+    in-out property <float> hover-curve-y: 0.0;
+    in-out property <length> heatmap-scroll-x: 0px;
+    in-out property <bool> heatmap-focus-visible: false;
+    in-out property <int> heatmap-focus-col: 0;
+    in-out property <int> heatmap-focus-row: 0;
+    in-out property <[TooltipFieldOptionData]> tooltip-field-options;
+    in-out property <string> heatmap-range: "all";
+    in-out property <string> heatmap-custom-days: "90";
+    in-out property <string> heatmap-threshold-mode: "auto";
+    in-out property <string> heatmap-threshold-2: "5";
+    in-out property <string> heatmap-threshold-3: "20";
+    in-out property <string> heatmap-threshold-4: "60";
+    in-out property <string> heatmap-color-scheme: "emerald";
+    in-out property <string> heatmap-custom-color: "#10b981";
+    in-out property <bool> return-range-visible: false;
 
     callback range-requested(range: string);
     callback custom-range-requested(start: string, end: string);
@@ -152,6 +179,21 @@ export component AppWindow inherits Window {
     callback model-detail-requested(index: int);
     callback model-detail-cleared();
     callback probe-requested();
+    callback return-range-requested();
+    callback trend-view-mode-requested(mode: string);
+    callback tooltip-field-toggled(id: string, enabled: bool);
+    callback heatmap-setting-requested(key: string, value: string);
+    callback curve-layout-changed(width: length, height: length);
+    callback curve-pointer-moved(x: length, y: length, width: length, height: length);
+    callback curve-pointer-clicked(x: length, y: length, width: length, height: length);
+    callback heatmap-pointer-moved(x: length, y: length, viewport-x: length, viewport-width: length);
+    callback heatmap-pointer-clicked(x: length, y: length, viewport-x: length, viewport-width: length);
+    callback heatmap-viewport-changed(viewport-x: length);
+    callback heatmap-focus-gained(viewport-width: length);
+    callback heatmap-key-pressed(key: string, viewport-width: length);
+    callback curve-focus-gained();
+    callback curve-key-pressed(key: string);
+    callback chart-pointer-left();
 
     property <length> sidebar-width: max(196px, 206px * Theme.scale);
     property <bool> narrow: self.width < 1080px;
@@ -378,7 +420,8 @@ export component AppWindow inherits Window {
                             clicked => { root.refresh-requested(); }
                         }
                         AppButton {
-                            label: "布局";
+                            label: root.layout-editing ? "完成" : "布局";
+                            selected: root.layout-editing;
                             compact: root.narrow;
                             clicked => {
                                 root.device-menu-open = false;
@@ -527,6 +570,12 @@ export component AppWindow inherits Window {
                             overflow: elide;
                             wrap: no-wrap;
                         }
+                        AppButton {
+                            visible: root.return-range-visible;
+                            label: "返回原范围";
+                            compact: true;
+                            clicked => { root.return-range-requested(); }
+                        }
                     }
                 }
             }
@@ -652,6 +701,44 @@ export component AppWindow inherits Window {
                             min-height: 342px * Theme.scale;
                             trend: root.trend;
                             loading: root.loading && !root.has-data;
+                            editing: root.layout-editing;
+                            view-mode: root.trend-view-mode;
+                            tooltip-visible: root.chart-tooltip-visible;
+                            tooltip-date: root.chart-tooltip-date;
+                            tooltip-weekday: root.chart-tooltip-weekday;
+                            tooltip-rows: root.chart-tooltip-rows;
+                            tooltip-left: root.chart-tooltip-left;
+                            tooltip-top: root.chart-tooltip-top;
+                            hover-curve: root.hover-curve;
+                            hover-curve-x: root.hover-curve-x;
+                            hover-curve-y: root.hover-curve-y;
+                            heatmap-scroll-x <=> root.heatmap-scroll-x;
+                            heatmap-focus-visible: root.heatmap-focus-visible;
+                            heatmap-focus-col: root.heatmap-focus-col;
+                            heatmap-focus-row: root.heatmap-focus-row;
+                            tooltip-field-options: root.tooltip-field-options;
+                            heatmap-range <=> root.heatmap-range;
+                            heatmap-custom-days <=> root.heatmap-custom-days;
+                            heatmap-threshold-mode <=> root.heatmap-threshold-mode;
+                            heatmap-threshold-2 <=> root.heatmap-threshold-2;
+                            heatmap-threshold-3 <=> root.heatmap-threshold-3;
+                            heatmap-threshold-4 <=> root.heatmap-threshold-4;
+                            heatmap-color-scheme <=> root.heatmap-color-scheme;
+                            heatmap-custom-color <=> root.heatmap-custom-color;
+                            view-mode-requested(mode) => { root.trend-view-mode-requested(mode); }
+                            tooltip-field-toggled(id, enabled) => { root.tooltip-field-toggled(id, enabled); }
+                            heatmap-setting-requested(key, value) => { root.heatmap-setting-requested(key, value); }
+                            curve-layout-changed(width, height) => { root.curve-layout-changed(width, height); }
+                            curve-pointer-moved(x, y, width, height) => { root.curve-pointer-moved(x, y, width, height); }
+                            curve-pointer-clicked(x, y, width, height) => { root.curve-pointer-clicked(x, y, width, height); }
+                            heatmap-pointer-moved(x, y, viewport-x, viewport-width) => { root.heatmap-pointer-moved(x, y, viewport-x, viewport-width); }
+                            heatmap-pointer-clicked(x, y, viewport-x, viewport-width) => { root.heatmap-pointer-clicked(x, y, viewport-x, viewport-width); }
+                            heatmap-viewport-changed(viewport-x) => { root.heatmap-viewport-changed(viewport-x); }
+                            heatmap-focus-gained(viewport-width) => { root.heatmap-focus-gained(viewport-width); }
+                            heatmap-key-pressed(key, viewport-width) => { root.heatmap-key-pressed(key, viewport-width); }
+                            curve-focus-gained => { root.curve-focus-gained(); }
+                            curve-key-pressed(key) => { root.curve-key-pressed(key); }
+                            chart-pointer-left => { root.chart-pointer-left(); }
                         }
 
                         ModelsCard {

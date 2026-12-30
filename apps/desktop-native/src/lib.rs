@@ -6,8 +6,10 @@ pub mod controller;
 pub mod data;
 mod fixture;
 pub mod format;
+pub mod preferences;
 pub mod projection;
 pub mod runtime;
+pub mod trend;
 pub mod view_model;
 
 use data::{check_source, DataMode};

@@ -75,11 +75,83 @@ export struct TrendPointData {
     cache-read-full: string,
     cache-write-full: string,
     unclassified-full: string,
-    bar-fraction: float,
+    x-fraction: float,
+    y-fraction: float,
+}
+
+export struct CurveTickData {
+    date: string,
+    x-fraction: float,
+    align: int,
+}
+
+export struct HeatmapCellData {
+    col-index: int,
+    row-index: int,
+    date: string,
+    state-kind: int,
+    level: int,
+    is-today: bool,
+    actionable: bool,
+}
+
+export struct HeatmapMonthData {
+    col-index: int,
+    label: string,
+    align-end: bool,
+}
+
+export struct HeatmapData {
+    week-count: int,
+    content-width: float,
+    content-height: float,
+    cells: [HeatmapCellData],
+    months: [HeatmapMonthData],
+    summary: string,
+    active-label: string,
+    peak-label: string,
+    threshold-2-label: string,
+    threshold-3-label: string,
+    threshold-4-label: string,
 }
 
 export struct TrendData {
-    points: [TrendPointData],
-    summary: string,
-    has-data: bool,
+    curve-points: [TrendPointData],
+    curve-ticks: [CurveTickData],
+    curve-path: string,
+    curve-fill-path: string,
+    curve-summary: string,
+    curve-has-points: bool,
+    curve-has-data: bool,
+    axis-top-label: string,
+    axis-mid-label: string,
+    date-range-label: string,
+    input-legend: string,
+    output-legend: string,
+    cache-legend: string,
+    peak-visible: bool,
+    peak-label: string,
+    peak-x: float,
+    peak-y: float,
+    show-dots: bool,
+    show-peak-dot: bool,
+    heatmap: HeatmapData,
+    heatmap-level-0: color,
+    heatmap-level-1: color,
+    heatmap-level-2: color,
+    heatmap-level-3: color,
+    heatmap-level-4: color,
+}
+
+export struct TooltipRowData {
+    label: string,
+    value: string,
+    total: bool,
+}
+
+export struct TooltipFieldOptionData {
+    id: string,
+    label: string,
+    enabled: bool,
+    disabled: bool,
 }

@@ -1,12 +1,20 @@
 import { Theme } from "../theme.slint";
+import { ScrollView } from "std-widgets.slint";
 import {
+    CurveTickData,
+    HeatmapCellData,
+    HeatmapData,
+    HeatmapMonthData,
     MetricsData,
     ModelRowData,
     SessionRowData,
     SourceRowData,
     TrendData,
+    TrendPointData,
+    TooltipFieldOptionData,
+    TooltipRowData,
 } from "../models.slint";
-import { StatusPill } from "controls.slint";
+import { AppButton, StatusPill, TextField } from "controls.slint";
 
 component SkeletonBlock inherits Rectangle {
     in property <length> block-height: 12px;
@@ -323,9 +331,134 @@ export component MetricsCard inherits Rectangle {
     }
 }
 
+component ChartTooltip inherits Rectangle {
+    in property <string> date;
+    in property <string> weekday;
+    in property <[TooltipRowData]> rows;
+
+    width: 196px;
+    height: 34px + root.rows.length * 20px;
+    border-radius: 10px;
+    border-width: 1px;
+    border-color: Theme.border-strong;
+    background: Theme.surface-raised;
+    clip: true;
+
+    VerticalLayout {
+        padding-left: 10px;
+        padding-right: 10px;
+        padding-top: 8px;
+        padding-bottom: 8px;
+        spacing: 2px;
+
+        HorizontalLayout {
+            height: 18px;
+            Text {
+                text: root.date;
+                color: Theme.text;
+                font-family: Theme.mono-family;
+                font-size: 11px * Theme.scale;
+                font-weight: 650;
+                horizontal-stretch: 1;
+                overflow: elide;
+                wrap: no-wrap;
+            }
+            Text {
+                text: root.weekday;
+                color: Theme.text-muted;
+                font-family: Theme.font-family;
+                font-size: 10px * Theme.scale;
+            }
+        }
+
+        for row in root.rows : HorizontalLayout {
+            height: 18px;
+            Text {
+                text: row.label;
+                color: Theme.text-muted;
+                font-family: Theme.font-family;
+                font-size: 10px * Theme.scale;
+                horizontal-stretch: 1;
+                overflow: elide;
+                wrap: no-wrap;
+            }
+            Text {
+                text: row.value;
+                color: row.total ? Theme.text : Theme.text-muted;
+                font-family: Theme.mono-family;
+                font-size: 10px * Theme.scale;
+                font-weight: row.total ? 650 : 500;
+                horizontal-alignment: right;
+                overflow: elide;
+                wrap: no-wrap;
+            }
+        }
+    }
+}
+
 export component TrendCard inherits Rectangle {
     in property <TrendData> trend;
     in property <bool> loading;
+    in property <bool> editing;
+    in property <string> view-mode: "curve";
+    in property <bool> tooltip-visible;
+    in property <string> tooltip-date;
+    in property <string> tooltip-weekday;
+    in property <[TooltipRowData]> tooltip-rows;
+    in property <length> tooltip-left;
+    in property <length> tooltip-top;
+    in property <bool> hover-curve;
+    in property <float> hover-curve-x;
+    in property <float> hover-curve-y;
+    in-out property <length> heatmap-scroll-x;
+    in property <bool> heatmap-focus-visible;
+    in property <int> heatmap-focus-col;
+    in property <int> heatmap-focus-row;
+    in property <[TooltipFieldOptionData]> tooltip-field-options;
+    in-out property <string> heatmap-range: "all";
+    in-out property <string> heatmap-custom-days: "90";
+    in-out property <string> heatmap-threshold-mode: "auto";
+    in-out property <string> heatmap-threshold-2: "5";
+    in-out property <string> heatmap-threshold-3: "20";
+    in-out property <string> heatmap-threshold-4: "60";
+    in-out property <string> heatmap-color-scheme: "emerald";
+    in-out property <string> heatmap-custom-color: "#10b981";
+
+    callback view-mode-requested(mode: string);
+    callback tooltip-field-toggled(id: string, enabled: bool);
+    callback heatmap-setting-requested(key: string, value: string);
+    callback curve-layout-changed(width: length, height: length);
+    callback curve-pointer-moved(x: length, y: length, width: length, height: length);
+    callback curve-pointer-clicked(x: length, y: length, width: length, height: length);
+    callback heatmap-pointer-moved(x: length, y: length, viewport-x: length, viewport-width: length);
+    callback heatmap-pointer-clicked(x: length, y: length, viewport-x: length, viewport-width: length);
+    callback heatmap-viewport-changed(viewport-x: length);
+    callback heatmap-focus-gained(viewport-width: length);
+    callback heatmap-key-pressed(key: string, viewport-width: length);
+    callback curve-focus-gained();
+    callback curve-key-pressed(key: string);
+    callback chart-pointer-left();
+
+    property <length> stage-width: 0px;
+    property <length> stage-height: 0px;
+    property <length> plot-left: min(48px, stage-width * 0.25);
+    property <length> plot-right-pad: min(16px, stage-width * 0.08);
+    property <length> plot-right: max(plot-left + 1px, stage-width - plot-right-pad);
+    property <length> plot-top: min(18px, stage-height * 0.2);
+    property <length> plot-bottom: max(plot-top + 1px, stage-height - min(24px, stage-height * 0.2));
+    property <length> heatmap-width: 24px + root.trend.heatmap.week-count * 14px;
+    property <length> heatmap-height: 18px + 7 * 14px;
+
+    changed stage-width => {
+        if (stage-width > 1px && stage-height > 1px && root.view-mode == "curve") {
+            root.curve-layout-changed(stage-width, stage-height);
+        }
+    }
+    changed stage-height => {
+        if (stage-width > 1px && stage-height > 1px && root.view-mode == "curve") {
+            root.curve-layout-changed(stage-width, stage-height);
+        }
+    }
 
     background: Theme.surface;
     border-width: 1px;
@@ -335,23 +468,168 @@ export component TrendCard inherits Rectangle {
 
     VerticalLayout {
         padding: Theme.card-padding;
-        spacing: 10px;
+        spacing: 8px;
 
-        CardHeader {
-            title: "Token 使用趋势";
-            subtitle: root.trend.summary;
-            badge: "曲线预览";
+        HorizontalLayout {
+            height: 30px;
+            spacing: 6px;
+
+            VerticalLayout {
+                horizontal-stretch: 1;
+                alignment: center;
+                spacing: 0px;
+                Text {
+                    text: "Token 使用趋势";
+                    color: Theme.text;
+                    font-family: Theme.font-family;
+                    font-size: 14px * Theme.scale;
+                    font-weight: 650;
+                    overflow: elide;
+                    wrap: no-wrap;
+                }
+                Text {
+                    text: root.view-mode == "heatmap"
+                        ? root.trend.heatmap.summary
+                        : root.trend.curve-summary;
+                    color: Theme.text-muted;
+                    font-family: Theme.font-family;
+                    font-size: 10px * Theme.scale;
+                    overflow: elide;
+                    wrap: no-wrap;
+                }
+            }
+
+            AppButton {
+                label: "曲线";
+                compact: true;
+                selected: root.view-mode == "curve";
+                clicked => { root.view-mode-requested("curve"); }
+            }
+            AppButton {
+                label: "热力图";
+                compact: true;
+                selected: root.view-mode == "heatmap";
+                clicked => { root.view-mode-requested("heatmap"); }
+            }
+        }
+
+        if root.editing : Rectangle {
+            background: Theme.surface-raised;
+            border-width: 1px;
+            border-color: Theme.border;
+            border-radius: 10px;
+
+            VerticalLayout {
+                padding: 9px;
+                spacing: 7px;
+
+                HorizontalLayout {
+                    spacing: 5px;
+                    Text {
+                        text: "热力图范围";
+                        color: Theme.text-muted;
+                        font-family: Theme.font-family;
+                        font-size: 10px * Theme.scale;
+                        vertical-alignment: center;
+                    }
+                    AppButton { label: "全部"; compact: true; selected: root.heatmap-range == "all"; clicked => { root.heatmap-setting-requested("range", "all"); } }
+                    AppButton { label: "12 周"; compact: true; selected: root.heatmap-range == "12w"; clicked => { root.heatmap-setting-requested("range", "12w"); } }
+                    AppButton { label: "26 周"; compact: true; selected: root.heatmap-range == "26w"; clicked => { root.heatmap-setting-requested("range", "26w"); } }
+                    AppButton { label: "52 周"; compact: true; selected: root.heatmap-range == "52w"; clicked => { root.heatmap-setting-requested("range", "52w"); } }
+                    AppButton { label: "自定义"; compact: true; selected: root.heatmap-range == "custom"; clicked => { root.heatmap-setting-requested("range", "custom"); } }
+                    if root.heatmap-range == "custom" : TextField {
+                        width: 70px;
+                        text <=> root.heatmap-custom-days;
+                        placeholder: "7–730";
+                        accepted => { root.heatmap-setting-requested("custom-days", root.heatmap-custom-days); }
+                    }
+                }
+
+                HorizontalLayout {
+                    spacing: 5px;
+                    Text {
+                        text: "每日阈值";
+                        color: Theme.text-muted;
+                        font-family: Theme.font-family;
+                        font-size: 10px * Theme.scale;
+                        vertical-alignment: center;
+                    }
+                    AppButton { label: "智能 P90"; compact: true; selected: root.heatmap-threshold-mode == "auto"; clicked => { root.heatmap-setting-requested("threshold-mode", "auto"); } }
+                    AppButton { label: "手动 (M)"; compact: true; selected: root.heatmap-threshold-mode == "custom"; clicked => { root.heatmap-setting-requested("threshold-mode", "custom"); } }
+                    if root.heatmap-threshold-mode == "custom" : TextField {
+                        width: 52px;
+                        text <=> root.heatmap-threshold-2;
+                        placeholder: "5";
+                        accepted => { root.heatmap-setting-requested("threshold-2", root.heatmap-threshold-2); }
+                    }
+                    if root.heatmap-threshold-mode == "custom" : TextField {
+                        width: 52px;
+                        text <=> root.heatmap-threshold-3;
+                        placeholder: "20";
+                        accepted => { root.heatmap-setting-requested("threshold-3", root.heatmap-threshold-3); }
+                    }
+                    if root.heatmap-threshold-mode == "custom" : TextField {
+                        width: 52px;
+                        text <=> root.heatmap-threshold-4;
+                        placeholder: "60";
+                        accepted => { root.heatmap-setting-requested("threshold-4", root.heatmap-threshold-4); }
+                    }
+                }
+
+                HorizontalLayout {
+                    spacing: 5px;
+                    Text {
+                        text: "配色";
+                        color: Theme.text-muted;
+                        font-family: Theme.font-family;
+                        font-size: 10px * Theme.scale;
+                        vertical-alignment: center;
+                    }
+                    AppButton { label: "翠绿"; compact: true; selected: root.heatmap-color-scheme == "emerald"; clicked => { root.heatmap-setting-requested("color-scheme", "emerald"); } }
+                    AppButton { label: "靛蓝"; compact: true; selected: root.heatmap-color-scheme == "indigo"; clicked => { root.heatmap-setting-requested("color-scheme", "indigo"); } }
+                    AppButton { label: "琥珀"; compact: true; selected: root.heatmap-color-scheme == "amber"; clicked => { root.heatmap-setting-requested("color-scheme", "amber"); } }
+                    AppButton { label: "玫瑰"; compact: true; selected: root.heatmap-color-scheme == "rose"; clicked => { root.heatmap-setting-requested("color-scheme", "rose"); } }
+                    AppButton { label: "青空"; compact: true; selected: root.heatmap-color-scheme == "cyan"; clicked => { root.heatmap-setting-requested("color-scheme", "cyan"); } }
+                    TextField {
+                        width: 86px;
+                        text <=> root.heatmap-custom-color;
+                        placeholder: "#10b981";
+                        accepted => { root.heatmap-setting-requested("custom-color", root.heatmap-custom-color); }
+                    }
+                    AppButton { label: "重置"; compact: true; clicked => { root.heatmap-setting-requested("reset", ""); } }
+                }
+
+                HorizontalLayout {
+                    height: 28px;
+                    spacing: 5px;
+                    Text {
+                        text: "悬浮数据";
+                        color: Theme.text-muted;
+                        font-family: Theme.font-family;
+                        font-size: 10px * Theme.scale;
+                        vertical-alignment: center;
+                    }
+                    for option[index] in root.tooltip-field-options : AppButton {
+                        label: option.label;
+                        compact: true;
+                        selected: option.enabled;
+                        enabled: !option.disabled;
+                        horizontal-stretch: 1;
+                        clicked => { root.tooltip-field-toggled(option.id, !option.enabled); }
+                    }
+                }
+            }
         }
 
         if root.loading : SkeletonBlock {
             vertical-stretch: 1;
         }
 
-        if !root.loading && !root.trend.has-data : Rectangle {
+        if !root.loading && root.view-mode == "curve" && !root.trend.curve-has-points : Rectangle {
             vertical-stretch: 1;
             background: transparent;
             Text {
-                text: "当前范围内暂无用量";
+                text: "当前时间范围没有可绘制的日期";
                 color: Theme.text-muted;
                 font-family: Theme.font-family;
                 font-size: 13px * Theme.scale;
@@ -360,69 +638,437 @@ export component TrendCard inherits Rectangle {
             }
         }
 
-        if !root.loading && root.trend.has-data : Rectangle {
-            vertical-stretch: 1;
-            clip: true;
+        if !root.loading && root.view-mode == "curve" && root.trend.curve-has-points : Rectangle {
+            height: 204px;
+            clip: false;
             background: transparent;
 
-            for line in 4 : Rectangle {
-                x: 4px;
-                y: (parent.height - 24px) * (line / 3);
-                width: parent.width - 8px;
-                height: 1px;
-                background: Theme.grid;
+            chart-stage := Rectangle {
+                x: 0;
+                y: 0;
+                width: parent.width;
+                height: 190px;
+                clip: true;
+                background: transparent;
+                changed width => { root.stage-width = self.width; }
+                changed height => { root.stage-height = self.height; }
+
+                for line in 3 : Rectangle {
+                    x: root.plot-left;
+                    width: root.plot-right - root.plot-left;
+                    y: root.plot-top + (root.plot-bottom - root.plot-top) * (line / 2);
+                    height: 1px;
+                    background: line == 2 ? Theme.border-strong : Theme.grid;
+                }
+
+                Text {
+                    x: 0;
+                    y: max(0px, root.plot-top - 8px);
+                    width: root.plot-left - 7px;
+                    height: 16px;
+                    text: root.trend.axis-top-label;
+                    color: Theme.text-faint;
+                    font-family: Theme.mono-family;
+                    font-size: 9px * Theme.scale;
+                    horizontal-alignment: right;
+                    vertical-alignment: center;
+                }
+                Text {
+                    x: 0;
+                    y: (root.plot-top + root.plot-bottom) / 2 - 8px;
+                    width: root.plot-left - 7px;
+                    height: 16px;
+                    text: root.trend.axis-mid-label;
+                    color: Theme.text-faint;
+                    font-family: Theme.mono-family;
+                    font-size: 9px * Theme.scale;
+                    horizontal-alignment: right;
+                    vertical-alignment: center;
+                }
+                Text {
+                    x: 0;
+                    y: root.plot-bottom - 8px;
+                    width: root.plot-left - 7px;
+                    height: 16px;
+                    text: "0";
+                    color: Theme.text-faint;
+                    font-family: Theme.mono-family;
+                    font-size: 9px * Theme.scale;
+                    horizontal-alignment: right;
+                    vertical-alignment: center;
+                }
+
+                if root.trend.curve-fill-path != "" : Path {
+                    x: 0;
+                    y: 0;
+                    width: parent.width;
+                    height: parent.height;
+                    commands: root.trend.curve-fill-path;
+                    fill: Theme.accent;
+                    opacity: 0.11;
+                }
+                if root.trend.curve-path != "" : Path {
+                    x: 0;
+                    y: 0;
+                    width: parent.width;
+                    height: parent.height;
+                    commands: root.trend.curve-path;
+                    stroke: Theme.accent;
+                    stroke-width: 2.2px;
+                }
+
+                if root.trend.show-dots : Rectangle {
+                    background: transparent;
+                    for point in root.trend.curve-points : Rectangle {
+                        x: root.plot-left + (root.plot-right - root.plot-left) * point.x-fraction - 3px;
+                        y: root.plot-top + (root.plot-bottom - root.plot-top) * point.y-fraction - 3px;
+                        width: 6px;
+                        height: 6px;
+                        border-radius: 3px;
+                        background: Theme.surface;
+                        border-width: 1.5px;
+                        border-color: Theme.accent;
+                    }
+                }
+                if root.trend.show-peak-dot : Rectangle {
+                    x: root.plot-left + (root.plot-right - root.plot-left) * root.trend.peak-x - 3.5px;
+                    y: root.plot-top + (root.plot-bottom - root.plot-top) * root.trend.peak-y - 3.5px;
+                    width: 7px;
+                    height: 7px;
+                    border-radius: 3.5px;
+                    background: Theme.accent;
+                }
+                if root.trend.peak-visible : Text {
+                    x: root.plot-left + (root.plot-right - root.plot-left) * root.trend.peak-x - 38px;
+                    y: max(0px, root.plot-top + (root.plot-bottom - root.plot-top) * root.trend.peak-y - 20px);
+                    width: 76px;
+                    height: 16px;
+                    text: root.trend.peak-label;
+                    color: Theme.accent;
+                    font-family: Theme.mono-family;
+                    font-size: 9px * Theme.scale;
+                    font-weight: 650;
+                    horizontal-alignment: center;
+                }
+
+                if root.hover-curve : Rectangle {
+                    x: 0;
+                    y: 0;
+                    width: parent.width;
+                    height: parent.height;
+                    background: transparent;
+                    Rectangle {
+                        x: root.plot-left + (root.plot-right - root.plot-left) * root.hover-curve-x;
+                        y: root.plot-top;
+                        width: 1px;
+                        height: root.plot-bottom - root.plot-top;
+                        background: Theme.accent;
+                        opacity: 0.55;
+                    }
+                    Rectangle {
+                        x: root.plot-left + (root.plot-right - root.plot-left) * root.hover-curve-x - 4.5px;
+                        y: root.plot-top + (root.plot-bottom - root.plot-top) * root.hover-curve-y - 4.5px;
+                        width: 9px;
+                        height: 9px;
+                        border-radius: 4.5px;
+                        background: Theme.accent;
+                        border-width: 2px;
+                        border-color: Theme.surface;
+                    }
+                }
+
+                for tick in root.trend.curve-ticks : Text {
+                    x: max(root.plot-left, min(root.plot-right - 68px, root.plot-left + (root.plot-right - root.plot-left) * tick.x-fraction - (tick.align == 0 ? 0px : (tick.align == 2 ? 68px : 34px))));
+                    y: root.plot-bottom + 5px;
+                    width: 68px;
+                    height: 16px;
+                    text: tick.date;
+                    color: Theme.text-faint;
+                    font-family: Theme.mono-family;
+                    font-size: 9px * Theme.scale;
+                    horizontal-alignment: tick.align == 0 ? left : (tick.align == 2 ? right : center);
+                    vertical-alignment: center;
+                }
+
+                curve-focus := FocusScope {
+                    x: 0;
+                    y: 0;
+                    width: parent.width;
+                    height: parent.height;
+                    focus-on-click: true;
+                    accessible-role: button;
+                    accessible-label: "每日 Token 趋势；方向键、Home 或 End 浏览日期，回车筛选日期";
+
+                    curve-touch := TouchArea {
+                        width: parent.width;
+                        height: parent.height;
+                        mouse-cursor: pointer;
+                        moved => { root.curve-pointer-moved(self.mouse-x, self.mouse-y, parent.width, parent.height); }
+                        clicked => { root.curve-pointer-clicked(self.mouse-x, self.mouse-y, parent.width, parent.height); }
+                        changed has-hover => { if (!self.has-hover) { root.chart-pointer-left(); } }
+                    }
+                    focus-gained => { root.curve-focus-gained(); }
+                    focus-lost => { root.chart-pointer-left(); }
+                    key-pressed(event) => {
+                        if (event.text == Key.LeftArrow) { root.curve-key-pressed("left"); return accept; }
+                        if (event.text == Key.RightArrow) { root.curve-key-pressed("right"); return accept; }
+                        if (event.text == Key.Home) { root.curve-key-pressed("home"); return accept; }
+                        if (event.text == Key.End) { root.curve-key-pressed("end"); return accept; }
+                        if (event.text == Key.Return || event.text == " ") { root.curve-key-pressed("enter"); return accept; }
+                        reject
+                    }
+                }
+
             }
 
             HorizontalLayout {
-                x: 4px;
-                y: 6px;
-                width: parent.width - 8px;
-                height: parent.height - 30px;
-                spacing: 2px;
+                x: 0;
+                y: 190px;
+                width: parent.width;
+                height: 14px;
+                spacing: 10px;
 
-                for point in root.trend.points : Rectangle {
+                Text {
+                    text: root.trend.date-range-label;
+                    color: Theme.text-muted;
+                    font-family: Theme.mono-family;
+                    font-size: 9px * Theme.scale;
                     horizontal-stretch: 1;
+                    overflow: elide;
+                    wrap: no-wrap;
+                }
+                VerticalLayout {
+                    width: 6px;
                     height: parent.height;
-                    background: transparent;
+                    alignment: center;
+                    Rectangle { width: 6px; height: 6px; border-radius: 3px; background: Theme.accent; }
+                }
+                Text { text: root.trend.input-legend; color: Theme.text-muted; font-family: Theme.font-family; font-size: 9px * Theme.scale; vertical-alignment: center; }
+                VerticalLayout {
+                    width: 6px;
+                    height: parent.height;
+                    alignment: center;
+                    Rectangle { width: 6px; height: 6px; border-radius: 3px; background: Theme.warning; }
+                }
+                Text { text: root.trend.output-legend; color: Theme.text-muted; font-family: Theme.font-family; font-size: 9px * Theme.scale; vertical-alignment: center; }
+                VerticalLayout {
+                    width: 6px;
+                    height: parent.height;
+                    alignment: center;
+                    Rectangle { width: 6px; height: 6px; border-radius: 3px; background: Theme.success; }
+                }
+                Text { text: root.trend.cache-legend; color: Theme.text-muted; font-family: Theme.font-family; font-size: 9px * Theme.scale; vertical-alignment: center; }
+            }
 
-                    Rectangle {
-                        x: 0;
-                        width: parent.width;
-                        y: parent.height - max(2px, parent.height * point.bar-fraction);
-                        height: max(2px, parent.height * point.bar-fraction);
-                        border-radius: min(3px, self.width / 2);
-                        background: point.bar-fraction > 0 ? Theme.accent : Theme.grid;
+            if root.tooltip-visible : ChartTooltip {
+                x: root.tooltip-left;
+                y: root.tooltip-top;
+                z: 30;
+                date: root.tooltip-date;
+                weekday: root.tooltip-weekday;
+                rows: root.tooltip-rows;
+            }
+        }
+
+        if !root.loading && root.view-mode == "heatmap" : Rectangle {
+            height: 184px;
+            clip: false;
+            background: transparent;
+
+            heatmap-stage := Rectangle {
+                x: 0;
+                y: 0;
+                width: parent.width;
+                height: 136px;
+                clip: true;
+                background: transparent;
+                changed width => { root.chart-pointer-left(); }
+                changed height => { root.chart-pointer-left(); }
+
+                heatmap-scroll := ScrollView {
+                    x: 0;
+                    y: 0;
+                    width: parent.width;
+                    height: 134px;
+                    viewport-width: heatmap-content.width;
+                    viewport-height: heatmap-content.height;
+                    viewport-x <=> root.heatmap-scroll-x;
+                    horizontal-scrollbar-policy: as-needed;
+                    vertical-scrollbar-policy: ScrollBarPolicy.always-off;
+                    changed viewport-x => { root.heatmap-viewport-changed(self.viewport-x); }
+
+                    heatmap-content := Rectangle {
+                        width: root.heatmap-width;
+                        height: root.heatmap-height;
+                        background: transparent;
+
+                        for label[index] in ["一", "", "三", "", "五", "", "日"] : Text {
+                            x: 0;
+                            y: 18px + index * 14px;
+                            width: 20px;
+                            height: 11px;
+                            text: label;
+                            color: Theme.text-faint;
+                            font-family: Theme.font-family;
+                            font-size: 9px * Theme.scale;
+                            horizontal-alignment: right;
+                            vertical-alignment: center;
+                        }
+
+                        for month in root.trend.heatmap.months : Text {
+                            x: 24px + month.col-index * 14px - (month.align-end ? 26px : 0px);
+                            y: 0;
+                            width: 52px;
+                            height: 16px;
+                            text: month.label;
+                            color: Theme.text-muted;
+                            font-family: Theme.mono-family;
+                            font-size: 9px * Theme.scale;
+                            vertical-alignment: center;
+                            overflow: elide;
+                            wrap: no-wrap;
+                        }
+
+                        for cell in root.trend.heatmap.cells : Rectangle {
+                            x: 24px + cell.col-index * 14px;
+                            y: 18px + cell.row-index * 14px;
+                            width: 11px;
+                            height: 11px;
+                            border-radius: 2px;
+                            background: cell.state-kind == 0
+                                ? transparent
+                                : (cell.state-kind == 1
+                                    ? Theme.background
+                                    : (cell.state-kind == 2
+                                        ? Theme.surface-hover
+                                        : (cell.level == 4
+                                            ? root.trend.heatmap-level-4
+                                            : (cell.level == 3
+                                                ? root.trend.heatmap-level-3
+                                                : (cell.level == 2
+                                                    ? root.trend.heatmap-level-2
+                                                    : (cell.level == 1 ? root.trend.heatmap-level-1 : root.trend.heatmap-level-0))))));
+                            border-width: cell.is-today ? 1px : ((cell.state-kind == 1 || cell.state-kind == 2) ? 1px : 0px);
+                            border-color: cell.is-today ? Theme.accent : (cell.state-kind == 1 ? Theme.grid : (cell.state-kind == 2 ? Theme.border-strong : transparent));
+                        }
+
+                        heatmap-focus := FocusScope {
+                            x: 0;
+                            y: 0;
+                            width: parent.width;
+                            height: parent.height;
+                            focus-on-click: true;
+                            accessible-role: button;
+                            accessible-label: "每日 Token 热力图；方向键、Home 或 End 浏览日期，回车筛选日期";
+
+                            heatmap-touch := TouchArea {
+                                width: parent.width;
+                                height: parent.height;
+                                mouse-cursor: pointer;
+                                moved => { root.heatmap-pointer-moved(self.mouse-x, self.mouse-y, heatmap-scroll.viewport-x, heatmap-scroll.visible-width); }
+                                clicked => { root.heatmap-pointer-clicked(self.mouse-x, self.mouse-y, heatmap-scroll.viewport-x, heatmap-scroll.visible-width); }
+                                changed has-hover => { if (!self.has-hover) { root.chart-pointer-left(); } }
+                            }
+                            focus-gained => { root.heatmap-focus-gained(heatmap-scroll.visible-width); }
+                            focus-lost => { root.chart-pointer-left(); }
+                            key-pressed(event) => {
+                                if (event.text == Key.LeftArrow) { root.heatmap-key-pressed("left", heatmap-scroll.visible-width); return accept; }
+                                if (event.text == Key.RightArrow) { root.heatmap-key-pressed("right", heatmap-scroll.visible-width); return accept; }
+                                if (event.text == Key.UpArrow) { root.heatmap-key-pressed("up", heatmap-scroll.visible-width); return accept; }
+                                if (event.text == Key.DownArrow) { root.heatmap-key-pressed("down", heatmap-scroll.visible-width); return accept; }
+                                if (event.text == Key.Home) { root.heatmap-key-pressed("home", heatmap-scroll.visible-width); return accept; }
+                                if (event.text == Key.End) { root.heatmap-key-pressed("end", heatmap-scroll.visible-width); return accept; }
+                                if (event.text == Key.Return || event.text == " ") { root.heatmap-key-pressed("enter", heatmap-scroll.visible-width); return accept; }
+                                reject
+                            }
+                        }
+
+                        if root.heatmap-focus-visible : Rectangle {
+                            x: 24px + root.heatmap-focus-col * 14px - 1px;
+                            y: 18px + root.heatmap-focus-row * 14px - 1px;
+                            width: 13px;
+                            height: 13px;
+                            border-radius: 3px;
+                            background: transparent;
+                            border-width: 1.5px;
+                            border-color: Theme.accent;
+                            z: 20;
+                        }
                     }
                 }
+
             }
 
-            if root.trend.points.length > 0 : Text {
-                x: 4px;
-                y: parent.height - 20px;
-                text: root.trend.points[0].date;
-                color: Theme.text-faint;
-                font-family: Theme.mono-family;
-                font-size: 10px * Theme.scale;
+            HorizontalLayout {
+                x: 0;
+                y: 136px;
+                width: parent.width;
+                height: 30px;
+                spacing: 6px;
+
+                VerticalLayout {
+                    horizontal-stretch: 1;
+                    alignment: center;
+                    spacing: 1px;
+                    Text {
+                        text: root.trend.heatmap.peak-label;
+                        color: Theme.text-muted;
+                        font-family: Theme.mono-family;
+                        font-size: 9px * Theme.scale;
+                        overflow: elide;
+                        wrap: no-wrap;
+                    }
+                    Text {
+                        text: "无数据 · 真实零值 · " + root.trend.heatmap.active-label;
+                        color: Theme.text-faint;
+                        font-family: Theme.font-family;
+                        font-size: 9px * Theme.scale;
+                        overflow: elide;
+                        wrap: no-wrap;
+                    }
+                }
+
+                Text { text: "少"; color: Theme.text-muted; font-family: Theme.font-family; font-size: 9px * Theme.scale; vertical-alignment: center; }
+                VerticalLayout {
+                    width: 10px;
+                    height: parent.height;
+                    alignment: center;
+                    Rectangle { width: 10px; height: 10px; border-radius: 2px; background: root.trend.heatmap-level-0; }
+                }
+                VerticalLayout {
+                    width: 10px;
+                    height: parent.height;
+                    alignment: center;
+                    Rectangle { width: 10px; height: 10px; border-radius: 2px; background: root.trend.heatmap-level-1; }
+                }
+                VerticalLayout {
+                    width: 10px;
+                    height: parent.height;
+                    alignment: center;
+                    Rectangle { width: 10px; height: 10px; border-radius: 2px; background: root.trend.heatmap-level-2; }
+                }
+                VerticalLayout {
+                    width: 10px;
+                    height: parent.height;
+                    alignment: center;
+                    Rectangle { width: 10px; height: 10px; border-radius: 2px; background: root.trend.heatmap-level-3; }
+                }
+                VerticalLayout {
+                    width: 10px;
+                    height: parent.height;
+                    alignment: center;
+                    Rectangle { width: 10px; height: 10px; border-radius: 2px; background: root.trend.heatmap-level-4; }
+                }
+                Text { text: "多"; color: Theme.text-muted; font-family: Theme.font-family; font-size: 9px * Theme.scale; vertical-alignment: center; }
             }
-            if root.trend.points.length > 0 : Text {
-                x: parent.width / 2 - 44px;
-                width: 88px;
-                y: parent.height - 20px;
-                text: root.trend.points[floor(root.trend.points.length / 2)].date;
-                color: Theme.text-faint;
-                font-family: Theme.mono-family;
-                font-size: 10px * Theme.scale;
-                horizontal-alignment: center;
-            }
-            if root.trend.points.length > 0 : Text {
-                x: parent.width - 84px;
-                width: 80px;
-                y: parent.height - 20px;
-                text: root.trend.points[root.trend.points.length - 1].date;
-                color: Theme.text-faint;
-                font-family: Theme.mono-family;
-                font-size: 10px * Theme.scale;
-                horizontal-alignment: right;
+
+            if root.tooltip-visible : ChartTooltip {
+                x: root.tooltip-left;
+                y: root.tooltip-top;
+                z: 30;
+                date: root.tooltip-date;
+                weekday: root.tooltip-weekday;
+                rows: root.tooltip-rows;
             }
         }
     }

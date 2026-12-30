@@ -1,7 +1,8 @@
-use chrono::{Datelike, NaiveDate, Weekday};
+use chrono::{Local, NaiveDate};
 
 use crate::data::{
-    ActivityState, OverviewBundle, RangeSelection, SessionActivityView, SupplementalData,
+    parse_strict_iso_date, ActivityState, OverviewBundle, RangeSelection, SessionActivityView,
+    SupplementalData,
 };
 use crate::format::{
     format_compact_tokens, format_cost, format_number, format_ratio, format_relative_time,
@@ -9,7 +10,11 @@ use crate::format::{
 };
 use crate::projection::{
     resolve_scoped_breakdown, resolve_scoped_daily, resolve_scoped_totals, sort_models,
-    split_model_label, token_shares, DeviceScope, ModelSortBy,
+    split_model_label, token_shares, DeviceScope, ModelSortBy, TokenShares,
+};
+use crate::trend::{
+    axis_label, build_heatmap_calendar, daily_cache_rate, heatmap_grid_size, nice_axis_max,
+    tooltip_value, weekday_label, HeatmapCellState, HeatmapConfig, HeatmapRangeMode, TooltipField,
 };
 
 #[derive(Clone, Debug, PartialEq)]
@@ -86,6 +91,16 @@ pub struct SourceRowView {
 pub struct TrendPointView {
     pub date: String,
     pub weekday: String,
+    pub total_tokens: u64,
+    pub input_tokens: u64,
+    pub output_tokens: u64,
+    pub cache_read_tokens: u64,
+    pub cache_write_tokens: u64,
+    pub unclassified_tokens: u64,
+    pub record_count: u64,
+    pub priced_records: u64,
+    pub unpriced_records: u64,
+    pub estimated_cost_microusd: Option<i64>,
     pub total_full: String,
     pub total_compact: String,
     pub cache_rate: String,
@@ -95,14 +110,120 @@ pub struct TrendPointView {
     pub cache_read_full: String,
     pub cache_write_full: String,
     pub unclassified_full: String,
-    pub bar_fraction: f32,
+    pub x_fraction: f32,
+    pub y_fraction: f32,
+}
+
+impl TrendPointView {
+    pub fn as_daily_usage(&self) -> tokenscope_local_store::DailyUsage {
+        tokenscope_local_store::DailyUsage {
+            date: self.date.clone(),
+            total_tokens: self.total_tokens,
+            input_tokens: self.input_tokens,
+            output_tokens: self.output_tokens,
+            cache_read_tokens: self.cache_read_tokens,
+            cache_write_tokens: self.cache_write_tokens,
+            unclassified_tokens: self.unclassified_tokens,
+            record_count: self.record_count,
+            priced_records: self.priced_records,
+            unpriced_records: self.unpriced_records,
+            estimated_cost_microusd: self.estimated_cost_microusd,
+        }
+    }
+
+    pub fn is_actionable(&self) -> bool {
+        self.total_tokens > 0 || self.record_count > 0
+    }
+}
+
+#[derive(Clone, Debug, PartialEq)]
+pub struct CurvePeakView {
+    pub label: String,
+    pub x_fraction: f32,
+    pub y_fraction: f32,
+}
+
+#[derive(Clone, Debug, PartialEq)]
+pub struct CurveView {
+    pub points: Vec<TrendPointView>,
+    pub summary: String,
+    pub has_points: bool,
+    pub has_data: bool,
+    pub axis_max: u64,
+    pub axis_top_label: String,
+    pub axis_mid_label: String,
+    pub date_range_label: String,
+    pub input_legend: String,
+    pub output_legend: String,
+    pub cache_legend: String,
+    pub peak: Option<CurvePeakView>,
+}
+
+#[derive(Clone, Debug, PartialEq)]
+pub struct HeatmapCellView {
+    pub col_index: usize,
+    pub row_index: usize,
+    pub date: String,
+    pub weekday: String,
+    pub state_kind: i32,
+    pub level: i32,
+    pub is_today: bool,
+    pub actionable: bool,
+    pub total_tokens: u64,
+    pub input_tokens: u64,
+    pub output_tokens: u64,
+    pub cache_read_tokens: u64,
+    pub cache_write_tokens: u64,
+    pub unclassified_tokens: u64,
+    pub record_count: u64,
+    pub priced_records: u64,
+    pub unpriced_records: u64,
+    pub estimated_cost_microusd: Option<i64>,
+}
+
+impl HeatmapCellView {
+    pub fn as_daily_usage(&self) -> tokenscope_local_store::DailyUsage {
+        tokenscope_local_store::DailyUsage {
+            date: self.date.clone(),
+            total_tokens: self.total_tokens,
+            input_tokens: self.input_tokens,
+            output_tokens: self.output_tokens,
+            cache_read_tokens: self.cache_read_tokens,
+            cache_write_tokens: self.cache_write_tokens,
+            unclassified_tokens: self.unclassified_tokens,
+            record_count: self.record_count,
+            priced_records: self.priced_records,
+            unpriced_records: self.unpriced_records,
+            estimated_cost_microusd: self.estimated_cost_microusd,
+        }
+    }
+}
+
+#[derive(Clone, Debug, PartialEq)]
+pub struct HeatmapMonthView {
+    pub col_index: usize,
+    pub label: String,
+    pub align_end: bool,
+}
+
+#[derive(Clone, Debug, PartialEq)]
+pub struct HeatmapView {
+    pub week_count: usize,
+    pub content_width: f32,
+    pub content_height: f32,
+    pub cells: Vec<HeatmapCellView>,
+    pub months: Vec<HeatmapMonthView>,
+    pub summary: String,
+    pub active_label: String,
+    pub peak_label: String,
+    pub threshold_labels: [String; 3],
+    pub thresholds: [u64; 3],
 }
 
 #[derive(Clone, Debug, PartialEq)]
 pub struct TrendView {
-    pub points: Vec<TrendPointView>,
-    pub summary: String,
-    pub has_data: bool,
+    pub curve: CurveView,
+    pub heatmap: HeatmapView,
 }
 
 #[derive(Clone, Debug, PartialEq)]
@@ -123,6 +244,14 @@ pub struct OverviewViewModel {
     pub trend: TrendView,
 }
 
+#[derive(Clone, Copy, Debug)]
+pub struct ChartBuildContext<'a> {
+    pub snapshot: &'a tokenscope_local_store::DashboardSnapshot,
+    pub heatmap_snapshot: &'a tokenscope_local_store::DashboardSnapshot,
+    pub today: NaiveDate,
+    pub heatmap_config: &'a HeatmapConfig,
+}
+
 pub fn build_overview_view(
     bundle: &OverviewBundle,
     selection: &RangeSelection,
@@ -131,8 +260,16 @@ pub fn build_overview_view(
     currency: DisplayCurrency,
     now_ms: i64,
 ) -> Result<OverviewViewModel, String> {
-    build_overview_view_parts(
-        &bundle.snapshot,
+    let today =
+        latest_daily_date(&bundle.snapshot.daily).unwrap_or_else(|| Local::now().date_naive());
+    let charts = ChartBuildContext {
+        snapshot: &bundle.snapshot,
+        heatmap_snapshot: &bundle.heatmap_snapshot,
+        today,
+        heatmap_config: &HeatmapConfig::default(),
+    };
+    build_overview_view_parts_with_charts(
+        &charts,
         &bundle.supplemental,
         selection,
         scope,
@@ -151,6 +288,39 @@ pub fn build_overview_view_parts(
     currency: DisplayCurrency,
     now_ms: i64,
 ) -> Result<OverviewViewModel, String> {
+    let today = latest_daily_date(&snapshot.daily).unwrap_or_else(|| Local::now().date_naive());
+    let charts = ChartBuildContext {
+        snapshot,
+        heatmap_snapshot: snapshot,
+        today,
+        heatmap_config: &HeatmapConfig::default(),
+    };
+    build_overview_view_parts_with_charts(
+        &charts,
+        supplemental,
+        selection,
+        scope,
+        mode_label,
+        currency,
+        now_ms,
+    )
+}
+
+pub fn build_overview_view_parts_with_charts(
+    charts: &ChartBuildContext<'_>,
+    supplemental: &SupplementalData,
+    selection: &RangeSelection,
+    scope: &DeviceScope,
+    mode_label: &str,
+    currency: DisplayCurrency,
+    now_ms: i64,
+) -> Result<OverviewViewModel, String> {
+    let ChartBuildContext {
+        snapshot,
+        heatmap_snapshot,
+        today,
+        heatmap_config,
+    } = *charts;
     let totals = resolve_scoped_totals(snapshot, scope).map_err(|error| error.to_string())?;
     let shares = token_shares(&totals).map_err(|error| error.to_string())?;
     let cache_tokens = totals
@@ -228,7 +398,15 @@ pub fn build_overview_view_parts(
     let (sessions_title, sessions, sessions_empty_text) =
         build_sessions(snapshot, supplemental, scope, now_ms);
     let (sources, sources_empty_text) = build_sources(snapshot, scope, now_ms);
-    let trend = build_trend(snapshot, scope, currency)?;
+    let trend = build_trend(
+        snapshot,
+        heatmap_snapshot,
+        scope,
+        currency,
+        today,
+        heatmap_config,
+        &shares,
+    )?;
 
     Ok(OverviewViewModel {
         range_label: selection.label(),
@@ -457,64 +635,66 @@ fn build_sources(
     (rows, empty)
 }
 
-fn daily_cost_label(day: &tokenscope_local_store::DailyUsage, currency: DisplayCurrency) -> String {
-    if day.record_count == 0 {
-        "—".to_owned()
-    } else if day.priced_records == 0 {
-        "暂无价格数据".to_owned()
-    } else {
-        format_cost(day.estimated_cost_microusd, currency)
-    }
-}
-
-fn daily_cache_rate(day: &tokenscope_local_store::DailyUsage) -> String {
-    let denominator = day
-        .input_tokens
-        .checked_add(day.cache_read_tokens)
-        .and_then(|value| value.checked_add(day.cache_write_tokens));
-    match denominator {
-        Some(value) if value > 0 => format_ratio(Some(day.cache_read_tokens as f64 / value as f64)),
-        _ => "—".to_owned(),
-    }
-}
-
-fn weekday_label(date: &str) -> String {
-    let parsed = NaiveDate::parse_from_str(date, "%Y-%m-%d").ok();
-    let label = parsed.map(|date| match date.weekday() {
-        Weekday::Mon => "周一",
-        Weekday::Tue => "周二",
-        Weekday::Wed => "周三",
-        Weekday::Thu => "周四",
-        Weekday::Fri => "周五",
-        Weekday::Sat => "周六",
-        Weekday::Sun => "周日",
-    });
-    label.unwrap_or("").to_owned()
+fn latest_daily_date(daily: &[tokenscope_local_store::DailyUsage]) -> Option<NaiveDate> {
+    daily
+        .iter()
+        .filter_map(|day| parse_strict_iso_date(&day.date).ok())
+        .max()
 }
 
 fn build_trend(
     snapshot: &tokenscope_local_store::DashboardSnapshot,
+    heatmap_snapshot: &tokenscope_local_store::DashboardSnapshot,
     scope: &DeviceScope,
     currency: DisplayCurrency,
+    today: NaiveDate,
+    config: &HeatmapConfig,
+    shares: &TokenShares,
 ) -> Result<TrendView, String> {
     let daily = resolve_scoped_daily(snapshot, scope).map_err(|error| error.to_string())?;
     let max_tokens = daily.iter().map(|day| day.total_tokens).max().unwrap_or(0);
-    let scale = max_tokens.max(1);
+    let axis_max = nice_axis_max(max_tokens);
+    let point_count = daily.len();
     let points = daily
         .iter()
-        .map(|day| TrendPointView {
-            date: day.date.clone(),
-            weekday: weekday_label(&day.date),
-            total_full: format_number(day.total_tokens),
-            total_compact: format_compact_tokens(day.total_tokens),
-            cache_rate: daily_cache_rate(day),
-            cost: daily_cost_label(day, currency),
-            input_full: format_number(day.input_tokens),
-            output_full: format_number(day.output_tokens),
-            cache_read_full: format_number(day.cache_read_tokens),
-            cache_write_full: format_number(day.cache_write_tokens),
-            unclassified_full: format_number(day.unclassified_tokens),
-            bar_fraction: day.total_tokens as f32 / scale as f32,
+        .enumerate()
+        .map(|(index, day)| {
+            let x_fraction = if point_count <= 1 {
+                0.5
+            } else {
+                index as f32 / (point_count - 1) as f32
+            };
+            let usage_ratio = if axis_max == 0 {
+                0.0
+            } else {
+                (day.total_tokens as f64 / axis_max as f64).clamp(0.0, 1.0)
+            };
+            let date = parse_strict_iso_date(&day.date).ok();
+            TrendPointView {
+                date: day.date.clone(),
+                weekday: date.map(weekday_label).unwrap_or("").to_owned(),
+                total_tokens: day.total_tokens,
+                input_tokens: day.input_tokens,
+                output_tokens: day.output_tokens,
+                cache_read_tokens: day.cache_read_tokens,
+                cache_write_tokens: day.cache_write_tokens,
+                unclassified_tokens: day.unclassified_tokens,
+                record_count: day.record_count,
+                priced_records: day.priced_records,
+                unpriced_records: day.unpriced_records,
+                estimated_cost_microusd: day.estimated_cost_microusd,
+                total_full: format_number(day.total_tokens),
+                total_compact: format_compact_tokens(day.total_tokens),
+                cache_rate: format_ratio(daily_cache_rate(day)),
+                cost: tooltip_value(day, TooltipField::Cost, currency),
+                input_full: format_number(day.input_tokens),
+                output_full: format_number(day.output_tokens),
+                cache_read_full: format_number(day.cache_read_tokens),
+                cache_write_full: format_number(day.cache_write_tokens),
+                unclassified_full: format_number(day.unclassified_tokens),
+                x_fraction,
+                y_fraction: (1.0 - usage_ratio) as f32,
+            }
         })
         .collect::<Vec<_>>();
     let has_data = daily.iter().any(|day| day.total_tokens > 0);
@@ -529,11 +709,120 @@ fn build_trend(
     } else {
         "当前范围用量为零".to_owned()
     };
-    Ok(TrendView {
+    let peak = if points.len() > 1 && max_tokens > 0 {
+        points
+            .iter()
+            .find(|point| point.total_tokens == max_tokens)
+            .map(|point| CurvePeakView {
+                label: format!("峰值 {}", point.total_compact),
+                x_fraction: point.x_fraction,
+                y_fraction: point.y_fraction,
+            })
+    } else {
+        None
+    };
+    let date_range_label = match (points.first(), points.last()) {
+        (Some(first), Some(last)) if first.date == last.date => first.date.clone(),
+        (Some(first), Some(last)) => format!("{} 至 {}", first.date, last.date),
+        _ => "—".to_owned(),
+    };
+    let curve = CurveView {
+        has_points: !points.is_empty(),
         points,
         summary,
         has_data,
-    })
+        axis_max,
+        axis_top_label: axis_label(axis_max),
+        axis_mid_label: axis_label(axis_max / 2),
+        date_range_label,
+        input_legend: format!("输入 {}", format_ratio(shares.input_fraction)),
+        output_legend: format!("输出 {}", format_ratio(shares.output_fraction)),
+        cache_legend: format!("缓存 {}", format_ratio(shares.cache_fraction)),
+        peak,
+    };
+
+    let heatmap_daily =
+        resolve_scoped_daily(heatmap_snapshot, scope).map_err(|error| error.to_string())?;
+    let calendar = build_heatmap_calendar(&heatmap_daily, today, config);
+    let cells = calendar
+        .cells
+        .iter()
+        .map(|cell| {
+            let usage = cell.usage.clone().unwrap_or_else(|| {
+                crate::projection::empty_daily(&cell.date.format("%Y-%m-%d").to_string())
+            });
+            HeatmapCellView {
+                col_index: cell.col_index,
+                row_index: cell.row_index,
+                date: cell.date.format("%Y-%m-%d").to_string(),
+                weekday: weekday_label(cell.date).to_owned(),
+                state_kind: match cell.state {
+                    HeatmapCellState::Padding => 0,
+                    HeatmapCellState::NoData => 1,
+                    HeatmapCellState::Zero => 2,
+                    HeatmapCellState::Active => 3,
+                },
+                level: i32::from(cell.level),
+                is_today: cell.is_today,
+                actionable: cell.is_actionable(),
+                total_tokens: usage.total_tokens,
+                input_tokens: usage.input_tokens,
+                output_tokens: usage.output_tokens,
+                cache_read_tokens: usage.cache_read_tokens,
+                cache_write_tokens: usage.cache_write_tokens,
+                unclassified_tokens: usage.unclassified_tokens,
+                record_count: usage.record_count,
+                priced_records: usage.priced_records,
+                unpriced_records: usage.unpriced_records,
+                estimated_cost_microusd: usage.estimated_cost_microusd,
+            }
+        })
+        .collect::<Vec<_>>();
+    let (content_width, content_height) = heatmap_grid_size(calendar.week_count);
+    let mode_label = match config.range {
+        HeatmapRangeMode::All => "完整历史".to_owned(),
+        HeatmapRangeMode::Weeks12 => "近 12 周".to_owned(),
+        HeatmapRangeMode::Weeks26 => "近半年".to_owned(),
+        HeatmapRangeMode::Weeks52 => "近 1 年".to_owned(),
+        HeatmapRangeMode::Custom => format!("近 {} 天", config.custom_days),
+    };
+    let heatmap = HeatmapView {
+        week_count: calendar.week_count,
+        content_width: content_width as f32,
+        content_height: content_height as f32,
+        cells,
+        months: calendar
+            .month_headers
+            .iter()
+            .map(|header| HeatmapMonthView {
+                col_index: header.col_index,
+                label: header.label.clone(),
+                align_end: header.align_end,
+            })
+            .collect(),
+        summary: format!(
+            "{} · {} 周 · {} 至 {}",
+            mode_label, calendar.week_count, calendar.range_start, calendar.range_end
+        ),
+        active_label: format!("活跃 {} 天", calendar.active_days),
+        peak_label: calendar.peak_date.map_or_else(
+            || "当前范围暂无消耗峰值".to_owned(),
+            |date| {
+                format!(
+                    "单日峰值：{} ({})",
+                    date,
+                    format_compact_tokens(calendar.peak_tokens)
+                )
+            },
+        ),
+        threshold_labels: [
+            format_compact_tokens(calendar.thresholds[0]),
+            format_compact_tokens(calendar.thresholds[1]),
+            format_compact_tokens(calendar.thresholds[2]),
+        ],
+        thresholds: calendar.thresholds,
+    };
+    Ok(TrendView { curve, heatmap })
 }
 
 #[cfg(test)]

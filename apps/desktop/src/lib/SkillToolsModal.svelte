@@ -743,6 +743,7 @@
     display: flex;
     flex-direction: column;
     width: min(680px, 100%);
+    height: min(82vh, 560px);
     max-height: min(82vh, 640px);
     background: var(--bg-card);
     border: 1px solid var(--border-default);

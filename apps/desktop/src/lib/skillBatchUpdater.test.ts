@@ -78,9 +78,31 @@ describe('skillBatchUpdater', () => {
     await updater.checkBatch([item]);
     updater.reconcile([item]);
     expect(latest.items[item.key].status).toBe('error');
+    expect(latest.items[item.key].failedPhase).toBe('check');
     await updater.updateSingle(item);
     expect(latest.items[item.key].status).toBe('current');
     expect(Object.values(latest.lastUpdated)).toEqual([123]);
+  });
+
+  it('preserves source and marks failedPhase when an update fails', async () => {
+    const item = makeSkill('a');
+    let latest = emptyBatchUpdateProgress();
+    const updater = createSkillBatchUpdater({
+      checkBatch: async () => [{
+        Ok: { kind: 'git', source: 'https://github.com/owner/repo', status: 'available', detail: '有更新' },
+      }],
+      updateOne: async () => {
+        throw new Error('Skills Manager 未应用更新：network error');
+      },
+      onChange: (progress) => { latest = progress; },
+    });
+
+    await updater.checkBatch([item]);
+    await expect(updater.updateSingle(item)).rejects.toThrow('network error');
+    expect(latest.items[item.key].status).toBe('error');
+    expect(latest.items[item.key].failedPhase).toBe('update');
+    expect(latest.items[item.key].source).toBe('https://github.com/owner/repo');
+    expect(latest.items[item.key].detail).toContain('network error');
   });
 
   it('preserves unknown status and migrates update timestamp on rename', async () => {

@@ -97,7 +97,14 @@
   $: isAnalyzing = batchState?.status === 'running' || batchState?.status === 'retrying';
   $: enabledCount = installedProviders.filter((provider) => isProviderEnabled(item, provider)).length;
   $: checkingUpdate = updateState?.status === 'checking';
-  $: updateInfo = updateState?.info ?? null;
+  $: updateInfo = updateState?.status === 'error'
+    ? {
+        kind: 'unknown',
+        source: updateState.source ?? item.source.resolved_url ?? item.source.source_ref ?? null,
+        status: 'error',
+        detail: updateState.detail,
+      }
+    : (updateState?.info ?? null);
 
   $: overviewBlocks = parseSummaryMarkdown(item.summary?.overview ?? '');
   $: scenarioBlocks = parseSummaryMarkdown(item.summary?.scenarios ?? '');
@@ -618,6 +625,28 @@
       </div>
     </div>
 
+    {#if !sourceExpanded && updateState?.status === 'error'}
+      <div class="update-wrap">
+        <AgentSkillUpdates
+          selected={selectedAsEntry}
+          {updateInfo}
+          {updateBusy}
+          failedPhase={updateState.failedPhase}
+          bind:busy={saving}
+          bind:error
+          bind:notice
+          {dirty}
+          onAdopted={(info) => { onAdopted(item, info); void onRefreshLibrary(); }}
+          onApplyUpdate={() => onApplyUpdate(item)}
+          onCheckUpdate={() => onCheckUpdate(item)}
+          onContent={(val) => {
+            original = val;
+            content = val ? normalizeLines(val) : '';
+          }}
+        />
+      </div>
+    {/if}
+
     {#if sourceExpanded}
       <div class="source-grid">
         <div class="source-field">
@@ -690,12 +719,14 @@
             selected={selectedAsEntry}
             {updateInfo}
             {updateBusy}
+            failedPhase={updateState.failedPhase}
             bind:busy={saving}
             bind:error
             bind:notice
             {dirty}
             onAdopted={(info) => { onAdopted(item, info); void onRefreshLibrary(); }}
             onApplyUpdate={() => onApplyUpdate(item)}
+            onCheckUpdate={() => onCheckUpdate(item)}
             onContent={(val) => {
               original = val;
               content = val ? normalizeLines(val) : '';

@@ -48,6 +48,8 @@
   $: isFailed = batchState?.status === 'failed';
   $: hasUpdate = updateState?.status === 'available';
   $: isUpdating = updateState?.status === 'updating';
+  $: isUpdateError = updateState?.status === 'error';
+  $: updateErrorLabel = updateState?.failedPhase === 'update' ? '更新失败' : '检查失败';
   $: groupTag =
     item.source.source_group && item.source.source_group !== '未分类' && item.source.source_group !== '内置技能'
       ? item.source.source_group
@@ -112,6 +114,18 @@
       >
         可更新
       </button>
+    {:else if isUpdateError}
+      <button
+        type="button"
+        class="update-badge-btn is-error"
+        title={`${updateErrorLabel}：${updateState?.detail ?? '点击查看详情'}`}
+        onclick={(e) => {
+          e.stopPropagation();
+          onOpen(item);
+        }}
+      >
+        {updateErrorLabel}
+      </button>
     {/if}
   </div>
 
@@ -126,6 +140,8 @@
       <span class="row-state queued">排队中</span>
     {:else if isFailed}
       <span class="row-state failed" title={batchState?.error}>分析失败</span>
+    {:else if isUpdateError}
+      <span class="row-state failed row-update-error" title={updateState?.detail}>{updateState?.detail ?? updateErrorLabel}</span>
     {:else if brief.isAi}
       <span class="brief-ai-mark" title="AI 智能分析简介">{@html icons.sparkle}</span>
     {/if}
@@ -316,6 +332,18 @@
     font-weight: 600;
     cursor: pointer;
     flex-shrink: 0;
+  }
+
+  .update-badge-btn.is-error {
+    border-color: var(--color-danger-border);
+    background: var(--color-danger-bg);
+    color: var(--color-danger);
+  }
+
+  .row-update-error {
+    max-width: 240px;
+    overflow: hidden;
+    text-overflow: ellipsis;
   }
 
   .row-brief-col {

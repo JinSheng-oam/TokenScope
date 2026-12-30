@@ -547,14 +547,25 @@
     }
   }
 
+  function formatBatchUpdateErrors(targets: SkillLibraryItem[], verb: '检查' | '更新'): string {
+    const failed = targets.filter(({ key }) => $skillUpdateProgress.items[key]?.status === 'error');
+    if (failed.length === 0) return '';
+    const preview = failed
+      .slice(0, 5)
+      .map((item) => `${item.name}：${$skillUpdateProgress.items[item.key]?.detail ?? '未知错误'}`)
+      .join('\n');
+    const suffix = failed.length > 5 ? `\n… 等共 ${failed.length} 个技能` : '';
+    return `${failed.length} 个技能${verb}失败：\n${preview}${suffix}`;
+  }
+
   async function handleCheckAllUpdates() {
     error = '';
     const scope = multiSelect && selectedKeys.size > 0
       ? userItems.filter((i) => selectedKeys.has(i.key))
       : userItems;
     await skillBatchUpdater.checkBatch(scope);
-    const failed = scope.filter(({ key }) => $skillUpdateProgress.items[key]?.status === 'error').length;
-    if (failed) error = `${failed} 个技能检查失败，请查看详情或重试。`;
+    const failedMessage = formatBatchUpdateErrors(scope, '检查');
+    if (failedMessage) error = failedMessage;
     else {
       const count = scope.filter(({ key }) => $skillUpdateProgress.items[key]?.status === 'available').length;
       showNotice(count ? `检查完成，${count} 个技能可更新。` : '检查完成，暂无可用更新。');
@@ -575,10 +586,10 @@
       confirmText: '开始更新',
     });
     if (!ok) return;
-    await skillBatchUpdater.updateAvailable(userItems, 2, onlyKeys);
+    await skillBatchUpdater.updateAvailable(userItems, 3, onlyKeys);
     await refresh();
-    const failed = targets.filter(({ key }) => $skillUpdateProgress.items[key]?.status === 'error').length;
-    if (failed) error = `${failed} 个技能更新失败，请查看详情或重试。`;
+    const failedMessage = formatBatchUpdateErrors(targets, '更新');
+    if (failedMessage) error = failedMessage;
     else if (targets.length) {
       const count = targets.filter(({ key }) => $skillUpdateProgress.items[key]?.status === 'updated').length;
       showNotice(count ? `已更新 ${count} 个技能。` : '选中的技能已是最新版本。');
@@ -590,6 +601,7 @@
     error = '';
     try {
       const result = await skillBatchUpdater.updateSingle(item);
+      await refresh();
       showNotice(`${item.name} · ${result}`);
     } catch (e) {
       error = `${item.name} 更新失败：${e instanceof Error ? e.message : String(e)}`;

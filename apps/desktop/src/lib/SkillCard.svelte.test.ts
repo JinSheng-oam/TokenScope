@@ -34,5 +34,42 @@ describe('skill card analysis feedback', () => {
     expect(container.querySelector('.card-brief-slot')).toBe(slot);
     expect(getByText('技能简介')).toBeTruthy();
     expect(container.querySelector('time.last-skill-update')).toBeTruthy();
+
+    const onUpdateSingle = vi.fn();
+    await rerender({
+      batchState: undefined,
+      onUpdateSingle,
+      updateState: {
+        key: item.key,
+        name: item.name,
+        status: 'error',
+        failedPhase: 'update',
+        detail: '网络超时',
+      },
+    });
+    expect(getByText('更新失败')).toBeTruthy();
+    expect(getByText('更新失败：网络超时')).toBeTruthy();
+    await fireEvent.click(getByRole('button', { name: '重试' }));
+    expect(onUpdateSingle).toHaveBeenCalledWith(item);
+
+    await rerender({
+      updateState: undefined,
+      item: {
+        ...item,
+        summary: {
+          skill_name: item.name,
+          brief: '摘要',
+          overview: '概览',
+          scenarios: '',
+          usage_guide: '',
+          raw_response: '',
+          model: 'test-model',
+          updated_at_ms: 1,
+          stale: true,
+        },
+      },
+    });
+    const staleTag = getByText('AI 摘要待更新');
+    expect(staleTag.getAttribute('title')).toContain('非技能版本更新');
   });
 });

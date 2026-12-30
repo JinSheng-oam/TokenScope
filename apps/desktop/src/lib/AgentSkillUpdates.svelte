@@ -11,8 +11,10 @@
   export let dirty: boolean;
   export let error: string;
   export let notice: string;
+  export let failedPhase: 'check' | 'update' | undefined = undefined;
   export let onAdopted: (info: UpdateInfo) => void;
   export let onApplyUpdate: () => Promise<string>;
+  export let onCheckUpdate: (() => Promise<void>) | undefined = undefined;
   export let onContent: (value: string | null) => void;
 
   // Adopt state
@@ -104,7 +106,14 @@
   };
 
   $: statusMeta = updateInfo
-    ? (STATUS_META[updateInfo.status] ?? { label: '更新状态', tone: 'muted' })
+    ? (STATUS_META[updateInfo.status]
+      ? {
+          ...STATUS_META[updateInfo.status],
+          label: updateInfo.status === 'error' && failedPhase === 'update'
+            ? '更新失败'
+            : STATUS_META[updateInfo.status].label,
+        }
+      : { label: '更新状态', tone: 'muted' })
     : null;
 </script>
 
@@ -128,6 +137,14 @@
       {#if updateInfo.status === 'available'}
         <button type="button" class="btn-primary btn-compact" disabled={busy || updateBusy || dirty} onclick={() => void applyUpdate()}>
           更新技能
+        </button>
+      {:else if updateInfo.status === 'error' && failedPhase === 'update'}
+        <button type="button" class="btn-secondary btn-compact" disabled={busy || updateBusy || dirty} onclick={() => void applyUpdate()}>
+          重试更新
+        </button>
+      {:else if updateInfo.status === 'error' && onCheckUpdate}
+        <button type="button" class="btn-secondary btn-compact" disabled={busy || updateBusy || dirty} onclick={() => void onCheckUpdate()}>
+          重新检查
         </button>
       {/if}
     </div>

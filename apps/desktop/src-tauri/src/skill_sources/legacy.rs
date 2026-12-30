@@ -2,6 +2,7 @@ use super::source::{
     format_command_stderr, run_command_with_timeout, source_from, valid_relative, validate_source,
 };
 use super::{Source, UpdateOutcome};
+use crate::update_network::{apply_git_proxy, UpdateNetworkConfig};
 use rusqlite::{Connection, OpenFlags};
 use std::{
     collections::HashMap,
@@ -150,7 +151,10 @@ impl LegacySource {
         &self.source.url
     }
 
-    pub(super) fn update(&self) -> Result<UpdateOutcome, String> {
+    pub(super) fn update(
+        &self,
+        proxy: Option<&UpdateNetworkConfig>,
+    ) -> Result<UpdateOutcome, String> {
         if self.id.is_empty()
             || self.id.starts_with('-')
             || self.id.chars().any(|c| {
@@ -170,6 +174,9 @@ impl LegacySource {
         }
         let mut command = Command::new(exe);
         command.args(["--json", "skills", "update", "--", &self.id]);
+        if let Some(cfg) = proxy {
+            apply_git_proxy(&mut command, cfg);
+        }
         let (status, stdout, stderr) = run_command_with_timeout(
             command,
             LEGACY_CLI_TIMEOUT,
@@ -178,7 +185,13 @@ impl LegacySource {
         )?;
         if !status.success() {
             let stderr_text = String::from_utf8_lossy(&stderr);
-            return Err(format_command_stderr("Skills Manager 更新失败", &stderr_text));
+            let stdout_text = String::from_utf8_lossy(&stdout);
+            let raw = if !stderr_text.trim().is_empty() {
+                stderr_text.into_owned()
+            } else {
+                extract_cli_reason(&stdout).unwrap_or_else(|| stdout_text.into_owned())
+            };
+            return Err(format_command_stderr("Skills Manager 更新失败", &raw));
         }
         let report: serde_json::Value =
             serde_json::from_slice(&stdout).map_err(|_| "Skills Manager 返回格式无效")?;
@@ -190,10 +203,29 @@ impl LegacySource {
         }
         if rows.iter().any(|r| r["refreshed"].as_bool() == Some(true)) {
             Ok(UpdateOutcome::changed("Skills Manager 已更新 skill"))
+        } else if let Some(reason) = extract_cli_reason(&stdout) {
+            Err(format!("Skills Manager 未应用更新：{reason}"))
         } else {
             Err("Skills Manager 未应用更新，请检查原工具中的状态".into())
         }
     }
+}
+
+fn extract_cli_reason(bytes: &[u8]) -> Option<String> {
+    let value: serde_json::Value = serde_json::from_slice(bytes).ok()?;
+    let rows = value
+        .as_array()
+        .map_or_else(|| std::slice::from_ref(&value), Vec::as_slice);
+    for row in rows {
+        for key in ["error", "message", "reason", "skipped_reason", "status"] {
+            if let Some(text) = row.get(key).and_then(|v| v.as_str()).map(str::trim) {
+                if !text.is_empty() {
+                    return Some(text.chars().take(180).collect());
+                }
+            }
+        }
+    }
+    None
 }
 
 pub(super) fn find_legacy_by_dir_name<'a>(

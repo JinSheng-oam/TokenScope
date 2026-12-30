@@ -15,6 +15,7 @@ use std::{
 pub(super) const GIT_QUERY_TIMEOUT: Duration = Duration::from_secs(20);
 pub(super) const GIT_CLONE_TIMEOUT: Duration = Duration::from_secs(90);
 const GIT_OUTPUT_LIMIT: u64 = 2 * 1024 * 1024;
+const GIT_INFO_REFS_LIMIT: usize = 2 * 1024 * 1024;
 const GIT_HOOKS_SINK: &str = if cfg!(windows) { "NUL" } else { "/dev/null" };
 
 fn safe_part(s: &str) -> bool {
@@ -210,6 +211,7 @@ pub(super) fn run_command_with_timeout(
         buf
     });
     let deadline = Instant::now() + timeout;
+    let mut poll_ms = 5u64;
     let status = loop {
         match child.try_wait() {
             Ok(Some(status)) => break status,
@@ -221,7 +223,8 @@ pub(super) fn run_command_with_timeout(
                     let _ = stderr_handle.join();
                     return Err(format!("{timeout_label}超时（超过 {} 秒）", timeout.as_secs()));
                 }
-                thread::sleep(Duration::from_millis(40));
+                thread::sleep(Duration::from_millis(poll_ms));
+                poll_ms = (poll_ms * 2).min(25);
             }
             Err(e) => {
                 let _ = child.kill();
@@ -320,11 +323,77 @@ pub(super) fn validate_source(source: &Source) -> Result<(), String> {
     Ok(())
 }
 
-pub(super) fn remote_revision(
+fn parse_git_info_refs(body: &[u8], names: &[String]) -> Option<String> {
+    let mut pos = 0usize;
+    let mut refs = std::collections::HashMap::<&str, &str>::new();
+    while pos + 4 <= body.len() {
+        let len_hex = std::str::from_utf8(&body[pos..pos + 4]).ok()?;
+        let pkt_len = usize::from_str_radix(len_hex, 16).ok()?;
+        pos += 4;
+        if pkt_len == 0 {
+            continue;
+        }
+        if pkt_len < 4 || pos + (pkt_len - 4) > body.len() {
+            return None;
+        }
+        let payload = &body[pos..pos + (pkt_len - 4)];
+        pos += pkt_len - 4;
+        if payload.starts_with(b"#") {
+            continue;
+        }
+        let line = payload.split(|&b| b == b'\0').next().unwrap_or(payload);
+        let line = line.strip_suffix(b"\n").unwrap_or(line);
+        let Ok(text) = std::str::from_utf8(line) else {
+            continue;
+        };
+        let Some((sha, reference)) = text.split_once(' ') else {
+            continue;
+        };
+        if sha.len() == 40 && sha.bytes().all(|b| b.is_ascii_hexdigit()) {
+            refs.entry(reference).or_insert(sha);
+        }
+    }
+    names
+        .iter()
+        .find_map(|name| refs.get(name.as_str()).map(|sha| (*sha).to_owned()))
+}
+
+fn remote_revision_http(
+    client: &reqwest::Client,
+    source: &Source,
+    names: &[String],
+) -> Option<String> {
+    if !source.url.starts_with("https://github.com/") {
+        return None;
+    }
+    let endpoint = format!("{}/info/refs?service=git-upload-pack", source.url);
+    tauri::async_runtime::block_on(async {
+        let mut resp = client.get(&endpoint).send().await.ok()?;
+        if !resp.status().is_success() {
+            return None;
+        }
+        if resp
+            .content_length()
+            .is_some_and(|len| len > GIT_INFO_REFS_LIMIT as u64)
+        {
+            return None;
+        }
+        let mut buf = Vec::new();
+        while let Some(chunk) = resp.chunk().await.ok()? {
+            if buf.len() + chunk.len() > GIT_INFO_REFS_LIMIT {
+                return None;
+            }
+            buf.extend_from_slice(&chunk);
+        }
+        parse_git_info_refs(&buf, names)
+    })
+}
+
+pub(super) fn remote_revision_with_client(
     source: &Source,
     proxy: Option<&UpdateNetworkConfig>,
+    client: Option<&reqwest::Client>,
 ) -> Result<String, String> {
-    let mut args = vec!["ls-remote", "--exit-code", "--", &source.url];
     let names = match &source.branch {
         Some(branch) => vec![
             format!("refs/heads/{branch}"),
@@ -333,6 +402,12 @@ pub(super) fn remote_revision(
         ],
         None => vec!["HEAD".into()],
     };
+    if let Some(client) = client {
+        if let Some(sha) = remote_revision_http(client, source, &names) {
+            return Ok(sha);
+        }
+    }
+    let mut args = vec!["ls-remote", "--exit-code", "--", &source.url];
     args.extend(names.iter().map(String::as_str));
     let response = run_git(&args, None, proxy, GIT_QUERY_TIMEOUT)?;
     names
@@ -346,22 +421,79 @@ pub(super) fn remote_revision(
         .ok_or_else(|| "找不到来源分支或标签的版本".into())
 }
 
-pub(super) fn clone_source(
+fn try_sparse_clone(
     source: &Source,
+    repo: &Path,
+    target: &str,
+    subpath: &str,
+    proxy: Option<&UpdateNetworkConfig>,
+) -> bool {
+    if subpath.is_empty()
+        || !valid_relative(subpath)
+        || subpath.split('/').any(|part| !safe_part(part))
+    {
+        return false;
+    }
+    let mut args = vec![
+        "clone",
+        "--quiet",
+        "--depth",
+        "1",
+        "--single-branch",
+        "--filter=blob:none",
+        "--sparse",
+    ];
+    if let Some(branch) = source.branch.as_deref() {
+        args.extend(["--branch", branch]);
+    }
+    args.extend(["--", &source.url, target]);
+    if run_git(&args, None, proxy, GIT_CLONE_TIMEOUT).is_err() {
+        let _ = fs::remove_dir_all(repo);
+        return false;
+    }
+    if run_git(
+        &["sparse-checkout", "set", "--cone", "--", subpath],
+        Some(repo),
+        proxy,
+        GIT_CLONE_TIMEOUT,
+    )
+    .is_err()
+    {
+        let _ = fs::remove_dir_all(repo);
+        return false;
+    }
+    true
+}
+
+pub(super) fn clone_source_sparse(
+    source: &Source,
+    subpath_hint: Option<&str>,
     proxy: Option<&UpdateNetworkConfig>,
 ) -> Result<(Temp, PathBuf, String), String> {
     validate_source(source)?;
     let tmp = Temp::new()?;
     let repo = tmp.0.join("repo");
     let target = repo.to_str().ok_or("临时路径无法表示")?;
-    let mut args = vec!["clone", "--quiet", "--depth", "1"];
-    if let Some(branch) = source.branch.as_deref() {
-        args.extend(["--branch", branch]);
+    let sparse_used = subpath_hint
+        .or(source.subpath.as_deref())
+        .is_some_and(|subpath| try_sparse_clone(source, &repo, target, subpath, proxy));
+    if !sparse_used {
+        let mut args = vec!["clone", "--quiet", "--depth", "1", "--single-branch"];
+        if let Some(branch) = source.branch.as_deref() {
+            args.extend(["--branch", branch]);
+        }
+        args.extend(["--", &source.url, target]);
+        run_git(&args, None, proxy, GIT_CLONE_TIMEOUT)?;
     }
-    args.extend(["--", &source.url, target]);
-    run_git(&args, None, proxy, GIT_CLONE_TIMEOUT)?;
     let revision = run_git(&["rev-parse", "HEAD"], Some(&repo), proxy, GIT_QUERY_TIMEOUT)?;
     Ok((tmp, repo, revision))
+}
+
+pub(super) fn clone_source(
+    source: &Source,
+    proxy: Option<&UpdateNetworkConfig>,
+) -> Result<(Temp, PathBuf, String), String> {
+    clone_source_sparse(source, source.subpath.as_deref(), proxy)
 }
 pub(super) fn valid_relative(path: &str) -> bool {
     path.is_empty()
@@ -491,5 +623,31 @@ mod tests {
             source_from("https://github.com/owner/repo/blob/main/skills/demo/SKILL.md").unwrap();
         assert_eq!(parsed.branch.as_deref(), Some("main"));
         assert_eq!(parsed.subpath.as_deref(), Some("skills/demo"));
+    }
+
+    #[test]
+    fn parses_git_smart_http_info_refs_packets() {
+        let pkt = |s: &str| format!("{:04x}{s}", s.len() + 4);
+        let head = "1111111111111111111111111111111111111111";
+        let main = "2222222222222222222222222222222222222222";
+        let raw = format!(
+            "{}0000{}{}",
+            pkt("# service=git-upload-pack\n"),
+            pkt(&format!("{head} HEAD\0symref=HEAD:refs/heads/main agent=git/2.45\n")),
+            pkt(&format!("{main} refs/heads/main\n"))
+        );
+        assert_eq!(
+            parse_git_info_refs(raw.as_bytes(), &["HEAD".into()]).as_deref(),
+            Some(head)
+        );
+        assert_eq!(
+            parse_git_info_refs(raw.as_bytes(), &["refs/heads/main".into()]).as_deref(),
+            Some(main)
+        );
+        assert_eq!(
+            parse_git_info_refs(raw.as_bytes(), &["refs/heads/missing".into()]),
+            None
+        );
+        assert_eq!(parse_git_info_refs(b"00zzbad", &["HEAD".into()]), None);
     }
 }

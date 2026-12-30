@@ -5,6 +5,15 @@ use tauri::{AppHandle, Manager};
 const CONFIG_FILE: &str = "update-network.json";
 const MAX_PROXY_URL_LEN: usize = 512;
 const CHECK_TIMEOUT: Duration = Duration::from_secs(8);
+const GIT_HTTP_TIMEOUT: Duration = Duration::from_secs(10);
+const PROXY_ENV_KEYS: &[&str] = &[
+    "HTTP_PROXY",
+    "http_proxy",
+    "HTTPS_PROXY",
+    "https_proxy",
+    "ALL_PROXY",
+    "all_proxy",
+];
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "lowercase")]
@@ -116,37 +125,159 @@ fn apply_proxy(
     }
 }
 
+#[cfg(windows)]
+fn parse_windows_proxy_server(raw: &str) -> Option<String> {
+    let trimmed = raw.trim();
+    if trimmed.is_empty() {
+        return None;
+    }
+    let candidate = if trimmed.contains('=') {
+        let mut https_val = None;
+        let mut http_val = None;
+        for part in trimmed.split(';') {
+            let Some((scheme, value)) = part.trim().split_once('=') else {
+                continue;
+            };
+            let scheme = scheme.trim().to_ascii_lowercase();
+            let value = value.trim();
+            if value.is_empty() {
+                continue;
+            }
+            match scheme.as_str() {
+                "https" => https_val = Some(value),
+                "http" => http_val = Some(value),
+                _ => {}
+            }
+        }
+        https_val.or(http_val)?
+    } else {
+        trimmed
+    };
+    normalize_proxy_url(candidate).ok()
+}
+
+#[cfg(windows)]
+fn format_windows_proxy_override(raw: &str) -> Option<String> {
+    let mut entries = Vec::new();
+    for item in raw.split(';') {
+        let trimmed = item.trim();
+        if trimmed.is_empty() {
+            continue;
+        }
+        if trimmed.eq_ignore_ascii_case("<local>") {
+            for local in ["localhost", "127.0.0.1", "::1"] {
+                if !entries.iter().any(|e: &String| e.eq_ignore_ascii_case(local)) {
+                    entries.push(local.to_string());
+                }
+            }
+        } else if !entries.iter().any(|e| e.eq_ignore_ascii_case(trimmed)) {
+            entries.push(trimmed.to_string());
+        }
+    }
+    (!entries.is_empty()).then(|| entries.join(","))
+}
+
+#[cfg(windows)]
+fn windows_system_proxy() -> Option<(String, Option<String>)> {
+    use winreg::{enums::HKEY_CURRENT_USER, RegKey};
+    let hkcu = RegKey::predef(HKEY_CURRENT_USER);
+    let settings = hkcu
+        .open_subkey(r"Software\Microsoft\Windows\CurrentVersion\Internet Settings")
+        .ok()?;
+    let enabled: u32 = settings.get_value("ProxyEnable").ok()?;
+    if enabled != 1 {
+        return None;
+    }
+    let server: String = settings.get_value("ProxyServer").ok()?;
+    let url = parse_windows_proxy_server(&server)?;
+    let no_proxy = settings
+        .get_value::<String, _>("ProxyOverride")
+        .ok()
+        .and_then(|raw| format_windows_proxy_override(&raw));
+    Some((url, no_proxy))
+}
+
+fn append_git_config_env(command: &mut std::process::Command, entries: &[(&str, &str)]) {
+    let base = std::env::var("GIT_CONFIG_COUNT")
+        .ok()
+        .and_then(|raw| raw.parse::<usize>().ok())
+        .unwrap_or(0);
+    command.env("GIT_CONFIG_COUNT", (base + entries.len()).to_string());
+    for (offset, (key, value)) in entries.iter().enumerate() {
+        let idx = base + offset;
+        command.env(format!("GIT_CONFIG_KEY_{idx}"), key);
+        command.env(format!("GIT_CONFIG_VALUE_{idx}"), value);
+    }
+}
+
 pub(crate) fn apply_git_proxy(
     command: &mut std::process::Command,
     config: &UpdateNetworkConfig,
 ) {
     match config.mode {
-        UpdateProxyMode::System => {}
+        UpdateProxyMode::System => {
+            #[cfg(windows)]
+            {
+                let has_env = PROXY_ENV_KEYS
+                    .iter()
+                    .any(|key| std::env::var_os(key).is_some_and(|v| !v.is_empty()));
+                if !has_env {
+                    if let Some((url, no_proxy)) = windows_system_proxy() {
+                        command.env("HTTP_PROXY", &url);
+                        command.env("http_proxy", &url);
+                        command.env("HTTPS_PROXY", &url);
+                        command.env("https_proxy", &url);
+                        if let Some(bypass) = no_proxy {
+                            let has_no_proxy = ["NO_PROXY", "no_proxy"]
+                                .iter()
+                                .any(|key| std::env::var_os(key).is_some_and(|v| !v.is_empty()));
+                            if !has_no_proxy {
+                                command.env("NO_PROXY", &bypass);
+                                command.env("no_proxy", &bypass);
+                            }
+                        }
+                    }
+                }
+            }
+            #[cfg(not(windows))]
+            let _ = command;
+        }
         UpdateProxyMode::Direct => {
-            for key in [
-                "HTTP_PROXY",
-                "http_proxy",
-                "HTTPS_PROXY",
-                "https_proxy",
-                "ALL_PROXY",
-                "all_proxy",
-            ] {
+            for key in PROXY_ENV_KEYS {
                 command.env_remove(key);
             }
+            // Also override user/system gitconfig http.proxy and https.proxy entries.
+            append_git_config_env(command, &[("http.proxy", ""), ("https.proxy", "")]);
         }
         UpdateProxyMode::Custom => {
-            for key in [
-                "HTTP_PROXY",
-                "http_proxy",
-                "HTTPS_PROXY",
-                "https_proxy",
-                "ALL_PROXY",
-                "all_proxy",
-            ] {
+            for key in PROXY_ENV_KEYS {
                 command.env(key, config.url.as_str());
             }
+            append_git_config_env(
+                command,
+                &[
+                    ("http.proxy", config.url.as_str()),
+                    ("https.proxy", config.url.as_str()),
+                ],
+            );
         }
     }
+}
+
+pub(crate) fn build_git_http_client(
+    config: Option<&UpdateNetworkConfig>,
+) -> Result<reqwest::Client, String> {
+    let builder = reqwest::Client::builder()
+        .user_agent("git/2.45")
+        .redirect(reqwest::redirect::Policy::none())
+        .timeout(GIT_HTTP_TIMEOUT);
+    let builder = match config {
+        Some(cfg) => apply_proxy(builder, cfg)?,
+        None => builder,
+    };
+    builder
+        .build()
+        .map_err(|_| "无法初始化技能检查网络客户端".to_string())
 }
 
 pub(crate) fn build_update_check_client(
@@ -290,5 +421,26 @@ mod tests {
         assert_eq!(parsed.url, "127.0.0.1:7897");
         let fallback: UpdateNetworkConfig = serde_json::from_str("{}").unwrap();
         assert_eq!(fallback.mode, UpdateProxyMode::System);
+    }
+
+    #[cfg(windows)]
+    #[test]
+    fn parses_windows_system_proxy_formats() {
+        assert_eq!(
+            parse_windows_proxy_server("127.0.0.1:7897").as_deref(),
+            Some("http://127.0.0.1:7897")
+        );
+        assert_eq!(
+            parse_windows_proxy_server("http=127.0.0.1:7890;https=127.0.0.1:7897").as_deref(),
+            Some("http://127.0.0.1:7897")
+        );
+        assert_eq!(
+            parse_windows_proxy_server("socks=127.0.0.1:1080"),
+            None
+        );
+        assert_eq!(
+            format_windows_proxy_override("localhost;127.*;<local>").as_deref(),
+            Some("localhost,127.*,127.0.0.1,::1")
+        );
     }
 }

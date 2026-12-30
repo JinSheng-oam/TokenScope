@@ -184,14 +184,9 @@ pub(crate) async fn update_skill_source(
     id: CustomizationId,
 ) -> Result<UpdateOutcome, String> {
     let proxy = load_config(&app);
-    tauri::async_runtime::spawn_blocking(move || {
-        let _guard = SKILL_MUTATION_LOCK
-            .lock()
-            .map_err(|_| "技能库操作锁暂不可用")?;
-        update(&id, Some(&proxy))
-    })
-    .await
-    .map_err(|_| "更新任务失败")?
+    tauri::async_runtime::spawn_blocking(move || update(&id, Some(&proxy)))
+        .await
+        .map_err(|_| "更新任务失败")?
 }
 
 #[tauri::command]

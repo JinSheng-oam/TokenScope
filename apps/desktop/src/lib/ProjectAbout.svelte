@@ -216,7 +216,7 @@
       <div class="network-head">
         <div class="setting-copy">
           <span class="update-network-label">更新下载网络</span>
-          <p id="update-proxy-detail">检查更新和下载安装包时使用。默认跟随系统代理。</p>
+          <p id="update-proxy-detail">检查应用与技能更新、下载安装包时使用。默认跟随系统代理。</p>
         </div>
         <div class="proxy-mode-options" role="group" aria-label="更新下载代理模式" aria-describedby="update-proxy-detail">
           <button type="button" class="proxy-mode-button" class:selected={proxyMode === 'system'}

@@ -19,6 +19,7 @@ export type SkillUpdateItemState = {
   status: SkillUpdateCheckStatus;
   detail: string;
   source?: string | null;
+  failedPhase?: 'check' | 'update';
   info?: UpdateInfo;
 };
 
@@ -131,12 +132,15 @@ export function createSkillBatchUpdater(options: {
     return identities.get(item.key) === skillUpdateIdentity(item);
   }
 
-  function recordError(item: SkillLibraryItem, err: unknown) {
+  function recordError(item: SkillLibraryItem, err: unknown, failedPhase?: 'check' | 'update') {
+    const prev = itemStates[item.key];
     itemStates[item.key] = {
       key: item.key,
       name: item.name,
       status: 'error',
       detail: err instanceof Error ? err.message : String(err),
+      source: prev?.source,
+      failedPhase,
     };
   }
 
@@ -157,7 +161,7 @@ export function createSkillBatchUpdater(options: {
       }
       return result.detail;
     } catch (err) {
-      if (isCurrentItem(item)) recordError(item, err);
+      if (isCurrentItem(item)) recordError(item, err, 'update');
       throw err;
     } finally {
       completed += 1;
@@ -171,7 +175,14 @@ export function createSkillBatchUpdater(options: {
     completed = 0;
     for (const item of items) {
       identities.set(item.key, skillUpdateIdentity(item));
-      itemStates[item.key] = { key: item.key, name: item.name, status: 'updating', detail: '正在更新…' };
+      const prevSource = itemStates[item.key]?.source;
+      itemStates[item.key] = {
+        key: item.key,
+        name: item.name,
+        status: 'updating',
+        detail: '正在更新…',
+        source: prevSource,
+      };
     }
     emit();
   }
@@ -236,10 +247,10 @@ export function createSkillBatchUpdater(options: {
           if (!isCurrentItem(item)) continue;
           const result = results[index];
           if (result && 'Ok' in result) recordCheck(item, result.Ok);
-          else recordError(item, result?.Err ?? '未收到技能检查结果');
+          else recordError(item, result?.Err ?? '未收到技能检查结果', 'check');
         }
       } catch (error) {
-        for (const item of targets) if (isCurrentItem(item)) recordError(item, error);
+        for (const item of targets) if (isCurrentItem(item)) recordError(item, error, 'check');
       } finally {
         lastCheckedAt = Date.now();
         completed = total;
@@ -248,7 +259,7 @@ export function createSkillBatchUpdater(options: {
       }
     },
 
-    async updateAvailable(items: SkillLibraryItem[], concurrency = 2, onlyKeys?: ReadonlySet<string>) {
+    async updateAvailable(items: SkillLibraryItem[], concurrency = 3, onlyKeys?: ReadonlySet<string>) {
       if (phase !== 'idle') return;
       const targets = items.filter((item) => {
         if (item.builtin || !item.exists) return false;

@@ -50,6 +50,8 @@
   $: hasUpdate = updateState?.status === 'available';
   $: isUpdating = updateState?.status === 'updating';
   $: isCheckingUpdate = updateState?.status === 'checking';
+  $: isUpdateError = updateState?.status === 'error';
+  $: updateErrorLabel = updateState?.failedPhase === 'update' ? '更新失败' : '检查失败';
   $: groupTag =
     item.source.source_group && item.source.source_group !== '未分类' && item.source.source_group !== '内置技能'
       ? item.source.source_group
@@ -108,8 +110,25 @@
         <span class="update-state-tag">更新中…</span>
       {:else if isCheckingUpdate}
         <span class="update-state-tag">检查中…</span>
+      {:else if isUpdateError}
+        <button
+          type="button"
+          class="update-badge-btn is-error"
+          title={`${updateErrorLabel}：${updateState?.detail ?? '点击查看详情'}`}
+          onclick={(e) => {
+            e.stopPropagation();
+            onOpen(item);
+          }}
+        >
+          {updateErrorLabel}
+        </button>
       {:else if item.summary?.stale}
-        <span class="update-state-tag">摘要待更新</span>
+        <span
+          class="update-state-tag summary-stale-tag"
+          title="AI 摘要待更新：SKILL.md 内容已变化或摘要模板已升级，点击右上角 AI 按钮重新生成（非技能版本更新）"
+        >
+          AI 摘要待更新
+        </span>
       {/if}
       {#if (item.diagnostics?.length ?? 0) > 0}
         <span class="update-state-tag diag-tag" title={item.diagnostics?.map((d) => d.message).join('\n')}>
@@ -213,6 +232,23 @@
         >
           重试
         </button>
+      </div>
+    {:else if isUpdateError}
+      <div class="live-status-row failed" title={updateState?.detail}>
+        <span class="failed-text">{updateErrorLabel}：{updateState?.detail ?? '请求出错'}</span>
+        {#if updateState?.failedPhase === 'update'}
+          <button
+            type="button"
+            class="inline-retry-btn"
+            disabled={busy}
+            onclick={(e) => {
+              e.stopPropagation();
+              onUpdateSingle(item);
+            }}
+          >
+            重试
+          </button>
+        {/if}
       </div>
     {:else}
     <p class="card-brief" class:is-ai={brief.isAi} class:is-empty={!brief.text} title={brief.text || undefined}>
@@ -408,11 +444,26 @@
     color: var(--text-inverse);
   }
 
+  .update-badge-btn.is-error {
+    border-color: var(--color-danger-border);
+    background: var(--color-danger-bg);
+    color: var(--color-danger);
+  }
+
+  .update-badge-btn.is-error:hover:not(:disabled) {
+    background: var(--color-danger);
+    color: var(--text-inverse);
+  }
+
   .update-state-tag {
     font-size: 0.625rem;
     color: var(--brand-text);
     white-space: nowrap;
     flex-shrink: 0;
+  }
+
+  .update-state-tag.summary-stale-tag {
+    color: var(--text-muted);
   }
 
   .update-state-tag.diag-tag {

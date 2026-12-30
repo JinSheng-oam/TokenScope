@@ -1,7 +1,7 @@
 use super::legacy::find_legacy_by_dir_name;
 use super::source::{
-    clone_source, discover, remote_revision, resolve_skill_dir_in_repo, run_git, source_from,
-    validate_source, GIT_CLONE_TIMEOUT, GIT_QUERY_TIMEOUT,
+    clone_source_sparse, discover, remote_revision_with_client, resolve_skill_dir_in_repo,
+    run_git, source_from, validate_source, GIT_CLONE_TIMEOUT, GIT_QUERY_TIMEOUT,
 };
 use super::storage::{copy_skill, read_meta, skill_root, snapshot, stage, write_meta};
 use super::{
@@ -9,9 +9,11 @@ use super::{
 };
 use crate::{
     agent_customizations::{
-        display_path, is_link, library::sibling_skill_dirs, resolve, CustomizationId,
+        display_path, is_link,
+        library::{sibling_skill_dirs, SKILL_MUTATION_LOCK},
+        resolve, CustomizationId,
     },
-    update_network::UpdateNetworkConfig,
+    update_network::{build_git_http_client, UpdateNetworkConfig},
 };
 use std::{
     collections::{BTreeMap, HashMap},
@@ -38,6 +40,7 @@ type RemoteQuery = Arc<OnceLock<Result<String, String>>>;
 struct CheckContext {
     remote_queries: Mutex<HashMap<(String, Option<String>), RemoteQuery>>,
     legacy: OnceLock<HashMap<PathBuf, LegacySource>>,
+    http_client: OnceLock<Option<reqwest::Client>>,
     proxy: Option<UpdateNetworkConfig>,
 }
 
@@ -46,6 +49,12 @@ fn canonical_dir(dir: &Path) -> PathBuf {
 }
 
 impl CheckContext {
+    fn http_client(&self) -> Option<&reqwest::Client> {
+        self.http_client
+            .get_or_init(|| build_git_http_client(self.proxy.as_ref()).ok())
+            .as_ref()
+    }
+
     fn revision(&self, source: &Source) -> Result<String, String> {
         validate_source(source)?;
         let query = self
@@ -56,7 +65,9 @@ impl CheckContext {
             .or_default()
             .clone();
         query
-            .get_or_init(|| remote_revision(source, self.proxy.as_ref()))
+            .get_or_init(|| {
+                remote_revision_with_client(source, self.proxy.as_ref(), self.http_client())
+            })
             .clone()
     }
 
@@ -79,7 +90,7 @@ pub(super) fn check_batch(
     let next = std::sync::atomic::AtomicUsize::new(0);
     let results: Vec<OnceLock<_>> = ids.iter().map(|_| OnceLock::new()).collect();
     std::thread::scope(|scope| {
-        for _ in 0..ids.len().min(4) {
+        for _ in 0..ids.len().min(8) {
             scope.spawn(|| loop {
                 let i = next.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
                 let Some(id) = ids.get(i) else { break };
@@ -181,14 +192,27 @@ fn check_source(
         .ok()
         .map(|s| s.trim().to_string())
         .filter(|s| !s.is_empty());
-        let local_rev = run_git(&["rev-parse", "HEAD"], Some(dir), proxy, GIT_QUERY_TIMEOUT)
-            .map(|s| s.trim().to_string())
-            .unwrap_or_default();
-        let remote_rev = (!dirty)
-            .then(|| run_git(&["ls-remote", "origin", "HEAD"], Some(dir), proxy, GIT_QUERY_TIMEOUT))
-            .and_then(Result::ok)
-            .and_then(|out| out.split_whitespace().next().map(str::to_owned))
-            .unwrap_or_default();
+        let local_rev = if dirty {
+            String::new()
+        } else {
+            run_git(&["rev-parse", "HEAD"], Some(dir), proxy, GIT_QUERY_TIMEOUT)
+                .map(|s| s.trim().to_string())
+                .unwrap_or_default()
+        };
+        let remote_rev = if dirty {
+            String::new()
+        } else if let Some(src) = origin
+            .as_deref()
+            .and_then(normalize_git_remote)
+            .and_then(|url| source_from(&url).ok())
+        {
+            context.revision(&src).unwrap_or_default()
+        } else {
+            run_git(&["ls-remote", "origin", "HEAD"], Some(dir), proxy, GIT_QUERY_TIMEOUT)
+                .ok()
+                .and_then(|out| out.split_whitespace().next().map(str::to_owned))
+                .unwrap_or_default()
+        };
         let status = if dirty {
             "local_changes"
         } else if !local_rev.is_empty() && !remote_rev.is_empty() && local_rev == remote_rev {
@@ -285,6 +309,9 @@ pub(super) fn update(
     let target = resolved_path.parent().ok_or("无效路径")?.to_path_buf();
     let target_parent = target.parent().ok_or("无效路径")?.to_path_buf();
     if read_meta(&target)?.is_none() && target.join(".git").exists() {
+        let _guard = SKILL_MUTATION_LOCK
+            .lock()
+            .map_err(|_| "技能库操作锁暂不可用")?;
         let dirty = !run_git(&["status", "--porcelain"], Some(&target), proxy, GIT_QUERY_TIMEOUT)
             .unwrap_or_default()
             .trim()
@@ -302,10 +329,13 @@ pub(super) fn update(
         });
     }
     let Some(meta) = read_meta(&target)? else {
+        let _guard = SKILL_MUTATION_LOCK
+            .lock()
+            .map_err(|_| "技能库操作锁暂不可用")?;
         let legacy_map = legacy_sources();
         let legacy_key = canonical_dir(&target);
         if let Some(legacy) = legacy_map.get(&legacy_key) {
-            return legacy.update();
+            return legacy.update(proxy);
         }
         let siblings = sibling_skill_dirs(id, &legacy_key);
         let Some((sibling_dir, legacy)) = find_sibling_legacy(&siblings, &legacy_map) else {
@@ -316,7 +346,7 @@ pub(super) fn update(
         if local_files != sibling_files {
             return Err("中央库副本与 Skills Manager 来源目录内容不一致，请先备份或绑定来源后再更新".into());
         }
-        let outcome = legacy.update()?;
+        let outcome = legacy.update(proxy)?;
         let refreshed_files = snapshot(sibling_dir)?;
         if refreshed_files != local_files {
             if let Some(backup) = replace_dir_from_source(
@@ -339,7 +369,9 @@ pub(super) fn update(
     if snapshot(&target)? != meta.files {
         return Err("本地文件已修改，请先备份或还原后再更新".into());
     }
-    let (_tmp, repo, revision) = clone_source(&meta.source, proxy)?;
+    // Clone outside SKILL_MUTATION_LOCK so independent skill updates run concurrently.
+    let subpath_hint = (!meta.skill_path.is_empty()).then_some(meta.skill_path.as_str());
+    let (_tmp, repo, revision) = clone_source_sparse(&meta.source, subpath_hint, proxy)?;
     if revision == meta.revision {
         return Ok(UpdateOutcome::current());
     }
@@ -351,6 +383,16 @@ pub(super) fn update(
     }
     let from = resolve_skill_dir_in_repo(&repo, &meta.skill_path)?;
     let files = snapshot(&from)?;
+    let _guard = SKILL_MUTATION_LOCK
+        .lock()
+        .map_err(|_| "技能库操作锁暂不可用")?;
+    let current_meta = read_meta(&target)?.ok_or("来源记录在更新期间被移除，已取消")?;
+    if current_meta.revision != meta.revision || current_meta.files != meta.files {
+        return Err("来源记录在更新期间发生变化，已取消".into());
+    }
+    if snapshot(&target)? != meta.files {
+        return Err("本地文件在更新期间被修改，已取消".into());
+    }
     if files == meta.files {
         // Monorepo HEAD moved outside this skill; advance baseline without rewriting files.
         write_meta(
@@ -537,7 +579,8 @@ pub(super) fn adopt(
 ) -> Result<UpdateInfo, String> {
     skill_root(id)?;
     let source = source_from(source_input)?;
-    let (_tmp, repo, latest) = clone_source(&source, proxy)?;
+    let (_tmp, repo, latest) =
+        clone_source_sparse(&source, candidate_path.or(source.subpath.as_deref()), proxy)?;
     let candidates = discover(&repo, &source)?;
 
     let matched = if let Some(cp) = candidate_path {

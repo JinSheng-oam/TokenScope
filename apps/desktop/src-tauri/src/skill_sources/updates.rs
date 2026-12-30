@@ -36,6 +36,10 @@ struct CheckContext {
     proxy: Option<UpdateNetworkConfig>,
 }
 
+fn canonical_dir(dir: &Path) -> PathBuf {
+    fs::canonicalize(dir).unwrap_or_else(|_| dir.to_path_buf())
+}
+
 impl CheckContext {
     fn revision(&self, source: &Source) -> Result<String, String> {
         validate_source(source)?;
@@ -53,8 +57,8 @@ impl CheckContext {
 
     fn check(&self, id: &CustomizationId) -> Result<UpdateInfo, String> {
         let (_, path) = resolve(id)?;
-        let dir = path.parent().ok_or("无效路径")?;
-        check_source(dir, self)
+        let dir = canonical_dir(path.parent().ok_or("无效路径")?);
+        check_source(&dir, self)
     }
 }
 
@@ -162,7 +166,8 @@ fn check_source(dir: &std::path::Path, context: &CheckContext) -> Result<UpdateI
             detail: detail.into(),
         });
     }
-    if let Some(legacy) = context.legacy.get_or_init(legacy_sources).get(dir) {
+    let legacy_key = canonical_dir(dir);
+    if let Some(legacy) = context.legacy.get_or_init(legacy_sources).get(&legacy_key) {
         let (status, detail) = if let Some(installed) = legacy.revision.as_deref() {
             if context
                 .revision(&legacy.source)?
@@ -216,8 +221,9 @@ pub(super) fn update(
         });
     }
     let Some(meta) = read_meta(&target)? else {
+        let legacy_key = canonical_dir(&target);
         return legacy_sources()
-            .get(&target)
+            .get(&legacy_key)
             .ok_or("本地或未绑定来源，请先绑定远程仓库后再更新")?
             .update();
     };
@@ -353,12 +359,12 @@ fn detect_source_with_legacy(
     legacy: &HashMap<PathBuf, LegacySource>,
 ) -> Result<Option<(String, &'static str)>, String> {
     let (_, path) = resolve(id)?;
-    let dir = path.parent().ok_or("无效路径")?;
+    let dir = canonical_dir(path.parent().ok_or("无效路径")?);
     let git_dir = dir.join(".git");
     if git_dir.exists() {
         if let Ok(url) = run_git(
             &["config", "--get", "remote.origin.url"],
-            Some(dir),
+            Some(&dir),
             proxy,
             GIT_QUERY_TIMEOUT,
         ) {
@@ -367,7 +373,7 @@ fn detect_source_with_legacy(
             }
         }
     }
-    if let Some(source) = legacy.get(dir) {
+    if let Some(source) = legacy.get(&dir) {
         return Ok(Some((source.reference.clone(), "manager")));
     }
     if let Some(source) = detect_frontmatter_source(&path) {

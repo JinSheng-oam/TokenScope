@@ -1,6 +1,7 @@
 <script lang="ts">
   import OperationToast from './OperationToast.svelte';
   import CustomSelect from './CustomSelect.svelte';
+  import SkillToolsModal from './SkillToolsModal.svelte';
   import { onDestroy, onMount, tick } from 'svelte';
   import { invoke } from '@tauri-apps/api/core';
   import { confirmDialog } from './dialogStore';
@@ -162,6 +163,7 @@
 
   // Batch AI Analysis state
   let showBatchPanel = false;
+  let showToolsModal = false;
   let batchMode: BatchAnalysisMode = 'unanalyzed';
   let batchPrefs: BatchAnalysisPrefs = loadBatchAnalysisPrefs();
   let batchProgress: BatchProgress = emptyBatchProgress();
@@ -228,6 +230,7 @@
   $: latestSkillUpdate = userItems.reduce((latest, item) =>
     Math.max(latest, $skillUpdateProgress.lastUpdated[skillUpdateIdentity(item)] ?? 0), 0);
   $: builtinCount = items.filter((item) => item.builtin).length;
+  $: diagnosticCount = items.filter((item) => (item.diagnostics?.length ?? 0) > 0).length;
   $: totalCount = managementView === 'managed' ? managedScope.length : unmanagedItems.length;
   $: dirty = detailDirty;
   $: failedKeySet = new Set(batchProgress.failedList.map((f) => f.key));
@@ -1091,6 +1094,13 @@
               <span class="btn-svg" aria-hidden="true">{@html icons.arrowDown}</span>
               <span>导入</span>
             </button>
+
+            <button type="button" class="toolbar-btn" aria-label="健康诊断与回收站" disabled={loading} onclick={() => { showToolsModal = true; }}>
+              <span>诊断</span>
+              {#if diagnosticCount > 0}
+                <span class="count-pill">{diagnosticCount}</span>
+              {/if}
+            </button>
           </div>
         </div>
       </div>
@@ -1727,6 +1737,17 @@
     <SkillContextMenu x={context.x} y={context.y} name={contextItem.name}
       actions={skillMenuActions(contextItem)} close={closeContextMenu} />
   {/key}
+{/if}
+
+{#if showToolsModal}
+  <SkillToolsModal
+    {items}
+    {installedProviders}
+    onSelectSkill={(key) => { activeItemKey = key; }}
+    onRefreshLibrary={refresh}
+    onClose={() => { showToolsModal = false; }}
+    onNotice={showNotice}
+  />
 {/if}
 
 <style>

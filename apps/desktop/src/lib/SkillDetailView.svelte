@@ -8,6 +8,7 @@
   import { parseSummaryMarkdown } from './skillSummaryMarkdown';
   import {
     deriveCardBrief,
+    formatTokenEstimate,
     getProviderSyncMode,
     isProviderEnabled,
     isSkillAnalyzable,
@@ -292,7 +293,20 @@
         {#if item.builtin}
           <span class="detail-meta-pill">系统内置</span>
         {/if}
+        {#if (item.token_estimate?.total_tokens ?? 0) > 0}
+          <span class="detail-meta-pill" title="基于本地字符统计的轻量级 Token 估算值">
+            常驻 {formatTokenEstimate(item.token_estimate?.frontmatter_tokens)} · 全量 {formatTokenEstimate(item.token_estimate?.total_tokens)}
+          </span>
+        {/if}
       </div>
+
+      {#if (item.diagnostics?.length ?? 0) > 0}
+        <div class="detail-diags" role="status">
+          {#each item.diagnostics ?? [] as diag (`${diag.code}:${diag.message}`)}
+            <span class="diag-pill" class:is-error={diag.severity === 'error'}>{diag.message}</span>
+          {/each}
+        </div>
+      {/if}
 
       {#if brief.text}
         <p class="detail-subtitle">{brief.text}</p>
@@ -637,6 +651,36 @@
             <span class="field-val mono">{item.source.revision}</span>
           </div>
         {/if}
+        {#if item.frontmatter_meta?.version}
+          <div class="source-field">
+            <span class="field-label">技能版本</span>
+            <span class="field-val mono">{item.frontmatter_meta.version}</span>
+          </div>
+        {/if}
+        {#if item.frontmatter_meta?.model}
+          <div class="source-field">
+            <span class="field-label">偏好模型</span>
+            <span class="field-val mono">{item.frontmatter_meta.model}</span>
+          </div>
+        {/if}
+        {#if item.frontmatter_meta?.license}
+          <div class="source-field">
+            <span class="field-label">许可证</span>
+            <span class="field-val mono">{item.frontmatter_meta.license}</span>
+          </div>
+        {/if}
+        {#if item.frontmatter_meta?.allowed_tools?.length}
+          <div class="source-field">
+            <span class="field-label">允许工具</span>
+            <span class="field-val mono">{item.frontmatter_meta.allowed_tools.join(', ')}</span>
+          </div>
+        {/if}
+        {#if item.frontmatter_meta?.tags?.length}
+          <div class="source-field">
+            <span class="field-label">标签</span>
+            <span class="field-val mono">{item.frontmatter_meta.tags.join(', ')}</span>
+          </div>
+        {/if}
       </div>
 
       {#if updateState}
@@ -898,6 +942,28 @@
     font-weight: 700;
     letter-spacing: -0.025em;
     color: var(--text-primary);
+  }
+
+  .detail-diags {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 6px;
+    margin-top: 6px;
+  }
+
+  .diag-pill {
+    padding: 2px 8px;
+    border-radius: 6px;
+    font-size: 0.6875rem;
+    background: var(--color-estimated-bg);
+    border: 1px solid var(--color-estimated-border);
+    color: var(--color-estimated);
+  }
+
+  .diag-pill.is-error {
+    background: var(--color-danger-bg);
+    border-color: var(--color-danger-border);
+    color: var(--color-danger);
   }
 
   .detail-status-pill {

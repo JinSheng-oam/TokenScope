@@ -20,7 +20,12 @@ use std::{
     time::{SystemTime, UNIX_EPOCH},
 };
 
+pub(crate) mod diagnostics;
 pub(crate) mod removal;
+
+use diagnostics::{
+    analyze_skill_metadata, SkillDiagnostic, SkillFrontmatterMeta, SkillTokenEstimate,
+};
 
 const PROVIDERS: &[&str] = &["codex", "claude", "antigravity", "pi", "deepseek"];
 pub(crate) static SKILL_MUTATION_LOCK: Mutex<()> = Mutex::new(());
@@ -64,6 +69,9 @@ pub(crate) struct SkillLibraryItem {
     pub(crate) summary: Option<SkillSummary>,
     pub(crate) source: SkillSourceInfo,
     pub(crate) deployments: Vec<SkillDeployment>,
+    pub(crate) token_estimate: SkillTokenEstimate,
+    pub(crate) frontmatter_meta: SkillFrontmatterMeta,
+    pub(crate) diagnostics: Vec<SkillDiagnostic>,
 }
 
 fn read_prefix(path: &Path, limit: usize) -> Option<String> {
@@ -345,10 +353,18 @@ pub(crate) fn build_skill_library(summary_cache_dir: Option<&Path>) -> Result<Sk
             String::new()
         };
         let skill_md = (!entry.path.is_empty()).then(|| Path::new(&entry.path));
-let summary = dir
-    .as_deref()
-    .and_then(|d| read_cached_summary(summary_cache_dir, d, skill_md));
+        let summary = dir
+            .as_deref()
+            .and_then(|d| read_cached_summary(summary_cache_dir, d, skill_md));
         let source = resolve_source_info(dir.as_deref(), false, &legacy);
+        let (token_estimate, frontmatter_meta, diagnostics) = analyze_skill_metadata(
+            dir.as_deref(),
+            skill_md,
+            &entry.id.name,
+            entry.exists,
+            false,
+            &description,
+        );
 
         items.insert(
             key.clone(),
@@ -366,6 +382,9 @@ let summary = dir
                 summary,
                 source,
                 deployments: Vec::new(),
+                token_estimate,
+                frontmatter_meta,
+                diagnostics,
             },
         );
     }
@@ -446,10 +465,18 @@ let summary = dir
             };
 
             let skill_md = (!entry.path.is_empty()).then(|| Path::new(&entry.path));
-let summary = dir
-    .as_deref()
-    .and_then(|d| read_cached_summary(summary_cache_dir, d, skill_md));
+            let summary = dir
+                .as_deref()
+                .and_then(|d| read_cached_summary(summary_cache_dir, d, skill_md));
             let source = resolve_source_info(dir.as_deref(), entry.builtin, &legacy);
+            let (token_estimate, frontmatter_meta, diagnostics) = analyze_skill_metadata(
+                dir.as_deref(),
+                skill_md,
+                &entry.id.name,
+                entry.exists,
+                entry.builtin,
+                &description,
+            );
 
             items.insert(
                 key.clone(),
@@ -467,6 +494,9 @@ let summary = dir
                     summary,
                     source,
                     deployments: vec![deployment],
+                    token_estimate,
+                    frontmatter_meta,
+                    diagnostics,
                 },
             );
         }
@@ -534,7 +564,7 @@ fn normalized_components(path: &Path) -> Vec<String> {
         .collect()
 }
 
-fn path_is_within(path: &Path, base: &Path) -> bool {
+pub(super) fn path_is_within(path: &Path, base: &Path) -> bool {
     let path_parts = normalized_components(path);
     let base_parts = normalized_components(base);
     !base_parts.is_empty()

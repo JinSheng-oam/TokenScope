@@ -28,6 +28,38 @@ export type SkillSourceInfo = {
 
 export type SkillLibraryId = { provider: Provider | 'library'; root: string; name: string };
 
+export type SkillTokenEstimate = {
+  frontmatter_tokens: number;
+  body_tokens: number;
+  total_tokens: number;
+};
+
+export type SkillFrontmatterMeta = {
+  name?: string;
+  version?: string;
+  model?: string;
+  license?: string;
+  allowed_tools?: string[];
+  tags?: string[];
+  disable_model_invocation?: boolean;
+  user_invocable?: boolean;
+};
+
+export type SkillDiagnostic = {
+  code: string;
+  severity: 'warning' | 'error' | string;
+  message: string;
+};
+
+export type TrashedSkillEntry = {
+  slot_path: string;
+  original_root_path: string;
+  skill_name: string;
+  trashed_at_ms: number;
+  is_link: boolean;
+  exists_conflict: boolean;
+};
+
 export type SkillLibraryItem = {
   key: string;
   name: string;
@@ -42,7 +74,16 @@ export type SkillLibraryItem = {
   summary: SkillSummary | null;
   source: SkillSourceInfo;
   deployments: SkillDeployment[];
+  token_estimate?: SkillTokenEstimate;
+  frontmatter_meta?: SkillFrontmatterMeta;
+  diagnostics?: SkillDiagnostic[];
 };
+
+export function formatTokenEstimate(value: number | undefined): string {
+  const tokens = value ?? 0;
+  if (tokens >= 1000) return `~${(tokens / 1000).toFixed(1)}k`;
+  return `~${tokens}`;
+}
 
 export type SkillLibrary = {
   items: SkillLibraryItem[];

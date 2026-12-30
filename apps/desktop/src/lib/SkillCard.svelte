@@ -4,6 +4,7 @@
   import type { Provider } from './agentCustomizationEntries';
   import {
     deriveCardBrief,
+    formatTokenEstimate,
     getProviderSyncMode,
     isItemEnabledInScope,
     isProviderEnabled,
@@ -109,6 +110,11 @@
         <span class="update-state-tag">检查中…</span>
       {:else if item.summary?.stale}
         <span class="update-state-tag">摘要待更新</span>
+      {/if}
+      {#if (item.diagnostics?.length ?? 0) > 0}
+        <span class="update-state-tag diag-tag" title={item.diagnostics?.map((d) => d.message).join('\n')}>
+          {item.diagnostics?.length} 提醒
+        </span>
       {/if}
     </div>
 
@@ -231,6 +237,11 @@
       <span class="source-group" title={groupTag}>{groupTag}</span>
       {#if !item.summary && analyzable && !isRunning && !isQueued && !isFailed}
         <span class="unanalyzed-dot" title="尚未进行 AI 分析">未分析</span>
+      {/if}
+      {#if (item.token_estimate?.total_tokens ?? 0) > 0}
+        <span class="token-est-pill" title={`常驻 frontmatter 约 ${item.token_estimate?.frontmatter_tokens ?? 0} tokens，正文约 ${item.token_estimate?.body_tokens ?? 0} tokens`}>
+          {formatTokenEstimate(item.token_estimate?.total_tokens)} tok
+        </span>
       {/if}
     </div>
 
@@ -400,6 +411,18 @@
   .update-state-tag {
     font-size: 0.625rem;
     color: var(--brand-text);
+    white-space: nowrap;
+    flex-shrink: 0;
+  }
+
+  .update-state-tag.diag-tag {
+    color: var(--color-estimated);
+  }
+
+  .token-est-pill {
+    font-size: 0.625rem;
+    color: var(--text-muted);
+    font-variant-numeric: tabular-nums;
     white-space: nowrap;
     flex-shrink: 0;
   }

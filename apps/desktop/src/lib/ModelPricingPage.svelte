@@ -1179,7 +1179,7 @@
     border: 1px solid var(--border-subtle);
     border-radius: var(--radius-sm);
     cursor: pointer;
-    transition: all var(--transition-fast);
+    transition: background-color var(--transition-fast), border-color var(--transition-fast), color var(--transition-fast), box-shadow var(--transition-fast), opacity var(--transition-fast), transform var(--transition-fast);
   }
 
   .filter-toggle-chip:hover {
@@ -1323,7 +1323,7 @@
     font: inherit;
     font-size: 0.6875rem;
     cursor: pointer;
-    transition: all var(--transition-fast);
+    transition: background-color var(--transition-fast), border-color var(--transition-fast), color var(--transition-fast), box-shadow var(--transition-fast), opacity var(--transition-fast), transform var(--transition-fast);
   }
 
   .btn-row-action:hover {
@@ -1352,7 +1352,7 @@
     font-weight: 500;
     cursor: pointer;
     box-sizing: border-box;
-    transition: all var(--transition-fast);
+    transition: background-color var(--transition-fast), border-color var(--transition-fast), color var(--transition-fast), box-shadow var(--transition-fast), opacity var(--transition-fast), transform var(--transition-fast);
   }
 
   .provider-pill:hover {
@@ -1434,7 +1434,7 @@
     color: var(--text-secondary);
     font-size: 0.6875rem;
     font-weight: 500;
-    transition: all var(--transition-fast);
+    transition: background-color var(--transition-fast), border-color var(--transition-fast), color var(--transition-fast), box-shadow var(--transition-fast), opacity var(--transition-fast), transform var(--transition-fast);
   }
 
   .preset-chip:hover {

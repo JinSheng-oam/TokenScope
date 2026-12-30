@@ -711,7 +711,7 @@
     border: 1px solid var(--brand-border);
     border-radius: 4px;
     cursor: pointer;
-    transition: all var(--transition-fast);
+    transition: background-color var(--transition-fast), border-color var(--transition-fast), color var(--transition-fast), box-shadow var(--transition-fast), opacity var(--transition-fast), transform var(--transition-fast);
   }
 
   .btn-select-all:hover:not(:disabled) {
@@ -828,7 +828,7 @@
     white-space: nowrap;
     flex-shrink: 0;
     cursor: pointer;
-    transition: all var(--transition-fast);
+    transition: background-color var(--transition-fast), border-color var(--transition-fast), color var(--transition-fast), box-shadow var(--transition-fast), opacity var(--transition-fast), transform var(--transition-fast);
   }
 
   .btn-restore:hover:not(:disabled) {

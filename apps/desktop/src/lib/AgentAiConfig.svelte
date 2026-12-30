@@ -470,7 +470,7 @@
     border: 1px solid var(--border-subtle);
     border-radius: 999px;
     cursor: pointer;
-    transition: all var(--transition-fast);
+    transition: background-color var(--transition-fast), border-color var(--transition-fast), color var(--transition-fast), box-shadow var(--transition-fast), opacity var(--transition-fast), transform var(--transition-fast);
   }
 
   .ai-preset-chip:hover {
@@ -517,7 +517,7 @@
     background: var(--bg-input);
     border: 1px solid var(--border-input);
     border-radius: var(--radius-sm);
-    transition: all var(--transition-fast);
+    transition: background-color var(--transition-fast), border-color var(--transition-fast), color var(--transition-fast), box-shadow var(--transition-fast), opacity var(--transition-fast), transform var(--transition-fast);
   }
 
   .ai-field input:focus {
@@ -552,7 +552,7 @@
     display: inline-flex;
     align-items: center;
     gap: 4px;
-    transition: all var(--transition-fast);
+    transition: background-color var(--transition-fast), border-color var(--transition-fast), color var(--transition-fast), box-shadow var(--transition-fast), opacity var(--transition-fast), transform var(--transition-fast);
   }
 
   .btn-fetch-models:hover:not(:disabled) {
@@ -630,7 +630,7 @@
     font-size: 0.71875rem;
     font-weight: 500;
     cursor: pointer;
-    transition: all var(--transition-fast);
+    transition: background-color var(--transition-fast), border-color var(--transition-fast), color var(--transition-fast), box-shadow var(--transition-fast), opacity var(--transition-fast), transform var(--transition-fast);
   }
 
   .mode-btn:hover {
@@ -678,7 +678,7 @@
     font: inherit;
     font-size: 0.6875rem;
     cursor: pointer;
-    transition: all var(--transition-fast);
+    transition: background-color var(--transition-fast), border-color var(--transition-fast), color var(--transition-fast), box-shadow var(--transition-fast), opacity var(--transition-fast), transform var(--transition-fast);
   }
 
   .model-chip:hover {

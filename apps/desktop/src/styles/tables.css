@@ -77,11 +77,25 @@ th.tabular .th-sort {
 }
 
 .session-table-progress {
+  position: relative;
+  overflow: hidden;
   height: 2px;
   width: 100%;
+  background-color: var(--brand-subtle);
+}
+
+.session-table-progress::after {
+  content: '';
+  position: absolute;
+  inset: 0;
   background: linear-gradient(90deg, transparent 0%, var(--brand-primary) 50%, transparent 100%);
-  background-size: 200% 100%;
-  animation: loading-shimmer 1.4s ease-in-out infinite;
+  transform: translateX(-100%);
+  animation: session-table-progress-slide 1.25s cubic-bezier(0.4, 0, 0.2, 1) infinite;
+}
+
+@keyframes session-table-progress-slide {
+  0% { transform: translateX(-100%); }
+  100% { transform: translateX(100%); }
 }
 
 .table-track-cell {
@@ -210,7 +224,7 @@ tbody tr:hover {
   border: 1px solid transparent;
   border-radius: 5px;
   cursor: pointer;
-  transition: all 0.14s ease;
+  transition: color var(--transition-fast), border-color var(--transition-fast), background-color var(--transition-fast);
 }
 
 .project-hash-pill:hover {

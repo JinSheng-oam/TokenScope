@@ -666,7 +666,7 @@
     font-weight: 500;
     color: var(--text-secondary);
     cursor: pointer;
-    transition: all var(--transition-fast);
+    transition: background-color var(--transition-fast), border-color var(--transition-fast), color var(--transition-fast), box-shadow var(--transition-fast), opacity var(--transition-fast), transform var(--transition-fast);
     white-space: nowrap;
   }
 
@@ -757,7 +757,7 @@
     border: 1px solid var(--border-subtle);
     border-radius: var(--radius-xs);
     cursor: pointer;
-    transition: all var(--transition-fast);
+    transition: background-color var(--transition-fast), border-color var(--transition-fast), color var(--transition-fast), box-shadow var(--transition-fast), opacity var(--transition-fast), transform var(--transition-fast);
     white-space: nowrap;
   }
 
@@ -793,7 +793,7 @@
     color: var(--text-muted);
     border-radius: var(--radius-xs);
     cursor: pointer;
-    transition: all var(--transition-fast);
+    transition: background-color var(--transition-fast), border-color var(--transition-fast), color var(--transition-fast), box-shadow var(--transition-fast), opacity var(--transition-fast), transform var(--transition-fast);
   }
 
   .btn-icon-refresh:hover:not(:disabled) {
@@ -881,7 +881,7 @@
     color: var(--text-primary);
     padding: 6px 8px;
     cursor: pointer;
-    transition: all var(--transition-fast);
+    transition: background-color var(--transition-fast), border-color var(--transition-fast), color var(--transition-fast), box-shadow var(--transition-fast), opacity var(--transition-fast), transform var(--transition-fast);
   }
 
   .file-row:hover:not(:disabled) {

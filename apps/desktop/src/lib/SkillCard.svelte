@@ -447,7 +447,7 @@
     color: var(--brand-primary);
     cursor: pointer;
     opacity: 0;
-    transition: all var(--transition-fast);
+    transition: background-color var(--transition-fast), border-color var(--transition-fast), color var(--transition-fast), box-shadow var(--transition-fast), opacity var(--transition-fast), transform var(--transition-fast);
   }
 
   .skill-card:hover .card-ai-btn,

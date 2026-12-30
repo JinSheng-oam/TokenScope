@@ -164,7 +164,7 @@
     {#if hoveredHeatmapCell}
       <div
         class="chart-hover-tooltip"
-        style={`left: ${tooltipPosition.left}px; top: ${tooltipPosition.top}px;`}
+        style={`transform: translate3d(${tooltipPosition.left}px, ${tooltipPosition.top}px, 0);`}
         bind:clientWidth={tooltipWidth}
         bind:clientHeight={tooltipHeight}
       >

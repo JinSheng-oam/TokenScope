@@ -878,7 +878,7 @@
     font-size: 0.71875rem;
     font-weight: 500;
     color: var(--text-secondary);
-    transition: all var(--transition-fast);
+    transition: background-color var(--transition-fast), border-color var(--transition-fast), color var(--transition-fast), box-shadow var(--transition-fast), opacity var(--transition-fast), transform var(--transition-fast);
   }
   .mcp-mode-btn.active {
     background: var(--bg-card);
@@ -917,7 +917,7 @@
     display: inline-flex;
     align-items: center;
     justify-content: center;
-    transition: all var(--transition-fast);
+    transition: background-color var(--transition-fast), border-color var(--transition-fast), color var(--transition-fast), box-shadow var(--transition-fast), opacity var(--transition-fast), transform var(--transition-fast);
   }
   .btn-icon-only:hover:not(:disabled) {
     color: var(--text-primary);
@@ -1015,7 +1015,7 @@
     color: var(--text-secondary);
     font-size: 0.75rem;
     font-weight: 500;
-    transition: all var(--transition-fast);
+    transition: background-color var(--transition-fast), border-color var(--transition-fast), color var(--transition-fast), box-shadow var(--transition-fast), opacity var(--transition-fast), transform var(--transition-fast);
   }
   .mcp-transport-btn.active {
     border-color: var(--brand-border);

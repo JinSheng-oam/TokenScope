@@ -161,6 +161,18 @@
     overflow-y: auto;
     display: flex;
     flex-direction: column;
+    animation: dialogEnter 180ms cubic-bezier(0.16, 1, 0.3, 1);
+  }
+
+  @keyframes dialogEnter {
+    from {
+      opacity: 0;
+      transform: translateY(6px) scale(0.985);
+    }
+    to {
+      opacity: 1;
+      transform: translateY(0) scale(1);
+    }
   }
 
   .app-dialog-head {

@@ -1353,7 +1353,7 @@
     border: 1px solid var(--border-subtle);
     border-radius: var(--radius-sm);
     cursor: pointer;
-    transition: all var(--transition-fast);
+    transition: background-color var(--transition-fast), border-color var(--transition-fast), color var(--transition-fast), box-shadow var(--transition-fast), opacity var(--transition-fast), transform var(--transition-fast);
   }
 
   .mode-toggle-btn:hover:not(:disabled) {
@@ -1577,7 +1577,7 @@
     font-weight: 500;
     cursor: pointer;
     white-space: nowrap;
-    transition: all var(--transition-fast);
+    transition: background-color var(--transition-fast), border-color var(--transition-fast), color var(--transition-fast), box-shadow var(--transition-fast), opacity var(--transition-fast), transform var(--transition-fast);
   }
 
   .toolbar-btn.icon-only {
@@ -1646,7 +1646,7 @@
     font: inherit;
     font-size: 0.6875rem;
     cursor: pointer;
-    transition: all var(--transition-fast);
+    transition: background-color var(--transition-fast), border-color var(--transition-fast), color var(--transition-fast), box-shadow var(--transition-fast), opacity var(--transition-fast), transform var(--transition-fast);
   }
 
   .provider-filter-chip:hover:not(:disabled),
@@ -2049,23 +2049,17 @@
   .sk-bone {
     display: inline-block;
     border-radius: 999px;
-    background: linear-gradient(
-      90deg,
-      var(--bg-secondary) 25%,
-      color-mix(in srgb, var(--border-default) 45%, var(--bg-secondary)) 50%,
-      var(--bg-secondary) 75%
-    );
-    background-size: 200% 100%;
-    animation: sk-shimmer 1.4s ease infinite;
+    background-color: color-mix(in srgb, var(--border-default) 45%, var(--bg-secondary));
+    animation: sk-shimmer 1.4s ease-in-out infinite;
     animation-delay: var(--delay, 0ms);
   }
 
   @keyframes sk-shimmer {
-    0% {
-      background-position: 200% 0;
+    0%, 100% {
+      opacity: 0.55;
     }
-    100% {
-      background-position: -200% 0;
+    50% {
+      opacity: 1;
     }
   }
 

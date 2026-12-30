@@ -1,0 +1,38 @@
+export global Theme {
+    in-out property <bool> dark: true;
+    in-out property <bool> visual: true;
+    in-out property <float> scale: 1.0;
+
+    in-out property <color> background: #0c0d15;
+    in-out property <color> sidebar: #11131f;
+    in-out property <color> surface: #161925;
+    in-out property <color> surface-raised: #1b1f2f;
+    in-out property <color> surface-hover: #22273a;
+    in-out property <color> border: #2a2f44;
+    in-out property <color> border-strong: #3a405d;
+    in-out property <color> text: #f3f4fa;
+    in-out property <color> text-muted: #9ca1bd;
+    in-out property <color> text-faint: #707692;
+    in-out property <color> accent: #8378ff;
+    in-out property <color> accent-strong: #6c5ce7;
+    in-out property <color> accent-soft: #28234f;
+    in-out property <color> accent-text: #ffffff;
+    in-out property <color> success: #38c992;
+    in-out property <color> success-soft: #173d35;
+    in-out property <color> warning: #f0aa45;
+    in-out property <color> warning-soft: #47351f;
+    in-out property <color> danger: #f16f80;
+    in-out property <color> danger-soft: #48242d;
+    in-out property <color> skeleton: #24293b;
+    in-out property <color> skeleton-shine: #30364e;
+    in-out property <color> grid: #252a3e;
+
+    in-out property <string> font-family: "Microsoft YaHei UI";
+    in-out property <string> mono-family: "Cascadia Mono";
+
+    out property <length> card-radius: visual ? 16px : 10px;
+    out property <length> control-radius: visual ? 10px : 7px;
+    out property <length> card-padding: visual ? 18px : 15px;
+    out property <length> shadow-blur: visual ? 24px : 0px;
+    out property <length> shadow-offset: visual ? 8px : 0px;
+}

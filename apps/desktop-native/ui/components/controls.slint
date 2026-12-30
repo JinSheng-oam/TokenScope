@@ -1,0 +1,132 @@
+import { Theme } from "../theme.slint";
+
+export component AppButton inherits Rectangle {
+    in property <string> label;
+    in property <bool> accent: false;
+    in property <bool> selected: false;
+    in property <bool> enabled: true;
+    in property <bool> compact: false;
+    in property <bool> subtle: false;
+    callback clicked();
+
+    height: root.compact ? 30px : 36px;
+    min-width: root.compact ? 30px : 42px;
+    border-radius: Theme.control-radius;
+    border-width: 1px;
+    border-color: root.selected || root.accent ? Theme.accent : Theme.border;
+    background: root.accent
+        ? Theme.accent
+        : (root.selected ? Theme.accent-soft : (root.subtle ? transparent : Theme.surface-raised));
+    opacity: root.enabled ? 1 : 0.48;
+    accessible-role: button;
+    accessible-label: root.label;
+
+    Text {
+        text: root.label;
+        color: root.accent ? Theme.accent-text : (root.selected ? Theme.accent : Theme.text);
+        font-family: Theme.font-family;
+        font-size: 13px * Theme.scale;
+        font-weight: root.selected || root.accent ? 600 : 500;
+        horizontal-alignment: center;
+        vertical-alignment: center;
+        overflow: elide;
+        wrap: no-wrap;
+        x: root.compact ? 9px : 13px;
+        width: parent.width - (root.compact ? 18px : 26px);
+        height: parent.height;
+    }
+
+    touch := TouchArea {
+        enabled: root.enabled;
+        mouse-cursor: pointer;
+        clicked => { root.clicked(); }
+    }
+}
+
+export component TextField inherits Rectangle {
+    in-out property <string> text;
+    in property <string> placeholder;
+    in property <bool> enabled: true;
+    callback accepted();
+
+    height: 34px;
+    border-radius: Theme.control-radius;
+    border-width: 1px;
+    border-color: input.has-focus ? Theme.accent : Theme.border;
+    background: Theme.surface;
+    opacity: root.enabled ? 1 : 0.55;
+
+    input := TextInput {
+        x: 10px;
+        y: 0px;
+        width: parent.width - 20px;
+        height: parent.height;
+        text <=> root.text;
+        enabled: root.enabled;
+        single-line: true;
+        font-family: Theme.mono-family;
+        font-size: 13px * Theme.scale;
+        color: Theme.text;
+        selection-foreground-color: Theme.accent-text;
+        selection-background-color: Theme.accent-strong;
+        vertical-alignment: center;
+        accepted => { root.accepted(); }
+    }
+}
+
+export component StatusPill inherits Rectangle {
+    in property <string> label;
+    in property <int> kind;
+    height: 24px;
+    min-width: 54px;
+    border-radius: 12px;
+    background: root.kind == 1
+        ? Theme.success-soft
+        : (root.kind == 2 ? Theme.warning-soft : (root.kind == 3 ? Theme.danger-soft : Theme.surface-hover));
+
+    Text {
+        text: root.label;
+        color: root.kind == 1
+            ? Theme.success
+            : (root.kind == 2 ? Theme.warning : (root.kind == 3 ? Theme.danger : Theme.text-muted));
+        font-family: Theme.font-family;
+        font-size: 11px * Theme.scale;
+        font-weight: 600;
+        horizontal-alignment: center;
+        vertical-alignment: center;
+        x: 8px;
+        width: parent.width - 16px;
+        height: parent.height;
+        overflow: elide;
+        wrap: no-wrap;
+    }
+}
+
+export component MenuAction inherits Rectangle {
+    in property <string> label;
+    in property <bool> selected: false;
+    callback clicked();
+
+    height: 36px;
+    border-radius: Theme.control-radius;
+    background: action.has-hover || root.selected ? Theme.surface-hover : transparent;
+
+    Text {
+        x: 10px;
+        width: parent.width - 20px;
+        height: parent.height;
+        text: root.label;
+        color: root.selected ? Theme.accent : Theme.text;
+        font-family: Theme.font-family;
+        font-size: 13px * Theme.scale;
+        font-weight: root.selected ? 600 : 400;
+        vertical-alignment: center;
+        overflow: elide;
+        wrap: no-wrap;
+    }
+
+    action := TouchArea {
+        mouse-cursor: pointer;
+        clicked => { root.clicked(); }
+    }
+}

@@ -270,7 +270,15 @@ pub struct SessionActivityView {
 }
 
 #[derive(Clone, Debug, Default)]
+pub struct SupplementalAvailability {
+    pub session_activity: bool,
+    pub budgets: bool,
+    pub subscriptions: bool,
+}
+
+#[derive(Clone, Debug, Default)]
 pub struct SupplementalData {
+    pub availability: SupplementalAvailability,
     pub session_activity: Vec<SessionActivityView>,
     pub budget_status: Option<BudgetStatusSnapshot>,
     pub subscription_plans: Vec<SubscriptionPlan>,
@@ -292,7 +300,23 @@ pub struct CheckSummary {
 
 pub trait OverviewSource: Send + Sync {
     fn mode_label(&self) -> &'static str;
-    fn load(&self, selection: &RangeSelection) -> Result<OverviewBundle, String>;
+    fn load_snapshot(&self, selection: &RangeSelection) -> Result<DashboardSnapshot, String>;
+    fn load_heatmap(&self) -> Result<DashboardSnapshot, String>;
+    fn load_supplemental(&self, selection: &RangeSelection) -> Result<SupplementalData, String>;
+    fn revision(&self) -> Result<Option<(u64, u64)>, String> {
+        Ok(None)
+    }
+    fn load(&self, selection: &RangeSelection) -> Result<OverviewBundle, String> {
+        selection.validate()?;
+        let snapshot = self.load_snapshot(selection)?;
+        let heatmap_snapshot = self.load_heatmap()?;
+        let supplemental = self.load_supplemental(selection)?;
+        Ok(OverviewBundle {
+            snapshot,
+            heatmap_snapshot,
+            supplemental,
+        })
+    }
     fn check(&self) -> Result<CheckSummary, String>;
 }
 
@@ -343,8 +367,22 @@ impl OverviewSource for DemoSource {
         "demo"
     }
 
-    fn load(&self, selection: &RangeSelection) -> Result<OverviewBundle, String> {
-        self.build_bundle(selection)
+    fn load_snapshot(&self, selection: &RangeSelection) -> Result<DashboardSnapshot, String> {
+        selection.validate()?;
+        fixture::build_snapshot(selection, self.today, self.now_ms)
+    }
+
+    fn load_heatmap(&self) -> Result<DashboardSnapshot, String> {
+        let all = RangeSelection::preset(RangePreset::All);
+        fixture::build_snapshot(&all, self.today, self.now_ms)
+    }
+
+    fn load_supplemental(&self, selection: &RangeSelection) -> Result<SupplementalData, String> {
+        fixture::build_supplemental(selection, self.today, self.now_ms)
+    }
+
+    fn revision(&self) -> Result<Option<(u64, u64)>, String> {
+        Ok(Some((42, 7)))
     }
 
     fn check(&self) -> Result<CheckSummary, String> {
@@ -400,24 +438,33 @@ impl OverviewSource for ReadOnlySource {
         "read-only"
     }
 
-    fn load(&self, selection: &RangeSelection) -> Result<OverviewBundle, String> {
+    fn load_snapshot(&self, selection: &RangeSelection) -> Result<DashboardSnapshot, String> {
         selection.validate()?;
         let store = self.open()?;
         let snapshot = Self::query(&store, selection)?;
         validate_snapshot(&snapshot, selection)?;
-        let heatmap_snapshot = if selection.preset == RangePreset::All {
-            snapshot.clone()
-        } else {
-            let all = RangeSelection::preset(RangePreset::All);
-            let all_snapshot = Self::query(&store, &all)?;
-            validate_snapshot(&all_snapshot, &all)?;
-            all_snapshot
-        };
-        Ok(OverviewBundle {
-            snapshot,
-            heatmap_snapshot,
-            supplemental: SupplementalData::default(),
-        })
+        Ok(snapshot)
+    }
+
+    fn load_heatmap(&self) -> Result<DashboardSnapshot, String> {
+        let all = RangeSelection::preset(RangePreset::All);
+        let store = self.open()?;
+        let snapshot = Self::query(&store, &all)?;
+        validate_snapshot(&snapshot, &all)?;
+        Ok(snapshot)
+    }
+
+    fn load_supplemental(&self, selection: &RangeSelection) -> Result<SupplementalData, String> {
+        selection.validate()?;
+        Ok(SupplementalData::default())
+    }
+
+    fn revision(&self) -> Result<Option<(u64, u64)>, String> {
+        let store = self.open()?;
+        store
+            .dashboard_revisions()
+            .map(Some)
+            .map_err(|error| format!("探查数据版本失败：{error}"))
     }
 
     fn check(&self) -> Result<CheckSummary, String> {

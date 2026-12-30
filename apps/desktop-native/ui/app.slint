@@ -1,15 +1,1126 @@
-export component AppWindow inherits Window {
-    title: "TokenScope Native Preview";
-    width: 1280px;
-    height: 800px;
-    background: #0d0e12;
+import { AboutSlint, ScrollView } from "std-widgets.slint";
+import { Theme } from "theme.slint";
+export { Theme }
+import {
+    DeviceOptionData,
+    MetricsData,
+    ModelRowData,
+    SessionRowData,
+    SourceRowData,
+    TrendData,
+} from "models.slint";
+import { AppButton, MenuAction, TextField } from "components/controls.slint";
+import {
+    MetricsCard,
+    ModelsCard,
+    SessionsCard,
+    SourcesCard,
+    TrendCard,
+} from "components/cards.slint";
+
+component RangeChip inherits Rectangle {
+    in property <string> label;
+    in property <bool> selected: false;
+    in property <bool> compact: false;
+    callback clicked();
+
+    min-width: root.compact ? 48px : 58px;
+    height: 30px;
+    border-radius: Theme.control-radius;
+    border-width: 1px;
+    border-color: root.selected ? Theme.accent : Theme.border;
+    background: root.selected ? Theme.accent-soft : Theme.surface;
 
     Text {
-        x: 32px;
-        y: 28px;
-        text: "TokenScope";
-        color: #f4f5f7;
-        font-size: 19px;
-        font-weight: 700;
+        text: root.label;
+        color: root.selected ? Theme.accent : Theme.text-muted;
+        font-family: Theme.font-family;
+        font-size: 12px * Theme.scale;
+        font-weight: root.selected ? 600 : 500;
+        horizontal-alignment: center;
+        vertical-alignment: center;
+        x: 8px;
+        width: parent.width - 16px;
+        height: parent.height;
+        overflow: elide;
+        wrap: no-wrap;
+    }
+
+    TouchArea {
+        mouse-cursor: pointer;
+        clicked => { root.clicked(); }
+    }
+}
+
+component NavRow inherits Rectangle {
+    in property <string> label;
+    in property <bool> selected: false;
+    in property <bool> disabled: false;
+    callback clicked();
+
+    height: 40px;
+    border-radius: Theme.control-radius;
+    background: root.selected ? Theme.accent-soft : (nav-touch.has-hover && !root.disabled ? Theme.surface-hover : transparent);
+    opacity: root.disabled ? 0.5 : 1;
+
+    Rectangle {
+        x: 0;
+        y: 9px;
+        width: 3px;
+        height: 22px;
+        border-radius: 2px;
+        background: root.selected ? Theme.accent : transparent;
+    }
+
+    Text {
+        x: 16px;
+        width: parent.width - 28px;
+        height: parent.height;
+        text: root.label;
+        color: root.selected ? Theme.accent : Theme.text;
+        font-family: Theme.font-family;
+        font-size: 13px * Theme.scale;
+        font-weight: root.selected ? 600 : 500;
+        vertical-alignment: center;
+        overflow: elide;
+        wrap: no-wrap;
+    }
+
+    nav-touch := TouchArea {
+        mouse-cursor: root.disabled ? default : pointer;
+        clicked => { root.clicked(); }
+    }
+}
+
+component PanelBase inherits Rectangle {
+    background: Theme.surface-raised;
+    border-width: 1px;
+    border-color: Theme.border-strong;
+    border-radius: Theme.card-radius;
+}
+
+export component AppWindow inherits Window {
+    title: "TokenScope · 使用总览";
+    width: 1280px;
+    height: 800px;
+    background: Theme.background;
+    default-font-family: Theme.font-family;
+
+    in-out property <bool> loading: true;
+    in-out property <bool> refreshing: false;
+    in-out property <bool> has-data: false;
+    in-out property <bool> has-business-data: true;
+    in-out property <bool> error-visible: false;
+    in-out property <string> error-text;
+    in-out property <string> range-selected: "today";
+    in-out property <string> device-label: "全部设备";
+    in-out property <string> selected-device-id: "all";
+    in-out property <string> range-label: "今天";
+    in-out property <string> generated-label;
+    in-out property <string> mode-label: "离线样例";
+    in-out property <[DeviceOptionData]> devices;
+    in-out property <MetricsData> metrics;
+    in-out property <[ModelRowData]> model-rows;
+    in-out property <string> models-detail;
+    in-out property <string> sessions-title: "最近会话动态";
+    in-out property <[SessionRowData]> session-rows;
+    in-out property <string> sessions-empty-text;
+    in-out property <[SourceRowData]> source-rows;
+    in-out property <string> sources-empty-text;
+    in-out property <TrendData> trend;
+    in-out property <string> custom-start;
+    in-out property <string> custom-end;
+    in-out property <bool> device-menu-open: false;
+    in-out property <bool> custom-panel-open: false;
+    in-out property <bool> settings-open: false;
+    in-out property <bool> about-open: false;
+    in-out property <bool> toast-visible: false;
+    in-out property <string> toast-text;
+    in-out property <int> toast-kind: 0;
+    in-out property <bool> currency-cny: false;
+
+    callback range-requested(range: string);
+    callback custom-range-requested(start: string, end: string);
+    callback device-requested(id: string);
+    callback refresh-requested();
+    callback retry-requested();
+    callback theme-requested(dark: bool);
+    callback style-requested(visual: bool);
+    callback font-scale-requested(scale: float);
+    callback currency-requested(code: string);
+    callback edit-layout-requested();
+    callback model-detail-requested(index: int);
+    callback model-detail-cleared();
+    callback probe-requested();
+
+    property <length> sidebar-width: max(196px, 206px * Theme.scale);
+    property <bool> narrow: self.width < 1080px;
+    property <bool> any-popup: root.device-menu-open || root.custom-panel-open || root.settings-open || root.about-open;
+    property <bool> show-grid: (!root.error-visible || root.has-data) && (root.has-data || root.loading);
+
+    HorizontalLayout {
+        x: 0;
+        y: 0;
+        width: parent.width;
+        height: parent.height;
+        spacing: 0;
+
+        Rectangle {
+            width: root.sidebar-width;
+            height: parent.height;
+            background: Theme.sidebar;
+
+            VerticalLayout {
+                padding: 14px;
+                spacing: 10px;
+
+                HorizontalLayout {
+                    height: 44px;
+                    spacing: 10px;
+
+                    Rectangle {
+                        width: 34px;
+                        height: 34px;
+                        border-radius: Theme.visual ? 11px : 8px;
+                        background: Theme.accent;
+                        Text {
+                            text: "TS";
+                            color: Theme.accent-text;
+                            font-family: Theme.mono-family;
+                            font-size: 12px;
+                            font-weight: 700;
+                            horizontal-alignment: center;
+                            vertical-alignment: center;
+                        }
+                    }
+
+                    VerticalLayout {
+                        horizontal-stretch: 1;
+                        alignment: center;
+                        spacing: 0px;
+                        Text {
+                            text: "TokenScope";
+                            color: Theme.text;
+                            font-family: Theme.font-family;
+                            font-size: 15px * Theme.scale;
+                            font-weight: 700;
+                            overflow: elide;
+                            wrap: no-wrap;
+                        }
+                        Text {
+                            text: "原生总览 · 只读试点";
+                            color: Theme.text-faint;
+                            font-family: Theme.font-family;
+                            font-size: 10px * Theme.scale;
+                            overflow: elide;
+                            wrap: no-wrap;
+                        }
+                    }
+                }
+
+                Rectangle { height: 1px; background: Theme.border; }
+
+                Text {
+                    text: "工作台";
+                    color: Theme.text-faint;
+                    font-family: Theme.font-family;
+                    font-size: 10px * Theme.scale;
+                    font-weight: 600;
+                    height: 22px;
+                    vertical-alignment: bottom;
+                }
+
+                NavRow { label: "使用总览"; selected: true; }
+
+                Text {
+                    text: "其他页面";
+                    color: Theme.text-faint;
+                    font-family: Theme.font-family;
+                    font-size: 10px * Theme.scale;
+                    font-weight: 600;
+                    height: 28px;
+                    vertical-alignment: bottom;
+                }
+
+                NavRow {
+                    label: "会话分析";
+                    disabled: true;
+                    clicked => {
+                        root.toast-text = "会话分析不在原生只读总览试点范围内";
+                        root.toast-kind = 0;
+                        root.toast-visible = true;
+                    }
+                }
+                NavRow {
+                    label: "工具与项目";
+                    disabled: true;
+                    clicked => {
+                        root.toast-text = "工具与项目页面尚未迁入原生试点";
+                        root.toast-kind = 0;
+                        root.toast-visible = true;
+                    }
+                }
+                NavRow {
+                    label: "预算与订阅";
+                    disabled: true;
+                    clicked => {
+                        root.toast-text = "完整预算与订阅页面尚未迁入原生试点";
+                        root.toast-kind = 0;
+                        root.toast-visible = true;
+                    }
+                }
+                NavRow {
+                    label: "同步与设备";
+                    disabled: true;
+                    clicked => {
+                        root.toast-text = "同步管理页面尚未迁入原生试点";
+                        root.toast-kind = 0;
+                        root.toast-visible = true;
+                    }
+                }
+
+                Rectangle { vertical-stretch: 1; background: transparent; }
+
+                Rectangle {
+                    height: 66px;
+                    border-radius: Theme.control-radius;
+                    background: Theme.accent-soft;
+                    opacity: 0.82;
+                    VerticalLayout {
+                        padding: 10px;
+                        spacing: 3px;
+                        Text {
+                            text: "只读数据边界";
+                            color: Theme.accent;
+                            font-family: Theme.font-family;
+                            font-size: 11px * Theme.scale;
+                            font-weight: 650;
+                        }
+                        Text {
+                            text: root.mode-label;
+                            color: Theme.text-muted;
+                            font-family: Theme.font-family;
+                            font-size: 10px * Theme.scale;
+                            overflow: elide;
+                            wrap: no-wrap;
+                        }
+                    }
+                }
+
+                MenuAction {
+                    label: "关于与 Slint 许可";
+                    clicked => {
+                        root.about-open = true;
+                        root.settings-open = false;
+                        root.custom-panel-open = false;
+                        root.device-menu-open = false;
+                    }
+                }
+            }
+        }
+
+        VerticalLayout {
+            horizontal-stretch: 1;
+            height: parent.height;
+            spacing: 0;
+
+            Rectangle {
+                height: root.narrow ? 104px : 98px;
+                background: Theme.background;
+
+                VerticalLayout {
+                    padding-left: 22px;
+                    padding-right: 22px;
+                    padding-top: 8px;
+                    padding-bottom: 8px;
+                    spacing: 8px;
+
+                    HorizontalLayout {
+                        height: 36px;
+                        spacing: 8px;
+
+                        VerticalLayout {
+                            horizontal-stretch: 1;
+                            alignment: center;
+                            Text {
+                                text: "TokenScope  /  使用总览";
+                                color: Theme.text-muted;
+                                font-family: Theme.font-family;
+                                font-size: 12px * Theme.scale;
+                                overflow: elide;
+                                wrap: no-wrap;
+                            }
+                        }
+
+                        Rectangle {
+                            visible: root.refreshing;
+                            height: 26px;
+                            min-width: 66px;
+                            border-radius: 13px;
+                            background: Theme.accent-soft;
+                            Text {
+                                text: "刷新中…";
+                                color: Theme.accent;
+                                font-family: Theme.font-family;
+                                font-size: 11px * Theme.scale;
+                                horizontal-alignment: center;
+                                vertical-alignment: center;
+                                x: 7px;
+                                width: parent.width - 14px;
+                                height: parent.height;
+                            }
+                        }
+
+                        AppButton {
+                            label: root.refreshing ? "刷新中" : "刷新";
+                            enabled: !root.refreshing;
+                            compact: root.narrow;
+                            clicked => { root.refresh-requested(); }
+                        }
+                        AppButton {
+                            label: "布局";
+                            compact: root.narrow;
+                            clicked => {
+                                root.device-menu-open = false;
+                                root.custom-panel-open = false;
+                                root.settings-open = false;
+                                root.edit-layout-requested();
+                            }
+                        }
+                        AppButton {
+                            label: "外观";
+                            selected: root.settings-open;
+                            compact: root.narrow;
+                            clicked => {
+                                root.settings-open = !root.settings-open;
+                                root.about-open = false;
+                                root.custom-panel-open = false;
+                                root.device-menu-open = false;
+                            }
+                        }
+                        AppButton {
+                            label: "关于";
+                            selected: root.about-open;
+                            compact: root.narrow;
+                            clicked => {
+                                root.about-open = !root.about-open;
+                                root.settings-open = false;
+                                root.custom-panel-open = false;
+                                root.device-menu-open = false;
+                            }
+                        }
+                    }
+
+                    HorizontalLayout {
+                        height: 36px;
+                        spacing: 8px;
+
+                        Rectangle {
+                            width: 188px;
+                            height: 34px;
+                            border-radius: Theme.control-radius;
+                            border-width: 1px;
+                            border-color: root.device-menu-open ? Theme.accent : Theme.border;
+                            background: Theme.surface;
+
+                            HorizontalLayout {
+                                x: 10px;
+                                width: parent.width - 20px;
+                                height: parent.height;
+                                spacing: 6px;
+                                Text {
+                                    text: root.device-label;
+                                    horizontal-stretch: 1;
+                                    color: Theme.text;
+                                    font-family: Theme.font-family;
+                                    font-size: 12px * Theme.scale;
+                                    font-weight: 550;
+                                    vertical-alignment: center;
+                                    overflow: elide;
+                                    wrap: no-wrap;
+                                }
+                                Text {
+                                    text: "切换";
+                                    color: Theme.accent;
+                                    font-family: Theme.font-family;
+                                    font-size: 10px * Theme.scale;
+                                    vertical-alignment: center;
+                                }
+                            }
+
+                            TouchArea {
+                                mouse-cursor: pointer;
+                                clicked => {
+                                    root.device-menu-open = !root.device-menu-open;
+                                    root.custom-panel-open = false;
+                                    root.settings-open = false;
+                                    root.about-open = false;
+                                }
+                            }
+                        }
+
+                        Rectangle {
+                            width: 1px;
+                            height: 22px;
+                            background: Theme.border;
+                        }
+
+                        RangeChip {
+                            label: "今天";
+                            selected: root.range-selected == "today";
+                            compact: root.narrow;
+                            clicked => {
+                                root.custom-panel-open = false;
+                                root.range-requested("today");
+                            }
+                        }
+                        RangeChip {
+                            label: "7 天";
+                            selected: root.range-selected == "7d";
+                            compact: root.narrow;
+                            clicked => {
+                                root.custom-panel-open = false;
+                                root.range-requested("7d");
+                            }
+                        }
+                        RangeChip {
+                            label: "30 天";
+                            selected: root.range-selected == "30d";
+                            compact: root.narrow;
+                            clicked => {
+                                root.custom-panel-open = false;
+                                root.range-requested("30d");
+                            }
+                        }
+                        RangeChip {
+                            label: "全部";
+                            selected: root.range-selected == "all";
+                            compact: root.narrow;
+                            clicked => {
+                                root.custom-panel-open = false;
+                                root.range-requested("all");
+                            }
+                        }
+                        RangeChip {
+                            label: "自定义";
+                            selected: root.custom-panel-open || root.range-selected == "custom";
+                            compact: root.narrow;
+                            clicked => {
+                                root.custom-panel-open = !root.custom-panel-open;
+                                root.device-menu-open = false;
+                                root.settings-open = false;
+                                root.about-open = false;
+                            }
+                        }
+
+                        Rectangle {
+                            horizontal-stretch: 1;
+                            background: transparent;
+                        }
+
+                        Text {
+                            text: root.range-label;
+                            color: Theme.text-muted;
+                            font-family: Theme.font-family;
+                            font-size: 11px * Theme.scale;
+                            vertical-alignment: center;
+                            overflow: elide;
+                            wrap: no-wrap;
+                        }
+                    }
+                }
+            }
+
+            scroll-view := ScrollView {
+                vertical-stretch: 1;
+                viewport-width: self.width;
+                viewport-height: content.preferred-height;
+                vertical-scrollbar-policy: as-needed;
+                horizontal-scrollbar-policy: ScrollBarPolicy.always-off;
+
+                content := VerticalLayout {
+                    width: scroll-view.visible-width;
+                    padding-left: 22px;
+                    padding-right: 22px;
+                    padding-top: 6px;
+                    padding-bottom: 32px;
+                    spacing: 14px;
+
+                    HorizontalLayout {
+                        height: 34px;
+                        spacing: 12px;
+
+                        Text {
+                            text: "使用总览";
+                            color: Theme.text;
+                            font-family: Theme.font-family;
+                            font-size: 19px;
+                            font-weight: 700;
+                            height: 24px;
+                            vertical-alignment: center;
+                        }
+
+                        Rectangle { horizontal-stretch: 1; background: transparent; }
+
+                        Text {
+                            text: root.device-label + " · " + root.range-label;
+                            color: Theme.text-muted;
+                            font-family: Theme.font-family;
+                            font-size: 11px * Theme.scale;
+                            vertical-alignment: center;
+                            overflow: elide;
+                            wrap: no-wrap;
+                        }
+                    }
+
+                    if root.error-visible && !root.has-data : Rectangle {
+                        height: 184px;
+                        border-radius: Theme.card-radius;
+                        border-width: 1px;
+                        border-color: Theme.danger;
+                        background: Theme.danger-soft;
+
+                        VerticalLayout {
+                            padding: 22px;
+                            spacing: 12px;
+                            alignment: center;
+                            Text {
+                                text: "总览加载失败";
+                                color: Theme.danger;
+                                font-family: Theme.font-family;
+                                font-size: 16px * Theme.scale;
+                                font-weight: 650;
+                                horizontal-alignment: center;
+                            }
+                            Text {
+                                text: root.error-text;
+                                color: Theme.text;
+                                font-family: Theme.font-family;
+                                font-size: 12px * Theme.scale;
+                                horizontal-alignment: center;
+                                wrap: word-wrap;
+                            }
+                            HorizontalLayout {
+                                alignment: center;
+                                AppButton {
+                                    label: "重试";
+                                    accent: true;
+                                    clicked => { root.retry-requested(); }
+                                }
+                            }
+                        }
+                    }
+
+                    if root.has-data && !root.has-business-data : Rectangle {
+                        height: 50px;
+                        border-radius: Theme.control-radius;
+                        background: Theme.accent-soft;
+                        border-width: 1px;
+                        border-color: Theme.border;
+                        Text {
+                            x: 14px;
+                            width: parent.width - 28px;
+                            height: parent.height;
+                            text: "当前设备与时间范围内没有业务用量；指标保持为零，图表和列表显示空态。";
+                            color: Theme.text-muted;
+                            font-family: Theme.font-family;
+                            font-size: 11px * Theme.scale;
+                            vertical-alignment: center;
+                            wrap: word-wrap;
+                        }
+                    }
+
+                    if root.show-grid : GridLayout {
+                        spacing: 14px;
+
+                        MetricsCard {
+                            col: 0;
+                            row: 0;
+                            colspan: 24;
+                            min-height: (root.narrow ? 680px : 262px) * Theme.scale;
+                            metrics: root.metrics;
+                            generated-label: root.generated-label;
+                            mode-label: root.mode-label;
+                            loading: root.loading && !root.has-data;
+                            compact: root.narrow;
+                        }
+
+                        TrendCard {
+                            col: 0;
+                            row: 1;
+                            colspan: root.narrow ? 24 : 16;
+                            min-height: 342px * Theme.scale;
+                            trend: root.trend;
+                            loading: root.loading && !root.has-data;
+                        }
+
+                        ModelsCard {
+                            col: root.narrow ? 0 : 16;
+                            row: root.narrow ? 2 : 1;
+                            colspan: root.narrow ? 24 : 8;
+                            min-height: 342px * Theme.scale;
+                            rows: root.model-rows;
+                            row-limit: 5;
+                            loading: root.loading && !root.has-data;
+                            hover-detail: root.models-detail;
+                            detail-requested(index) => { root.model-detail-requested(index); }
+                            detail-cleared => { root.model-detail-cleared(); }
+                        }
+
+                        SessionsCard {
+                            col: 0;
+                            row: root.narrow ? 3 : 2;
+                            colspan: root.narrow ? 24 : 16;
+                            min-height: 312px * Theme.scale;
+                            title: root.sessions-title;
+                            rows: root.session-rows;
+                            empty-text: root.sessions-empty-text;
+                            row-limit: 5;
+                            loading: root.loading && !root.has-data;
+                        }
+
+                        SourcesCard {
+                            col: root.narrow ? 0 : 16;
+                            row: root.narrow ? 4 : 2;
+                            colspan: root.narrow ? 24 : 8;
+                            min-height: 312px * Theme.scale;
+                            rows: root.source-rows;
+                            empty-text: root.sources-empty-text;
+                            row-limit: 5;
+                            loading: root.loading && !root.has-data;
+                        }
+                    }
+
+                    Rectangle {
+                        height: 28px;
+                        background: transparent;
+                        Text {
+                            text: "仅读取已选数据源 · 不写入数据库 · 不启动采集或同步";
+                            color: Theme.text-faint;
+                            font-family: Theme.font-family;
+                            font-size: 10px * Theme.scale;
+                            horizontal-alignment: center;
+                            vertical-alignment: center;
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    if root.any-popup : Rectangle {
+        x: 0;
+        y: 0;
+        width: root.width;
+        height: root.height;
+        z: 30;
+        background: #55000000;
+
+        TouchArea {
+            clicked => {
+                root.device-menu-open = false;
+                root.custom-panel-open = false;
+                root.settings-open = false;
+                root.about-open = false;
+            }
+        }
+    }
+
+    if root.device-menu-open : PanelBase {
+        x: root.sidebar-width + 22px;
+        y: 102px;
+        z: 40;
+        width: 326px;
+        height: min(420px, root.height - 126px);
+
+        VerticalLayout {
+            padding: 10px;
+            spacing: 4px;
+
+            Text {
+                text: "选择设备范围";
+                color: Theme.text;
+                font-family: Theme.font-family;
+                font-size: 13px * Theme.scale;
+                font-weight: 650;
+                height: 30px;
+                vertical-alignment: center;
+            }
+
+            device-scroll := ScrollView {
+                vertical-stretch: 1;
+                viewport-width: self.width;
+                viewport-height: device-list.preferred-height;
+                vertical-scrollbar-policy: as-needed;
+                horizontal-scrollbar-policy: ScrollBarPolicy.always-off;
+
+                device-list := VerticalLayout {
+                    width: device-scroll.visible-width;
+                    spacing: 4px;
+
+                    for device in root.devices : Rectangle {
+                        height: 54px;
+                        border-radius: Theme.control-radius;
+                        background: device-touch.has-hover || root.selected-device-id == device.id ? Theme.surface-hover : transparent;
+
+                        Text {
+                            x: 10px;
+                            y: 6px;
+                            width: parent.width - 86px;
+                            height: 22px;
+                            text: device.label;
+                            color: root.selected-device-id == device.id ? Theme.accent : Theme.text;
+                            font-family: Theme.font-family;
+                            font-size: 12px * Theme.scale;
+                            font-weight: 600;
+                            vertical-alignment: center;
+                            overflow: elide;
+                            wrap: no-wrap;
+                        }
+                        Text {
+                            x: 10px;
+                            y: 27px;
+                            width: parent.width - 86px;
+                            height: 18px;
+                            text: device.detail;
+                            color: Theme.text-muted;
+                            font-family: Theme.font-family;
+                            font-size: 10px * Theme.scale;
+                            vertical-alignment: center;
+                            overflow: elide;
+                            wrap: no-wrap;
+                        }
+                        Text {
+                            x: parent.width - 76px;
+                            width: 66px;
+                            height: parent.height;
+                            text: device.tokens-compact;
+                            color: Theme.accent;
+                            font-family: Theme.mono-family;
+                            font-size: 11px * Theme.scale;
+                            font-weight: 600;
+                            horizontal-alignment: right;
+                            vertical-alignment: center;
+                            overflow: elide;
+                            wrap: no-wrap;
+                        }
+
+                        device-touch := TouchArea {
+                            mouse-cursor: pointer;
+                            clicked => {
+                                root.device-menu-open = false;
+                                root.device-requested(device.id);
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    if root.custom-panel-open : PanelBase {
+        x: max(root.sidebar-width + 22px, root.width - 430px);
+        y: 102px;
+        z: 40;
+        width: 408px;
+        height: 214px;
+
+        VerticalLayout {
+            padding: 16px;
+            spacing: 10px;
+
+            Text {
+                text: "自定义日期范围";
+                color: Theme.text;
+                font-family: Theme.font-family;
+                font-size: 14px * Theme.scale;
+                font-weight: 650;
+            }
+            Text {
+                text: "起止日均包含，最多 93 个自然日";
+                color: Theme.text-muted;
+                font-family: Theme.font-family;
+                font-size: 11px * Theme.scale;
+            }
+            HorizontalLayout {
+                spacing: 10px;
+                TextField {
+                    text <=> root.custom-start;
+                    placeholder: "YYYY-MM-DD";
+                    horizontal-stretch: 1;
+                    accepted => {
+                        root.custom-panel-open = false;
+                        root.custom-range-requested(root.custom-start, root.custom-end);
+                    }
+                }
+                Text {
+                    text: "至";
+                    color: Theme.text-muted;
+                    font-family: Theme.font-family;
+                    font-size: 12px;
+                    vertical-alignment: center;
+                }
+                TextField {
+                    text <=> root.custom-end;
+                    placeholder: "YYYY-MM-DD";
+                    horizontal-stretch: 1;
+                    accepted => {
+                        root.custom-panel-open = false;
+                        root.custom-range-requested(root.custom-start, root.custom-end);
+                    }
+                }
+            }
+            Rectangle { horizontal-stretch: 1; background: transparent; }
+            HorizontalLayout {
+                spacing: 8px;
+                Rectangle { horizontal-stretch: 1; background: transparent; }
+                AppButton {
+                    label: "取消";
+                    compact: true;
+                    clicked => { root.custom-panel-open = false; }
+                }
+                AppButton {
+                    label: "应用";
+                    accent: true;
+                    compact: true;
+                    clicked => {
+                        root.custom-panel-open = false;
+                        root.custom-range-requested(root.custom-start, root.custom-end);
+                    }
+                }
+            }
+        }
+    }
+
+    if root.settings-open : PanelBase {
+        x: root.width - 336px;
+        y: 54px;
+        z: 40;
+        width: 312px;
+        height: 420px;
+
+        VerticalLayout {
+            padding: 16px;
+            spacing: 10px;
+
+            Text {
+                text: "界面偏好";
+                color: Theme.text;
+                font-family: Theme.font-family;
+                font-size: 14px * Theme.scale;
+                font-weight: 650;
+            }
+
+            Text {
+                text: "颜色";
+                color: Theme.text-muted;
+                font-family: Theme.font-family;
+                font-size: 11px * Theme.scale;
+            }
+            HorizontalLayout {
+                spacing: 8px;
+                AppButton {
+                    label: "深色";
+                    selected: Theme.dark;
+                    compact: true;
+                    horizontal-stretch: 1;
+                    clicked => { root.theme-requested(true); }
+                }
+                AppButton {
+                    label: "浅色";
+                    selected: !Theme.dark;
+                    compact: true;
+                    horizontal-stretch: 1;
+                    clicked => { root.theme-requested(false); }
+                }
+            }
+
+            Text {
+                text: "风格";
+                color: Theme.text-muted;
+                font-family: Theme.font-family;
+                font-size: 11px * Theme.scale;
+            }
+            HorizontalLayout {
+                spacing: 8px;
+                AppButton {
+                    label: "经典";
+                    selected: !Theme.visual;
+                    compact: true;
+                    horizontal-stretch: 1;
+                    clicked => { root.style-requested(false); }
+                }
+                AppButton {
+                    label: "视觉";
+                    selected: Theme.visual;
+                    compact: true;
+                    horizontal-stretch: 1;
+                    clicked => { root.style-requested(true); }
+                }
+            }
+
+            Text {
+                text: "字号";
+                color: Theme.text-muted;
+                font-family: Theme.font-family;
+                font-size: 11px * Theme.scale;
+            }
+            HorizontalLayout {
+                spacing: 8px;
+                AppButton {
+                    label: "小";
+                    selected: Theme.scale < 0.96;
+                    compact: true;
+                    horizontal-stretch: 1;
+                    clicked => { root.font-scale-requested(0.9); }
+                }
+                AppButton {
+                    label: "标准";
+                    selected: Theme.scale >= 0.96 && Theme.scale < 1.08;
+                    compact: true;
+                    horizontal-stretch: 1;
+                    clicked => { root.font-scale-requested(1.0); }
+                }
+                AppButton {
+                    label: "大";
+                    selected: Theme.scale >= 1.08;
+                    compact: true;
+                    horizontal-stretch: 1;
+                    clicked => { root.font-scale-requested(1.16); }
+                }
+            }
+
+            Text {
+                text: "费用币种";
+                color: Theme.text-muted;
+                font-family: Theme.font-family;
+                font-size: 11px * Theme.scale;
+            }
+            HorizontalLayout {
+                spacing: 8px;
+                AppButton {
+                    label: "USD";
+                    selected: !root.currency-cny;
+                    compact: true;
+                    horizontal-stretch: 1;
+                    clicked => { root.currency-requested("USD"); }
+                }
+                AppButton {
+                    label: "CNY（示例汇率）";
+                    selected: root.currency-cny;
+                    compact: true;
+                    horizontal-stretch: 1;
+                    clicked => { root.currency-requested("CNY"); }
+                }
+            }
+        }
+    }
+
+    if root.about-open : PanelBase {
+        x: max(20px, (root.width - 470px) / 2);
+        y: max(40px, (root.height - 398px) / 2);
+        z: 40;
+        width: 450px;
+        height: 378px;
+
+        VerticalLayout {
+            padding: 18px;
+            spacing: 10px;
+
+            HorizontalLayout {
+                height: 30px;
+                Text {
+                    text: "关于 TokenScope 原生总览";
+                    color: Theme.text;
+                    font-family: Theme.font-family;
+                    font-size: 15px * Theme.scale;
+                    font-weight: 650;
+                    horizontal-stretch: 1;
+                    vertical-alignment: center;
+                }
+                AppButton {
+                    label: "关闭";
+                    compact: true;
+                    clicked => { root.about-open = false; }
+                }
+            }
+            Text {
+                text: "Rust + Slint 1.16.1 只读试点。窗口关闭即退出，不接管托盘、快捷键、采集 Agent 或同步。";
+                color: Theme.text-muted;
+                font-family: Theme.font-family;
+                font-size: 11px * Theme.scale;
+                wrap: word-wrap;
+            }
+            Rectangle {
+                vertical-stretch: 1;
+                border-radius: Theme.control-radius;
+                background: Theme.background;
+                clip: true;
+                AboutSlint {
+                    x: (parent.width - 276px) / 2;
+                    y: (parent.height - 116px) / 2;
+                    width: 276px;
+                    height: 116px;
+                }
+            }
+            Text {
+                text: "Slint 许可：GPL-3.0-only / Royalty-free-2.0 / Software-3.0；TokenScope 仍采用 MIT。";
+                color: Theme.text-faint;
+                font-family: Theme.font-family;
+                font-size: 10px * Theme.scale;
+                wrap: word-wrap;
+            }
+        }
+    }
+
+    if root.toast-visible : Rectangle {
+        x: root.width - min(430px, root.width - 24px) - 18px;
+        y: root.height - 68px;
+        z: 100;
+        width: min(430px, root.width - 24px);
+        height: 50px;
+        border-radius: 12px;
+        border-width: 1px;
+        border-color: root.toast-kind == 2 ? Theme.danger : Theme.border-strong;
+        background: Theme.surface-raised;
+
+        HorizontalLayout {
+            padding-left: 14px;
+            padding-right: 8px;
+            spacing: 8px;
+            Rectangle {
+                width: 4px;
+                height: 26px;
+                border-radius: 2px;
+                background: root.toast-kind == 2 ? Theme.danger : (root.toast-kind == 1 ? Theme.success : Theme.accent);
+            }
+            Text {
+                text: root.toast-text;
+                color: Theme.text;
+                font-family: Theme.font-family;
+                font-size: 12px * Theme.scale;
+                vertical-alignment: center;
+                horizontal-stretch: 1;
+                wrap: word-wrap;
+            }
+            AppButton {
+                label: "关闭";
+                compact: true;
+                subtle: true;
+                clicked => { root.toast-visible = false; }
+            }
+        }
+    }
+
+    toast-timer := Timer {
+        interval: 4s;
+        running: root.toast-visible;
+        triggered => { root.toast-visible = false; }
+    }
+
+    probe-timer := Timer {
+        interval: 30s;
+        running: root.has-data && !root.loading;
+        triggered => { root.probe-requested(); }
     }
 }

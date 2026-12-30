@@ -1,0 +1,815 @@
+import { Theme } from "../theme.slint";
+import {
+    MetricsData,
+    ModelRowData,
+    SessionRowData,
+    SourceRowData,
+    TrendData,
+} from "../models.slint";
+import { StatusPill } from "controls.slint";
+
+component SkeletonBlock inherits Rectangle {
+    in property <length> block-height: 12px;
+    height: root.block-height;
+    border-radius: 6px;
+    background: Theme.skeleton;
+}
+
+component CardHeader inherits HorizontalLayout {
+    in property <string> title;
+    in property <string> subtitle;
+    in property <string> badge;
+    height: 28px * Theme.scale;
+    spacing: 10px;
+
+    Text {
+        text: root.title;
+        color: Theme.text;
+        font-family: Theme.font-family;
+        font-size: 14px * Theme.scale;
+        font-weight: 650;
+        vertical-alignment: center;
+        overflow: elide;
+        wrap: no-wrap;
+        horizontal-stretch: 1;
+    }
+
+    Text {
+        visible: root.subtitle != "";
+        text: root.subtitle;
+        color: Theme.text-muted;
+        font-family: Theme.font-family;
+        font-size: 11px * Theme.scale;
+        vertical-alignment: center;
+        overflow: elide;
+        wrap: no-wrap;
+        horizontal-alignment: right;
+    }
+
+    Rectangle {
+        visible: root.badge != "";
+        height: 24px;
+        min-width: 50px;
+        border-radius: 12px;
+        background: Theme.accent-soft;
+
+        Text {
+            text: root.badge;
+            color: Theme.accent;
+            font-family: Theme.font-family;
+            font-size: 11px * Theme.scale;
+            font-weight: 600;
+            horizontal-alignment: center;
+            vertical-alignment: center;
+            x: 8px;
+            width: parent.width - 16px;
+            height: parent.height;
+        }
+    }
+}
+
+component MetricTile inherits Rectangle {
+    in property <string> label;
+    in property <string> value-full;
+    in property <string> value-compact;
+    in property <string> share;
+    in property <float> bar;
+    in property <string> secondary;
+
+    height: 96px * Theme.scale;
+    border-radius: 12px;
+    background: Theme.surface-raised;
+    border-width: 1px;
+    border-color: Theme.border;
+
+    VerticalLayout {
+        padding: 12px;
+        spacing: 5px;
+
+        Text {
+            text: root.label;
+            color: Theme.text-muted;
+            font-family: Theme.font-family;
+            font-size: 11px * Theme.scale;
+            font-weight: 600;
+        }
+
+        Text {
+            text: root.value-full;
+            color: Theme.text;
+            font-family: Theme.mono-family;
+            font-size: 19px * Theme.scale;
+            font-weight: 650;
+            overflow: elide;
+            wrap: no-wrap;
+        }
+
+        HorizontalLayout {
+            spacing: 8px;
+            Text {
+                text: root.value-compact;
+                color: Theme.accent;
+                font-family: Theme.mono-family;
+                font-size: 11px * Theme.scale;
+                horizontal-stretch: 1;
+            }
+            Text {
+                text: root.share;
+                color: Theme.text-muted;
+                font-family: Theme.mono-family;
+                font-size: 11px * Theme.scale;
+                horizontal-alignment: right;
+            }
+        }
+
+        Rectangle {
+            height: 4px;
+            border-radius: 2px;
+            background: Theme.grid;
+            Rectangle {
+                width: parent.width * max(0, min(1, root.bar));
+                height: parent.height;
+                border-radius: 2px;
+                background: Theme.accent;
+            }
+        }
+
+        Text {
+            visible: root.secondary != "";
+            text: root.secondary;
+            color: Theme.text-faint;
+            font-family: Theme.font-family;
+            font-size: 10px * Theme.scale;
+            overflow: elide;
+            wrap: no-wrap;
+        }
+    }
+}
+
+component MetricAux inherits Rectangle {
+    in property <string> label;
+    in property <string> value;
+    height: 50px * Theme.scale;
+    border-radius: 10px;
+    background: transparent;
+
+    VerticalLayout {
+        padding-left: 10px;
+        padding-right: 10px;
+        spacing: 2px;
+        alignment: center;
+        Text {
+            text: root.label;
+            color: Theme.text-faint;
+            font-family: Theme.font-family;
+            font-size: 10px * Theme.scale;
+            overflow: elide;
+            wrap: no-wrap;
+        }
+        Text {
+            text: root.value;
+            color: Theme.text;
+            font-family: Theme.mono-family;
+            font-size: 12px * Theme.scale;
+            font-weight: 600;
+            overflow: elide;
+            wrap: no-wrap;
+        }
+    }
+}
+
+export component MetricsCard inherits Rectangle {
+    in property <MetricsData> metrics;
+    in property <string> generated-label;
+    in property <string> mode-label;
+    in property <bool> loading;
+    in property <bool> compact;
+
+    background: Theme.surface;
+    border-width: 1px;
+    border-color: Theme.border;
+    border-radius: Theme.card-radius;
+    clip: true;
+
+    if root.loading : VerticalLayout {
+        VerticalLayout {
+            padding: Theme.card-padding;
+            spacing: 14px;
+            CardHeader { title: "核心用量指标"; subtitle: root.generated-label; badge: root.mode-label; }
+            SkeletonBlock { block-height: 18px; width: 38%; }
+            if root.compact : VerticalLayout {
+                spacing: 10px;
+                for item in 4 : SkeletonBlock { block-height: 96px * Theme.scale; }
+            }
+            if !root.compact : HorizontalLayout {
+                spacing: 10px;
+                for item in 4 : SkeletonBlock { block-height: 96px * Theme.scale; horizontal-stretch: 1; }
+            }
+        }
+    }
+
+    if !root.loading : VerticalLayout {
+        VerticalLayout {
+            padding: Theme.card-padding;
+            spacing: 10px;
+
+            CardHeader {
+                title: "核心用量指标";
+                subtitle: root.generated-label;
+                badge: root.mode-label;
+            }
+
+            if root.compact : GridLayout {
+                spacing: 10px;
+                MetricTile {
+                    col: 0;
+                    row: 0;
+                    label: "总 Token";
+                    value-full: root.metrics.total-full;
+                    value-compact: root.metrics.total-compact;
+                    share: root.metrics.exact-ratio + " 精确";
+                    bar: 1;
+                    secondary: "未缓存 " + root.metrics.non-cache-full;
+                }
+                MetricTile {
+                    col: 1;
+                    row: 0;
+                    label: "输入 · 未缓存";
+                    value-full: root.metrics.input-full;
+                    value-compact: root.metrics.input-compact;
+                    share: root.metrics.input-share;
+                    bar: root.metrics.input-bar;
+                }
+                MetricTile {
+                    col: 0;
+                    row: 1;
+                    label: "输出";
+                    value-full: root.metrics.output-full;
+                    value-compact: root.metrics.output-compact;
+                    share: root.metrics.output-share;
+                    bar: root.metrics.output-bar;
+                    secondary: "推理 " + root.metrics.reasoning-full + " · " + root.metrics.reasoning-share;
+                }
+                MetricTile {
+                    col: 1;
+                    row: 1;
+                    label: "缓存";
+                    value-full: root.metrics.cache-full;
+                    value-compact: root.metrics.cache-compact;
+                    share: root.metrics.cache-rate;
+                    bar: root.metrics.cache-bar;
+                    secondary: "读 " + root.metrics.cache-read-full + " · 写 " + root.metrics.cache-write-full;
+                }
+            }
+            if !root.compact : HorizontalLayout {
+                spacing: 10px;
+                MetricTile {
+                    horizontal-stretch: 1;
+                    label: "总 Token";
+                    value-full: root.metrics.total-full;
+                    value-compact: root.metrics.total-compact;
+                    share: root.metrics.exact-ratio + " 精确";
+                    bar: 1;
+                    secondary: "未缓存 " + root.metrics.non-cache-full;
+                }
+                MetricTile {
+                    horizontal-stretch: 1;
+                    label: "输入 · 未缓存";
+                    value-full: root.metrics.input-full;
+                    value-compact: root.metrics.input-compact;
+                    share: root.metrics.input-share;
+                    bar: root.metrics.input-bar;
+                }
+                MetricTile {
+                    horizontal-stretch: 1;
+                    label: "输出";
+                    value-full: root.metrics.output-full;
+                    value-compact: root.metrics.output-compact;
+                    share: root.metrics.output-share;
+                    bar: root.metrics.output-bar;
+                    secondary: "推理 " + root.metrics.reasoning-full + " · " + root.metrics.reasoning-share;
+                }
+                MetricTile {
+                    horizontal-stretch: 1;
+                    label: "缓存";
+                    value-full: root.metrics.cache-full;
+                    value-compact: root.metrics.cache-compact;
+                    share: root.metrics.cache-rate;
+                    bar: root.metrics.cache-bar;
+                    secondary: "读 " + root.metrics.cache-read-full + " · 写 " + root.metrics.cache-write-full;
+                }
+            }
+
+            Rectangle {
+                height: 1px;
+                background: Theme.border;
+            }
+
+            if root.compact : GridLayout {
+                spacing: 4px;
+                MetricAux { col: 0; row: 0; label: "预计费用"; value: root.metrics.base-cost; }
+                MetricAux { col: 1; row: 0; label: "缓存节省"; value: root.metrics.cache-savings; }
+                MetricAux { col: 0; row: 1; label: "未计价记录"; value: root.metrics.unpriced-records; }
+                MetricAux { col: 1; row: 1; label: "精确记录占比"; value: root.metrics.exact-ratio; }
+            }
+            if !root.compact : HorizontalLayout {
+                spacing: 4px;
+                MetricAux { horizontal-stretch: 1; label: "预计费用"; value: root.metrics.base-cost; }
+                MetricAux { horizontal-stretch: 1; label: "缓存节省"; value: root.metrics.cache-savings; }
+                MetricAux { horizontal-stretch: 1; label: "未计价记录"; value: root.metrics.unpriced-records; }
+                MetricAux { horizontal-stretch: 1; label: "精确记录占比"; value: root.metrics.exact-ratio; }
+            }
+        }
+    }
+}
+
+export component TrendCard inherits Rectangle {
+    in property <TrendData> trend;
+    in property <bool> loading;
+
+    background: Theme.surface;
+    border-width: 1px;
+    border-color: Theme.border;
+    border-radius: Theme.card-radius;
+    clip: true;
+
+    VerticalLayout {
+        padding: Theme.card-padding;
+        spacing: 10px;
+
+        CardHeader {
+            title: "Token 使用趋势";
+            subtitle: root.trend.summary;
+            badge: "曲线预览";
+        }
+
+        if root.loading : SkeletonBlock {
+            vertical-stretch: 1;
+        }
+
+        if !root.loading && !root.trend.has-data : Rectangle {
+            vertical-stretch: 1;
+            background: transparent;
+            Text {
+                text: "当前范围内暂无用量";
+                color: Theme.text-muted;
+                font-family: Theme.font-family;
+                font-size: 13px * Theme.scale;
+                horizontal-alignment: center;
+                vertical-alignment: center;
+            }
+        }
+
+        if !root.loading && root.trend.has-data : Rectangle {
+            vertical-stretch: 1;
+            clip: true;
+            background: transparent;
+
+            for line in 4 : Rectangle {
+                x: 4px;
+                y: (parent.height - 24px) * (line / 3);
+                width: parent.width - 8px;
+                height: 1px;
+                background: Theme.grid;
+            }
+
+            HorizontalLayout {
+                x: 4px;
+                y: 6px;
+                width: parent.width - 8px;
+                height: parent.height - 30px;
+                spacing: 2px;
+
+                for point in root.trend.points : Rectangle {
+                    horizontal-stretch: 1;
+                    height: parent.height;
+                    background: transparent;
+
+                    Rectangle {
+                        x: 0;
+                        width: parent.width;
+                        y: parent.height - max(2px, parent.height * point.bar-fraction);
+                        height: max(2px, parent.height * point.bar-fraction);
+                        border-radius: min(3px, self.width / 2);
+                        background: point.bar-fraction > 0 ? Theme.accent : Theme.grid;
+                    }
+                }
+            }
+
+            if root.trend.points.length > 0 : Text {
+                x: 4px;
+                y: parent.height - 20px;
+                text: root.trend.points[0].date;
+                color: Theme.text-faint;
+                font-family: Theme.mono-family;
+                font-size: 10px * Theme.scale;
+            }
+            if root.trend.points.length > 0 : Text {
+                x: parent.width / 2 - 44px;
+                width: 88px;
+                y: parent.height - 20px;
+                text: root.trend.points[floor(root.trend.points.length / 2)].date;
+                color: Theme.text-faint;
+                font-family: Theme.mono-family;
+                font-size: 10px * Theme.scale;
+                horizontal-alignment: center;
+            }
+            if root.trend.points.length > 0 : Text {
+                x: parent.width - 84px;
+                width: 80px;
+                y: parent.height - 20px;
+                text: root.trend.points[root.trend.points.length - 1].date;
+                color: Theme.text-faint;
+                font-family: Theme.mono-family;
+                font-size: 10px * Theme.scale;
+                horizontal-alignment: right;
+            }
+        }
+    }
+}
+
+export component ModelsCard inherits Rectangle {
+    in property <[ModelRowData]> rows;
+    in property <int> row-limit: 5;
+    in property <bool> loading;
+    in-out property <string> hover-detail;
+    callback detail-requested(index: int);
+    callback detail-cleared();
+
+    background: Theme.surface;
+    border-width: 1px;
+    border-color: Theme.border;
+    border-radius: Theme.card-radius;
+
+    VerticalLayout {
+        padding: Theme.card-padding;
+        spacing: 6px;
+
+        CardHeader {
+            title: "模型用量分布";
+            subtitle: root.loading ? "正在加载" : (root.rows.length + " 个模型");
+        }
+
+        if root.loading : VerticalLayout {
+            spacing: 10px;
+            for item in 5 : HorizontalLayout {
+                height: 34px * Theme.scale;
+                spacing: 10px;
+                SkeletonBlock { block-height: 12px; horizontal-stretch: 1; }
+                SkeletonBlock { block-height: 12px; width: 52px; }
+            }
+        }
+
+        if !root.loading && root.rows.length == 0 : Rectangle {
+            vertical-stretch: 1;
+            Text {
+                text: "当前范围内暂无模型用量";
+                color: Theme.text-muted;
+                font-family: Theme.font-family;
+                font-size: 13px * Theme.scale;
+                horizontal-alignment: center;
+                vertical-alignment: center;
+            }
+        }
+
+        if !root.loading && root.rows.length > 0 : VerticalLayout {
+            spacing: 2px;
+            horizontal-stretch: 1;
+
+            for row[index] in root.rows : Rectangle {
+                visible: index < root.row-limit;
+                height: 42px * Theme.scale;
+                background: row-touch.has-hover || row-focus.has-focus ? Theme.surface-hover : transparent;
+                border-radius: 8px;
+
+                row-focus := FocusScope {
+                        x: 0;
+                        y: 0;
+                        width: parent.width;
+                        height: parent.height;
+                        focus-on-click: true;
+                        accessible-role: button;
+                        accessible-label: row.accessible-title;
+
+                        HorizontalLayout {
+                            x: 6px;
+                            width: parent.width - 12px;
+                            height: parent.height;
+                            spacing: 8px;
+
+                            Text {
+                                text: row.name;
+                                color: Theme.text;
+                                font-family: Theme.font-family;
+                                font-size: 12px * Theme.scale;
+                                font-weight: 550;
+                                vertical-alignment: center;
+                                horizontal-stretch: 1;
+                                overflow: elide;
+                                wrap: no-wrap;
+                            }
+                            Text {
+                                width: 58px;
+                                text: row.total-compact;
+                                color: Theme.text;
+                                font-family: Theme.mono-family;
+                                font-size: 12px * Theme.scale;
+                                font-weight: 600;
+                                horizontal-alignment: right;
+                                vertical-alignment: center;
+                            }
+                            Text {
+                                width: 64px;
+                                text: row.cost;
+                                color: Theme.text-muted;
+                                font-family: Theme.mono-family;
+                                font-size: 11px * Theme.scale;
+                                horizontal-alignment: right;
+                                vertical-alignment: center;
+                                overflow: elide;
+                                wrap: no-wrap;
+                            }
+                            Text {
+                                width: 38px;
+                                text: row.share-label;
+                                color: Theme.accent;
+                                font-family: Theme.mono-family;
+                                font-size: 11px * Theme.scale;
+                                font-weight: 600;
+                                horizontal-alignment: right;
+                                vertical-alignment: center;
+                            }
+                        }
+
+                        row-touch := TouchArea {
+                            mouse-cursor: pointer;
+                            moved => {
+                                root.hover-detail = row.accessible-title;
+                                root.detail-requested(index);
+                            }
+                        }
+
+                        focus-gained => {
+                            root.hover-detail = row.accessible-title;
+                            root.detail-requested(index);
+                        }
+                        focus-lost => {
+                            root.detail-cleared();
+                        }
+                }
+            }
+
+            if root.rows.length > root.row-limit : Text {
+                text: "还有 " + (root.rows.length - root.row-limit) + " 项未显示";
+                color: Theme.text-faint;
+                font-family: Theme.font-family;
+                font-size: 10px * Theme.scale;
+            }
+        }
+    }
+
+    if root.hover-detail != "" : Rectangle {
+        x: 12px;
+        y: root.height - 44px;
+        z: 20;
+        width: root.width - 24px;
+        height: 34px;
+        border-radius: 9px;
+        background: Theme.surface-raised;
+        border-width: 1px;
+        border-color: Theme.border-strong;
+
+        Text {
+            x: 10px;
+            width: parent.width - 20px;
+            height: parent.height;
+            text: root.hover-detail;
+            color: Theme.text;
+            font-family: Theme.font-family;
+            font-size: 11px * Theme.scale;
+            vertical-alignment: center;
+            overflow: elide;
+            wrap: no-wrap;
+        }
+    }
+}
+
+export component SessionsCard inherits Rectangle {
+    in property <string> title;
+    in property <[SessionRowData]> rows;
+    in property <string> empty-text;
+    in property <int> row-limit: 5;
+    in property <bool> loading;
+
+    background: Theme.surface;
+    border-width: 1px;
+    border-color: Theme.border;
+    border-radius: Theme.card-radius;
+
+    VerticalLayout {
+        padding: Theme.card-padding;
+        spacing: 6px;
+
+        CardHeader {
+            title: root.title;
+            subtitle: root.loading ? "正在加载" : (root.rows.length + " 个会话");
+        }
+
+        if root.loading : VerticalLayout {
+            spacing: 10px;
+            for item in 5 : HorizontalLayout {
+                height: 36px * Theme.scale;
+                spacing: 10px;
+                SkeletonBlock { block-height: 12px; horizontal-stretch: 1; }
+                SkeletonBlock { block-height: 12px; width: 74px; }
+            }
+        }
+
+        if !root.loading && root.rows.length == 0 : Rectangle {
+            vertical-stretch: 1;
+            Text {
+                text: root.empty-text;
+                color: Theme.text-muted;
+                font-family: Theme.font-family;
+                font-size: 13px * Theme.scale;
+                horizontal-alignment: center;
+                vertical-alignment: center;
+                wrap: word-wrap;
+            }
+        }
+
+        if !root.loading && root.rows.length > 0 : VerticalLayout {
+            spacing: 2px;
+
+            for row[index] in root.rows : Rectangle {
+                    visible: index < root.row-limit;
+                    height: 46px * Theme.scale;
+                    border-radius: 8px;
+
+                    VerticalLayout {
+                        x: 6px;
+                        width: parent.width - 12px;
+                        height: parent.height;
+                        spacing: 1px;
+                        alignment: center;
+
+                        HorizontalLayout {
+                            spacing: 8px;
+                            Text {
+                                text: row.name;
+                                color: Theme.text;
+                                font-family: Theme.font-family;
+                                font-size: 12px * Theme.scale;
+                                font-weight: 550;
+                                horizontal-stretch: 1;
+                                overflow: elide;
+                                wrap: no-wrap;
+                            }
+                            Text {
+                                text: row.tokens-compact;
+                                color: Theme.text;
+                                font-family: Theme.mono-family;
+                                font-size: 12px * Theme.scale;
+                                font-weight: 600;
+                            }
+                        }
+
+                        HorizontalLayout {
+                            spacing: 8px;
+                            Text {
+                                text: row.tool;
+                                color: Theme.text-muted;
+                                font-family: Theme.font-family;
+                                font-size: 10px * Theme.scale;
+                                horizontal-stretch: 1;
+                                overflow: elide;
+                                wrap: no-wrap;
+                            }
+                            Text {
+                                text: row.responses;
+                                color: Theme.text-faint;
+                                font-family: Theme.mono-family;
+                                font-size: 10px * Theme.scale;
+                            }
+                            Text {
+                                text: row.speed;
+                                color: Theme.accent;
+                                font-family: Theme.mono-family;
+                                font-size: 10px * Theme.scale;
+                            }
+                            StatusPill {
+                                label: row.status;
+                                kind: row.status-kind;
+                                height: 20px;
+                                min-width: 48px;
+                            }
+                        }
+                    }
+            }
+
+            if root.rows.length > root.row-limit : Text {
+                text: "还有 " + (root.rows.length - root.row-limit) + " 个会话未显示";
+                color: Theme.text-faint;
+                font-family: Theme.font-family;
+                font-size: 10px * Theme.scale;
+            }
+        }
+    }
+}
+
+export component SourcesCard inherits Rectangle {
+    in property <[SourceRowData]> rows;
+    in property <string> empty-text;
+    in property <int> row-limit: 5;
+    in property <bool> loading;
+
+    background: Theme.surface;
+    border-width: 1px;
+    border-color: Theme.border;
+    border-radius: Theme.card-radius;
+
+    VerticalLayout {
+        padding: Theme.card-padding;
+        spacing: 6px;
+
+        CardHeader {
+            title: "采集源状态";
+            subtitle: root.loading ? "正在加载" : (root.rows.length + " 个来源");
+        }
+
+        if root.loading : VerticalLayout {
+            spacing: 10px;
+            for item in 5 : HorizontalLayout {
+                height: 34px * Theme.scale;
+                spacing: 10px;
+                SkeletonBlock { block-height: 12px; horizontal-stretch: 1; }
+                SkeletonBlock { block-height: 12px; width: 56px; }
+            }
+        }
+
+        if !root.loading && root.rows.length == 0 : Rectangle {
+            vertical-stretch: 1;
+            Text {
+                text: root.empty-text;
+                color: Theme.text-muted;
+                font-family: Theme.font-family;
+                font-size: 13px * Theme.scale;
+                horizontal-alignment: center;
+                vertical-alignment: center;
+                wrap: word-wrap;
+            }
+        }
+
+        if !root.loading && root.rows.length > 0 : VerticalLayout {
+            spacing: 2px;
+
+            for row[index] in root.rows : Rectangle {
+                    visible: index < root.row-limit;
+                    height: 44px * Theme.scale;
+                    border-radius: 8px;
+
+                    HorizontalLayout {
+                        x: 6px;
+                        width: parent.width - 12px;
+                        height: parent.height;
+                        spacing: 8px;
+
+                        VerticalLayout {
+                            horizontal-stretch: 1;
+                            alignment: center;
+                            spacing: 2px;
+                            Text {
+                                text: row.tool;
+                                color: Theme.text;
+                                font-family: Theme.font-family;
+                                font-size: 12px * Theme.scale;
+                                font-weight: 550;
+                                overflow: elide;
+                                wrap: no-wrap;
+                            }
+                            Text {
+                                text: row.last-scan + " · " + row.source-count;
+                                color: Theme.text-muted;
+                                font-family: Theme.font-family;
+                                font-size: 10px * Theme.scale;
+                                overflow: elide;
+                                wrap: no-wrap;
+                            }
+                        }
+
+                        StatusPill {
+                            label: row.status;
+                            kind: row.status-kind;
+                        }
+                    }
+            }
+
+            if root.rows.length > root.row-limit : Text {
+                text: "还有 " + (root.rows.length - root.row-limit) + " 个来源未显示";
+                color: Theme.text-faint;
+                font-family: Theme.font-family;
+                font-size: 10px * Theme.scale;
+            }
+        }
+    }
+}

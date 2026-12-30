@@ -2,10 +2,13 @@ use std::ffi::OsString;
 use std::path::PathBuf;
 use std::time::Instant;
 
+pub mod controller;
 pub mod data;
 mod fixture;
 pub mod format;
 pub mod projection;
+pub mod runtime;
+pub mod view_model;
 
 use data::{check_source, DataMode};
 
@@ -89,10 +92,7 @@ pub fn execute_cli(action: CliAction) -> Result<(), String> {
             );
             Ok(())
         }
-        CliAction::Open(_) => {
-            let window = AppWindow::new().map_err(|err| err.to_string())?;
-            window.run().map_err(|err| err.to_string())
-        }
+        CliAction::Open(mode) => runtime::run(mode),
     }
 }
 

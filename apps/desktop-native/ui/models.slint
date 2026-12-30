@@ -1,0 +1,85 @@
+export struct DeviceOptionData {
+    id: string,
+    label: string,
+    detail: string,
+    tokens-compact: string,
+}
+
+export struct MetricsData {
+    total-full: string,
+    total-compact: string,
+    exact-ratio: string,
+    non-cache-full: string,
+    base-cost: string,
+    input-full: string,
+    input-compact: string,
+    input-share: string,
+    input-bar: float,
+    output-full: string,
+    output-compact: string,
+    output-share: string,
+    output-bar: float,
+    reasoning-full: string,
+    reasoning-share: string,
+    cache-full: string,
+    cache-compact: string,
+    cache-rate: string,
+    cache-bar: float,
+    cache-read-full: string,
+    cache-write-full: string,
+    cache-savings: string,
+    unpriced-records: string,
+}
+
+export struct ModelRowData {
+    key: string,
+    name: string,
+    provider: string,
+    accessible-title: string,
+    total-compact: string,
+    total-full: string,
+    cost: string,
+    share-label: string,
+    share-fraction: float,
+}
+
+export struct SessionRowData {
+    session-id: string,
+    name: string,
+    tool: string,
+    tokens-compact: string,
+    tokens-full: string,
+    status: string,
+    status-kind: int,
+    speed: string,
+    responses: string,
+}
+
+export struct SourceRowData {
+    tool: string,
+    status: string,
+    status-kind: int,
+    last-scan: string,
+    source-count: string,
+}
+
+export struct TrendPointData {
+    date: string,
+    weekday: string,
+    total-full: string,
+    total-compact: string,
+    cache-rate: string,
+    cost: string,
+    input-full: string,
+    output-full: string,
+    cache-read-full: string,
+    cache-write-full: string,
+    unclassified-full: string,
+    bar-fraction: float,
+}
+
+export struct TrendData {
+    points: [TrendPointData],
+    summary: string,
+    has-data: bool,
+}

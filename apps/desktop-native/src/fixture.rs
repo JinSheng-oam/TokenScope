@@ -10,7 +10,7 @@ use tokenscope_local_store::{
 
 use crate::data::{
     ActivityState, BudgetRuleStatus, BudgetStatusSnapshot, OutputSpeedView, RangeSelection,
-    SessionActivityView, SubscriptionPlan, SupplementalData,
+    SessionActivityView, SubscriptionPlan, SupplementalAvailability, SupplementalData,
 };
 use crate::projection::empty_daily;
 
@@ -953,6 +953,11 @@ pub fn build_supplemental(
         ],
     };
     Ok(SupplementalData {
+        availability: SupplementalAvailability {
+            session_activity: true,
+            budgets: true,
+            subscriptions: true,
+        },
         session_activity,
         budget_status: Some(budget_status),
         subscription_plans: vec![

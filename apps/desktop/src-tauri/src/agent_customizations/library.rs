@@ -3,7 +3,7 @@ use super::{
     resolve, roots, valid_skill_name, CustomizationId,
 };
 use crate::{
-    ai_assistant::{read_cached_summary_in_dir, SkillSummary},
+    ai_assistant::{read_cached_summary, summary_cache_dir, SkillSummary},
     skill_sources::{legacy_sources, read_local_source_record, LegacySource},
 };
 use serde::Serialize;
@@ -308,7 +308,7 @@ pub(crate) struct SkillLibrary {
     installed_providers: Vec<&'static str>,
 }
 
-fn build_skill_library() -> Result<SkillLibrary, String> {
+pub(crate) fn build_skill_library(summary_cache_dir: Option<&Path>) -> Result<SkillLibrary, String> {
     let legacy = legacy_sources();
     let installed_providers: Vec<_> = PROVIDERS
         .iter()
@@ -334,7 +334,10 @@ fn build_skill_library() -> Result<SkillLibrary, String> {
         } else {
             String::new()
         };
-        let summary = dir.as_deref().and_then(read_cached_summary_in_dir);
+        let skill_md = (!entry.path.is_empty()).then(|| Path::new(&entry.path));
+let summary = dir
+    .as_deref()
+    .and_then(|d| read_cached_summary(summary_cache_dir, d, skill_md));
         let source = resolve_source_info(dir.as_deref(), false, &legacy);
 
         items.insert(
@@ -392,7 +395,10 @@ fn build_skill_library() -> Result<SkillLibrary, String> {
                 existing.enabled |= deployment.enabled;
                 existing.linked |= deployment.linked;
                 if existing.summary.is_none() {
-                    existing.summary = dir.as_deref().and_then(read_cached_summary_in_dir);
+                    let skill_md = (!entry.path.is_empty()).then(|| Path::new(&entry.path));
+                    existing.summary = dir
+                        .as_deref()
+                        .and_then(|d| read_cached_summary(summary_cache_dir, d, skill_md));
                 }
                 if existing.description.is_empty() && !entry.path.is_empty() {
                     existing.description = read_prefix(Path::new(&entry.path), 8192)
@@ -429,7 +435,10 @@ fn build_skill_library() -> Result<SkillLibrary, String> {
                 String::new()
             };
 
-            let summary = dir.as_deref().and_then(read_cached_summary_in_dir);
+            let skill_md = (!entry.path.is_empty()).then(|| Path::new(&entry.path));
+let summary = dir
+    .as_deref()
+    .and_then(|d| read_cached_summary(summary_cache_dir, d, skill_md));
             let source = resolve_source_info(dir.as_deref(), entry.builtin, &legacy);
 
             items.insert(
@@ -1283,8 +1292,9 @@ fn convert_provider_sync_mode(
 }
 
 #[tauri::command]
-pub(crate) async fn list_skill_library() -> Result<SkillLibrary, String> {
-    tauri::async_runtime::spawn_blocking(build_skill_library)
+pub(crate) async fn list_skill_library(app: tauri::AppHandle) -> Result<SkillLibrary, String> {
+    let cache_dir = summary_cache_dir(&app).ok();
+    tauri::async_runtime::spawn_blocking(move || build_skill_library(cache_dir.as_deref()))
         .await
         .map_err(|_| "读取技能库任务失败")?
 }

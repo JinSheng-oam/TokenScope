@@ -12,7 +12,7 @@ use std::path::Path;
 const TRASH: &str = ".tokenscope-trash";
 
 fn plan(key: &str) -> Result<BTreeSet<PathBuf>, String> {
-    let item = build_skill_library()?
+    let item = build_skill_library(None)?
         .items
         .into_iter()
         .find(|item| item.key == key && !item.builtin)

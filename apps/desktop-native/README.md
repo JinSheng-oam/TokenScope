@@ -104,6 +104,14 @@ $nativeExe = '.\apps\desktop-native\target\release\tokenscope-desktop-native.exe
 & $nativeExe --demo
 ```
 
+开发版可直接双击 `apps/desktop-native/start-dev.bat`，或在 PowerShell 中运行：
+
+```powershell
+.\apps\desktop-native\start-dev.bat
+```
+
+该脚本使用 Debug 构建并默认传入 `--demo`，也可以追加 `--db <绝对路径>` 或 `--demo --check-data` 等参数。根目录的 `start-desktop.bat` 启动的是原 Tauri 桌面端，不是本 Slint 原型。
+
 真实数据模式必须由用户确认现有数据库的绝对路径：
 
 ```powershell

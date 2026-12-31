@@ -1,0 +1,410 @@
+import { ScrollView } from "std-widgets.slint";
+import { AppIcon } from "icons.slint";
+import { IconButton } from "controls.slint";
+import { Theme } from "../theme.slint";
+
+export enum Page { overview, quota, sessions, models, tools, projects, devices, skills, instructions, mcp, pricing, settings }
+
+export struct NavItem {
+    id: Page,
+    label: string,
+    icon: string,
+}
+
+export global Navigation {
+    in-out property <[NavItem]> items;
+    in-out property <NavItem> current;
+    in-out property <bool> collapsed: false;
+    in-out property <bool> horizontal: false;
+    in-out property <bool> custom-frame: false;
+    in-out property <bool> maximized: false;
+    in-out property <bool> editing: false;
+    out property <Page> page: current.id;
+    out property <bool> analytics: page == Page.overview || page == Page.models || page == Page.projects || page == Page.tools || page == Page.sessions || page == Page.devices || page == Page.quota;
+    callback navigate(Page);
+    callback inspect(Page, string);
+    callback action(string);
+    callback theme-change(string);
+    callback window-action(string);
+}
+
+component DragHandle inherits TouchArea {
+    property <length> start-x;
+    property <length> start-y;
+    pointer-event(event) => {
+        if (event.kind == PointerEventKind.down) {
+            root.start-x = self.mouse-x;
+            root.start-y = self.mouse-y;
+        }
+    }
+    moved => {
+        if (self.pressed && (abs(self.mouse-x - root.start-x) + abs(self.mouse-y - root.start-y)) >= 3px) {
+            Navigation.window-action("drag");
+        }
+    }
+    double-clicked => { Navigation.window-action("maximize"); }
+}
+
+component NavRow inherits Rectangle {
+    in property <NavItem> item;
+    in property <bool> compact;
+    in property <bool> selected: Navigation.page == root.item.id;
+    height: 34px;
+    border-radius: 6px;
+    border-width: 1px;
+    border-color: keyboard.has-focus ? Theme.accent : (root.selected ? Theme.border : transparent);
+    background: root.selected ? Theme.surface : (nav-touch.has-hover ? Theme.grid : transparent);
+    accessible-role: button;
+    accessible-label: root.item.label;
+    accessible-action-default => { Navigation.navigate(root.item.id); }
+    forward-focus: keyboard;
+
+    AppIcon {
+        x: root.compact ? (parent.width - self.width) / 2 : 12px;
+        width: 15px;
+        height: 15px;
+        name: root.item.icon;
+        tint: root.selected ? Theme.accent : Theme.text-muted;
+    }
+    if !root.compact : Text {
+        x: 36px;
+        width: parent.width - 41px;
+        text: root.item.label;
+        color: Theme.text;
+        font-size: 12.5px * Theme.scale;
+        font-weight: root.selected ? 600 : 450;
+        vertical-alignment: center;
+        overflow: elide;
+        wrap: no-wrap;
+    }
+    keyboard := FocusScope {
+        focus-on-click: false;
+        key-pressed(event) => {
+            if (event.text == Key.Return || event.text == " ") {
+                Navigation.navigate(root.item.id);
+                return accept;
+            }
+            reject
+        }
+    }
+    nav-touch := TouchArea {
+        mouse-cursor: pointer;
+        clicked => { Navigation.navigate(root.item.id); }
+    }
+}
+
+export component ThemeSwitcher inherits Rectangle {
+    in property <bool> compact;
+    height: root.compact ? 90px : 32px;
+    border-radius: 6px;
+    border-width: 1px;
+    border-color: Theme.border;
+    background: Theme.grid;
+    for entry[index] in [
+        {mode: "dark", label: "深色", icon: "moon"},
+        {mode: "light", label: "浅色", icon: "sun"},
+        {mode: "system", label: "跟随系统", icon: "laptop"}
+    ] : Rectangle {
+        x: root.compact ? 3px : 3px + index * (parent.width - 6px) / 3;
+        y: root.compact ? 3px + index * 28px : 3px;
+        width: root.compact ? parent.width - 6px : (parent.width - 6px) / 3;
+        height: root.compact ? 28px : 26px;
+        border-radius: 4px;
+        border-width: 1px;
+        border-color: Theme.mode == entry.mode ? Theme.border : transparent;
+        background: Theme.mode == entry.mode ? Theme.surface : (theme-touch.has-hover ? Theme.surface-hover : transparent);
+        accessible-role: button;
+        accessible-label: entry.label;
+        accessible-action-default => { Navigation.theme-change(entry.mode); }
+        AppIcon {
+            width: 14px;
+            height: 14px;
+            name: entry.icon;
+            tint: Theme.mode == entry.mode ? Theme.accent : Theme.text-muted;
+        }
+        theme-touch := TouchArea {
+            mouse-cursor: pointer;
+            clicked => { Navigation.theme-change(entry.mode); }
+        }
+    }
+}
+
+export component Sidebar inherits Rectangle {
+    in property <bool> compact;
+    background: Theme.sidebar;
+    Rectangle { x: parent.width - 1px; width: 1px; background: Theme.border; }
+    VerticalLayout {
+        padding-left: 10px;
+        padding-right: 11px;
+        padding-top: 10px;
+        padding-bottom: 12px;
+        Rectangle {
+            height: root.compact ? 62px : 44px;
+            DragHandle {}
+            Image {
+                x: root.compact ? (parent.width - self.width) / 2 : 8px;
+                y: 2px;
+                width: 28px;
+                height: 28px;
+                source: @image-url("../../../desktop/src-tauri/icons/tokenscope-v1/128x128.png");
+            }
+            if !root.compact : Text {
+                x: 46px;
+                y: 0px;
+                width: parent.width - 78px;
+                height: 32px;
+                text: "TokenScope";
+                color: Theme.text;
+                font-size: 14.5px * Theme.scale;
+                font-weight: 700;
+                vertical-alignment: center;
+            }
+            IconButton {
+                x: root.compact ? (parent.width - self.width) / 2 : parent.width - 31px;
+                y: root.compact ? 34px : 3px;
+                width: 26px;
+                height: 26px;
+                name: root.compact ? "sidebarExpand" : "sidebarCollapse";
+                label: root.compact ? "展开侧边栏" : "收起侧边栏";
+                flat: true;
+                clicked => { Navigation.action("collapse"); }
+            }
+        }
+        menu := ScrollView {
+            vertical-stretch: 1;
+            viewport-width: self.width;
+            viewport-height: items.preferred-height;
+            horizontal-scrollbar-policy: always-off;
+            vertical-scrollbar-policy: as-needed;
+            items := VerticalLayout {
+                width: menu.visible-width;
+                spacing: 2px;
+                for entry[index] in Navigation.items : VerticalLayout {
+                    if entry.id == Page.overview || entry.id == Page.skills : Rectangle {
+                        height: root.compact ? 8px : (index == 0 ? 25px : 30px);
+                        if !root.compact : Text {
+                            x: 10px;
+                            y: index == 0 ? 0px : 5px;
+                            height: 24px;
+                            text: index == 0 ? "用量与配额监控" : "Agent 配置工具箱";
+                            color: Theme.text-muted;
+                            font-size: 10.5px * Theme.scale;
+                            font-weight: 600;
+                            vertical-alignment: center;
+                        }
+                        if root.compact && index > 0 : Rectangle {
+                            height: 1px;
+                            background: Theme.border;
+                        }
+                    }
+                    if entry.id != Page.settings : NavRow { item: entry; compact: root.compact; }
+                }
+            }
+        }
+        Rectangle { height: 1px; background: Theme.border; }
+        Rectangle { height: 8px; }
+        if Navigation.items.length > 0 : NavRow {
+            item: Navigation.items[Navigation.items.length - 1];
+            compact: root.compact;
+        }
+        Rectangle { height: 1px; background: Theme.border; }
+        Rectangle { height: 12px; }
+        ThemeSwitcher { compact: root.compact; }
+    }
+}
+
+component WindowControls inherits HorizontalLayout {
+    height: 30px;
+    spacing: 2px;
+    IconButton {
+        name: "minimize";
+        label: "最小化";
+        flat: true;
+        clicked => { Navigation.window-action("minimize"); }
+    }
+    IconButton {
+        name: Navigation.maximized ? "restore" : "maximize";
+        label: Navigation.maximized ? "还原窗口" : "最大化";
+        flat: true;
+        clicked => { Navigation.window-action("maximize"); }
+    }
+    IconButton {
+        name: "closeWindow";
+        label: "关闭窗口";
+        flat: true;
+        danger: true;
+        clicked => { Navigation.window-action("close"); }
+    }
+}
+
+export component Topbar inherits Rectangle {
+    in property <string> device-label;
+    in property <bool> device-open;
+    in property <bool> custom-open;
+    in property <bool> refreshing;
+    in property <bool> can-return;
+    in property <string> range;
+    in property <string> range-label;
+    callback select-range(string);
+    out property <length> device-x: device.x;
+    out property <length> range-right: ranges.x + ranges.width;
+    in property <bool> tight;
+    in property <bool> small;
+    height: 48px;
+    background: Theme.background;
+    Rectangle { y: parent.height - 1px; height: 1px; background: Theme.border; }
+    DragHandle {}
+    HorizontalLayout {
+        padding-left: root.small ? 10px : 24px;
+        padding-right: Navigation.custom-frame ? 10px : 24px;
+        padding-top: 9px;
+        padding-bottom: 9px;
+        spacing: root.tight ? 5px : 8px;
+        if !root.tight || !Navigation.analytics : Text {
+            text: "TokenScope";
+            color: Theme.text-muted;
+            font-size: 12.5px * Theme.scale;
+            vertical-alignment: center;
+        }
+        if !root.tight || !Navigation.analytics : Text {
+            text: "/";
+            color: Theme.border-strong;
+            font-size: 13px;
+            vertical-alignment: center;
+        }
+        Text {
+            horizontal-stretch: 1;
+            min-width: 0px;
+            text: Navigation.current.label;
+            color: Theme.text;
+            font-weight: 600;
+            font-size: 12.5px * Theme.scale;
+            vertical-alignment: center;
+            overflow: elide;
+            wrap: no-wrap;
+        }
+        device := Rectangle {
+            visible: Navigation.analytics;
+            width: !Navigation.analytics ? 0px : root.small ? 120px : (root.tight ? 146px : 158px);
+            height: 30px;
+            border-radius: 15px;
+            border-width: 1px;
+            border-color: root.device-open || device-touch.has-hover ? Theme.accent : (Theme.dark ? Theme.border-strong : #bcc3ff);
+            background: Theme.accent-soft;
+            accessible-role: button;
+            accessible-label: root.device-label;
+            accessible-action-default => { Navigation.action("device"); }
+            AppIcon { x: 11px; name: "cpu"; width: 14px; height: 14px; tint: Theme.accent; }
+            Text {
+                x: 30px;
+                width: parent.width - 53px;
+                text: root.device-label;
+                color: Theme.accent;
+                font-size: 12px;
+                vertical-alignment: center;
+                overflow: elide;
+                wrap: no-wrap;
+            }
+            AppIcon { x: parent.width - 22px; name: "chevronDown"; width: 11px; height: 11px; tint: Theme.accent; }
+            device-touch := TouchArea {
+                mouse-cursor: pointer;
+                clicked => { Navigation.action("device"); }
+            }
+        }
+        ranges := Rectangle {
+            visible: Navigation.analytics;
+            width: !Navigation.analytics ? 0px : root.small ? 216px : 242px;
+            height: 32px;
+            border-radius: 6px;
+            border-width: 1px;
+            border-color: Theme.border;
+            background: Theme.grid;
+            HorizontalLayout {
+                padding: 3px;
+                spacing: 1px;
+                for entry in [
+                    {id: "today", label: "今天"}, {id: "7d", label: "7 天"},
+                    {id: "30d", label: "30 天"}, {id: "all", label: "全部"},
+                    {id: "custom", label: "自定义"}
+                ] : Rectangle {
+                    property <bool> selected: root.range == entry.id || (entry.id == "custom" && root.custom-open);
+                    horizontal-stretch: 1;
+                    min-width: entry.id == "custom" ? 48px : 32px;
+                    border-radius: 4px;
+                    border-width: 1px;
+                    border-color: self.selected ? Theme.border : transparent;
+                    background: self.selected ? Theme.surface : (range-touch.has-hover ? Theme.surface-hover : transparent);
+                    accessible-role: button;
+                    accessible-label: entry.id == "custom" && self.selected ? root.range-label : entry.label;
+                    accessible-action-default => { root.select-range(entry.id); }
+                    Text {
+                        text: entry.label;
+                        color: parent.selected ? Theme.accent : Theme.text;
+                        font-size: 12px;
+                        font-weight: parent.selected ? 600 : 400;
+                        horizontal-alignment: center;
+                        vertical-alignment: center;
+                    }
+                    range-touch := TouchArea {
+                        mouse-cursor: pointer;
+                        clicked => { root.select-range(entry.id); }
+                    }
+                }
+            }
+        }
+        if root.can-return && Navigation.analytics : IconButton {
+            name: "undo";
+            label: "返回原范围";
+            clicked => { Navigation.action("return"); }
+        }
+        if Navigation.analytics : IconButton {
+            name: "share";
+            label: "生成分享图";
+            clicked => { Navigation.action("share"); }
+        }
+        IconButton {
+            name: Theme.privacy ? "eyeOff" : "eye";
+            label: Theme.privacy ? "关闭隐私脱敏" : "开启隐私脱敏";
+            selected: Theme.privacy;
+            clicked => { Navigation.action("privacy"); }
+        }
+        if Navigation.page == Page.overview : IconButton {
+            name: Navigation.editing ? "check" : "layout";
+            label: Navigation.editing ? "完成看板编辑" : "自定义看板布局";
+            selected: Navigation.editing;
+            clicked => { Navigation.action("layout"); }
+        }
+        if Navigation.analytics : IconButton {
+            name: "refresh";
+            label: root.refreshing ? "刷新中" : "刷新";
+            selected: root.refreshing;
+            enabled: !root.refreshing;
+            clicked => { Navigation.action("refresh"); }
+        }
+        if Navigation.custom-frame : Rectangle { width: root.small ? 0px : 2px; }
+        if Navigation.custom-frame : WindowControls {}
+    }
+}
+
+export component ExportButton inherits Rectangle {
+    callback clicked();
+    height: 30px;
+    width: 64px;
+    border-radius: 5px;
+    border-width: 1px;
+    border-color: Theme.border;
+    background: action.has-hover ? Theme.surface : Theme.grid;
+    accessible-role: button;
+    accessible-label: "导出";
+    accessible-action-default => { root.clicked(); }
+    AppIcon { x: 11px; name: "download"; width: 13px; height: 13px; tint: Theme.text; }
+    Text {
+        x: 30px;
+        text: "导出";
+        color: Theme.text;
+        font-size: 12px;
+        font-weight: 500;
+        vertical-alignment: center;
+    }
+    action := TouchArea { mouse-cursor: pointer; clicked => { root.clicked(); } }
+}

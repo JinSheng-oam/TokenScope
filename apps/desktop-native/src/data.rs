@@ -411,7 +411,7 @@ impl ReadOnlySource {
         &self.path
     }
 
-    fn open(&self) -> Result<LocalStore, String> {
+    pub(crate) fn open(&self) -> Result<LocalStore, String> {
         if !self.path.is_file() {
             return Err("指定的数据库文件不存在或不是普通文件".to_owned());
         }

@@ -741,6 +741,7 @@ struct DemoSessionSpec<'a> {
     display_name: &'a str,
     total_tokens: u64,
     model_id: &'a str,
+    project_id: &'a str,
     last_event_at_ms: i64,
     observed_at_ms: i64,
     response_count: u64,
@@ -757,6 +758,7 @@ fn demo_session(spec: DemoSessionSpec<'_>) -> (SessionUsage, SessionActivityView
         display_name,
         total_tokens,
         model_id,
+        project_id,
         last_event_at_ms,
         observed_at_ms,
         response_count,
@@ -781,14 +783,17 @@ fn demo_session(spec: DemoSessionSpec<'_>) -> (SessionUsage, SessionActivityView
         estimated_records: 0,
         unknown_precision_records: 0,
         untimed_records: 0,
-        model_count: 0,
+        model_count: 1,
         known_response_count: Some(response_count),
         unknown_response_count: None,
         last_event_at_ms: Some(last_event_at_ms),
         activity_observed_at_ms: Some(observed_at_ms),
         display_name: Some(display_name.to_owned()),
-        project_ids: Vec::new(),
-        models: Vec::new(),
+        project_ids: vec![project_id.to_owned()],
+        models: serde_json::from_value(serde_json::json!([{
+            "model_id": model_id, "total_tokens": total_tokens, "record_count": 1
+        }]))
+        .expect("demo model usage must follow the local store schema"),
     };
     let activity = SessionActivityView {
         tool_id: tool_id.to_owned(),
@@ -828,6 +833,7 @@ fn build_sessions(
     let specs = [
         DemoSessionSpec {
             session_id: "sess_aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+            project_id: "prj-tokenscope",
             tool_id: "codex",
             display_name: "重构",
             total_tokens: 128_633_261,
@@ -842,6 +848,7 @@ fn build_sessions(
         },
         DemoSessionSpec {
             session_id: "sess_bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+            project_id: "prj-codex",
             tool_id: "codex",
             display_name: "推送今日世界热门新闻和GitHub每日热榜",
             total_tokens: 38_000_583,
@@ -856,6 +863,7 @@ fn build_sessions(
         },
         DemoSessionSpec {
             session_id: "sess_cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc",
+            project_id: "prj-app-proxy",
             tool_id: "antigravity",
             display_name: "System Crash And Auto Reboot",
             total_tokens: 640_911,
@@ -870,6 +878,7 @@ fn build_sessions(
         },
         DemoSessionSpec {
             session_id: "sess_ddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddd",
+            project_id: "prj-password-manager",
             tool_id: "codex",
             display_name: "开发",
             total_tokens: 977_193_535,
@@ -884,6 +893,7 @@ fn build_sessions(
         },
         DemoSessionSpec {
             session_id: "sess_eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee",
+            project_id: "prj-tokenscope",
             tool_id: "antigravity",
             display_name: "Git Commit And Push",
             total_tokens: 16_836_763,
@@ -898,6 +908,7 @@ fn build_sessions(
         },
         DemoSessionSpec {
             session_id: "sess_ffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff",
+            project_id: "prj-xingcai2",
             tool_id: "claude",
             display_name: "跨地区多租户财务结算数据核对与历史审批记录迁移后的回归验证专题会话（含超长中文名称裁切测试）",
             total_tokens: 12_345_678,

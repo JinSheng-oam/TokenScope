@@ -1,0 +1,187 @@
+import { Theme } from "../theme.slint";
+import { PageBody, PageHeader, BodyText, Tag, Panel, Tabs, SearchBox, SummaryStrip, Meter, Pager, EmptyState } from "../components/page.slint";
+import { ExportButton, Navigation, Page } from "../components/shell.slint";
+import { AppIcon } from "../components/icons.slint";
+import { IconButton } from "../components/controls.slint";
+import { Analysis, UsageLine } from "analysis.slint";
+
+component RankNumber inherits Rectangle {
+    in property <int> number;
+    width: 28px;
+    height: 25px;
+    border-radius: 6px;
+    background: root.number <= 3 ? Theme.accent-soft : Theme.grid;
+    BodyText {
+        text: root.number;
+        color: root.number <= 3 ? Theme.accent : Theme.text-muted;
+        strong: true;
+        horizontal-alignment: center;
+    }
+}
+
+component ModelEntry inherits Rectangle {
+    in property <UsageLine> item;
+    height: 85px * Theme.scale;
+    border-radius: 7px;
+    background: hit.has-hover ? Theme.surface-hover : transparent;
+    accessible-role: button;
+    accessible-label: root.item.name;
+    accessible-action-default => { Navigation.inspect(Page.models, root.item.key); }
+    hit := TouchArea { mouse-cursor: pointer; clicked => { Navigation.inspect(Page.models, root.item.key); } }
+    rank := RankNumber { x: 0px; y: 7px; number: root.item.position; }
+    VerticalLayout {
+        x: 41px;
+        y: 3px;
+        width: parent.width - 41px;
+        spacing: 5px;
+        HorizontalLayout {
+            height: 30px * Theme.scale;
+            spacing: 8px;
+            BodyText { text: root.item.name; strong: true; font-size: 14px * Theme.scale; }
+            IconButton { name: "copy"; label: "复制模型标识"; flat: true; clicked => { Analysis.command("copy", root.item.key); } }
+            BodyText { text: root.item.subtitle; muted: true; horizontal-stretch: 1; }
+            BodyText { text: root.item.tokens; strong: true; font-family: Theme.mono-family; horizontal-alignment: right; }
+            BodyText { text: root.item.amount; width: 110px; color: Theme.success; horizontal-alignment: right; }
+            BodyText { text: root.item.share; width: 64px; color: Theme.accent; strong: true; horizontal-alignment: right; }
+        }
+        Meter { fraction: root.item.fraction; height: 8px; }
+        HorizontalLayout {
+            height: 21px * Theme.scale;
+            spacing: 7px;
+            BodyText { text: root.item.records + " 笔记录"; muted: true; }
+            for badge in root.item.badges : Tag { label: badge; }
+            Rectangle { horizontal-stretch: 1; }
+        }
+    }
+    Rectangle { y: parent.height - 1px; height: 1px; background: Theme.border; }
+}
+
+component MatrixLine inherits Rectangle {
+    in property <bool> projects;
+    in property <bool> heading;
+    in property <UsageLine> item;
+    property <bool> wide: self.width > 760px * Theme.scale;
+    height: (root.heading ? 34px : 54px) * Theme.scale;
+    background: root.heading ? Theme.sidebar : hit.has-hover ? Theme.surface-hover : transparent;
+    border-radius: root.heading ? 6px : 0px;
+    HorizontalLayout {
+        padding-left: 8px;
+        padding-right: 8px;
+        spacing: 10px;
+        BodyText { width: 24px; text: root.heading ? "#" : root.item.position; muted: true; }
+        Rectangle {
+            horizontal-stretch: 1;
+            BodyText {
+                x: 0px;
+                width: parent.width;
+                y: !root.heading && root.item.subtitle != "" ? 6px * Theme.scale : 0px;
+                height: !root.heading && root.item.subtitle != "" ? 21px * Theme.scale : parent.height;
+                text: root.heading ? (root.projects ? "项目名称" : "工具名称") : root.item.name;
+                strong: !root.heading; muted: root.heading;
+            }
+            if !root.heading && root.item.subtitle != "" : BodyText {
+                x: 0px; y: 27px * Theme.scale;
+                width: parent.width; height: 19px * Theme.scale;
+                text: root.item.subtitle;
+                muted: true; font-size: 11px * Theme.scale;
+            }
+        }
+        if root.projects && root.wide : BodyText { text: root.heading ? "所属设备 / 工具" : root.item.badges[0]; muted: true; width: 132px; }
+        BodyText {
+            text: root.heading ? "Token 消耗量" : root.item.tokens;
+            width: 124px * Theme.scale; horizontal-alignment: right; strong: !root.heading; muted: root.heading;
+        }
+        BodyText { text: root.heading ? "记录数" : root.item.records; width: 80px * Theme.scale; horizontal-alignment: right; muted: true; }
+        if root.wide || !root.projects : BodyText {
+            text: root.heading ? (root.projects ? "单笔均值" : "预估费用") : (root.projects ? root.item.average : root.item.amount);
+            width: 102px * Theme.scale; horizontal-alignment: right; muted: root.heading;
+        }
+        Rectangle {
+            width: root.wide ? 144px : 94px;
+            if !root.heading : Meter { x: 0px; width: parent.width - 54px; fraction: root.item.fraction; }
+            BodyText { x: 0px; width: parent.width; text: root.heading ? "份额占比" : root.item.share; muted: root.heading; horizontal-alignment: right; }
+        }
+        if !root.heading : AppIcon { name: "chevronRight"; width: 12px; height: parent.height; }
+        if root.heading : Rectangle { width: 12px; }
+    }
+    if !root.heading : Rectangle { y: parent.height - 1px; height: 1px; background: Theme.border; }
+    hit := TouchArea {
+        enabled: !root.heading;
+        mouse-cursor: pointer;
+        clicked => { Navigation.inspect(Navigation.page, root.item.key); }
+    }
+}
+
+export component Rankings inherits PageBody {
+    property <bool> models: Navigation.page == Page.models;
+    property <bool> projects: Navigation.page == Page.projects;
+    PageHeader {
+        label: root.models ? "模型排行与用量分析" : root.projects ? "项目分析" : "工具分析";
+        if root.models || root.projects : SearchBox {
+            width: root.width < 860px ? 150px : 205px;
+            placeholder: root.models ? "搜索模型" : "搜索项目";
+            value <=> Analysis.query;
+            search(text) => { Analysis.search(text); }
+        }
+        if root.models || root.projects : Tabs {
+            labels: root.models ? ["按 Token 排序", "按估算成本排序"] : ["按名称归并", "按工作区展开"];
+            width: root.width < 860px ? 200px : 238px;
+            selected: Analysis.sort;
+            choose(index) => { Analysis.change("sort", index); }
+        }
+        if root.models || root.projects : ExportButton { clicked => { Navigation.action("export"); } }
+    }
+    if Analysis.summary.length > 0 : SummaryStrip { items: Analysis.summary; }
+    Panel {
+        title: root.models ? "模型消耗总榜" : root.projects ? "项目用量矩阵" : "工具用量详细矩阵";
+        tag: Analysis.paging.total + (root.models ? " 个模型分组" : root.projects ? (Analysis.sort == 0 ? " 个项目" : " 个工作区") : " 个工具");
+        if Analysis.rows.length == 0 : EmptyState { text: Analysis.empty; }
+        if root.models : VerticalLayout {
+            for entry in Analysis.rows : ModelEntry { item: entry; }
+        }
+        if !root.models && Analysis.rows.length > 0 : VerticalLayout {
+            MatrixLine { heading: true; projects: root.projects; }
+            for entry in Analysis.rows : MatrixLine { item: entry; projects: root.projects; }
+        }
+        if Analysis.rows.length > 0 && (root.models || root.projects || Analysis.paging.pages > 1) : Pager {
+            info: Analysis.paging;
+            sizes: root.models ? [4,8,15,30] : [12,20,30,50];
+            labels: root.models ? ["4 条 / 页","8 条 / 页","15 条 / 页","30 条 / 页"] : ["12 条 / 页","20 条 / 页","30 条 / 页","50 条 / 页"];
+            go(page) => { Analysis.change("page", page); }
+            resize(size) => { Analysis.change("size", size); }
+        }
+    }
+    if root.models : Panel {
+        title: "模型响应调用量";
+        tag: "仅本机";
+        if Analysis.activity.length == 0 : EmptyState { text: Analysis.pending ? "正在读取响应记录…" : Analysis.message; }
+        for entry in Analysis.activity : HorizontalLayout {
+            height: 34px * Theme.scale;
+            spacing: 12px;
+            BodyText { text: entry.name; strong: true; horizontal-stretch: 1; }
+            BodyText { text: entry.subtitle; muted: true; width: 118px; }
+            Rectangle { width: root.width < 875px ? 96px : 180px; Meter { fraction: entry.fraction; tint: Theme.aggregate; } }
+            BodyText { text: entry.tokens + " 次"; width: 94px; horizontal-alignment: right; strong: true; }
+            BodyText { text: entry.amount; muted: true; width: 92px; horizontal-alignment: right; }
+        }
+        if Analysis.activity.length > 0 : Pager {
+            info: Analysis.secondary;
+            sizes: [4,8,15,30];
+            labels: ["4 条 / 页","8 条 / 页","15 条 / 页","30 条 / 页"];
+            go(page) => { Analysis.change("secondary", page); }
+            resize(size) => { Analysis.change("secondary-size", size); }
+        }
+    }
+    if !root.models && !root.projects : Panel {
+        title: "本机采集状态";
+        tag: "数据源";
+        if Analysis.extra.length == 0 : EmptyState { text: Analysis.message; }
+        for fact in Analysis.extra : HorizontalLayout {
+            height: 42px * Theme.scale;
+            spacing: 14px;
+            BodyText { text: fact.label; strong: true; width: 142px; }
+            BodyText { text: fact.note; horizontal-stretch: 1; muted: true; }
+            BodyText { text: fact.value; horizontal-alignment: right; }
+        }
+    }
+}

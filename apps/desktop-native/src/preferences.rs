@@ -19,15 +19,43 @@ static TEMP_COUNTER: AtomicU64 = AtomicU64::new(0);
 #[serde(default)]
 pub struct Preferences {
     pub version: u32,
+    pub display: DisplayPreferences,
     pub tooltip_fields: Vec<TooltipField>,
     pub heatmap: HeatmapConfig,
     pub layout: LayoutPreferences,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct DisplayPreferences {
+    pub theme: String,
+    pub visual: bool,
+    pub scale_percent: u16,
+    pub currency_cny: Option<bool>,
+    pub privacy: bool,
+    pub collapsed: bool,
+    pub heatmap_view: bool,
+}
+
+impl Default for DisplayPreferences {
+    fn default() -> Self {
+        Self {
+            theme: "light".to_owned(),
+            visual: true,
+            scale_percent: 100,
+            currency_cny: None,
+            privacy: false,
+            collapsed: false,
+            heatmap_view: false,
+        }
+    }
 }
 
 impl Default for Preferences {
     fn default() -> Self {
         Self {
             version: PREFERENCES_VERSION,
+            display: DisplayPreferences::default(),
             tooltip_fields: crate::trend::DEFAULT_TOOLTIP_FIELDS.to_vec(),
             heatmap: HeatmapConfig::default(),
             layout: LayoutPreferences::default(),
@@ -38,6 +66,10 @@ impl Default for Preferences {
 impl Preferences {
     pub fn normalized(mut self) -> Self {
         self.version = PREFERENCES_VERSION;
+        self.display.scale_percent = self.display.scale_percent.clamp(90, 116);
+        if !matches!(self.display.theme.as_str(), "dark" | "light" | "system") {
+            self.display.theme = "light".to_owned();
+        }
         self.tooltip_fields = normalize_tooltip_fields(self.tooltip_fields);
         self.heatmap = normalize_heatmap_config(self.heatmap);
         self.layout = self.layout.normalized();
@@ -218,6 +250,7 @@ mod tests {
         let path = directory.join("preferences.json");
         let preferences = Preferences {
             version: 99,
+            display: DisplayPreferences::default(),
             tooltip_fields: parse_tooltip_fields(&[
                 "cost".into(),
                 "total".into(),

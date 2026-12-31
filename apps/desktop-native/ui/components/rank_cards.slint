@@ -14,19 +14,20 @@ export component RankDonutCard inherits Rectangle {
     in property <string> title;
     in property <string> action-label: "查看明细 →";
     in property <string> empty-text;
-    in property <string> action-message: "";
+    callback open-list();
+    callback activate(string);
     in property <bool> interactive: true;
     in-out property <string> hover-detail;
     callback detail-requested(index: int);
     callback detail-cleared();
 
     property <int> visible-count: min(root.row-limit, root.rows.length);
-    property <length> item-height: 29px;
-    property <length> item-gap: 10px;
-    property <length> list-height: max(0px, root.visible-count * 29px + max(0, root.visible-count - 1) * 10px);
+    property <length> item-height: 29px * Theme.scale;
+    property <length> item-gap: 10.5px * Theme.scale;
+    property <length> list-height: max(0px, root.visible-count * root.item-height + max(0, root.visible-count - 1) * root.item-gap);
     property <bool> tight: root.width < 340px;
-    property <length> donut-box: root.tight ? 78px : 92px;
-    property <length> list-left: root.tight ? 82px : 99px;
+    property <length> donut-box: root.tight ? 62px : 80px;
+    property <length> list-left: root.tight ? 70px : 93px;
 
     background: Theme.surface;
     border-width: 1px;
@@ -57,12 +58,12 @@ export component RankDonutCard inherits Rectangle {
     if !root.loading : VerticalLayout {
         padding-left: 16px;
         padding-right: 16px;
-        padding-top: 13px;
+        padding-top: 11px;
         padding-bottom: 12px;
         spacing: 6px;
 
         HorizontalLayout {
-            height: 26px;
+            height: 24px;
             spacing: 8px;
 
             Text {
@@ -70,7 +71,7 @@ export component RankDonutCard inherits Rectangle {
                 text: root.title;
                 color: Theme.text;
                 font-family: Theme.font-family;
-                font-size: 15px * Theme.scale;
+                font-size: 14px * Theme.scale;
                 font-weight: 700;
                 vertical-alignment: center;
                 overflow: elide;
@@ -79,7 +80,7 @@ export component RankDonutCard inherits Rectangle {
 
             Rectangle {
                 width: max(76px, action-text.preferred-width + 16px);
-                height: 22px;
+                height: 21px;
                 border-radius: 11px;
                 background: action.has-hover ? Theme.border : Theme.grid;
 
@@ -90,7 +91,7 @@ export component RankDonutCard inherits Rectangle {
                     text: root.action-label;
                     color: Theme.text-muted;
                     font-family: Theme.font-family;
-                    font-size: 10px * Theme.scale;
+                    font-size: 11px * Theme.scale;
                     font-weight: 600;
                     horizontal-alignment: center;
                     vertical-alignment: center;
@@ -100,11 +101,7 @@ export component RankDonutCard inherits Rectangle {
 
                 action := TouchArea {
                     mouse-cursor: pointer;
-                    clicked => {
-                        if (root.action-message != "") {
-                            root.hover-detail = root.action-message;
-                        }
-                    }
+                    clicked => { root.open-list(); }
                 }
             }
         }
@@ -161,7 +158,7 @@ export component RankDonutCard inherits Rectangle {
             for row[index] in root.rows : Rectangle {
                 visible: index < root.row-limit;
                 x: root.list-left;
-                y: max(0px, (body.height - root.list-height) / 2) + index * (root.item-height + root.item-gap);
+                y: 0px + index * (root.item-height + root.item-gap);
                 width: max(0px, parent.width - root.list-left);
                 height: root.item-height;
                 border-radius: 6px;
@@ -176,19 +173,31 @@ export component RankDonutCard inherits Rectangle {
                     focus-on-click: true;
                     accessible-role: button;
                     accessible-label: row.accessible-title;
+                    accessible-action-default => { root.activate(row.key); }
+                    key-pressed(event) => {
+                        if (event.text == Key.Return || event.text == " ") {
+                            root.activate(row.key);
+                            return accept;
+                        }
+                        reject
+                    }
 
                     HorizontalLayout {
                         x: 0;
                         y: 0;
                         width: parent.width;
-                        height: 17px;
+                        height: 17px * Theme.scale;
                         spacing: 6px;
 
-                        Rectangle {
+                        VerticalLayout {
+                            alignment: center;
+                            width: 7px;
+                            Rectangle {
                             width: 7px;
                             height: 7px;
                             border-radius: 3.5px;
                             background: row.swatch;
+                            }
                         }
 
                         Text {
@@ -204,10 +213,10 @@ export component RankDonutCard inherits Rectangle {
                         }
 
                         Text {
-                            text: row.display-value;
+                            text: root.tight ? row.total-compact : row.display-value;
                             color: Theme.text;
                             font-family: Theme.font-family;
-                            font-size: 11px * Theme.scale;
+                            font-size: 12px * Theme.scale;
                             font-weight: 600;
                             vertical-alignment: center;
                             horizontal-alignment: right;
@@ -216,11 +225,11 @@ export component RankDonutCard inherits Rectangle {
                         }
 
                         Text {
-                            width: 40px;
+                            width: 35px * Theme.scale;
                             text: row.share-label;
                             color: Theme.text-muted;
                             font-family: Theme.font-family;
-                            font-size: 10px * Theme.scale;
+                            font-size: 11px * Theme.scale;
                             font-weight: 500;
                             vertical-alignment: center;
                             horizontal-alignment: right;
@@ -231,7 +240,7 @@ export component RankDonutCard inherits Rectangle {
 
                     Rectangle {
                         x: 0;
-                        y: 21px;
+                        y: 22px * Theme.scale;
                         width: parent.width;
                         height: 7px;
                         border-radius: 3.5px;
@@ -239,6 +248,7 @@ export component RankDonutCard inherits Rectangle {
                         clip: true;
 
                         Rectangle {
+                            x: 0;
                             width: parent.width * max(0, min(1, row.bar-fraction));
                             height: parent.height;
                             border-radius: 3.5px;
@@ -249,6 +259,7 @@ export component RankDonutCard inherits Rectangle {
                     row-touch := TouchArea {
                         enabled: root.interactive;
                         mouse-cursor: pointer;
+                        clicked => { root.activate(row.key); }
                         moved => {
                             if (root.interactive) {
                                 root.hover-detail = row.accessible-title;
@@ -257,6 +268,7 @@ export component RankDonutCard inherits Rectangle {
                         }
                         changed has-hover => {
                             if (!self.has-hover && root.interactive) {
+                                root.hover-detail = "";
                                 root.detail-cleared();
                             }
                         }
@@ -278,7 +290,7 @@ export component RankDonutCard inherits Rectangle {
         }
     }
 
-    if root.hover-detail != "" && root.hover-detail != root.action-message : Rectangle {
+    if root.hover-detail != "" : Rectangle {
         x: 12px;
         y: root.height - 34px;
         z: 20;
@@ -312,7 +324,11 @@ export component ModelsCard inherits Rectangle {
     callback detail-requested(index: int);
     callback detail-cleared();
 
+    callback open-list();
+    callback activate(string);
     RankDonutCard {
+        open-list => { root.open-list(); }
+        activate(id) => { root.activate(id); }
         x: 0;
         y: 0;
         width: parent.width;
@@ -322,7 +338,6 @@ export component ModelsCard inherits Rectangle {
         loading: root.loading;
         title: "模型用量分布";
         action-label: "查看明细 →";
-        action-message: "模型明细页尚未迁入原生只读总览";
         empty-text: "当前范围内暂无模型用量";
         interactive: true;
         hover-detail <=> root.hover-detail;
@@ -337,7 +352,11 @@ export component ProjectsCard inherits Rectangle {
     in property <bool> loading;
     in-out property <string> hover-detail;
 
+    callback open-list();
+    callback activate(string);
     RankDonutCard {
+        open-list => { root.open-list(); }
+        activate(id) => { root.activate(id); }
         x: 0;
         y: 0;
         width: parent.width;
@@ -347,9 +366,8 @@ export component ProjectsCard inherits Rectangle {
         loading: root.loading;
         title: "项目用量分布";
         action-label: "查看明细 →";
-        action-message: "项目明细页尚未迁入原生只读总览";
         empty-text: "当前范围内暂无项目用量";
-        interactive: false;
+        interactive: true;
         hover-detail <=> root.hover-detail;
     }
 }

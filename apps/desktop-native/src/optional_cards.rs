@@ -29,6 +29,7 @@ pub struct CardFactView {
 
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct CardRowView {
+    pub key: String,
     pub label: String,
     pub detail: String,
     pub value: String,
@@ -72,15 +73,15 @@ pub struct OptionalCardsView {
 }
 
 #[derive(Clone, Debug, PartialEq)]
-struct UnifiedQuota {
-    provider: &'static str,
-    provider_label: &'static str,
-    name: String,
-    period: String,
-    remaining_basis_points: Option<u16>,
-    reset_at_ms: Option<i64>,
-    observed_at_ms: i64,
-    stale: bool,
+pub(crate) struct UnifiedQuota {
+    pub(crate) provider: &'static str,
+    pub(crate) provider_label: &'static str,
+    pub(crate) name: String,
+    pub(crate) period: String,
+    pub(crate) remaining_basis_points: Option<u16>,
+    pub(crate) reset_at_ms: Option<i64>,
+    pub(crate) observed_at_ms: i64,
+    pub(crate) stale: bool,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -342,7 +343,10 @@ fn build_project_ranking(rows: &[UsageBreakdown]) -> SupportCardView {
     card.subtitle = format!("{} 个项目", rows.len());
     card.empty_text = "当前范围内暂无项目用量".to_owned();
     let top = rows.first().map_or(0, |row| row.total_tokens);
-    let project_total = rows.iter().map(|row| row.total_tokens).sum::<u64>();
+    let project_total = rows
+        .iter()
+        .map(|row| u128::from(row.total_tokens))
+        .sum::<u128>();
     card.rows = rows
         .iter()
         .map(|row| {
@@ -363,6 +367,7 @@ fn build_project_ranking(rows: &[UsageBreakdown]) -> SupportCardView {
                 format_ratio(share),
                 relative_bar(row.total_tokens, top),
             );
+            result.key.clone_from(&row.key);
             result.tokens_full = format_number(row.total_tokens);
             result.tokens_compact = format_adaptive_tokens(row.total_tokens);
             result.tokens_m_compact = format_millions_tokens(row.total_tokens);
@@ -390,7 +395,7 @@ fn quota_stale(observed_at_ms: i64, now_ms: i64) -> bool {
     now_ms.saturating_sub(observed_at_ms) > QUOTA_STALE_MS
 }
 
-fn quota_status(remaining: Option<u16>) -> (&'static str, i32) {
+pub(crate) fn quota_status(remaining: Option<u16>) -> (&'static str, i32) {
     match remaining {
         None => ("未知", 0),
         Some(0) => ("已耗尽", 3),
@@ -517,7 +522,7 @@ fn window_priority(window_id: &str) -> u8 {
     }
 }
 
-fn unified_quotas(
+pub(crate) fn unified_quotas(
     codex: &[CodexQuota],
     antigravity: &[AntigravityQuota],
     now_ms: i64,
@@ -988,9 +993,9 @@ fn build_devices_card(
     rows.sort_by(|left, right| right.3.cmp(&left.3).then_with(|| left.0.cmp(&right.0)));
     card.rows = rows
         .into_iter()
-        .map(|(_, name, is_local, tokens, records, cost)| {
+        .map(|(id, name, is_local, tokens, records, cost)| {
             let share = (grand_total > 0).then(|| tokens as f64 / grand_total as f64);
-            ranking_row(
+            let mut row = ranking_row(
                 name,
                 format!(
                     "{} · {} 笔记录 · {}",
@@ -1001,7 +1006,9 @@ fn build_devices_card(
                 format_compact_tokens(tokens),
                 format_ratio(share),
                 relative_bar(tokens, top),
-            )
+            );
+            row.key = if is_local { "local".to_owned() } else { id };
+            row
         })
         .collect();
     card.subtitle = format!("{} 台设备 · 全量设备归属", card.rows.len());
@@ -1154,7 +1161,7 @@ fn build_activity_card(
     card
 }
 
-fn format_countdown(reset_at_ms: Option<i64>, now_ms: i64) -> String {
+pub(crate) fn format_countdown(reset_at_ms: Option<i64>, now_ms: i64) -> String {
     let Some(reset_at_ms) = reset_at_ms else {
         return "未提供重置时间".to_owned();
     };

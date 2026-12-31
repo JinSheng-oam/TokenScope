@@ -1,0 +1,240 @@
+use super::*;
+use crate::{Analysis, Navigation, Page};
+use slint::platform::software_renderer::{MinimalSoftwareWindow, RepaintBufferType};
+use slint::platform::{Platform, WindowAdapter, WindowEvent};
+use slint::{LogicalPosition, PhysicalSize, PlatformError};
+use std::fs;
+use std::time::Instant;
+
+struct TestPlatform(Rc<MinimalSoftwareWindow>);
+
+impl Platform for TestPlatform {
+    fn create_window_adapter(&self) -> Result<Rc<dyn WindowAdapter>, PlatformError> {
+        Ok(self.0.clone())
+    }
+}
+
+fn frame(window: &AppWindow, name: &str) {
+    for _ in 0..3 {
+        slint::platform::update_timers_and_animations();
+        window.window().take_snapshot().unwrap();
+    }
+    let Some(path) = std::env::var_os("TOKENSCOPE_CAPTURE_DIR") else {
+        return;
+    };
+    let path = PathBuf::from(path);
+    fs::create_dir_all(&path).unwrap();
+    let buffer = window.window().take_snapshot().unwrap();
+    let file = fs::File::create(path.join(format!("{name}.png"))).unwrap();
+    let mut encoder = png::Encoder::new(file, buffer.width(), buffer.height());
+    encoder.set_color(png::ColorType::Rgba);
+    encoder.set_depth(png::BitDepth::Eight);
+    encoder
+        .write_header()
+        .unwrap()
+        .write_image_data(buffer.as_bytes())
+        .unwrap();
+}
+
+fn click(window: &AppWindow, left: f32, top: f32) {
+    let position = LogicalPosition::new(left, top);
+    let button = slint::platform::PointerEventButton::Left;
+    window
+        .window()
+        .dispatch_event(WindowEvent::PointerMoved { position });
+    window
+        .window()
+        .dispatch_event(WindowEvent::PointerPressed { position, button });
+    window
+        .window()
+        .dispatch_event(WindowEvent::PointerReleased { position, button });
+    slint::platform::update_timers_and_animations();
+}
+
+fn finish_load(state: &Rc<RefCell<RuntimeState>>, window: &AppWindow) {
+    let start = Instant::now();
+    while window.get_loading() || window.get_refreshing() {
+        assert!(start.elapsed() < Duration::from_secs(5));
+        let event = state
+            .borrow()
+            .controller
+            .recv_timeout(Duration::from_secs(2))
+            .unwrap();
+        state.borrow_mut().handle_event(window, event);
+    }
+    assert!(!window.get_error_visible(), "{}", window.get_error_text());
+}
+
+#[test]
+fn native_dashboard_interactions() {
+    std::thread::Builder::new()
+        .stack_size(16 * 1024 * 1024)
+        .spawn(render_and_test)
+        .unwrap()
+        .join()
+        .unwrap();
+}
+
+fn render_and_test() {
+    let host = MinimalSoftwareWindow::new(RepaintBufferType::NewBuffer);
+    slint::platform::set_platform(Box::new(TestPlatform(host.clone()))).unwrap();
+    let temp = std::env::temp_dir().join(format!(
+        "tokenscope-ui-test-{}-{}",
+        std::process::id(),
+        Local::now().timestamp_nanos_opt().unwrap()
+    ));
+    let path = temp.join("preferences.json");
+    let (window, state) = create_window(DataMode::Demo, Some(path.clone())).unwrap();
+    window.show().unwrap();
+    let navigation = window.global::<Navigation>();
+    navigation.set_custom_frame(true);
+    host.set_size(PhysicalSize::new(1200, 800));
+    finish_load(&state, &window);
+    frame(&window, "overview");
+    assert_eq!(navigation.get_current().id, Page::Overview);
+    assert_eq!(window.get_cards().row_count(), 5);
+    let theme = window.global::<Theme>();
+    for name in [
+        "dashboard",
+        "share",
+        "closeWindow",
+        "download",
+        "chevronDown",
+        "eyeOff",
+    ] {
+        assert!(
+            theme.invoke_icon(name.into()).size().width > 0,
+            "missing icon: {name}"
+        );
+    }
+    assert_eq!(window.get_trend().curve_points.row_count(), 287);
+    click(&window, 754.0, 22.0);
+    finish_load(&state, &window);
+    frame(&window, "week");
+    assert_eq!(window.get_range_selected(), "7d");
+    assert_eq!(window.get_trend().curve_points.row_count(), 7);
+    window.invoke_range_requested("all".into());
+    finish_load(&state, &window);
+    navigation.invoke_action("privacy".into());
+    assert!(window
+        .get_project_rows()
+        .row_data(0)
+        .unwrap()
+        .name
+        .starts_with("项目 #"));
+    assert!(window
+        .get_session_rows()
+        .row_data(0)
+        .unwrap()
+        .name
+        .starts_with("会话 #"));
+    assert!(
+        preferences::load_from_path(&path)
+            .preferences
+            .display
+            .privacy
+    );
+    navigation.invoke_theme_change("dark".into());
+    frame(&window, "privacy-dark");
+    navigation.invoke_action("privacy".into());
+    navigation.invoke_theme_change("light".into());
+    navigation.invoke_action("collapse".into());
+    host.set_size(PhysicalSize::new(900, 620));
+    frame(&window, "compact");
+    navigation.invoke_action("collapse".into());
+    host.set_size(PhysicalSize::new(1200, 800));
+    frame(&window, "restored");
+    let analysis = window.global::<Analysis>();
+    click(&window, 1144.0, 82.0);
+    assert!(window.get_export_open());
+    frame(&window, "export-menu");
+    click(&window, 250.0, 300.0);
+    assert!(!window.get_export_open());
+    click(&window, 1115.0, 266.0);
+    assert_eq!(navigation.get_current().id, Page::Models);
+    assert_eq!(analysis.get_rows().row_count(), 4);
+    frame(&window, "models");
+    let first = analysis.get_rows().row_data(0).unwrap();
+    navigation.invoke_inspect(Page::Models, first.key.clone());
+    assert!(analysis.get_details());
+    assert_eq!(analysis.get_detail_name(), first.name);
+    frame(&window, "model-details");
+    window.invoke_dismiss_popups();
+    analysis.invoke_change("page".into(), 2);
+    assert_eq!(analysis.get_rows().row_data(0).unwrap().position, 5);
+    analysis.invoke_search(first.name.clone());
+    assert_eq!(analysis.get_paging().page, 1);
+    assert!(analysis.get_rows().row_count() > 0);
+    analysis.invoke_search("这个模型没有数据".into());
+    assert_eq!(analysis.get_rows().row_count(), 0);
+    analysis.invoke_search(Default::default());
+    analysis.invoke_change("sort".into(), 1);
+    assert_eq!(analysis.get_sort(), 1);
+    navigation.invoke_navigate(Page::Projects);
+    assert!(analysis.get_paging().pages >= 2);
+    frame(&window, "projects");
+    analysis.invoke_change("size".into(), 20);
+    assert_eq!(analysis.get_paging().size, 20);
+    navigation.invoke_action("privacy".into());
+    assert!(analysis
+        .get_rows()
+        .row_data(0)
+        .unwrap()
+        .name
+        .starts_with("项目 #"));
+    navigation.invoke_action("privacy".into());
+    navigation.invoke_navigate(Page::Tools);
+    frame(&window, "tools");
+    assert!(analysis.get_rows().row_count() > 0);
+    navigation.invoke_navigate(Page::Quota);
+    frame(&window, "quota");
+    assert!(analysis.get_codex().row_count() > 0);
+    assert!(analysis.get_antigravity().row_count() > 0);
+    navigation.invoke_navigate(Page::Devices);
+    frame(&window, "devices");
+    let remote = analysis
+        .get_rows()
+        .iter()
+        .find(|row| row.key.starts_with("device:"))
+        .unwrap()
+        .key;
+    analysis.invoke_command("scope".into(), remote.clone());
+    assert_eq!(window.get_selected_device_id(), remote);
+    assert_eq!(navigation.get_current().id, Page::Overview);
+    navigation.invoke_navigate(Page::Sessions);
+    assert_eq!(analysis.get_sessions().row_count(), 0);
+    navigation.invoke_navigate(Page::Quota);
+    assert_eq!(analysis.get_codex().row_count(), 0);
+    state.borrow_mut().select_device(&window, "all");
+    navigation.invoke_navigate(Page::Sessions);
+    frame(&window, "sessions");
+    let count = analysis.get_sessions().row_count();
+    assert!(count >= 5);
+    analysis.invoke_change("tool".into(), 1);
+    assert!((1..count).contains(&analysis.get_sessions().row_count()));
+    analysis.invoke_change("clear".into(), 0);
+    analysis.invoke_search("重构".into());
+    assert_eq!(analysis.get_sessions().row_count(), 1);
+    let session = analysis.get_sessions().row_data(0).unwrap();
+    navigation.invoke_inspect(Page::Sessions, session.key.clone());
+    assert!(analysis.get_details());
+    frame(&window, "session-details");
+    navigation.invoke_action("privacy".into());
+    assert!(!analysis.get_details());
+    assert_eq!(analysis.get_sessions().row_count(), count);
+    assert!(analysis
+        .get_sessions()
+        .row_data(0)
+        .unwrap()
+        .name
+        .starts_with("会话 #"));
+    navigation.invoke_action("privacy".into());
+    analysis.invoke_change("sort".into(), 2);
+    assert!(!analysis.get_ascending());
+    analysis.invoke_change("sort".into(), 2);
+    assert!(analysis.get_ascending());
+    navigation.invoke_navigate(Page::Overview);
+    window.hide().unwrap();
+    fs::remove_file(path).unwrap();
+    fs::remove_dir(temp).unwrap();
+}

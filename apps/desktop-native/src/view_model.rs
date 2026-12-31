@@ -549,25 +549,23 @@ fn build_sessions(
         ),
         DeviceScope::Local => (
             "本机最近会话".to_owned(),
-            build_local_sessions(snapshot, supplemental, now_ms),
+            build_local_sessions(&snapshot.session_usage.sessions, supplemental, now_ms),
             "当前范围没有会话用量".to_owned(),
         ),
         DeviceScope::All => (
             "本机最近会话".to_owned(),
-            build_local_sessions(snapshot, supplemental, now_ms),
+            build_local_sessions(&snapshot.session_usage.sessions, supplemental, now_ms),
             "当前范围没有本机会话用量".to_owned(),
         ),
     }
 }
 
-fn build_local_sessions(
-    snapshot: &tokenscope_local_store::DashboardSnapshot,
+pub(crate) fn build_local_sessions(
+    sessions: &[tokenscope_local_store::SessionUsage],
     supplemental: &SupplementalData,
     now_ms: i64,
 ) -> Vec<SessionRowView> {
-    snapshot
-        .session_usage
-        .sessions
+    sessions
         .iter()
         .map(|session| {
             let current_activity = supplemental.session_activity.iter().find(|activity| {

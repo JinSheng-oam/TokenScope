@@ -2,29 +2,43 @@ import { Theme } from "../theme.slint";
 import { AppIcon } from "icons.slint";
 
 export component IconButton inherits Rectangle {
-    in property <int> kind;
+    in property <string> name;
     in property <string> label;
     in property <bool> selected: false;
     in property <bool> enabled: true;
     callback clicked();
+    in property <bool> flat: false;
+    in property <bool> danger: false;
+    out property <bool> hovered: action.has-hover;
+    forward-focus: keyboard;
 
     width: 30px;
     height: 30px;
     border-radius: 6px;
     border-width: 1px;
-    border-color: root.selected ? Theme.accent : Theme.border;
-    background: root.selected ? Theme.accent-soft : (action.has-hover && root.enabled ? Theme.surface-hover : Theme.surface);
+    border-color: keyboard.has-focus || root.selected ? Theme.accent : (root.flat ? transparent : Theme.border);
+    background: root.selected ? Theme.accent-soft : (action.has-hover && root.enabled ? (root.danger ? Theme.danger : Theme.grid) : (root.flat ? transparent : Theme.surface));
     opacity: root.enabled ? 1 : 0.48;
     accessible-role: button;
     accessible-label: root.label;
 
+    accessible-action-default => { if (root.enabled) { root.clicked(); } }
+    keyboard := FocusScope {
+        enabled: root.enabled;
+        focus-on-click: false;
+        key-pressed(event) => {
+            if (event.text == Key.Return || event.text == " ") {
+                root.clicked();
+                return accept;
+            }
+            reject
+        }
+    }
     AppIcon {
-        x: (parent.width - 15px) / 2;
-        y: (parent.height - 15px) / 2;
-        width: 15px;
-        height: 15px;
-        kind: root.kind;
-        tint: root.selected ? Theme.accent : Theme.text-muted;
+        width: root.flat && root.name != "sidebarCollapse" && root.name != "sidebarExpand" ? 11px : 14px;
+        height: self.width;
+        name: root.name;
+        tint: root.danger && action.has-hover ? #fff : (root.selected ? Theme.accent : Theme.text-muted);
     }
 
     action := TouchArea {
@@ -123,6 +137,9 @@ export component TextField inherits Rectangle {
     in property <string> placeholder;
     in property <bool> enabled: true;
     callback accepted();
+    callback edited(string);
+    forward-focus: input;
+    out property <bool> focused: input.has-focus;
 
     height: 34px;
     border-radius: Theme.control-radius;
@@ -131,7 +148,18 @@ export component TextField inherits Rectangle {
     background: Theme.surface;
     opacity: root.enabled ? 1 : 0.55;
 
+    if root.text == "" : Text {
+        x: 10px;
+        width: parent.width - 20px;
+        height: parent.height;
+        font-size: 12px * Theme.scale;
+        vertical-alignment: center;
+        color: Theme.text-faint;
+        text: root.placeholder;
+        overflow: elide;
+    }
     input := TextInput {
+        accessible-label: root.placeholder;
         x: 10px;
         y: 0px;
         width: parent.width - 20px;
@@ -146,6 +174,7 @@ export component TextField inherits Rectangle {
         selection-background-color: Theme.accent-strong;
         vertical-alignment: center;
         accepted => { root.accepted(); }
+        edited => { root.edited(self.text); }
     }
 }
 

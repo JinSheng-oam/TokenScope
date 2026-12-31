@@ -222,7 +222,7 @@ fn merge_tool_ids(existing: &[String], incoming: &[String]) -> Vec<String> {
     merged
 }
 
-fn merge_breakdown(
+pub(crate) fn merge_breakdown(
     target: &mut UsageBreakdown,
     incoming: &UsageBreakdown,
 ) -> Result<(), ProjectionError> {

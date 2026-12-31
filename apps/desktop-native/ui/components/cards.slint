@@ -91,7 +91,7 @@ component KpiChip inherits Rectangle {
         y: (parent.height - 11px) / 2;
         width: 11px;
         height: 11px;
-        kind: 19;
+        name: "shield";
         tint: Theme.success;
     }
 
@@ -102,7 +102,7 @@ component KpiChip inherits Rectangle {
         text: root.label;
         color: root.exact ? Theme.success : Theme.text-muted;
         font-family: Theme.font-family;
-        font-size: 10px * Theme.scale;
+        font-size: 10.8px * Theme.scale;
         font-weight: 600;
         vertical-alignment: center;
         horizontal-alignment: center;
@@ -135,9 +135,7 @@ component KpiCard inherits Rectangle {
         ? root.metrics.input-bar
         : (root.kind == 2 ? root.metrics.reasoning-bar : root.metrics.cache-bar);
 
-    background: root.kind == 0
-        ? @linear-gradient(180deg, #ffffff 0%, #f7f8ff 100%)
-        : Theme.surface;
+    background: Theme.surface;
     border-width: 1px;
     border-color: Theme.card-border;
     border-radius: Theme.card-radius;
@@ -149,17 +147,17 @@ component KpiCard inherits Rectangle {
     VerticalLayout {
         padding-left: 15px;
         padding-right: 15px;
-        padding-top: 11px;
-        padding-bottom: 10px;
-        spacing: 5px;
+        padding-top: 13px * Theme.scale;
+        padding-bottom: 9px * Theme.scale;
+        spacing: 5px * Theme.scale;
 
         HorizontalLayout {
-            height: 22px;
+            height: 22px * Theme.scale;
             spacing: 6px;
 
             Text {
                 text: root.heading;
-                color: Theme.text-muted;
+                color: Theme.text;
                 font-family: Theme.font-family;
                 font-size: 12px * Theme.scale;
                 font-weight: 600;
@@ -176,14 +174,14 @@ component KpiCard inherits Rectangle {
         }
 
         HorizontalLayout {
-            height: 35px;
+            height: 35px * Theme.scale;
             spacing: 4px;
 
             Text {
                 text: root.display-value;
                 color: Theme.text;
                 font-family: Theme.font-family;
-                font-size: 25px * Theme.scale;
+                font-size: 22px * Theme.scale;
                 font-weight: 700;
                 vertical-alignment: center;
                 horizontal-stretch: 1;
@@ -251,7 +249,7 @@ component KpiCard inherits Rectangle {
                     viewbox-height: 30;
                     commands: root.metrics.input-spark-path;
                     stroke: Theme.accent;
-                    stroke-width: 1.8px;
+                    stroke-width: 1.15px;
                     stroke-line-cap: round;
                     stroke-line-join: round;
                     fill: transparent;
@@ -283,7 +281,7 @@ component KpiCard inherits Rectangle {
                     viewbox-height: 30;
                     commands: root.metrics.output-spark-path;
                     stroke: Theme.aggregate;
-                    stroke-width: 1.8px;
+                    stroke-width: 1.15px;
                     stroke-line-cap: round;
                     stroke-line-join: round;
                     fill: transparent;
@@ -326,7 +324,7 @@ component KpiCard inherits Rectangle {
                     y: (parent.height - 14px) / 2;
                     width: 14px;
                     height: 14px;
-                    kind: 20;
+                    name: "database";
                     tint: Theme.success;
                 }
             }
@@ -368,101 +366,43 @@ component KpiCard inherits Rectangle {
             clip: true;
 
             Rectangle {
-                width: parent.width * max(0.04, min(1, root.single-bar));
+                x: 0;
+                width: root.single-bar > 0 ? parent.width * max(0.04, min(1, root.single-bar)) : 0px;
                 height: parent.height;
                 border-radius: 2px;
                 background: root.kind == 1 ? Theme.accent : (root.kind == 2 ? Theme.aggregate : Theme.success);
             }
         }
 
-        HorizontalLayout {
-            height: 14px;
-            spacing: 4px;
-
-            if root.kind == 0 : Text {
-                text: "非缓存 " + root.metrics.non-cache-compact;
+        Rectangle {
+            height: 18px * Theme.scale;
+            Text {
+                x: 0;
+                width: max(0px, parent.width - cost-text.width - 3px);
+                height: parent.height;
+                text: root.kind == 0 ? "非缓存 " + root.metrics.non-cache-compact
+                    : root.kind == 1 ? "净输入上下文"
+                    : root.kind == 2 ? "推理 " + root.metrics.reasoning-display
+                    : "读取 " + root.metrics.cache-read-compact + " · 写 " + root.metrics.cache-write-compact;
                 color: Theme.text-muted;
-                font-family: Theme.font-family;
-                font-size: 10px * Theme.scale;
+                font-size: 10.5px * Theme.scale;
                 vertical-alignment: center;
-                horizontal-stretch: 1;
                 overflow: elide;
                 wrap: no-wrap;
             }
-            if root.kind == 0 : Text {
-                text: "基础估算 " + root.metrics.base-cost;
-                color: Theme.text-muted;
-                font-family: Theme.font-family;
-                font-size: 10px * Theme.scale;
+            cost-text := Text {
+                x: parent.width - self.width;
+                width: min(parent.width * 0.54, self.preferred-width + 2px);
+                height: parent.height;
+                text: root.kind == 0 ? "基础估算 " + root.metrics.base-cost
+                    : root.kind == 1 ? "不含缓存读写"
+                    : root.kind == 2 ? "占总量 " + root.metrics.output-share
+                    : "缓存省 " + root.metrics.cache-savings;
+                color: root.kind == 3 ? Theme.success : Theme.text-muted;
+                font-size: 10.5px * Theme.scale;
+                font-weight: root.kind == 1 ? 450 : 550;
                 vertical-alignment: center;
                 horizontal-alignment: right;
-                horizontal-stretch: 1;
-                overflow: elide;
-                wrap: no-wrap;
-            }
-
-            if root.kind == 1 : Text {
-                text: "净输入上下文";
-                color: Theme.text-muted;
-                font-family: Theme.font-family;
-                font-size: 10px * Theme.scale;
-                vertical-alignment: center;
-                horizontal-stretch: 1;
-                overflow: elide;
-                wrap: no-wrap;
-            }
-            if root.kind == 1 : Text {
-                text: "不含缓存读写";
-                color: Theme.text-muted;
-                font-family: Theme.font-family;
-                font-size: 10px * Theme.scale;
-                vertical-alignment: center;
-                horizontal-alignment: right;
-                horizontal-stretch: 1;
-                overflow: elide;
-                wrap: no-wrap;
-            }
-
-            if root.kind == 2 : Text {
-                text: "推理 " + root.metrics.reasoning-display;
-                color: Theme.text-muted;
-                font-family: Theme.font-family;
-                font-size: 10px * Theme.scale;
-                vertical-alignment: center;
-                horizontal-stretch: 1;
-                overflow: elide;
-                wrap: no-wrap;
-            }
-            if root.kind == 2 : Text {
-                text: "占总量 " + root.metrics.output-share;
-                color: Theme.text-muted;
-                font-family: Theme.font-family;
-                font-size: 10px * Theme.scale;
-                vertical-alignment: center;
-                horizontal-alignment: right;
-                horizontal-stretch: 1;
-                overflow: elide;
-                wrap: no-wrap;
-            }
-
-            if root.kind == 3 : Text {
-                text: "读取 " + root.metrics.cache-read-compact + " · 写 " + root.metrics.cache-write-compact;
-                color: Theme.text-muted;
-                font-family: Theme.font-family;
-                font-size: 10px * Theme.scale;
-                vertical-alignment: center;
-                horizontal-stretch: 1;
-                overflow: elide;
-                wrap: no-wrap;
-            }
-            if root.kind == 3 : Text {
-                text: "缓存省 " + root.metrics.cache-savings;
-                color: Theme.success;
-                font-family: Theme.font-family;
-                font-size: 10px * Theme.scale;
-                vertical-alignment: center;
-                horizontal-alignment: right;
-                horizontal-stretch: 1;
                 overflow: elide;
                 wrap: no-wrap;
             }
@@ -482,10 +422,10 @@ export component MetricsCard inherits Rectangle {
 
     if root.loading && root.compact : GridLayout {
         spacing: 12px;
-        Rectangle { col: 0; row: 0; height: 112px * Theme.scale; border-radius: Theme.card-radius; background: Theme.skeleton; }
-        Rectangle { col: 1; row: 0; height: 112px * Theme.scale; border-radius: Theme.card-radius; background: Theme.skeleton; }
-        Rectangle { col: 0; row: 1; height: 112px * Theme.scale; border-radius: Theme.card-radius; background: Theme.skeleton; }
-        Rectangle { col: 1; row: 1; height: 112px * Theme.scale; border-radius: Theme.card-radius; background: Theme.skeleton; }
+        Rectangle { col: 0; row: 0; height: 113px * Theme.scale; border-radius: Theme.card-radius; background: Theme.skeleton; }
+        Rectangle { col: 1; row: 0; height: 113px * Theme.scale; border-radius: Theme.card-radius; background: Theme.skeleton; }
+        Rectangle { col: 0; row: 1; height: 113px * Theme.scale; border-radius: Theme.card-radius; background: Theme.skeleton; }
+        Rectangle { col: 1; row: 1; height: 113px * Theme.scale; border-radius: Theme.card-radius; background: Theme.skeleton; }
     }
 
     if root.loading && !root.compact : HorizontalLayout {
@@ -500,18 +440,18 @@ export component MetricsCard inherits Rectangle {
 
     if !root.loading && root.compact : GridLayout {
         spacing: 12px;
-        KpiCard { col: 0; row: 0; height: 112px * Theme.scale; kind: 0; metrics: root.metrics; }
-        KpiCard { col: 1; row: 0; height: 112px * Theme.scale; kind: 1; metrics: root.metrics; }
-        KpiCard { col: 0; row: 1; height: 112px * Theme.scale; kind: 2; metrics: root.metrics; }
-        KpiCard { col: 1; row: 1; height: 112px * Theme.scale; kind: 3; metrics: root.metrics; }
+        KpiCard { col: 0; row: 0; height: 113px * Theme.scale; kind: 0; metrics: root.metrics; }
+        KpiCard { col: 1; row: 0; height: 113px * Theme.scale; kind: 1; metrics: root.metrics; }
+        KpiCard { col: 0; row: 1; height: 113px * Theme.scale; kind: 2; metrics: root.metrics; }
+        KpiCard { col: 1; row: 1; height: 113px * Theme.scale; kind: 3; metrics: root.metrics; }
     }
 
     if !root.loading && !root.compact : HorizontalLayout {
         spacing: 12px;
-        KpiCard { horizontal-stretch: 1; height: parent.height; kind: 0; metrics: root.metrics; }
-        KpiCard { horizontal-stretch: 1; height: parent.height; kind: 1; metrics: root.metrics; }
-        KpiCard { horizontal-stretch: 1; height: parent.height; kind: 2; metrics: root.metrics; }
-        KpiCard { horizontal-stretch: 1; height: parent.height; kind: 3; metrics: root.metrics; }
+        KpiCard { width: (root.width - 36px) / 4; height: parent.height; kind: 0; metrics: root.metrics; }
+        KpiCard { width: (root.width - 36px) / 4; height: parent.height; kind: 1; metrics: root.metrics; }
+        KpiCard { width: (root.width - 36px) / 4; height: parent.height; kind: 2; metrics: root.metrics; }
+        KpiCard { width: (root.width - 36px) / 4; height: parent.height; kind: 3; metrics: root.metrics; }
     }
 }
 
@@ -551,7 +491,7 @@ component ChartTooltip inherits Rectangle {
                 text: root.weekday;
                 color: Theme.text-muted;
                 font-family: Theme.font-family;
-                font-size: 10px * Theme.scale;
+                font-size: 10.8px * Theme.scale;
             }
         }
 
@@ -561,7 +501,7 @@ component ChartTooltip inherits Rectangle {
                 text: row.label;
                 color: Theme.text-muted;
                 font-family: Theme.font-family;
-                font-size: 10px * Theme.scale;
+                font-size: 10.8px * Theme.scale;
                 horizontal-stretch: 1;
                 overflow: elide;
                 wrap: no-wrap;
@@ -570,7 +510,7 @@ component ChartTooltip inherits Rectangle {
                 text: row.value;
                 color: row.total ? Theme.text : Theme.text-muted;
                 font-family: Theme.mono-family;
-                font-size: 10px * Theme.scale;
+                font-size: 10.8px * Theme.scale;
                 font-weight: row.total ? 650 : 500;
                 horizontal-alignment: right;
                 overflow: elide;
@@ -657,11 +597,11 @@ export component TrendCard inherits Rectangle {
 
     property <length> stage-width: 0px;
     property <length> stage-height: 160px;
-    property <length> plot-left: min(44px, stage-width * 0.25);
-    property <length> plot-right-pad: min(12px, stage-width * 0.08);
+    property <length> plot-left: min(48px, stage-width * 0.25);
+    property <length> plot-right-pad: min(16px, stage-width * 0.08);
     property <length> plot-right: max(plot-left + 1px, stage-width - plot-right-pad);
-    property <length> plot-top: min(12px, stage-height * 0.15);
-    property <length> plot-bottom: max(plot-top + 1px, stage-height - min(22px, stage-height * 0.18));
+    property <length> plot-top: min(18px, stage-height * 0.2);
+    property <length> plot-bottom: max(plot-top + 1px, stage-height - min(24px, stage-height * 0.2));
     property <length> heatmap-width: 24px + root.trend.heatmap.week-count * 14px;
     property <length> heatmap-height: 18px + 7 * 14px;
 
@@ -690,7 +630,7 @@ export component TrendCard inherits Rectangle {
         padding-right: 15px;
         padding-top: 13px;
         padding-bottom: 12px;
-        spacing: 5px;
+        spacing: 10px;
 
         HorizontalLayout {
             height: 30px;
@@ -704,7 +644,7 @@ export component TrendCard inherits Rectangle {
                     text: "Token 使用趋势";
                     color: Theme.text;
                     font-family: Theme.font-family;
-                    font-size: 15px * Theme.scale;
+                    font-size: 14px * Theme.scale;
                     font-weight: 700;
                     overflow: elide;
                     wrap: no-wrap;
@@ -735,7 +675,7 @@ export component TrendCard inherits Rectangle {
                     text: root.trend.curve-points.length + " 天样本";
                     color: Theme.text-muted;
                     font-family: Theme.font-family;
-                    font-size: 10px * Theme.scale;
+                    font-size: 10.8px * Theme.scale;
                     font-weight: 500;
                     horizontal-alignment: center;
                     vertical-alignment: center;
@@ -788,7 +728,7 @@ export component TrendCard inherits Rectangle {
                         text: "热力图范围";
                         color: Theme.text-muted;
                         font-family: Theme.font-family;
-                        font-size: 10px * Theme.scale;
+                        font-size: 10.8px * Theme.scale;
                         vertical-alignment: center;
                     }
                     AppButton { label: "全部"; compact: true; selected: root.heatmap-range == "all"; clicked => { root.heatmap-setting-requested("range", "all"); } }
@@ -810,7 +750,7 @@ export component TrendCard inherits Rectangle {
                         text: "每日阈值";
                         color: Theme.text-muted;
                         font-family: Theme.font-family;
-                        font-size: 10px * Theme.scale;
+                        font-size: 10.8px * Theme.scale;
                         vertical-alignment: center;
                     }
                     AppButton { label: "智能 P90"; compact: true; selected: root.heatmap-threshold-mode == "auto"; clicked => { root.heatmap-setting-requested("threshold-mode", "auto"); } }
@@ -841,7 +781,7 @@ export component TrendCard inherits Rectangle {
                         text: "配色";
                         color: Theme.text-muted;
                         font-family: Theme.font-family;
-                        font-size: 10px * Theme.scale;
+                        font-size: 10.8px * Theme.scale;
                         vertical-alignment: center;
                     }
                     AppButton { label: "翠绿"; compact: true; selected: root.heatmap-color-scheme == "emerald"; clicked => { root.heatmap-setting-requested("color-scheme", "emerald"); } }
@@ -865,7 +805,7 @@ export component TrendCard inherits Rectangle {
                         text: "悬浮数据";
                         color: Theme.text-muted;
                         font-family: Theme.font-family;
-                        font-size: 10px * Theme.scale;
+                        font-size: 10.8px * Theme.scale;
                         vertical-alignment: center;
                     }
                     for option[index] in root.tooltip-field-options : AppButton {
@@ -898,7 +838,7 @@ export component TrendCard inherits Rectangle {
         }
 
         if !root.loading && root.view-mode == "curve" && root.trend.curve-has-points : Rectangle {
-            height: 188px;
+            height: 185px * max(1, Theme.scale);
             clip: false;
             background: transparent;
 
@@ -906,7 +846,7 @@ export component TrendCard inherits Rectangle {
                 x: 0;
                 y: 0;
                 width: parent.width;
-                height: 160px;
+                height: 160px * max(1, Theme.scale);
                 clip: true;
                 background: transparent;
                 init => {
@@ -932,7 +872,7 @@ export component TrendCard inherits Rectangle {
                     text: root.trend.axis-top-label;
                     color: Theme.text-muted;
                     font-family: Theme.mono-family;
-                    font-size: 9.5px * Theme.scale;
+                    font-size: 10.5px * Theme.scale;
                     horizontal-alignment: right;
                     vertical-alignment: center;
                 }
@@ -944,7 +884,7 @@ export component TrendCard inherits Rectangle {
                     text: root.trend.axis-mid-label;
                     color: Theme.text-muted;
                     font-family: Theme.mono-family;
-                    font-size: 9.5px * Theme.scale;
+                    font-size: 10.5px * Theme.scale;
                     horizontal-alignment: right;
                     vertical-alignment: center;
                 }
@@ -956,7 +896,7 @@ export component TrendCard inherits Rectangle {
                     text: "0";
                     color: Theme.text-muted;
                     font-family: Theme.mono-family;
-                    font-size: 9.5px * Theme.scale;
+                    font-size: 10.5px * Theme.scale;
                     horizontal-alignment: right;
                     vertical-alignment: center;
                 }
@@ -966,18 +906,24 @@ export component TrendCard inherits Rectangle {
                     y: 0;
                     width: parent.width;
                     height: parent.height;
+                    viewbox-width: max(1, root.stage-width / 1px);
+                    viewbox-height: max(1, root.stage-height / 1px);
                     commands: root.trend.curve-fill-path;
                     fill: Theme.accent;
-                    opacity: 0.11;
+                    opacity: 0.045;
                 }
                 if root.trend.curve-path != "" : Path {
                     x: 0;
                     y: 0;
                     width: parent.width;
                     height: parent.height;
+                    viewbox-width: max(1, root.stage-width / 1px);
+                    viewbox-height: max(1, root.stage-height / 1px);
                     commands: root.trend.curve-path;
                     stroke: Theme.accent;
-                    stroke-width: 2.2px;
+                    stroke-width: 1.6px;
+                    stroke-line-cap: round;
+                    stroke-line-join: round;
                 }
 
                 if root.trend.show-dots : Rectangle {
@@ -1002,14 +948,14 @@ export component TrendCard inherits Rectangle {
                     background: Theme.accent;
                 }
                 if root.trend.peak-visible : Text {
-                    x: root.plot-left + (root.plot-right - root.plot-left) * root.trend.peak-x - 38px;
+                    x: clamp(root.plot-left + (root.plot-right - root.plot-left) * root.trend.peak-x - 38px, 0px, max(0px, parent.width - 76px));
                     y: max(0px, root.plot-top + (root.plot-bottom - root.plot-top) * root.trend.peak-y - 20px);
                     width: 76px;
                     height: 16px;
                     text: root.trend.peak-label;
                     color: Theme.accent;
                     font-family: Theme.mono-family;
-                    font-size: 9px * Theme.scale;
+                    font-size: 10.5px * Theme.scale;
                     font-weight: 650;
                     horizontal-alignment: center;
                 }
@@ -1048,7 +994,7 @@ export component TrendCard inherits Rectangle {
                     text: tick.date;
                     color: Theme.text-muted;
                     font-family: Theme.mono-family;
-                    font-size: 9.5px * Theme.scale;
+                    font-size: 10.5px * Theme.scale;
                     horizontal-alignment: tick.align == 0 ? left : (tick.align == 2 ? right : center);
                     vertical-alignment: center;
                 }
@@ -1086,7 +1032,7 @@ export component TrendCard inherits Rectangle {
 
             Rectangle {
                 x: 0;
-                y: 160px;
+                y: chart-stage.height;
                 width: parent.width;
                 height: 1px;
                 background: Theme.border;
@@ -1094,7 +1040,7 @@ export component TrendCard inherits Rectangle {
 
             HorizontalLayout {
                 x: 0;
-                y: 166px;
+                y: chart-stage.height + 6px;
                 width: parent.width;
                 height: 18px;
                 spacing: 10px;
@@ -1103,7 +1049,7 @@ export component TrendCard inherits Rectangle {
                     text: root.trend.date-range-label;
                     color: Theme.text-muted;
                     font-family: Theme.mono-family;
-                    font-size: 9px * Theme.scale;
+                    font-size: 10.5px * Theme.scale;
                     horizontal-stretch: 1;
                     overflow: elide;
                     wrap: no-wrap;
@@ -1114,21 +1060,21 @@ export component TrendCard inherits Rectangle {
                     alignment: center;
                     Rectangle { width: 6px; height: 6px; border-radius: 3px; background: Theme.accent; }
                 }
-                Text { text: root.trend.input-legend; color: Theme.text-muted; font-family: Theme.font-family; font-size: 9px * Theme.scale; vertical-alignment: center; }
+                Text { text: root.trend.input-legend; color: Theme.text-muted; font-family: Theme.font-family; font-size: 10.5px * Theme.scale; vertical-alignment: center; }
                 VerticalLayout {
                     width: 6px;
                     height: parent.height;
                     alignment: center;
                     Rectangle { width: 6px; height: 6px; border-radius: 3px; background: Theme.aggregate; }
                 }
-                Text { text: root.trend.output-legend; color: Theme.text-muted; font-family: Theme.font-family; font-size: 9px * Theme.scale; vertical-alignment: center; }
+                Text { text: root.trend.output-legend; color: Theme.text-muted; font-family: Theme.font-family; font-size: 10.5px * Theme.scale; vertical-alignment: center; }
                 VerticalLayout {
                     width: 6px;
                     height: parent.height;
                     alignment: center;
                     Rectangle { width: 6px; height: 6px; border-radius: 3px; background: Theme.success; }
                 }
-                Text { text: root.trend.cache-legend; color: Theme.text-muted; font-family: Theme.font-family; font-size: 9px * Theme.scale; vertical-alignment: center; }
+                Text { text: root.trend.cache-legend; color: Theme.text-muted; font-family: Theme.font-family; font-size: 10.5px * Theme.scale; vertical-alignment: center; }
             }
 
             if root.tooltip-visible : ChartTooltip {
@@ -1182,7 +1128,7 @@ export component TrendCard inherits Rectangle {
                             text: label;
                             color: Theme.text-faint;
                             font-family: Theme.font-family;
-                            font-size: 9px * Theme.scale;
+                            font-size: 10.5px * Theme.scale;
                             horizontal-alignment: right;
                             vertical-alignment: center;
                         }
@@ -1195,7 +1141,7 @@ export component TrendCard inherits Rectangle {
                             text: month.label;
                             color: Theme.text-muted;
                             font-family: Theme.mono-family;
-                            font-size: 9px * Theme.scale;
+                            font-size: 10.5px * Theme.scale;
                             vertical-alignment: center;
                             overflow: elide;
                             wrap: no-wrap;
@@ -1286,7 +1232,7 @@ export component TrendCard inherits Rectangle {
                         text: root.trend.heatmap.peak-label;
                         color: Theme.text-muted;
                         font-family: Theme.mono-family;
-                        font-size: 9px * Theme.scale;
+                        font-size: 10.5px * Theme.scale;
                         overflow: elide;
                         wrap: no-wrap;
                     }
@@ -1294,13 +1240,13 @@ export component TrendCard inherits Rectangle {
                         text: "无数据 · 真实零值 · " + root.trend.heatmap.active-label;
                         color: Theme.text-faint;
                         font-family: Theme.font-family;
-                        font-size: 9px * Theme.scale;
+                        font-size: 10.5px * Theme.scale;
                         overflow: elide;
                         wrap: no-wrap;
                     }
                 }
 
-                Text { text: "少"; color: Theme.text-muted; font-family: Theme.font-family; font-size: 9px * Theme.scale; vertical-alignment: center; }
+                Text { text: "少"; color: Theme.text-muted; font-family: Theme.font-family; font-size: 10.5px * Theme.scale; vertical-alignment: center; }
                 VerticalLayout {
                     width: 10px;
                     height: parent.height;
@@ -1331,7 +1277,7 @@ export component TrendCard inherits Rectangle {
                     alignment: center;
                     Rectangle { width: 10px; height: 10px; border-radius: 2px; background: root.trend.heatmap-level-4; }
                 }
-                Text { text: "多"; color: Theme.text-muted; font-family: Theme.font-family; font-size: 9px * Theme.scale; vertical-alignment: center; }
+                Text { text: "多"; color: Theme.text-muted; font-family: Theme.font-family; font-size: 10.5px * Theme.scale; vertical-alignment: center; }
             }
 
             if root.tooltip-visible : ChartTooltip {
@@ -1424,7 +1370,7 @@ export component SourcesCard inherits Rectangle {
                                 text: row.last-scan + " · " + row.source-count;
                                 color: Theme.text-muted;
                                 font-family: Theme.font-family;
-                                font-size: 10px * Theme.scale;
+                                font-size: 10.8px * Theme.scale;
                                 overflow: elide;
                                 wrap: no-wrap;
                             }
@@ -1441,7 +1387,7 @@ export component SourcesCard inherits Rectangle {
                 text: "还有 " + (root.rows.length - root.row-limit) + " 个来源未显示";
                 color: Theme.text-faint;
                 font-family: Theme.font-family;
-                font-size: 10px * Theme.scale;
+                font-size: 10.8px * Theme.scale;
             }
         }
     }

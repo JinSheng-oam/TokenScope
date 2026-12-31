@@ -5,6 +5,11 @@ use std::rc::Rc;
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
+mod analysis;
+mod navigation;
+#[cfg(test)]
+mod render_tests;
+
 use chrono::{Duration as ChronoDuration, Local};
 use slint::winit_030::{winit, EventResult, WinitWindowAccessor};
 use slint::{ComponentHandle, Model, ModelRc, SharedString, Timer, TimerMode, VecModel};
@@ -95,6 +100,8 @@ enum ChartHover {
 
 struct RuntimeState {
     controller: Controller,
+    analysis: analysis::AnalysisState,
+    mode: DataMode,
     selection: RangeSelection,
     scope: DeviceScope,
     current: Option<CurrentData>,
@@ -124,14 +131,36 @@ struct RuntimeState {
 }
 
 pub fn run(mode: DataMode) -> Result<(), String> {
+    let (window, state) = create_window(mode, preferences::default_path().ok())?;
+    install_focus_cancel_handler(&window, &state);
+    let poll_timer = Timer::default();
+    let weak_window = window.as_weak();
+    let weak_state = Rc::downgrade(&state);
+    poll_timer.start(TimerMode::Repeated, POLL_INTERVAL, move || {
+        let (Some(window), Some(state)) = (weak_window.upgrade(), weak_state.upgrade()) else {
+            return;
+        };
+        state.borrow_mut().drain_events(&window);
+    });
+    window.show().map_err(|error| error.to_string())?;
+    state.borrow_mut().sync_theme(&window);
+    let result = slint::run_event_loop().map_err(|error| error.to_string());
+    poll_timer.stop();
+    result
+}
+
+fn create_window(
+    mode: DataMode,
+    preferences_path: Option<PathBuf>,
+) -> Result<(AppWindow, Rc<RefCell<RuntimeState>>), String> {
     let demo_mode = matches!(&mode, DataMode::Demo);
-    let (source, mode_label): (Arc<dyn OverviewSource>, String) = match mode {
+    let (source, mode_label): (Arc<dyn OverviewSource>, String) = match mode.clone() {
         DataMode::Demo => (Arc::new(DemoSource::new()), "离线样例".to_owned()),
         DataMode::ReadOnly(path) => (Arc::new(ReadOnlySource::new(path)), "只读数据".to_owned()),
     };
     let controller = Controller::new(Arc::clone(&source));
     let window = AppWindow::new().map_err(|error| error.to_string())?;
-    let preferences_path = preferences::default_path().ok();
+    crate::icons::install(&window);
     let load_outcome = preferences_path
         .as_deref()
         .map(preferences::load_from_path)
@@ -157,12 +186,22 @@ pub fn run(mode: DataMode) -> Result<(), String> {
     window.set_has_data(false);
     window.set_refreshing(false);
 
+    let display = &load_outcome.preferences.display;
     let initial_settings = UiSettings {
-        currency_cny: demo_mode,
-        ..UiSettings::default()
+        currency_cny: display.currency_cny.unwrap_or(demo_mode),
+        visual: display.visual,
+        font_scale: f32::from(display.scale_percent) / 100.0,
+        dark: display.theme == "dark",
+    };
+    let trend_mode = if display.heatmap_view {
+        "heatmap"
+    } else {
+        "curve"
     };
     let state = Rc::new(RefCell::new(RuntimeState {
         controller,
+        analysis: analysis::AnalysisState::default(),
+        mode,
         selection: initial_selection.clone(),
         scope: DeviceScope::All,
         current: None,
@@ -174,7 +213,7 @@ pub fn run(mode: DataMode) -> Result<(), String> {
         last_probe_error: None,
         preferences: load_outcome.preferences,
         preferences_path,
-        trend_view_mode: "curve".to_owned(),
+        trend_view_mode: trend_mode.to_owned(),
         layout_editing: false,
         layout_session: None,
         preferences_before_edit: None,
@@ -182,7 +221,7 @@ pub fn run(mode: DataMode) -> Result<(), String> {
         resize_session: None,
         reorder_pointer: None,
         layout_scroll_y: 0.0,
-        grid_width: 960.0,
+        grid_width: 948.0,
         trend_content_width: 640.0,
         curve_layout: (800.0, 190.0),
         hover: None,
@@ -197,26 +236,15 @@ pub fn run(mode: DataMode) -> Result<(), String> {
     state.borrow_mut().current_generation = generation;
 
     install_callbacks(&window, &state);
-    install_focus_cancel_handler(&window, &state);
+    navigation::install(&window, &state);
+    analysis::install(&window, &state);
     state.borrow_mut().populate_cards(&window);
     if let Some(warning) = load_outcome.warning {
         window.set_toast_text(warning.into());
         window.set_toast_kind(1);
         window.set_toast_visible(true);
     }
-    let poll_timer = Timer::default();
-    let weak_window = window.as_weak();
-    let weak_state = Rc::downgrade(&state);
-    poll_timer.start(TimerMode::Repeated, POLL_INTERVAL, move || {
-        let (Some(window), Some(state)) = (weak_window.upgrade(), weak_state.upgrade()) else {
-            return;
-        };
-        state.borrow_mut().drain_events(&window);
-    });
-
-    let result = window.run().map_err(|error| error.to_string());
-    poll_timer.stop();
-    result
+    Ok((window, state))
 }
 
 fn install_callbacks(window: &AppWindow, state: &Rc<RefCell<RuntimeState>>) {
@@ -279,9 +307,7 @@ fn install_callbacks(window: &AppWindow, state: &Rc<RefCell<RuntimeState>>) {
         move |dark| {
             if let Some(window) = weak_window.upgrade() {
                 let mut state = state.borrow_mut();
-                state.settings.dark = dark;
-                apply_theme(&window, &state.settings);
-                state.refresh_trend_presentation(&window);
+                state.select_theme(&window, if dark { "dark" } else { "light" });
             }
         }
     });
@@ -293,6 +319,8 @@ fn install_callbacks(window: &AppWindow, state: &Rc<RefCell<RuntimeState>>) {
             if let Some(window) = weak_window.upgrade() {
                 let mut state = state.borrow_mut();
                 state.settings.visual = visual;
+                state.preferences.display.visual = visual;
+                state.save_display(&window);
                 apply_theme(&window, &state.settings);
                 state.refresh_trend_presentation(&window);
             }
@@ -306,6 +334,9 @@ fn install_callbacks(window: &AppWindow, state: &Rc<RefCell<RuntimeState>>) {
             if let Some(window) = weak_window.upgrade() {
                 let mut state = state.borrow_mut();
                 state.settings.font_scale = scale.clamp(0.9, 1.16);
+                state.preferences.display.scale_percent =
+                    (state.settings.font_scale * 100.0).round() as u16;
+                state.save_display(&window);
                 apply_theme(&window, &state.settings);
                 state.refresh_trend_presentation(&window);
             }
@@ -319,6 +350,8 @@ fn install_callbacks(window: &AppWindow, state: &Rc<RefCell<RuntimeState>>) {
             if let Some(window) = weak_window.upgrade() {
                 let mut state = state.borrow_mut();
                 state.settings.currency_cny = code.as_str().eq_ignore_ascii_case("CNY");
+                state.preferences.display.currency_cny = Some(state.settings.currency_cny);
+                state.save_display(&window);
                 window.set_currency_cny(state.settings.currency_cny);
                 if let Err(message) = state.rebuild_view(&window) {
                     state.show_toast(&window, &message, 2);
@@ -772,10 +805,23 @@ fn install_callbacks(window: &AppWindow, state: &Rc<RefCell<RuntimeState>>) {
 fn install_focus_cancel_handler(window: &AppWindow, state: &Rc<RefCell<RuntimeState>>) {
     let weak_window = window.as_weak();
     let weak_state = Rc::downgrade(state);
-    window.window().on_winit_window_event(move |_, event| {
-        if matches!(event, winit::event::WindowEvent::Focused(false)) {
-            if let (Some(window), Some(state)) = (weak_window.upgrade(), weak_state.upgrade()) {
-                state.borrow_mut().cancel_layout_edit(&window);
+    window.window().on_winit_window_event(move |host, event| {
+        if let (Some(window), Some(state)) = (weak_window.upgrade(), weak_state.upgrade()) {
+            match event {
+                winit::event::WindowEvent::Focused(false) => {
+                    state.borrow_mut().cancel_layout_edit(&window);
+                    window.set_device_menu_open(false);
+                    window.set_export_open(false);
+                }
+                winit::event::WindowEvent::ThemeChanged(_) => {
+                    state.borrow_mut().sync_theme(&window)
+                }
+                winit::event::WindowEvent::Resized(_) => {
+                    window
+                        .global::<crate::Navigation>()
+                        .set_maximized(host.is_maximized());
+                }
+                _ => {}
             }
         }
         EventResult::Propagate
@@ -819,6 +865,7 @@ impl RuntimeState {
             return;
         }
         self.selection = selection.clone();
+        self.invalidate_analysis(window, true);
         window.set_range_selected(selection.api_range().into());
         window.set_range_label(selection.label().into());
         window.set_error_visible(false);
@@ -866,6 +913,7 @@ impl RuntimeState {
             return;
         }
         self.scope = scope;
+        self.invalidate_analysis(window, true);
         window.set_selected_device_id(scope_id(&self.scope).into());
         window.set_models_detail(SharedString::default());
         self.clear_chart_hover(window);
@@ -891,6 +939,7 @@ impl RuntimeState {
         while let Some(event) = self.controller.try_recv() {
             self.handle_event(window, event);
         }
+        self.drain_analysis(window);
     }
 
     fn handle_event(&mut self, window: &AppWindow, event: ControllerEvent) {
@@ -904,6 +953,7 @@ impl RuntimeState {
                 if generation != self.current_generation {
                     return;
                 }
+                self.invalidate_analysis(window, false);
                 self.current = Some(CurrentData {
                     data,
                     selection: selection.clone(),
@@ -969,7 +1019,11 @@ impl RuntimeState {
     fn rebuild_view(&mut self, window: &AppWindow) -> Result<(), String> {
         self.clear_chart_hover(window);
         self.heatmap_focus = None;
-        let Some(current) = self.current.as_ref() else {
+        let Some(current) = self
+            .current
+            .as_ref()
+            .filter(|data| data.selection == self.selection)
+        else {
             return Ok(());
         };
         let now_ms = Local::now().timestamp_millis();
@@ -980,7 +1034,7 @@ impl RuntimeState {
             today,
             heatmap_config: &self.preferences.heatmap,
         };
-        let view = build_overview_view_parts_with_charts(
+        let mut view = build_overview_view_parts_with_charts(
             &charts,
             &current.data.supplemental,
             &current.selection,
@@ -989,6 +1043,9 @@ impl RuntimeState {
             self.settings.display_currency(),
             now_ms,
         )?;
+        if self.preferences.display.privacy {
+            crate::privacy::redact(&mut view, &self.scope);
+        }
         populate_window(
             window,
             &view,
@@ -999,6 +1056,7 @@ impl RuntimeState {
         self.view = Some(view);
         self.populate_trend(window);
         self.populate_cards(window);
+        self.populate_page(window);
         Ok(())
     }
 
@@ -1794,6 +1852,8 @@ impl RuntimeState {
             return;
         }
         self.trend_view_mode = mode.to_owned();
+        self.preferences.display.heatmap_view = mode == "heatmap";
+        self.save_display(window);
         window.set_trend_view_mode(mode.into());
         window.set_heatmap_scroll_x(0.0);
         self.clear_chart_hover(window);
@@ -2328,7 +2388,7 @@ fn arrange_card_height(
     let padding = if visual { 18.0 } else { 15.0 };
     match id {
         CardId::Metrics => {
-            let narrow_threshold = 1080.0 - (206.0 * scale).max(196.0) - 44.0;
+            let narrow_threshold = 828.0 * scale;
             let base = if width < narrow_threshold {
                 240.0
             } else {
@@ -2336,9 +2396,10 @@ fn arrange_card_height(
             };
             base * scale
         }
-        CardId::Trend => 250.0 * scale + if editing { 188.0 * scale } else { 0.0 },
-        CardId::Models => (250.0 + (effective_rows.max(5) - 5) as f32 * 29.0) * scale,
-        CardId::Projects => (250.0 + (effective_rows.max(5) - 5) as f32 * 29.0) * scale,
+        CardId::Trend => (250.0 + if editing { 188.0 } else { 0.0 }) * scale.max(1.0),
+        CardId::Models | CardId::Projects => {
+            (250.0 + (effective_rows.max(5) - 5) as f32 * 40.0) * scale
+        }
         CardId::Sessions => (274.0 + (effective_rows.max(5) - 5) as f32 * 42.0) * scale,
         CardId::Sources => (274.0 + (effective_rows.max(5) - 5) as f32 * 38.0) * scale,
         CardId::Unknown => 160.0,
@@ -2567,7 +2628,7 @@ fn sparkline_paths(values: &[u64]) -> (String, String) {
     const HEIGHT: f32 = 30.0;
     const PAD_Y: f32 = 3.0;
     let safe_values: Vec<f64> = if values.len() >= 2 {
-        values[values.len() - 24..]
+        values[values.len().saturating_sub(30)..]
             .iter()
             .map(|value| *value as f64)
             .collect()
@@ -2918,7 +2979,7 @@ fn populate_window(
                     full
                 };
             ModelRowData {
-                key: format!("project-{index}").into(),
+                key: row.key.as_str().into(),
                 name: row.label.as_str().into(),
                 provider: SharedString::default(),
                 accessible_title: format!("{} · {}", row.label, row.detail).into(),
@@ -3011,8 +3072,8 @@ fn apply_theme(window: &AppWindow, settings: &UiSettings) {
     theme.set_dark(settings.dark);
     theme.set_visual(settings.visual);
     theme.set_scale(settings.font_scale);
-    theme.set_font_family("Segoe UI Variable".into());
-    theme.set_mono_family("Cascadia Mono".into());
+    theme.set_font_family("Segoe UI Variable Text".into());
+    theme.set_mono_family("Cascadia Code".into());
 
     let palette = if settings.dark {
         [
@@ -3090,6 +3151,19 @@ mod tests {
             currency.rate_millionths,
             DisplayCurrency::DEFAULT_CNY_RATE_MILLIONTHS
         );
+    }
+
+    #[test]
+    fn sparklines_accept_short_and_empty_date_ranges() {
+        for length in [0, 1, 2, 7, 14, 23, 24, 30, 93, 287] {
+            let daily = (0..length).collect::<Vec<u64>>();
+            let (line, area) = sparkline_paths(&daily);
+            assert!(line.starts_with("M 0.0"));
+            assert!(line.contains("84.0"));
+            assert!(!line.contains("NaN"));
+            assert!(area.starts_with(&line));
+            assert!(area.ends_with(" Z"));
+        }
     }
 
     #[test]

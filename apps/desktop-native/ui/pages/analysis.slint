@@ -1,0 +1,147 @@
+import { Fact, PageInfo, BodyText, Tag, Panel } from "../components/page.slint";
+import { AppIcon } from "../components/icons.slint";
+import { IconButton, AppButton } from "../components/controls.slint";
+import { Navigation } from "../components/shell.slint";
+import { Theme } from "../theme.slint";
+import { ScrollView } from "std-widgets.slint";
+
+export struct UsageLine {
+    key: string, name: string, subtitle: string, tokens: string, records: string, average: string,
+    amount: string, share: string, fraction: float, badges: [string], position: int,
+}
+
+export struct SessionLine {
+    key: string, name: string, status: string, tone: int, date: string, time: string, info: string,
+    tokens: string, speed: string, responses: string, records: string, cache: string, fraction: float, tool: string,
+}
+
+export struct QuotaLine {
+    name: string, period: string, remaining: string, fraction: float, tone: int, reset: string, countdown: string,
+    status: string, observed: string, provider: string,
+}
+
+export global Analysis {
+    in-out property <[UsageLine]> rows;
+    in-out property <[Fact]> summary;
+    in-out property <[Fact]> extra;
+    in-out property <[UsageLine]> activity;
+    in-out property <PageInfo> paging;
+    in-out property <PageInfo> secondary;
+    in-out property <int> sort;
+    in-out property <bool> ascending;
+    in-out property <string> query;
+    in-out property <string> empty;
+    in-out property <string> message;
+    in-out property <bool> pending;
+    in-out property <[SessionLine]> sessions;
+    in-out property <[string]> tools;
+    in-out property <[string]> models;
+    in-out property <[string]> projects;
+    in-out property <int> tool-index;
+    in-out property <int> model-index;
+    in-out property <int> project-index;
+    in-out property <[QuotaLine]> codex;
+    in-out property <[QuotaLine]> antigravity;
+    in-out property <[QuotaLine]> resets;
+    in-out property <bool> details;
+    in-out property <string> detail-label;
+    in-out property <string> detail-name;
+    in-out property <string> detail-key;
+    in-out property <[Fact]> detail-items;
+    in-out property <string> detail-action;
+    callback change(string, int);
+    callback search(string);
+    callback command(string, string);
+}
+
+export component Details inherits Rectangle {
+    background: Theme.surface;
+    border-width: 1px;
+    border-color: Theme.border;
+    drop-shadow-color: #24000000;
+    drop-shadow-blur: 32px;
+    TouchArea { }
+    VerticalLayout {
+        padding: 22px;
+        spacing: 12px;
+        HorizontalLayout {
+            height: 34px;
+            BodyText { text: Analysis.detail-label; strong: true; font-size: 18px; horizontal-stretch: 1; }
+            IconButton { name: "close"; label: "关闭"; flat: true; clicked => { Analysis.details = false; } }
+        }
+        BodyText {
+            text: Analysis.detail-name;
+            strong: true;
+            font-size: 15px * Theme.scale;
+            wrap: word-wrap;
+            max-height: 80px;
+        }
+        if Analysis.detail-key != "" : HorizontalLayout {
+            height: 34px;
+            spacing: 6px;
+            BodyText { text: Analysis.detail-key; muted: true; horizontal-stretch: 1; }
+            IconButton {
+                name: "copy"; label: "复制标识"; flat: true;
+                clicked => { Analysis.command("copy", Analysis.detail-key); }
+            }
+        }
+        details-scroll := ScrollView {
+            vertical-stretch: 1;
+            viewport-width: self.width;
+            viewport-height: items.preferred-height;
+            horizontal-scrollbar-policy: always-off;
+            items := VerticalLayout {
+                width: details-scroll.visible-width;
+                for fact in Analysis.detail-items : VerticalLayout {
+                    spacing: 5px;
+                    padding-top: 11px;
+                    Rectangle { height: 1px; background: Theme.border; }
+                    HorizontalLayout {
+                        spacing: 8px;
+                        min-height: 26px * Theme.scale;
+                        BodyText { text: fact.label; muted: true; horizontal-stretch: 1; }
+                        BodyText { text: fact.value; strong: true; horizontal-alignment: right; max-width: 218px; wrap: word-wrap; }
+                    }
+                    if fact.note != "" : BodyText { text: fact.note; muted: true; font-size: 11px * Theme.scale; wrap: word-wrap; }
+                }
+            }
+        }
+        if Analysis.detail-action != "" : AppButton {
+            label: Analysis.detail-action;
+            accent: true;
+            clicked => { Analysis.command("detail", ""); }
+        }
+    }
+}
+
+export component ExportMenu inherits Rectangle {
+    width: 188px;
+    height: 154px;
+    background: Theme.surface-raised;
+    border-color: Theme.border-strong;
+    border-radius: 9px;
+    border-width: 1px;
+    drop-shadow-blur: 18px;
+    drop-shadow-color: #241c2b55;
+    drop-shadow-offset-y: 5px;
+    VerticalLayout {
+        padding: 5px;
+        for item in [
+            {label:"导出 CSV", icon:"grid", format:"csv"}, {label:"导出 JSON", icon:"database", format:"json"},
+            {label:"导出 Markdown", icon:"download", format:"md"}, {label:"复制 Markdown", icon:"copy", format:"copy"}
+        ] : Rectangle {
+            height: 36px;
+            border-radius: 5px;
+            background: touch.has-hover ? Theme.accent-soft : transparent;
+            accessible-role: button;
+            accessible-label: item.label;
+            accessible-action-default => { Navigation.action(item.format); }
+            AppIcon { x: 10px; name: item.icon; width: 14px; height: 14px; }
+            BodyText { x: 34px; width: parent.width - 38px; text: item.label; color: touch.has-hover ? Theme.accent : Theme.text; }
+            touch := TouchArea {
+                mouse-cursor: pointer;
+                clicked => { Navigation.action(item.format); }
+            }
+        }
+    }
+}

@@ -482,14 +482,14 @@ impl CardConfig {
 pub fn default_cards() -> Vec<CardConfig> {
     vec![
         CardConfig::new(CardId::Metrics, true, DefaultWidth::Full.card_width()),
-        CardConfig::new(CardId::Trend, true, CardWidth::from_fraction(0.583)),
-        CardConfig::new(CardId::Models, true, CardWidth::from_fraction(0.417)),
-        CardConfig::new(CardId::Sessions, true, CardWidth::from_fraction(0.583)),
+        CardConfig::new(CardId::Trend, true, CardWidth::from_fraction(0.597)),
+        CardConfig::new(CardId::Models, true, CardWidth::from_fraction(0.403)),
+        CardConfig::new(CardId::Sessions, true, CardWidth::from_fraction(0.597)),
         CardConfig::new(CardId::Sources, false, DefaultWidth::OneThird.card_width()),
         CardConfig::new(CardId::Budget, false, DefaultWidth::OneThird.card_width()),
         CardConfig::new(CardId::Integrity, false, DefaultWidth::Full.card_width()),
         CardConfig::new(CardId::Tools, false, DefaultWidth::OneThird.card_width()),
-        CardConfig::new(CardId::Projects, true, CardWidth::from_fraction(0.417)),
+        CardConfig::new(CardId::Projects, true, CardWidth::from_fraction(0.403)),
         CardConfig::new(CardId::Quotas, false, DefaultWidth::OneThird.card_width()),
         CardConfig::new(CardId::Cost, false, DefaultWidth::OneThird.card_width()),
         CardConfig::new(
@@ -1403,15 +1403,15 @@ mod tests {
                 "subscription_roi",
             ]
         );
-        assert_eq!(layout.card(CardId::Trend).unwrap().width.as_str(), "58.3%");
-        assert_eq!(layout.card(CardId::Models).unwrap().width.as_str(), "41.7%");
+        assert_eq!(layout.card(CardId::Trend).unwrap().width.as_str(), "59.7%");
+        assert_eq!(layout.card(CardId::Models).unwrap().width.as_str(), "40.3%");
         assert_eq!(
             layout.card(CardId::Sessions).unwrap().width.as_str(),
-            "58.3%"
+            "59.7%"
         );
         assert_eq!(
             layout.card(CardId::Projects).unwrap().width.as_str(),
-            "41.7%"
+            "40.3%"
         );
         assert!(!CardId::Metrics.meta().can_resize);
         assert!(!CardId::Integrity.meta().can_resize);
@@ -1639,11 +1639,11 @@ mod tests {
         assert!(reset_resize_pair(&mut keyboard, CardId::Trend));
         assert_eq!(
             keyboard.card(CardId::Trend).unwrap().width.as_str(),
-            "58.3%"
+            "59.7%"
         );
         assert_eq!(
             keyboard.card(CardId::Models).unwrap().width.as_str(),
-            "41.7%"
+            "40.3%"
         );
     }
 
@@ -1692,11 +1692,11 @@ mod tests {
         );
         assert_eq!(
             edit.draft().card(CardId::Trend).unwrap().width.as_str(),
-            "58.3%"
+            "59.7%"
         );
         assert_eq!(
             edit.draft().card(CardId::Models).unwrap().width.as_str(),
-            "41.7%"
+            "40.3%"
         );
     }
 
@@ -1800,7 +1800,7 @@ mod tests {
         assert_eq!(normalized.card(CardId::Metrics).unwrap().rows, None);
         assert_eq!(
             normalized.card(CardId::Models).unwrap().width.as_str(),
-            "41.7%"
+            "40.3%"
         );
         assert_eq!(normalized.card(CardId::Models).unwrap().rows, None);
         assert_eq!(

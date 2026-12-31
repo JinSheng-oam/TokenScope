@@ -1,4 +1,7 @@
 export global Theme {
+    pure callback icon(string) -> image;
+    in-out property <string> mode: "light";
+    in-out property <bool> privacy: false;
     in-out property <bool> dark: false;
     in-out property <bool> visual: true;
     in-out property <float> scale: 1.0;
@@ -10,7 +13,7 @@ export global Theme {
     in-out property <color> surface-hover: #fafbfd;
     in-out property <color> border: #e1e5ec;
     in-out property <color> border-strong: #d5dce6;
-    in-out property <color> card-border: #cbd0e9;
+    out property <color> card-border: dark ? #34394d : (visual ? #cbd0f8 : border);
     in-out property <color> text: #0f172a;
     in-out property <color> text-muted: #526071;
     in-out property <color> text-faint: #7c8795;

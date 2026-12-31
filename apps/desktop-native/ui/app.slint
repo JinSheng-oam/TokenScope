@@ -13,14 +13,15 @@ import {
     TooltipFieldOptionData,
     TooltipRowData,
 } from "models.slint";
-import { AppButton, MenuAction, MiniButton, TextField } from "components/controls.slint";
+import { AppButton, IconButton, MiniButton, TextField } from "components/controls.slint";
+import { AppIcon } from "components/icons.slint";
 import {
     MetricsCard,
-    ModelsCard,
-    SessionsCard,
     SourcesCard,
     TrendCard,
 } from "components/cards.slint";
+import { ModelsCard, ProjectsCard } from "components/rank_cards.slint";
+import { SessionsCard } from "components/session_card.slint";
 import { SupportCard } from "components/support_card.slint";
 
 component RangeChip inherits Rectangle {
@@ -29,23 +30,23 @@ component RangeChip inherits Rectangle {
     in property <bool> compact: false;
     callback clicked();
 
-    min-width: root.compact ? 48px : 58px;
-    height: 30px;
-    border-radius: Theme.control-radius;
+    min-width: root.compact ? 38px : 42px;
+    height: 26px;
+    border-radius: 4px;
     border-width: 1px;
-    border-color: root.selected ? Theme.accent : Theme.border;
-    background: root.selected ? Theme.accent-soft : Theme.surface;
+    border-color: root.selected ? Theme.border : transparent;
+    background: root.selected ? Theme.surface : transparent;
 
     Text {
         text: root.label;
         color: root.selected ? Theme.accent : Theme.text-muted;
         font-family: Theme.font-family;
-        font-size: 12px * Theme.scale;
+        font-size: 11px * Theme.scale;
         font-weight: root.selected ? 600 : 500;
         horizontal-alignment: center;
         vertical-alignment: center;
-        x: 8px;
-        width: parent.width - 16px;
+        x: root.compact ? 5px : 8px;
+        width: parent.width - (root.compact ? 10px : 16px);
         height: parent.height;
         overflow: elide;
         wrap: no-wrap;
@@ -59,32 +60,34 @@ component RangeChip inherits Rectangle {
 
 component NavRow inherits Rectangle {
     in property <string> label;
+    in property <int> icon-kind;
     in property <bool> selected: false;
     in property <bool> disabled: false;
     callback clicked();
 
-    height: 40px;
-    border-radius: Theme.control-radius;
-    background: root.selected ? Theme.accent-soft : (nav-touch.has-hover && !root.disabled ? Theme.surface-hover : transparent);
-    opacity: root.disabled ? 0.5 : 1;
+    height: 32px;
+    border-radius: 6px;
+    border-width: 1px;
+    border-color: root.selected ? Theme.border : transparent;
+    background: root.selected ? Theme.surface : (nav-touch.has-hover && !root.disabled ? Theme.surface-hover : transparent);
 
-    Rectangle {
-        x: 0;
-        y: 9px;
-        width: 3px;
-        height: 22px;
-        border-radius: 2px;
-        background: root.selected ? Theme.accent : transparent;
+    AppIcon {
+        x: 10px;
+        y: (parent.height - 15px) / 2;
+        width: 15px;
+        height: 15px;
+        kind: root.icon-kind;
+        tint: root.selected ? Theme.accent : Theme.text-faint;
     }
 
     Text {
-        x: 16px;
-        width: parent.width - 28px;
+        x: 34px;
+        width: parent.width - 44px;
         height: parent.height;
         text: root.label;
-        color: root.selected ? Theme.accent : Theme.text;
+        color: root.selected ? Theme.text : Theme.text-muted;
         font-family: Theme.font-family;
-        font-size: 13px * Theme.scale;
+        font-size: 12px * Theme.scale;
         font-weight: root.selected ? 600 : 500;
         vertical-alignment: center;
         overflow: elide;
@@ -100,8 +103,11 @@ component NavRow inherits Rectangle {
 component PanelBase inherits Rectangle {
     background: Theme.surface-raised;
     border-width: 1px;
-    border-color: Theme.border-strong;
-    border-radius: Theme.card-radius;
+    border-color: Theme.border;
+    border-radius: 12px;
+    drop-shadow-color: Theme.dark ? #50000000 : #160F172A;
+    drop-shadow-blur: 18px;
+    drop-shadow-offset-y: 4px;
 }
 
 component CardEditorBar inherits Rectangle {
@@ -444,7 +450,7 @@ component LayoutEditDock inherits Rectangle {
 
 export component AppWindow inherits Window {
     title: "TokenScope · 使用总览";
-    width: 1280px;
+    width: 1200px;
     height: 800px;
     background: Theme.background;
     default-font-family: Theme.font-family;
@@ -455,16 +461,17 @@ export component AppWindow inherits Window {
     in-out property <bool> has-business-data: true;
     in-out property <bool> error-visible: false;
     in-out property <string> error-text;
-    in-out property <string> range-selected: "today";
+    in-out property <string> range-selected: "all";
     in-out property <string> device-label: "全部设备";
     in-out property <string> selected-device-id: "all";
-    in-out property <string> range-label: "今天";
+    in-out property <string> range-label: "全部";
     in-out property <string> generated-label;
     in-out property <string> mode-label: "离线样例";
     in-out property <[DeviceOptionData]> devices;
     in-out property <MetricsData> metrics;
     in-out property <[ModelRowData]> model-rows;
     in-out property <string> models-detail;
+    in-out property <[ModelRowData]> project-rows;
     in-out property <string> sessions-title: "最近会话动态";
     in-out property <[SessionRowData]> session-rows;
     in-out property <string> sessions-empty-text;
@@ -564,7 +571,7 @@ export component AppWindow inherits Window {
     callback layout-canvas-size-changed(width: length);
     callback layout-scroll-changed(viewport-y: length);
 
-    property <length> sidebar-width: max(196px, 206px * Theme.scale);
+    property <length> sidebar-width: max(196px, 203px * Theme.scale);
     property <length> card-edit-compact-threshold: 820px;
     property <bool> narrow: self.width < 1080px;
     property <bool> any-popup: root.device-menu-open || root.custom-panel-open || root.settings-open || root.about-open;
@@ -618,80 +625,84 @@ export component AppWindow inherits Window {
             height: parent.height;
             background: Theme.sidebar;
 
+            Rectangle {
+                x: parent.width - 1px;
+                y: 0;
+                width: 1px;
+                height: parent.height;
+                background: Theme.border;
+            }
+
             VerticalLayout {
-                padding: 14px;
-                spacing: 10px;
+                padding-left: 10px;
+                padding-right: 10px;
+                padding-top: 10px;
+                padding-bottom: 10px;
+                spacing: 2px;
 
                 HorizontalLayout {
-                    height: 44px;
-                    spacing: 10px;
+                    height: 40px;
+                    spacing: 9px;
+                    padding-left: 2px;
+                    padding-right: 2px;
 
                     Rectangle {
-                        width: 34px;
-                        height: 34px;
-                        border-radius: Theme.visual ? 11px : 8px;
-                        background: Theme.accent;
+                        width: 30px;
+                        height: 30px;
+                        border-radius: 8px;
+                        background: @linear-gradient(135deg, #5961d8 0%, #8068e8 100%);
                         Text {
-                            text: "TS";
+                            text: "T";
                             color: Theme.accent-text;
                             font-family: Theme.mono-family;
-                            font-size: 12px;
+                            font-size: 15px;
                             font-weight: 700;
                             horizontal-alignment: center;
                             vertical-alignment: center;
                         }
                     }
 
-                    VerticalLayout {
+                    Text {
                         horizontal-stretch: 1;
-                        alignment: center;
-                        spacing: 0px;
-                        Text {
-                            text: "TokenScope";
-                            color: Theme.text;
-                            font-family: Theme.font-family;
-                            font-size: 15px * Theme.scale;
-                            font-weight: 700;
-                            overflow: elide;
-                            wrap: no-wrap;
-                        }
-                        Text {
-                            text: "原生总览 · 只读试点";
-                            color: Theme.text-faint;
-                            font-family: Theme.font-family;
-                            font-size: 10px * Theme.scale;
-                            overflow: elide;
-                            wrap: no-wrap;
-                        }
+                        text: "TokenScope";
+                        color: Theme.text;
+                        font-family: Theme.font-family;
+                        font-size: 14.5px * Theme.scale;
+                        font-weight: 700;
+                        vertical-alignment: center;
+                        overflow: elide;
+                        wrap: no-wrap;
                     }
                 }
 
-                Rectangle { height: 1px; background: Theme.border; }
+                Rectangle { height: 6px; background: transparent; }
 
                 Text {
-                    text: "工作台";
+                    x: 10px;
+                    text: "用量与配额监控";
                     color: Theme.text-faint;
                     font-family: Theme.font-family;
-                    font-size: 10px * Theme.scale;
+                    font-size: 9.5px * Theme.scale;
                     font-weight: 600;
                     height: 22px;
-                    vertical-alignment: bottom;
+                    vertical-alignment: center;
                 }
 
-                NavRow { label: "使用总览"; selected: true; }
-
-                Text {
-                    text: "其他页面";
-                    color: Theme.text-faint;
-                    font-family: Theme.font-family;
-                    font-size: 10px * Theme.scale;
-                    font-weight: 600;
-                    height: 28px;
-                    vertical-alignment: bottom;
-                }
+                NavRow { label: "使用总览"; icon-kind: 0; selected: true; }
 
                 NavRow {
+                    label: "额度活动";
+                    icon-kind: 1;
+                    disabled: true;
+                    clicked => {
+                        root.toast-text = "额度活动页面尚未迁入原生只读总览";
+                        root.toast-kind = 0;
+                        root.toast-visible = true;
+                    }
+                }
+                NavRow {
                     label: "会话分析";
+                    icon-kind: 2;
                     disabled: true;
                     clicked => {
                         root.toast-text = "会话分析不在原生只读总览试点范围内";
@@ -700,28 +711,100 @@ export component AppWindow inherits Window {
                     }
                 }
                 NavRow {
-                    label: "工具与项目";
+                    label: "模型排行";
+                    icon-kind: 3;
                     disabled: true;
                     clicked => {
-                        root.toast-text = "工具与项目页面尚未迁入原生试点";
+                        root.toast-text = "模型排行页面尚未迁入原生只读总览";
+                        root.toast-kind = 0;
+                        root.toast-visible = true;
+                    }
+                }
+
+                Rectangle { height: 12px; background: transparent; }
+                Rectangle { height: 1px; background: Theme.border; }
+                Rectangle { height: 6px; background: transparent; }
+
+                NavRow {
+                    label: "工具分析";
+                    icon-kind: 4;
+                    disabled: true;
+                    clicked => {
+                        root.toast-text = "工具分析页面尚未迁入原生只读总览";
                         root.toast-kind = 0;
                         root.toast-visible = true;
                     }
                 }
                 NavRow {
-                    label: "预算与订阅";
+                    label: "项目分析";
+                    icon-kind: 5;
                     disabled: true;
                     clicked => {
-                        root.toast-text = "完整预算与订阅页面尚未迁入原生试点";
+                        root.toast-text = "项目分析页面尚未迁入原生只读总览";
                         root.toast-kind = 0;
                         root.toast-visible = true;
                     }
                 }
                 NavRow {
-                    label: "同步与设备";
+                    label: "设备网络";
+                    icon-kind: 6;
                     disabled: true;
                     clicked => {
-                        root.toast-text = "同步管理页面尚未迁入原生试点";
+                        root.toast-text = "设备网络页面尚未迁入原生只读总览";
+                        root.toast-kind = 0;
+                        root.toast-visible = true;
+                    }
+                }
+
+                Rectangle { height: 10px; background: transparent; }
+
+                Text {
+                    x: 10px;
+                    text: "Agent 配置工具箱";
+                    color: Theme.text-faint;
+                    font-family: Theme.font-family;
+                    font-size: 9.5px * Theme.scale;
+                    font-weight: 600;
+                    height: 22px;
+                    vertical-alignment: center;
+                }
+
+                NavRow {
+                    label: "技能库";
+                    icon-kind: 7;
+                    disabled: true;
+                    clicked => {
+                        root.toast-text = "技能库页面尚未迁入原生只读总览";
+                        root.toast-kind = 0;
+                        root.toast-visible = true;
+                    }
+                }
+                NavRow {
+                    label: "指令文件";
+                    icon-kind: 8;
+                    disabled: true;
+                    clicked => {
+                        root.toast-text = "指令文件页面尚未迁入原生只读总览";
+                        root.toast-kind = 0;
+                        root.toast-visible = true;
+                    }
+                }
+                NavRow {
+                    label: "MCP 配置";
+                    icon-kind: 9;
+                    disabled: true;
+                    clicked => {
+                        root.toast-text = "MCP 配置页面尚未迁入原生只读总览";
+                        root.toast-kind = 0;
+                        root.toast-visible = true;
+                    }
+                }
+                NavRow {
+                    label: "模型定价";
+                    icon-kind: 10;
+                    disabled: true;
+                    clicked => {
+                        root.toast-text = "模型定价页面尚未迁入原生只读总览";
                         root.toast-kind = 0;
                         root.toast-visible = true;
                     }
@@ -729,39 +812,74 @@ export component AppWindow inherits Window {
 
                 Rectangle { vertical-stretch: 1; background: transparent; }
 
-                Rectangle {
-                    height: 66px;
-                    border-radius: Theme.control-radius;
-                    background: Theme.accent-soft;
-                    opacity: 0.82;
-                    VerticalLayout {
-                        padding: 10px;
-                        spacing: 3px;
-                        Text {
-                            text: "只读数据边界";
-                            color: Theme.accent;
-                            font-family: Theme.font-family;
-                            font-size: 11px * Theme.scale;
-                            font-weight: 650;
-                        }
-                        Text {
-                            text: root.mode-label;
-                            color: Theme.text-muted;
-                            font-family: Theme.font-family;
-                            font-size: 10px * Theme.scale;
-                            overflow: elide;
-                            wrap: no-wrap;
-                        }
+                NavRow {
+                    label: "系统设置";
+                    icon-kind: 11;
+                    selected: root.settings-open;
+                    clicked => {
+                        root.settings-open = !root.settings-open;
+                        root.about-open = false;
+                        root.custom-panel-open = false;
+                        root.device-menu-open = false;
                     }
                 }
 
-                MenuAction {
-                    label: "关于与 Slint 许可";
-                    clicked => {
-                        root.about-open = true;
-                        root.settings-open = false;
-                        root.custom-panel-open = false;
-                        root.device-menu-open = false;
+                Rectangle { height: 8px; background: transparent; }
+                Rectangle { height: 1px; background: Theme.border; }
+                Rectangle { height: 8px; background: transparent; }
+
+                Rectangle {
+                    height: 32px;
+                    border-radius: 6px;
+                    border-width: 1px;
+                    border-color: Theme.border;
+                    background: Theme.grid;
+
+                    HorizontalLayout {
+                        padding: 2px;
+                        spacing: 2px;
+
+                        Rectangle {
+                            horizontal-stretch: 1;
+                            height: 26px;
+                            border-radius: 4px;
+                            border-width: 1px;
+                            border-color: !Theme.dark ? Theme.border : transparent;
+                            background: !Theme.dark ? Theme.surface : transparent;
+                            AppIcon {
+                                x: (parent.width - 13px) / 2;
+                                y: 6px;
+                                width: 13px;
+                                height: 13px;
+                                kind: 12;
+                                tint: !Theme.dark ? Theme.accent : Theme.text-faint;
+                            }
+                            TouchArea {
+                                mouse-cursor: pointer;
+                                clicked => { root.theme-requested(false); }
+                            }
+                        }
+
+                        Rectangle {
+                            horizontal-stretch: 1;
+                            height: 26px;
+                            border-radius: 4px;
+                            border-width: 1px;
+                            border-color: Theme.dark ? Theme.border : transparent;
+                            background: Theme.dark ? Theme.surface : transparent;
+                            AppIcon {
+                                x: (parent.width - 13px) / 2;
+                                y: 6px;
+                                width: 13px;
+                                height: 13px;
+                                kind: 13;
+                                tint: Theme.dark ? Theme.accent : Theme.text-faint;
+                            }
+                            TouchArea {
+                                mouse-cursor: pointer;
+                                clicked => { root.theme-requested(true); }
+                            }
+                        }
                     }
                 }
             }
@@ -773,216 +891,205 @@ export component AppWindow inherits Window {
             spacing: 0;
 
             Rectangle {
-                height: root.narrow ? 104px : 98px;
+                height: 48px;
                 background: Theme.background;
 
-                VerticalLayout {
-                    padding-left: 22px;
-                    padding-right: 22px;
-                    padding-top: 8px;
-                    padding-bottom: 8px;
+                Rectangle {
+                    y: parent.height - 1px;
+                    height: 1px;
+                    background: Theme.border;
+                }
+
+                HorizontalLayout {
+                    padding-left: 24px;
+                    padding-right: 24px;
                     spacing: 8px;
 
-                    HorizontalLayout {
-                        height: 36px;
-                        spacing: 8px;
+                    Text {
+                        text: "TokenScope";
+                        color: Theme.text-muted;
+                        font-family: Theme.font-family;
+                        font-size: 11px * Theme.scale;
+                        vertical-alignment: center;
+                    }
+                    Text {
+                        text: "/";
+                        color: Theme.border-strong;
+                        font-family: Theme.font-family;
+                        font-size: 11px * Theme.scale;
+                        vertical-alignment: center;
+                    }
+                    Text {
+                        horizontal-stretch: 1;
+                        text: "使用总览";
+                        color: Theme.text;
+                        font-family: Theme.font-family;
+                        font-size: 11px * Theme.scale;
+                        font-weight: 600;
+                        vertical-alignment: center;
+                        overflow: elide;
+                        wrap: no-wrap;
+                    }
 
-                        VerticalLayout {
-                            horizontal-stretch: 1;
-                            alignment: center;
+                    Rectangle {
+                        width: root.narrow ? 150px : 184px;
+                        height: 30px;
+                        border-radius: 15px;
+                        border-width: 1px;
+                        border-color: root.device-menu-open ? Theme.accent : Theme.border;
+                        background: Theme.surface;
+                        drop-shadow-color: Theme.dark ? #40000000 : #120F172A;
+                        drop-shadow-blur: 6px;
+                        drop-shadow-offset-y: 1px;
+
+                        HorizontalLayout {
+                            padding-left: 10px;
+                            padding-right: 8px;
+                            spacing: 6px;
+
+                            AppIcon {
+                                width: 13px;
+                                height: 13px;
+                                kind: 6;
+                                tint: Theme.accent;
+                            }
                             Text {
-                                text: "TokenScope  /  使用总览";
+                                horizontal-stretch: 1;
+                                text: root.selected-device-id == "all"
+                                    ? root.device-label + " (" + max(0, root.devices.length - 1) + "台)"
+                                    : root.device-label;
                                 color: Theme.text-muted;
                                 font-family: Theme.font-family;
-                                font-size: 12px * Theme.scale;
+                                font-size: 11px * Theme.scale;
+                                font-weight: 550;
+                                vertical-alignment: center;
                                 overflow: elide;
                                 wrap: no-wrap;
                             }
-                        }
-
-                        Rectangle {
-                            visible: root.refreshing;
-                            height: 26px;
-                            min-width: 66px;
-                            border-radius: 13px;
-                            background: Theme.accent-soft;
-                            Text {
-                                text: "刷新中…";
-                                color: Theme.accent;
-                                font-family: Theme.font-family;
-                                font-size: 11px * Theme.scale;
-                                horizontal-alignment: center;
-                                vertical-alignment: center;
-                                x: 7px;
-                                width: parent.width - 14px;
-                                height: parent.height;
+                            AppIcon {
+                                width: 11px;
+                                height: 11px;
+                                kind: 21;
+                                tint: Theme.text-muted;
                             }
                         }
 
-                        AppButton {
-                            label: root.refreshing ? "刷新中" : "刷新";
-                            enabled: !root.refreshing;
-                            compact: root.narrow;
-                            clicked => { root.refresh-requested(); }
-                        }
-                        AppButton {
-                            label: root.layout-editing ? "编辑中" : "布局";
-                            selected: root.layout-editing;
-                            enabled: !root.layout-editing;
-                            compact: root.narrow;
+                        TouchArea {
+                            mouse-cursor: pointer;
                             clicked => {
-                                root.device-menu-open = false;
+                                root.device-menu-open = !root.device-menu-open;
                                 root.custom-panel-open = false;
                                 root.settings-open = false;
-                                root.edit-layout-requested();
-                            }
-                        }
-                        AppButton {
-                            label: "外观";
-                            selected: root.settings-open;
-                            compact: root.narrow;
-                            clicked => {
-                                root.settings-open = !root.settings-open;
                                 root.about-open = false;
-                                root.custom-panel-open = false;
-                                root.device-menu-open = false;
-                            }
-                        }
-                        AppButton {
-                            label: "关于";
-                            selected: root.about-open;
-                            compact: root.narrow;
-                            clicked => {
-                                root.about-open = !root.about-open;
-                                root.settings-open = false;
-                                root.custom-panel-open = false;
-                                root.device-menu-open = false;
                             }
                         }
                     }
 
-                    HorizontalLayout {
-                        height: 36px;
-                        spacing: 8px;
+                    Rectangle {
+                        width: root.narrow ? 264px : 286px;
+                        height: 30px;
+                        border-radius: 6px;
+                        border-width: 1px;
+                        border-color: Theme.border;
+                        background: Theme.grid;
 
-                        Rectangle {
-                            width: 188px;
-                            height: 34px;
-                            border-radius: Theme.control-radius;
-                            border-width: 1px;
-                            border-color: root.device-menu-open ? Theme.accent : Theme.border;
-                            background: Theme.surface;
+                        HorizontalLayout {
+                            padding: 2px;
+                            spacing: 2px;
 
-                            HorizontalLayout {
-                                x: 10px;
-                                width: parent.width - 20px;
-                                height: parent.height;
-                                spacing: 6px;
-                                Text {
-                                    text: root.device-label;
-                                    horizontal-stretch: 1;
-                                    color: Theme.text;
-                                    font-family: Theme.font-family;
-                                    font-size: 12px * Theme.scale;
-                                    font-weight: 550;
-                                    vertical-alignment: center;
-                                    overflow: elide;
-                                    wrap: no-wrap;
-                                }
-                                Text {
-                                    text: "切换";
-                                    color: Theme.accent;
-                                    font-family: Theme.font-family;
-                                    font-size: 10px * Theme.scale;
-                                    vertical-alignment: center;
+                            RangeChip {
+                                horizontal-stretch: 1;
+                                label: "今天";
+                                selected: root.range-selected == "today";
+                                compact: root.narrow;
+                                clicked => {
+                                    root.custom-panel-open = false;
+                                    root.range-requested("today");
                                 }
                             }
-
-                            TouchArea {
-                                mouse-cursor: pointer;
+                            RangeChip {
+                                horizontal-stretch: 1;
+                                label: "7天";
+                                selected: root.range-selected == "7d";
+                                compact: root.narrow;
                                 clicked => {
-                                    root.device-menu-open = !root.device-menu-open;
                                     root.custom-panel-open = false;
+                                    root.range-requested("7d");
+                                }
+                            }
+                            RangeChip {
+                                horizontal-stretch: 1;
+                                label: "30天";
+                                selected: root.range-selected == "30d";
+                                compact: root.narrow;
+                                clicked => {
+                                    root.custom-panel-open = false;
+                                    root.range-requested("30d");
+                                }
+                            }
+                            RangeChip {
+                                horizontal-stretch: 1;
+                                label: "全部";
+                                selected: root.range-selected == "all";
+                                compact: root.narrow;
+                                clicked => {
+                                    root.custom-panel-open = false;
+                                    root.range-requested("all");
+                                }
+                            }
+                            RangeChip {
+                                horizontal-stretch: 1;
+                                label: "自定义";
+                                selected: root.custom-panel-open || root.range-selected == "custom";
+                                compact: root.narrow;
+                                clicked => {
+                                    root.custom-panel-open = !root.custom-panel-open;
+                                    root.device-menu-open = false;
                                     root.settings-open = false;
                                     root.about-open = false;
                                 }
                             }
                         }
+                    }
 
-                        Rectangle {
-                            width: 1px;
-                            height: 22px;
-                            background: Theme.border;
-                        }
+                    Rectangle { horizontal-stretch: 1; background: transparent; }
 
-                        RangeChip {
-                            label: "今天";
-                            selected: root.range-selected == "today";
-                            compact: root.narrow;
-                            clicked => {
-                                root.custom-panel-open = false;
-                                root.range-requested("today");
-                            }
-                        }
-                        RangeChip {
-                            label: "7 天";
-                            selected: root.range-selected == "7d";
-                            compact: root.narrow;
-                            clicked => {
-                                root.custom-panel-open = false;
-                                root.range-requested("7d");
-                            }
-                        }
-                        RangeChip {
-                            label: "30 天";
-                            selected: root.range-selected == "30d";
-                            compact: root.narrow;
-                            clicked => {
-                                root.custom-panel-open = false;
-                                root.range-requested("30d");
-                            }
-                        }
-                        RangeChip {
-                            label: "全部";
-                            selected: root.range-selected == "all";
-                            compact: root.narrow;
-                            clicked => {
-                                root.custom-panel-open = false;
-                                root.range-requested("all");
-                            }
-                        }
-                        RangeChip {
-                            label: "自定义";
-                            selected: root.custom-panel-open || root.range-selected == "custom";
-                            compact: root.narrow;
-                            clicked => {
-                                root.custom-panel-open = !root.custom-panel-open;
-                                root.device-menu-open = false;
-                                root.settings-open = false;
-                                root.about-open = false;
-                            }
-                        }
+                    Text {
+                        visible: root.refreshing;
+                        text: "刷新中…";
+                        color: Theme.accent;
+                        font-family: Theme.font-family;
+                        font-size: 10px * Theme.scale;
+                        vertical-alignment: center;
+                    }
 
-                        Rectangle {
-                            horizontal-stretch: 1;
-                            background: transparent;
-                        }
+                    IconButton {
+                        visible: root.return-range-visible;
+                        width: 30px;
+                        kind: 15;
+                        label: "返回原范围";
+                        clicked => { root.return-range-requested(); }
+                    }
 
-                        Text {
-                            text: root.range-label;
-                            color: Theme.text-muted;
-                            font-family: Theme.font-family;
-                            font-size: 11px * Theme.scale;
-                            vertical-alignment: center;
-                            overflow: elide;
-                            wrap: no-wrap;
+                    IconButton {
+                        kind: 16;
+                        label: root.layout-editing ? "正在编辑布局" : "编辑布局";
+                        selected: root.layout-editing;
+                        enabled: !root.layout-editing;
+                        clicked => {
+                            root.device-menu-open = false;
+                            root.custom-panel-open = false;
+                            root.settings-open = false;
+                            root.edit-layout-requested();
                         }
-                        AppButton {
-                            visible: root.return-range-visible;
-                            label: "返回原范围";
-                            compact: true;
-                            clicked => { root.return-range-requested(); }
-                        }
+                    }
+
+                    IconButton {
+                        kind: 15;
+                        label: root.refreshing ? "正在刷新" : "刷新";
+                        selected: root.refreshing;
+                        enabled: !root.refreshing;
+                        clicked => { root.refresh-requested(); }
                     }
                 }
             }
@@ -999,10 +1106,10 @@ export component AppWindow inherits Window {
 
                 content := VerticalLayout {
                     width: scroll-view.visible-width;
-                    padding-left: 22px;
-                    padding-right: 22px;
-                    padding-top: 6px;
-                    padding-bottom: 32px;
+                    padding-left: 24px;
+                    padding-right: 24px;
+                    padding-top: 18px;
+                    padding-bottom: 24px;
                     spacing: 14px;
 
                     HorizontalLayout {
@@ -1198,6 +1305,16 @@ export component AppWindow inherits Window {
                                     detail-cleared => { root.model-detail-cleared(); }
                                 }
 
+                                if card.kind == 7 : ProjectsCard {
+                                    x: 0;
+                                    y: 0;
+                                    width: parent.width;
+                                    height: parent.height;
+                                    rows: root.project-rows;
+                                    row-limit: card.row-limit;
+                                    loading: root.loading && !root.has-data;
+                                }
+
                                 if card.kind == 5 : SessionsCard {
                                     x: 0;
                                     y: 0;
@@ -1221,7 +1338,7 @@ export component AppWindow inherits Window {
                                     loading: root.loading && !root.has-data;
                                 }
 
-                                if card.kind == 1 || card.kind == 3 || (card.kind >= 7 && card.kind <= 15) : SupportCard {
+                                if card.kind == 1 || card.kind == 3 || (card.kind >= 8 && card.kind <= 15) : SupportCard {
                                     x: 0;
                                     y: 0;
                                     width: parent.width;
@@ -1337,8 +1454,8 @@ export component AppWindow inherits Window {
     }
 
     if root.device-menu-open : PanelBase {
-        x: root.sidebar-width + 22px;
-        y: 102px;
+        x: root.sidebar-width + 24px;
+        y: 54px;
         z: 40;
         width: 326px;
         height: min(420px, root.height - 126px);
@@ -1429,8 +1546,8 @@ export component AppWindow inherits Window {
     }
 
     if root.custom-panel-open : PanelBase {
-        x: max(root.sidebar-width + 22px, root.width - 430px);
-        y: 102px;
+        x: max(root.sidebar-width + 24px, root.width - 432px);
+        y: 54px;
         z: 40;
         width: 408px;
         height: 214px;
@@ -1503,8 +1620,8 @@ export component AppWindow inherits Window {
     }
 
     if root.settings-open : PanelBase {
-        x: root.width - 336px;
-        y: 54px;
+        x: root.sidebar-width + 10px;
+        y: max(54px, root.height - 430px);
         z: 40;
         width: 312px;
         height: 420px;
@@ -1621,6 +1738,18 @@ export component AppWindow inherits Window {
                     compact: true;
                     horizontal-stretch: 1;
                     clicked => { root.currency-requested("CNY"); }
+                }
+            }
+
+            Rectangle { height: 1px; background: Theme.border; }
+
+            AppButton {
+                label: "关于与 Slint 许可";
+                compact: true;
+                horizontal-stretch: 1;
+                clicked => {
+                    root.about-open = true;
+                    root.settings-open = false;
                 }
             }
         }

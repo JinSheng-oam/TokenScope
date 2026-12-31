@@ -113,8 +113,11 @@ export component SupportCard inherits Rectangle {
 
     background: Theme.surface;
     border-width: 1px;
-    border-color: Theme.border;
+    border-color: Theme.card-border;
     border-radius: Theme.card-radius;
+    drop-shadow-color: Theme.dark ? #30000000 : #1A4F46E5;
+    drop-shadow-blur: 20px;
+    drop-shadow-offset-y: 6px;
     clip: true;
 
     if root.loading : VerticalLayout {

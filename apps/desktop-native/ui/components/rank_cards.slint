@@ -1,0 +1,355 @@
+import { Theme } from "../theme.slint";
+import { ModelRowData } from "../models.slint";
+
+component RankSkeleton inherits Rectangle {
+    height: 12px;
+    border-radius: 6px;
+    background: Theme.skeleton;
+}
+
+export component RankDonutCard inherits Rectangle {
+    in property <[ModelRowData]> rows;
+    in property <int> row-limit: 5;
+    in property <bool> loading;
+    in property <string> title;
+    in property <string> action-label: "查看明细 →";
+    in property <string> empty-text;
+    in property <string> action-message: "";
+    in property <bool> interactive: true;
+    in-out property <string> hover-detail;
+    callback detail-requested(index: int);
+    callback detail-cleared();
+
+    property <int> visible-count: min(root.row-limit, root.rows.length);
+    property <length> item-height: 29px;
+    property <length> item-gap: 10px;
+    property <length> list-height: max(0px, root.visible-count * 29px + max(0, root.visible-count - 1) * 10px);
+    property <bool> tight: root.width < 340px;
+    property <length> donut-box: root.tight ? 78px : 92px;
+    property <length> list-left: root.tight ? 82px : 99px;
+
+    background: Theme.surface;
+    border-width: 1px;
+    border-color: Theme.card-border;
+    border-radius: Theme.card-radius;
+    drop-shadow-color: Theme.dark ? #30000000 : #1A4F46E5;
+    drop-shadow-blur: 20px;
+    drop-shadow-offset-y: 6px;
+    clip: true;
+
+    if root.loading : VerticalLayout {
+        padding: 16px;
+        spacing: 10px;
+        RankSkeleton { height: 15px; width: 42%; }
+        Rectangle {
+            vertical-stretch: 1;
+            background: transparent;
+            RankSkeleton { x: 2px; y: 26px; width: 80px; height: 80px; border-radius: 40px; }
+            for item in 5 : RankSkeleton {
+                x: 104px;
+                y: item * 38px;
+                width: parent.width - 104px;
+                height: 12px;
+            }
+        }
+    }
+
+    if !root.loading : VerticalLayout {
+        padding-left: 16px;
+        padding-right: 16px;
+        padding-top: 13px;
+        padding-bottom: 12px;
+        spacing: 6px;
+
+        HorizontalLayout {
+            height: 26px;
+            spacing: 8px;
+
+            Text {
+                horizontal-stretch: 1;
+                text: root.title;
+                color: Theme.text;
+                font-family: Theme.font-family;
+                font-size: 15px * Theme.scale;
+                font-weight: 700;
+                vertical-alignment: center;
+                overflow: elide;
+                wrap: no-wrap;
+            }
+
+            Rectangle {
+                width: max(76px, action-text.preferred-width + 16px);
+                height: 22px;
+                border-radius: 11px;
+                background: action.has-hover ? Theme.border : Theme.grid;
+
+                action-text := Text {
+                    x: 8px;
+                    width: parent.width - 16px;
+                    height: parent.height;
+                    text: root.action-label;
+                    color: Theme.text-muted;
+                    font-family: Theme.font-family;
+                    font-size: 10px * Theme.scale;
+                    font-weight: 600;
+                    horizontal-alignment: center;
+                    vertical-alignment: center;
+                    overflow: elide;
+                    wrap: no-wrap;
+                }
+
+                action := TouchArea {
+                    mouse-cursor: pointer;
+                    clicked => {
+                        if (root.action-message != "") {
+                            root.hover-detail = root.action-message;
+                        }
+                    }
+                }
+            }
+        }
+
+        if root.rows.length == 0 : Rectangle {
+            vertical-stretch: 1;
+            background: transparent;
+            Text {
+                text: root.empty-text;
+                color: Theme.text-muted;
+                font-family: Theme.font-family;
+                font-size: 12px * Theme.scale;
+                horizontal-alignment: center;
+                vertical-alignment: center;
+                wrap: word-wrap;
+            }
+        }
+
+        if root.rows.length > 0 : body := Rectangle {
+            vertical-stretch: 1;
+            background: transparent;
+
+            Rectangle {
+                x: 0;
+                y: max(0px, (parent.height - root.donut-box) / 2);
+                width: root.donut-box;
+                height: root.donut-box;
+                background: transparent;
+
+                Rectangle {
+                    x: parent.width * 0.07;
+                    y: parent.width * 0.07;
+                    width: parent.width * 0.86;
+                    height: parent.width * 0.86;
+                    border-radius: parent.width * 0.43;
+                    border-width: parent.width * 0.14;
+                    border-color: Theme.grid;
+                    background: transparent;
+                }
+
+                for row[index] in root.rows : Path {
+                    visible: index < root.row-limit && row.donut-path != "";
+                    x: 0;
+                    y: 0;
+                    width: parent.width;
+                    height: parent.height;
+                    viewbox-width: 100;
+                    viewbox-height: 100;
+                    commands: row.donut-path;
+                    fill: row.swatch;
+                }
+            }
+
+            for row[index] in root.rows : Rectangle {
+                visible: index < root.row-limit;
+                x: root.list-left;
+                y: max(0px, (body.height - root.list-height) / 2) + index * (root.item-height + root.item-gap);
+                width: max(0px, parent.width - root.list-left);
+                height: root.item-height;
+                border-radius: 6px;
+                background: row-touch.has-hover && root.interactive ? Theme.surface-hover : transparent;
+
+                row-focus := FocusScope {
+                    enabled: root.interactive;
+                    x: 0;
+                    y: 0;
+                    width: parent.width;
+                    height: parent.height;
+                    focus-on-click: true;
+                    accessible-role: button;
+                    accessible-label: row.accessible-title;
+
+                    HorizontalLayout {
+                        x: 0;
+                        y: 0;
+                        width: parent.width;
+                        height: 17px;
+                        spacing: 6px;
+
+                        Rectangle {
+                            width: 7px;
+                            height: 7px;
+                            border-radius: 3.5px;
+                            background: row.swatch;
+                        }
+
+                        Text {
+                            text: row.name;
+                            color: Theme.text;
+                            font-family: Theme.font-family;
+                            font-size: 12px * Theme.scale;
+                            font-weight: 600;
+                            vertical-alignment: center;
+                            horizontal-stretch: 1;
+                            overflow: elide;
+                            wrap: no-wrap;
+                        }
+
+                        Text {
+                            text: row.display-value;
+                            color: Theme.text;
+                            font-family: Theme.font-family;
+                            font-size: 11px * Theme.scale;
+                            font-weight: 600;
+                            vertical-alignment: center;
+                            horizontal-alignment: right;
+                            overflow: elide;
+                            wrap: no-wrap;
+                        }
+
+                        Text {
+                            width: 40px;
+                            text: row.share-label;
+                            color: Theme.text-muted;
+                            font-family: Theme.font-family;
+                            font-size: 10px * Theme.scale;
+                            font-weight: 500;
+                            vertical-alignment: center;
+                            horizontal-alignment: right;
+                            overflow: elide;
+                            wrap: no-wrap;
+                        }
+                    }
+
+                    Rectangle {
+                        x: 0;
+                        y: 21px;
+                        width: parent.width;
+                        height: 7px;
+                        border-radius: 3.5px;
+                        background: Theme.grid;
+                        clip: true;
+
+                        Rectangle {
+                            width: parent.width * max(0, min(1, row.bar-fraction));
+                            height: parent.height;
+                            border-radius: 3.5px;
+                            background: row.swatch;
+                        }
+                    }
+
+                    row-touch := TouchArea {
+                        enabled: root.interactive;
+                        mouse-cursor: pointer;
+                        moved => {
+                            if (root.interactive) {
+                                root.hover-detail = row.accessible-title;
+                                root.detail-requested(index);
+                            }
+                        }
+                        changed has-hover => {
+                            if (!self.has-hover && root.interactive) {
+                                root.detail-cleared();
+                            }
+                        }
+                    }
+
+                    focus-gained => {
+                        if (root.interactive) {
+                            root.hover-detail = row.accessible-title;
+                            root.detail-requested(index);
+                        }
+                    }
+                    focus-lost => {
+                        if (root.interactive) {
+                            root.detail-cleared();
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    if root.hover-detail != "" && root.hover-detail != root.action-message : Rectangle {
+        x: 12px;
+        y: root.height - 34px;
+        z: 20;
+        width: root.width - 24px;
+        height: 26px;
+        border-radius: 8px;
+        background: Theme.surface-raised;
+        border-width: 1px;
+        border-color: Theme.border-strong;
+
+        Text {
+            x: 10px;
+            width: parent.width - 20px;
+            height: parent.height;
+            text: root.hover-detail;
+            color: Theme.text;
+            font-family: Theme.font-family;
+            font-size: 10px * Theme.scale;
+            vertical-alignment: center;
+            overflow: elide;
+            wrap: no-wrap;
+        }
+    }
+}
+
+export component ModelsCard inherits Rectangle {
+    in property <[ModelRowData]> rows;
+    in property <int> row-limit: 5;
+    in property <bool> loading;
+    in-out property <string> hover-detail;
+    callback detail-requested(index: int);
+    callback detail-cleared();
+
+    RankDonutCard {
+        x: 0;
+        y: 0;
+        width: parent.width;
+        height: parent.height;
+        rows: root.rows;
+        row-limit: root.row-limit;
+        loading: root.loading;
+        title: "模型用量分布";
+        action-label: "查看明细 →";
+        action-message: "模型明细页尚未迁入原生只读总览";
+        empty-text: "当前范围内暂无模型用量";
+        interactive: true;
+        hover-detail <=> root.hover-detail;
+        detail-requested(index) => { root.detail-requested(index); }
+        detail-cleared => { root.detail-cleared(); }
+    }
+}
+
+export component ProjectsCard inherits Rectangle {
+    in property <[ModelRowData]> rows;
+    in property <int> row-limit: 5;
+    in property <bool> loading;
+    in-out property <string> hover-detail;
+
+    RankDonutCard {
+        x: 0;
+        y: 0;
+        width: parent.width;
+        height: parent.height;
+        rows: root.rows;
+        row-limit: root.row-limit;
+        loading: root.loading;
+        title: "项目用量分布";
+        action-label: "查看明细 →";
+        action-message: "项目明细页尚未迁入原生只读总览";
+        empty-text: "当前范围内暂无项目用量";
+        interactive: false;
+        hover-detail <=> root.hover-detail;
+    }
+}

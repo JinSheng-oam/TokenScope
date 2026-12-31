@@ -914,7 +914,7 @@ pub fn build_axis_tick_indices(count: usize, plot_width: f64) -> Vec<usize> {
     if count == 1 {
         return vec![0];
     }
-    let by_width = (plot_width / 92.0).floor().max(1.0) as usize;
+    let by_width = (plot_width / 86.0).floor().max(1.0) as usize;
     let max_ticks = (if count <= 7 { count } else { 6 }).min(by_width).max(2);
     if count <= max_ticks {
         return (0..count).collect();

@@ -9,8 +9,9 @@ use crate::data::{
     BudgetRuleStatus, RangePreset, RangeSelection, SubscriptionPlan, SupplementalData,
 };
 use crate::format::{
-    format_basis_points, format_compact_tokens, format_cost, format_cost_i128, format_number,
-    format_ratio, format_relative_time, format_tool_label, DisplayCurrency,
+    format_adaptive_tokens, format_basis_points, format_compact_tokens, format_cost,
+    format_cost_i128, format_millions_tokens, format_number, format_ratio, format_relative_time,
+    format_tool_label, DisplayCurrency,
 };
 use crate::projection::{
     resolve_scoped_breakdown, resolve_scoped_daily, token_shares, DeviceScope,
@@ -35,6 +36,10 @@ pub struct CardRowView {
     pub bar: f32,
     pub status: String,
     pub status_kind: i32,
+    pub tokens_full: String,
+    pub tokens_compact: String,
+    pub tokens_m_compact: String,
+    pub share_fraction: f32,
 }
 
 #[derive(Clone, Debug, Default, PartialEq)]
@@ -151,7 +156,7 @@ pub fn build_optional_cards(
     Ok(OptionalCardsView {
         integrity: build_integrity(snapshot, &tool_rows, totals),
         tools: build_tool_ranking(&tool_rows, totals),
-        projects: build_project_ranking(&project_rows, totals),
+        projects: build_project_ranking(&project_rows),
         quotas: build_quota_card(snapshot, supplemental, scope, &quotas, now_ms),
         cost: build_cost_card(snapshot, supplemental, totals, &model_rows, &roi, currency),
         efficiency: build_efficiency_card(totals, currency),
@@ -332,22 +337,22 @@ fn untimed_suffix(untimed: u64) -> String {
     }
 }
 
-fn build_project_ranking(rows: &[UsageBreakdown], totals: &UsageTotals) -> SupportCardView {
+fn build_project_ranking(rows: &[UsageBreakdown]) -> SupportCardView {
     let mut card = base_card("项目用量分布");
     card.subtitle = format!("{} 个项目", rows.len());
     card.empty_text = "当前范围内暂无项目用量".to_owned();
     let top = rows.first().map_or(0, |row| row.total_tokens);
+    let project_total = rows.iter().map(|row| row.total_tokens).sum::<u64>();
     card.rows = rows
         .iter()
         .map(|row| {
-            let share = (totals.total_tokens > 0)
-                .then(|| row.total_tokens as f64 / totals.total_tokens as f64);
+            let share = (project_total > 0).then(|| row.total_tokens as f64 / project_total as f64);
             let label = if row.label.trim().is_empty() {
                 format!("未知项目（{}）", short_key(&row.key))
             } else {
                 row.label.clone()
             };
-            ranking_row(
+            let mut result = ranking_row(
                 label,
                 format!(
                     "{} 笔记录{}",
@@ -357,7 +362,12 @@ fn build_project_ranking(rows: &[UsageBreakdown], totals: &UsageTotals) -> Suppo
                 format_compact_tokens(row.total_tokens),
                 format_ratio(share),
                 relative_bar(row.total_tokens, top),
-            )
+            );
+            result.tokens_full = format_number(row.total_tokens);
+            result.tokens_compact = format_adaptive_tokens(row.total_tokens);
+            result.tokens_m_compact = format_millions_tokens(row.total_tokens);
+            result.share_fraction = share.unwrap_or(0.0).clamp(0.0, 1.0) as f32;
+            result
         })
         .collect();
     card
@@ -625,6 +635,7 @@ fn build_quota_card(
                     .map_or(0.0, |value| f32::from(value) / 10_000.0),
                 status: status.to_owned(),
                 status_kind,
+                ..Default::default()
             }
         })
         .collect();
@@ -1225,6 +1236,7 @@ fn build_resets_card(
                 bar: 0.0,
                 status: status.to_owned(),
                 status_kind,
+                ..Default::default()
             }
         })
         .collect();
@@ -1309,6 +1321,7 @@ fn build_budget_card(
                 bar: (percent / 100.0).clamp(0.0, 1.0) as f32,
                 status: tier.label().to_owned(),
                 status_kind: tier.status_kind(),
+                ..Default::default()
             }
         })
         .collect();
@@ -1463,6 +1476,7 @@ fn build_subscription_roi_card(
                     Some(_) => 2,
                     None => 0,
                 },
+                ..Default::default()
             }
         })
         .collect();

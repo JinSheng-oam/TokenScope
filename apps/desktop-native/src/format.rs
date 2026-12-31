@@ -77,6 +77,45 @@ pub fn format_compact_tokens(value: u64) -> String {
     value.to_string()
 }
 
+pub fn format_adaptive_tokens(value: u64) -> String {
+    const UNITS: &[(u64, &str)] = &[
+        (1_000_000_000_000, "T"),
+        (1_000_000_000, "B"),
+        (1_000_000, "M"),
+        (1_000, "K"),
+    ];
+    for &(unit, suffix) in UNITS {
+        if value >= unit {
+            let preferred_decimals =
+                usize::from(matches!(suffix, "B" | "T") && value < unit.saturating_mul(10)) + 1;
+            let scaled = value as u128 * 10_u128.pow(preferred_decimals as u32);
+            let rounded = (scaled + unit as u128 / 2) / unit as u128;
+            let scale = 10_u128.pow(preferred_decimals as u32);
+            return format!(
+                "{}{suffix}",
+                trim_decimal(rounded, preferred_decimals, scale)
+            );
+        }
+    }
+    value.to_string()
+}
+
+fn trim_decimal(scaled: u128, decimal_places: usize, scale: u128) -> String {
+    let whole = scaled / scale;
+    let fraction = format!("{:0width$}", scaled % scale, width = decimal_places);
+    let fraction = fraction.trim_end_matches('0');
+    if fraction.is_empty() {
+        whole.to_string()
+    } else {
+        format!("{whole}.{fraction}")
+    }
+}
+
+pub fn format_millions_tokens(value: u64) -> String {
+    let tenths = (value as u128 + 50_000) / 100_000;
+    format!("{}.{}M", tenths / 10, tenths % 10)
+}
+
 pub fn format_cost(micro_usd: Option<i64>, display: DisplayCurrency) -> String {
     let Some(micro_usd) = micro_usd else {
         return "暂无价格数据".to_owned();
@@ -177,6 +216,10 @@ mod tests {
         let value = 26_037_356_148;
         assert_eq!(format_number(value), "26,037,356,148");
         assert_eq!(format_compact_tokens(value), "26.0B");
+        assert_eq!(format_adaptive_tokens(value), "26B");
+        assert_eq!(format_adaptive_tokens(1_311_000_000), "1.31B");
+        assert_eq!(format_adaptive_tokens(27_740_000_000), "27.7B");
+        assert_eq!(format_millions_tokens(2_213_200_000), "2213.2M");
     }
 
     #[test]

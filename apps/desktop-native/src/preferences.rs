@@ -462,8 +462,8 @@ mod tests {
                 crate::layout::CardId::Metrics,
                 crate::layout::CardId::Sessions,
                 crate::layout::CardId::Trend,
-                crate::layout::CardId::Sources,
                 crate::layout::CardId::Budget,
+                crate::layout::CardId::Projects,
             ]
         );
         assert!(

@@ -5,8 +5,8 @@ use crate::data::{
     SupplementalData,
 };
 use crate::format::{
-    format_compact_tokens, format_cost, format_number, format_ratio, format_relative_time,
-    format_tool_label, DisplayCurrency,
+    format_adaptive_tokens, format_compact_tokens, format_cost, format_number, format_ratio,
+    format_relative_time, format_tool_label, DisplayCurrency,
 };
 use crate::optional_cards::{build_optional_cards, OptionalCardsView};
 use crate::projection::{
@@ -31,7 +31,9 @@ pub struct MetricsView {
     pub total_full: String,
     pub total_compact: String,
     pub exact_ratio: String,
+    pub exact_fraction: f32,
     pub non_cache_full: String,
+    pub non_cache_compact: String,
     pub base_cost: String,
     pub input_full: String,
     pub input_compact: String,
@@ -42,13 +44,18 @@ pub struct MetricsView {
     pub output_share: String,
     pub output_bar: f32,
     pub reasoning_full: String,
+    pub reasoning_compact: String,
     pub reasoning_share: String,
+    pub reasoning_bar: f32,
     pub cache_full: String,
     pub cache_compact: String,
     pub cache_rate: String,
     pub cache_bar: f32,
+    pub cache_share_bar: f32,
     pub cache_read_full: String,
+    pub cache_read_compact: String,
     pub cache_write_full: String,
+    pub cache_write_compact: String,
     pub cache_savings: String,
     pub unpriced_records: String,
 }
@@ -71,11 +78,13 @@ pub struct SessionRowView {
     pub session_id: String,
     pub name: String,
     pub tool: String,
+    pub meta: String,
     pub tokens_compact: String,
     pub tokens_full: String,
     pub status: String,
     pub status_kind: i32,
     pub speed: String,
+    pub rate_label: String,
     pub responses: String,
 }
 
@@ -343,26 +352,37 @@ pub fn build_overview_view_parts_with_charts(
 
     let metrics = MetricsView {
         total_full: format_number(totals.total_tokens),
-        total_compact: format_compact_tokens(totals.total_tokens),
+        total_compact: format_adaptive_tokens(totals.total_tokens),
         exact_ratio,
+        exact_fraction: if totals.record_count > 0 {
+            (totals.exact_records as f64 / totals.record_count as f64).clamp(0.0, 1.0) as f32
+        } else {
+            0.0
+        },
         non_cache_full: format_number(non_cache_tokens),
+        non_cache_compact: format_adaptive_tokens(non_cache_tokens),
         base_cost: format_cost(totals.estimated_cost_microusd, currency),
         input_full: format_number(totals.input_tokens),
-        input_compact: format_compact_tokens(totals.input_tokens),
+        input_compact: format_adaptive_tokens(totals.input_tokens),
         input_share: format_ratio(shares.input_fraction),
         input_bar: fraction_f32(shares.input_fraction),
         output_full: format_number(totals.output_tokens),
-        output_compact: format_compact_tokens(totals.output_tokens),
+        output_compact: format_adaptive_tokens(totals.output_tokens),
         output_share: format_ratio(shares.output_fraction),
         output_bar: fraction_f32(shares.output_fraction),
         reasoning_full: format_number(totals.reasoning_tokens),
+        reasoning_compact: format_adaptive_tokens(totals.reasoning_tokens),
         reasoning_share: format_ratio(shares.reasoning_fraction),
+        reasoning_bar: fraction_f32(shares.reasoning_fraction),
         cache_full: format_number(cache_tokens),
-        cache_compact: format_compact_tokens(cache_tokens),
+        cache_compact: format_adaptive_tokens(cache_tokens),
         cache_rate: format_ratio(shares.cache_read_fraction),
         cache_bar: fraction_f32(shares.cache_read_fraction),
+        cache_share_bar: fraction_f32(shares.cache_fraction),
         cache_read_full: format_number(totals.cache_read_tokens),
+        cache_read_compact: format_adaptive_tokens(totals.cache_read_tokens),
         cache_write_full: format_number(totals.cache_write_tokens),
+        cache_write_compact: format_adaptive_tokens(totals.cache_write_tokens),
         cache_savings: format_cost(totals.estimated_cache_savings_microusd, currency),
         unpriced_records: format_number(totals.unpriced_records),
     };
@@ -388,7 +408,7 @@ pub fn build_overview_view_parts_with_charts(
                 name: parts.name,
                 provider: parts.provider.unwrap_or_default(),
                 accessible_title: parts.accessible_title,
-                total_compact: format_compact_tokens(row.total_tokens),
+                total_compact: format_adaptive_tokens(row.total_tokens),
                 total_full: format_number(row.total_tokens),
                 cost: format_cost(row.estimated_cost_microusd, currency),
                 share_label: format_ratio(share),
@@ -528,12 +548,12 @@ fn build_sessions(
             "远端会话与输出速率尚未接入只读数据源".to_owned(),
         ),
         DeviceScope::Local => (
-            "最近会话动态".to_owned(),
+            "本机最近会话".to_owned(),
             build_local_sessions(snapshot, supplemental, now_ms),
             "当前范围没有会话用量".to_owned(),
         ),
         DeviceScope::All => (
-            "最近本机会话动态".to_owned(),
+            "本机最近会话".to_owned(),
             build_local_sessions(snapshot, supplemental, now_ms),
             "当前范围没有本机会话用量".to_owned(),
         ),
@@ -586,10 +606,51 @@ fn build_local_sessions(
             } else {
                 "—".to_owned()
             };
+            let rate_label = if supplemental.availability.session_activity {
+                current_activity
+                    .and_then(|activity| activity.output_speed.as_ref())
+                    .and_then(|speed| speed.tokens_per_second().map(|value| (speed, value)))
+                    .map(|(speed, value)| {
+                        let amount = if value < 1.0 {
+                            "<1".to_owned()
+                        } else if value < 100.0 {
+                            format!("{value:.1}")
+                        } else if value < 1_000.0 {
+                            format!("{value:.0}")
+                        } else {
+                            format_compact_tokens(value.round() as u64)
+                        };
+                        let prefix = match speed.kind.as_str() {
+                            "turn_est" => "回合",
+                            "live_turn_est" => "实时",
+                            "request_est" => "请求",
+                            "decode" => "上次输出",
+                            "ag_decode" | "claude_decode" | "dsh_decode" => "输出",
+                            _ => "输出",
+                        };
+                        format!("{prefix} ≈ {amount} Token/s")
+                    })
+                    .unwrap_or_default()
+            } else {
+                String::new()
+            };
             let responses = match session.known_response_count {
                 Some(count) => format!("{} 次响应", format_number(count)),
                 None => "响应数未知".to_owned(),
             };
+            let mut meta_parts = vec![format_tool_label(&session.tool_id).to_owned()];
+            let session_model = session
+                .models
+                .iter()
+                .filter_map(|model| model.model_id.as_deref())
+                .find(|model| !model.trim().is_empty())
+                .or_else(|| current_activity.and_then(|activity| activity.model_id.as_deref()));
+            if let Some(model) = session_model {
+                meta_parts.push(model.to_owned());
+            }
+            if let Some(timestamp) = session.last_event_at_ms.or(session.activity_observed_at_ms) {
+                meta_parts.push(format_relative_time(Some(timestamp), now_ms));
+            }
             SessionRowView {
                 session_id: session.session_id.clone(),
                 name: session
@@ -598,11 +659,13 @@ fn build_local_sessions(
                     .filter(|name| !name.trim().is_empty())
                     .unwrap_or_else(|| "未命名会话".to_owned()),
                 tool: format_tool_label(&session.tool_id).to_owned(),
+                meta: meta_parts.join(" · "),
                 tokens_compact: format_compact_tokens(session.total_tokens),
                 tokens_full: format_number(session.total_tokens),
                 status: status.to_owned(),
                 status_kind,
                 speed,
+                rate_label,
                 responses,
             }
         })

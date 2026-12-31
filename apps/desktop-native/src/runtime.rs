@@ -1,4 +1,5 @@
 use std::cell::RefCell;
+use std::fmt::Write as _;
 use std::path::PathBuf;
 use std::rc::Rc;
 use std::sync::Arc;
@@ -10,7 +11,8 @@ use slint::{ComponentHandle, Model, ModelRc, SharedString, Timer, TimerMode, Vec
 
 use crate::controller::{Controller, ControllerEvent, OverviewData};
 use crate::data::{
-    parse_strict_iso_date, DataMode, DemoSource, OverviewSource, RangeSelection, ReadOnlySource,
+    parse_strict_iso_date, DataMode, DemoSource, OverviewSource, RangePreset, RangeSelection,
+    ReadOnlySource,
 };
 use crate::format::{CurrencyCode, DisplayCurrency};
 use crate::layout::{
@@ -58,7 +60,7 @@ struct UiSettings {
 impl Default for UiSettings {
     fn default() -> Self {
         Self {
-            dark: true,
+            dark: false,
             visual: true,
             font_scale: 1.0,
             currency_cny: false,
@@ -72,7 +74,7 @@ impl UiSettings {
             DisplayCurrency {
                 code: CurrencyCode::Cny,
                 rate_millionths: DisplayCurrency::DEFAULT_CNY_RATE_MILLIONTHS,
-                decimal_places: 2,
+                decimal_places: 0,
             }
         } else {
             DisplayCurrency::USD
@@ -122,6 +124,7 @@ struct RuntimeState {
 }
 
 pub fn run(mode: DataMode) -> Result<(), String> {
+    let demo_mode = matches!(&mode, DataMode::Demo);
     let (source, mode_label): (Arc<dyn OverviewSource>, String) = match mode {
         DataMode::Demo => (Arc::new(DemoSource::new()), "离线样例".to_owned()),
         DataMode::ReadOnly(path) => (Arc::new(ReadOnlySource::new(path)), "只读数据".to_owned()),
@@ -138,7 +141,7 @@ pub fn run(mode: DataMode) -> Result<(), String> {
             preserved_copy: None,
         });
     let today = Local::now().date_naive();
-    let initial_selection = RangeSelection::today();
+    let initial_selection = RangeSelection::preset(RangePreset::All);
 
     window.set_mode_label(mode_label.as_str().into());
     window.set_range_selected(initial_selection.api_range().into());
@@ -154,13 +157,17 @@ pub fn run(mode: DataMode) -> Result<(), String> {
     window.set_has_data(false);
     window.set_refreshing(false);
 
+    let initial_settings = UiSettings {
+        currency_cny: demo_mode,
+        ..UiSettings::default()
+    };
     let state = Rc::new(RefCell::new(RuntimeState {
         controller,
         selection: initial_selection.clone(),
         scope: DeviceScope::All,
         current: None,
         view: None,
-        settings: UiSettings::default(),
+        settings: initial_settings,
         mode_label,
         current_generation: 0,
         last_probe_request: None,
@@ -1626,8 +1633,10 @@ impl RuntimeState {
                 } else {
                     index as f32 / (curve.points.len() - 1) as f32
                 };
+                let tick_date = curve.points[index].date.as_str();
+                let tick_label = tick_date.get(5..10).unwrap_or(tick_date);
                 CurveTickData {
-                    date: curve.points[index].date.as_str().into(),
+                    date: tick_label.into(),
                     x_fraction,
                     align: if curve.points.len() <= 1 {
                         1
@@ -2321,37 +2330,21 @@ fn arrange_card_height(
         CardId::Metrics => {
             let narrow_threshold = 1080.0 - (206.0 * scale).max(196.0) - 44.0;
             let base = if width < narrow_threshold {
-                680.0
+                240.0
             } else {
-                262.0
+                118.0
             };
             base * scale
         }
-        CardId::Trend => 342.0 * scale + if editing { 188.0 * scale } else { 0.0 },
-        CardId::Models => list_card_height(padding, 28.0, 42.0, effective_rows, scale),
-        CardId::Sessions => list_card_height(padding, 28.0, 46.0, effective_rows, scale),
-        CardId::Sources => list_card_height(padding, 28.0, 44.0, effective_rows, scale),
+        CardId::Trend => 250.0 * scale + if editing { 188.0 * scale } else { 0.0 },
+        CardId::Models => (250.0 + (effective_rows.max(5) - 5) as f32 * 29.0) * scale,
+        CardId::Projects => (250.0 + (effective_rows.max(5) - 5) as f32 * 29.0) * scale,
+        CardId::Sessions => (274.0 + (effective_rows.max(5) - 5) as f32 * 42.0) * scale,
+        CardId::Sources => (274.0 + (effective_rows.max(5) - 5) as f32 * 38.0) * scale,
         CardId::Unknown => 160.0,
         _ => support_card_height(id, effective_rows, scale, padding, optional),
     }
     .max(96.0)
-}
-
-fn list_card_height(
-    padding: f32,
-    header_height: f32,
-    row_height: f32,
-    rows: i32,
-    scale: f32,
-) -> f32 {
-    let rows = rows.clamp(1, 30) as f32;
-    padding * 2.0
-        + header_height * scale
-        + 6.0
-        + rows * row_height * scale
-        + (rows - 1.0) * 2.0
-        + 6.0
-        + 16.0 * scale
 }
 
 fn support_card_height(
@@ -2530,6 +2523,166 @@ fn scope_id(scope: &DeviceScope) -> String {
     }
 }
 
+fn display_number(full: &str, compact: &str) -> SharedString {
+    if !full.is_empty() && full.chars().count() <= 11 {
+        full.into()
+    } else {
+        compact.into()
+    }
+}
+
+fn arc_polyline_path(
+    cx: f32,
+    cy: f32,
+    radius: f32,
+    start_degrees: f32,
+    sweep_degrees: f32,
+    segments: usize,
+) -> String {
+    let sweep = sweep_degrees.clamp(0.0, 360.0);
+    if sweep <= 0.001 || radius <= 0.0 {
+        return String::new();
+    }
+    let segments = if sweep >= 359.5 {
+        segments.max(72)
+    } else {
+        segments.max(8)
+    };
+    let mut path = String::new();
+    for index in 0..=segments {
+        let angle = (start_degrees + sweep * index as f32 / segments as f32).to_radians();
+        let x = cx + radius * angle.cos();
+        let y = cy + radius * angle.sin();
+        if index == 0 {
+            let _ = write!(path, "M {x:.2} {y:.2}");
+        } else {
+            let _ = write!(path, " L {x:.2} {y:.2}");
+        }
+    }
+    path
+}
+
+fn sparkline_paths(values: &[u64]) -> (String, String) {
+    const WIDTH: f32 = 84.0;
+    const HEIGHT: f32 = 30.0;
+    const PAD_Y: f32 = 3.0;
+    let safe_values: Vec<f64> = if values.len() >= 2 {
+        values[values.len() - 24..]
+            .iter()
+            .map(|value| *value as f64)
+            .collect()
+    } else {
+        vec![0.0, 0.0]
+    };
+    let min_value = safe_values.iter().copied().fold(f64::INFINITY, f64::min);
+    let max_value = safe_values
+        .iter()
+        .copied()
+        .fold(f64::NEG_INFINITY, f64::max);
+    let span = if (max_value - min_value).abs() < f64::EPSILON {
+        1.0
+    } else {
+        max_value - min_value
+    };
+    let usable_height = (HEIGHT - PAD_Y * 2.0).max(4.0);
+    let step_x = WIDTH / (safe_values.len().max(1) - 1).max(1) as f32;
+    let points = safe_values
+        .iter()
+        .enumerate()
+        .map(|(index, value)| {
+            let x = index as f32 * step_x;
+            let y = if (max_value - min_value).abs() < f64::EPSILON {
+                HEIGHT - PAD_Y - usable_height * 0.3
+            } else {
+                HEIGHT - PAD_Y - ((*value - min_value) / span) as f32 * usable_height
+            };
+            (x, y)
+        })
+        .collect::<Vec<_>>();
+    let mut line = format!("M {:.1} {:.1}", points[0].0, points[0].1);
+    for index in 1..points.len() {
+        let (previous_x, previous_y) = points[index - 1];
+        let (current_x, current_y) = points[index];
+        let control_x = (previous_x + current_x) / 2.0;
+        let _ = write!(
+            line,
+            " C {control_x:.1} {previous_y:.1}, {control_x:.1} {current_y:.1}, {current_x:.1} {current_y:.1}"
+        );
+    }
+    let area = format!("{line} L {WIDTH:.1} {HEIGHT:.1} L 0.0 {HEIGHT:.1} Z");
+    (line, area)
+}
+
+fn donut_sector_path(
+    cx: f32,
+    cy: f32,
+    outer_radius: f32,
+    inner_radius: f32,
+    start_degrees: f32,
+    sweep_degrees: f32,
+) -> String {
+    let sweep = sweep_degrees.clamp(0.0, 360.0);
+    if sweep <= 0.05 {
+        return String::new();
+    }
+    let steps = ((sweep / 4.0).ceil() as usize).clamp(4, 96);
+    let mut path = String::new();
+    for index in 0..=steps {
+        let angle = (start_degrees + sweep * index as f32 / steps as f32).to_radians();
+        let x = cx + outer_radius * angle.cos();
+        let y = cy + outer_radius * angle.sin();
+        if index == 0 {
+            let _ = write!(path, "M {x:.2} {y:.2}");
+        } else {
+            let _ = write!(path, " L {x:.2} {y:.2}");
+        }
+    }
+    for index in (0..=steps).rev() {
+        let angle = (start_degrees + sweep * index as f32 / steps as f32).to_radians();
+        let x = cx + inner_radius * angle.cos();
+        let y = cy + inner_radius * angle.sin();
+        let _ = write!(path, " L {x:.2} {y:.2}");
+    }
+    path.push_str(" Z");
+    path
+}
+
+const MODEL_DONUT_LIMIT: usize = 5;
+const MODEL_PALETTE: [u32; 5] = [0x5b7cfa, 0x7c6af7, 0xb06ce8, 0xe87c9a, 0xf29a72];
+
+fn approximate_text_width(text: &str) -> i32 {
+    text.chars()
+        .map(|character| if character.is_ascii() { 7 } else { 12 })
+        .sum()
+}
+
+fn tool_badge(tool: &str) -> (&'static str, u32, u32, u32) {
+    let key = tool.to_ascii_lowercase();
+    if key.contains("codex") {
+        ("CX", 0x2563eb, 0xeaf1fe, 0xc7d7fb)
+    } else if key.contains("claude") {
+        ("CL", 0xc2591a, 0xfaeee3, 0xefc9a9)
+    } else if key.contains("antigravity") || key.contains("gemini") {
+        ("AG", 0x4f46e5, 0xebebfd, 0xc9c9f7)
+    } else if key.contains("deepseek") {
+        ("DS", 0x0d9488, 0xe7f5f3, 0xb3e1db)
+    } else if key.contains("pi") {
+        ("PI", 0x9333ea, 0xf3e8ff, 0xd9b8f8)
+    } else {
+        let label = tool
+            .chars()
+            .filter(|character| character.is_ascii_alphanumeric())
+            .take(2)
+            .collect::<String>()
+            .to_ascii_uppercase();
+        let fallback: &'static str = match label.as_str() {
+            "CO" => "CX",
+            _ => "AI",
+        };
+        (fallback, 0x64748b, 0xeef1f5, 0xcbd5e1)
+    }
+}
+
 fn populate_window(
     window: &AppWindow,
     view: &OverviewViewModel,
@@ -2560,62 +2713,254 @@ fn populate_window(
     window.set_devices(ModelRc::new(VecModel::from(devices)));
 
     let metrics = &view.metrics;
+    let gauge_track = arc_polyline_path(32.0, 32.0, 24.0, 180.0, 180.0, 40);
+    let gauge_path = arc_polyline_path(
+        32.0,
+        32.0,
+        24.0,
+        180.0,
+        180.0 * metrics.exact_fraction.clamp(0.0, 1.0),
+        40,
+    );
+    let input_values = view
+        .trend
+        .curve
+        .points
+        .iter()
+        .map(|point| point.input_tokens)
+        .collect::<Vec<_>>();
+    let output_values = view
+        .trend
+        .curve
+        .points
+        .iter()
+        .map(|point| point.output_tokens)
+        .collect::<Vec<_>>();
+    let (input_spark_path, input_spark_fill) = sparkline_paths(&input_values);
+    let (output_spark_path, output_spark_fill) = sparkline_paths(&output_values);
+    let ring_track = arc_polyline_path(22.0, 22.0, 17.0, -90.0, 360.0, 72);
+    let ring_path = arc_polyline_path(
+        22.0,
+        22.0,
+        17.0,
+        -90.0,
+        360.0 * metrics.cache_bar.clamp(0.0, 1.0),
+        72,
+    );
     window.set_metrics(MetricsData {
         total_full: metrics.total_full.as_str().into(),
         total_compact: metrics.total_compact.as_str().into(),
+        total_display: display_number(&metrics.total_full, &metrics.total_compact),
         exact_ratio: metrics.exact_ratio.as_str().into(),
+        exact_bar: metrics.exact_fraction,
         non_cache_full: metrics.non_cache_full.as_str().into(),
+        non_cache_compact: metrics.non_cache_compact.as_str().into(),
         base_cost: metrics.base_cost.as_str().into(),
         input_full: metrics.input_full.as_str().into(),
         input_compact: metrics.input_compact.as_str().into(),
+        input_display: display_number(&metrics.input_full, &metrics.input_compact),
         input_share: metrics.input_share.as_str().into(),
         input_bar: metrics.input_bar,
         output_full: metrics.output_full.as_str().into(),
         output_compact: metrics.output_compact.as_str().into(),
+        output_display: display_number(&metrics.output_full, &metrics.output_compact),
         output_share: metrics.output_share.as_str().into(),
         output_bar: metrics.output_bar,
         reasoning_full: metrics.reasoning_full.as_str().into(),
+        reasoning_compact: metrics.reasoning_compact.as_str().into(),
+        reasoning_display: display_number(&metrics.reasoning_full, &metrics.reasoning_compact),
         reasoning_share: metrics.reasoning_share.as_str().into(),
+        reasoning_bar: metrics.reasoning_bar,
         cache_full: metrics.cache_full.as_str().into(),
         cache_compact: metrics.cache_compact.as_str().into(),
+        cache_display: display_number(&metrics.cache_full, &metrics.cache_compact),
         cache_rate: metrics.cache_rate.as_str().into(),
         cache_bar: metrics.cache_bar,
+        cache_share_bar: metrics.cache_share_bar,
         cache_read_full: metrics.cache_read_full.as_str().into(),
+        cache_read_compact: metrics.cache_read_compact.as_str().into(),
         cache_write_full: metrics.cache_write_full.as_str().into(),
+        cache_write_compact: metrics.cache_write_compact.as_str().into(),
         cache_savings: metrics.cache_savings.as_str().into(),
         unpriced_records: metrics.unpriced_records.as_str().into(),
+        gauge_track: gauge_track.into(),
+        gauge_path: gauge_path.into(),
+        input_spark_path: input_spark_path.into(),
+        input_spark_fill: input_spark_fill.into(),
+        output_spark_path: output_spark_path.into(),
+        output_spark_fill: output_spark_fill.into(),
+        ring_track: ring_track.into(),
+        ring_path: ring_path.into(),
     });
 
+    let donut_total = view
+        .models
+        .iter()
+        .take(MODEL_DONUT_LIMIT)
+        .map(|row| row.share_fraction.max(0.0))
+        .sum::<f32>();
+    let positive_donut_segments = view
+        .models
+        .iter()
+        .take(MODEL_DONUT_LIMIT)
+        .filter(|row| row.share_fraction > 0.0)
+        .count();
+    let segment_gap = if positive_donut_segments > 1 {
+        1.8 / (2.0 * std::f32::consts::PI * 36.0) * 360.0
+    } else {
+        0.0
+    };
+    let first_share = view
+        .models
+        .first()
+        .map_or(0.0, |row| row.share_fraction.max(0.0));
+    let mut donut_cursor = -90.0_f32;
     let models = view
         .models
         .iter()
-        .map(|row| ModelRowData {
-            key: row.key.as_str().into(),
-            name: row.name.as_str().into(),
-            provider: row.provider.as_str().into(),
-            accessible_title: row.accessible_title.as_str().into(),
-            total_compact: row.total_compact.as_str().into(),
-            total_full: row.total_full.as_str().into(),
-            cost: row.cost.as_str().into(),
-            share_label: row.share_label.as_str().into(),
-            share_fraction: row.share_fraction,
+        .enumerate()
+        .map(|(index, row)| {
+            let swatch = rgb(MODEL_PALETTE[index % MODEL_PALETTE.len()]);
+            let donut_path =
+                if index < MODEL_DONUT_LIMIT && donut_total > 0.0 && row.share_fraction > 0.0 {
+                    let raw_sweep = row.share_fraction.max(0.0) / donut_total * 360.0;
+                    let start = donut_cursor;
+                    donut_cursor += raw_sweep;
+                    donut_sector_path(
+                        50.0,
+                        50.0,
+                        43.0,
+                        29.0,
+                        start,
+                        (raw_sweep - segment_gap).max(0.0),
+                    )
+                } else {
+                    String::new()
+                };
+            ModelRowData {
+                key: row.key.as_str().into(),
+                name: row.name.as_str().into(),
+                provider: row.provider.as_str().into(),
+                accessible_title: row.accessible_title.as_str().into(),
+                display_value: row.total_full.as_str().into(),
+                total_compact: row.total_compact.as_str().into(),
+                total_full: row.total_full.as_str().into(),
+                cost: row.cost.as_str().into(),
+                share_label: row.share_label.as_str().into(),
+                share_fraction: row.share_fraction,
+                bar_fraction: if first_share > 0.0 {
+                    (row.share_fraction / first_share).clamp(0.0, 1.0)
+                } else {
+                    0.0
+                },
+                swatch,
+                donut_path: donut_path.into(),
+            }
         })
         .collect::<Vec<_>>();
     window.set_model_rows(ModelRc::new(VecModel::from(models)));
 
+    let project_rows = view.optional_cards.projects.rows.as_slice();
+    let project_donut_total = project_rows
+        .iter()
+        .take(MODEL_DONUT_LIMIT)
+        .map(|row| row.share_fraction.max(0.0))
+        .sum::<f32>();
+    let positive_project_segments = project_rows
+        .iter()
+        .take(MODEL_DONUT_LIMIT)
+        .filter(|row| row.share_fraction > 0.0)
+        .count();
+    let project_segment_gap = if positive_project_segments > 1 {
+        1.8 / (2.0 * std::f32::consts::PI * 36.0) * 360.0
+    } else {
+        0.0
+    };
+    let mut project_donut_cursor = -90.0_f32;
+    let projects = project_rows
+        .iter()
+        .enumerate()
+        .map(|(index, row)| {
+            let swatch = rgb(MODEL_PALETTE[index % MODEL_PALETTE.len()]);
+            let donut_path = if index < MODEL_DONUT_LIMIT
+                && project_donut_total > 0.0
+                && row.share_fraction > 0.0
+            {
+                let raw_sweep = row.share_fraction.max(0.0) / project_donut_total * 360.0;
+                let start = project_donut_cursor;
+                project_donut_cursor += raw_sweep;
+                donut_sector_path(
+                    50.0,
+                    50.0,
+                    43.0,
+                    29.0,
+                    start,
+                    (raw_sweep - project_segment_gap).max(0.0),
+                )
+            } else {
+                String::new()
+            };
+            let full = if row.tokens_full.is_empty() {
+                row.value.as_str()
+            } else {
+                row.tokens_full.as_str()
+            };
+            let display_value =
+                if full.chars().count() > 12 && approximate_text_width(&row.label) > 80 {
+                    if row.tokens_m_compact.is_empty() {
+                        row.tokens_compact.as_str()
+                    } else {
+                        row.tokens_m_compact.as_str()
+                    }
+                } else if full.chars().count() > 14 {
+                    row.tokens_compact.as_str()
+                } else {
+                    full
+                };
+            ModelRowData {
+                key: format!("project-{index}").into(),
+                name: row.label.as_str().into(),
+                provider: SharedString::default(),
+                accessible_title: format!("{} · {}", row.label, row.detail).into(),
+                display_value: display_value.into(),
+                total_compact: row.tokens_compact.as_str().into(),
+                total_full: full.into(),
+                cost: SharedString::default(),
+                share_label: row.share.as_str().into(),
+                share_fraction: row.share_fraction,
+                bar_fraction: row.bar,
+                swatch,
+                donut_path: donut_path.into(),
+            }
+        })
+        .collect::<Vec<_>>();
+    window.set_project_rows(ModelRc::new(VecModel::from(projects)));
+
     let sessions = view
         .sessions
         .iter()
-        .map(|row| SessionRowData {
-            session_id: row.session_id.as_str().into(),
-            name: row.name.as_str().into(),
-            tool: row.tool.as_str().into(),
-            tokens_compact: row.tokens_compact.as_str().into(),
-            tokens_full: row.tokens_full.as_str().into(),
-            status: row.status.as_str().into(),
-            status_kind: row.status_kind,
-            speed: row.speed.as_str().into(),
-            responses: row.responses.as_str().into(),
+        .enumerate()
+        .map(|(index, row)| {
+            let (badge, badge_color, badge_bg, badge_border) = tool_badge(&row.tool);
+            SessionRowData {
+                session_id: row.session_id.as_str().into(),
+                name: row.name.as_str().into(),
+                tool: row.tool.as_str().into(),
+                meta: row.meta.as_str().into(),
+                rank_label: format!("{:02}", index + 1).into(),
+                badge: badge.into(),
+                badge_color: rgb(badge_color),
+                badge_bg: rgb(badge_bg),
+                badge_border: rgb(badge_border),
+                tokens_display: display_number(&row.tokens_full, &row.tokens_compact),
+                tokens_compact: row.tokens_compact.as_str().into(),
+                tokens_full: row.tokens_full.as_str().into(),
+                status: row.status.as_str().into(),
+                status_kind: row.status_kind,
+                speed: row.speed.as_str().into(),
+                rate_label: row.rate_label.as_str().into(),
+                responses: row.responses.as_str().into(),
+            }
         })
         .collect::<Vec<_>>();
     window.set_sessions_title(view.sessions_title.as_str().into());
@@ -2666,20 +3011,22 @@ fn apply_theme(window: &AppWindow, settings: &UiSettings) {
     theme.set_dark(settings.dark);
     theme.set_visual(settings.visual);
     theme.set_scale(settings.font_scale);
-    theme.set_font_family("Microsoft YaHei UI".into());
-    theme.set_mono_family("Cascadia Code".into());
+    theme.set_font_family("Segoe UI Variable".into());
+    theme.set_mono_family("Cascadia Mono".into());
 
     let palette = if settings.dark {
         [
-            0x0c0d15, 0x11131f, 0x161925, 0x1b1f2f, 0x22273a, 0x2a2f44, 0x3a405d, 0xf3f4fa,
-            0x9ca1bd, 0x707692, 0x8378ff, 0x6c5ce7, 0x28234f, 0xffffff, 0x38c992, 0x173d35,
-            0xf0aa45, 0x47351f, 0xf16f80, 0x48242d, 0x24293b, 0x30364e, 0x252a3e,
+            0x0b0d11, 0x101319, 0x151921, 0x212734, 0x1b202b, 0x242833, 0x303542, 0xf3f5f8,
+            0xa2abb8, 0x7c8795, 0x8e99f3, 0x5e6ad2, 0x222842, 0x0b0d11, 0x34d399, 0x14342d,
+            0x256b57, 0xa78bfa, 0xf5b851, 0x3d2e17, 0xf87171, 0x3b1f22, 0x242a36, 0x2d3443,
+            0x252a35,
         ]
     } else {
         [
-            0xf5f6fb, 0xffffff, 0xffffff, 0xf8f8fd, 0xf0f0f8, 0xdfe0ec, 0xc5c7da, 0x17182a,
-            0x62667e, 0x898da4, 0x6558e8, 0x5648d4, 0xebe8ff, 0xffffff, 0x15875c, 0xdff6eb,
-            0xb56b12, 0xfff0d7, 0xc83e57, 0xfde8ec, 0xe7e8f1, 0xf0f1f7, 0xe6e7f0,
+            0xf6f7f9, 0xeff1f5, 0xffffff, 0xffffff, 0xfafbfd, 0xe1e5ec, 0xd5dce6, 0x0f172a,
+            0x526071, 0x7c8795, 0x4f5bd5, 0x404bc2, 0xeef0fc, 0xffffff, 0x047857, 0xe8f5ef,
+            0xb7dfce, 0x6d28d9, 0xb45309, 0xfff4e5, 0xb91c1c, 0xfdecec, 0xe7ebf0, 0xf1f4f8,
+            0xe8ecf2,
         ]
     };
     theme.set_background(rgb(palette[0]));
@@ -2698,13 +3045,15 @@ fn apply_theme(window: &AppWindow, settings: &UiSettings) {
     theme.set_accent_text(rgb(palette[13]));
     theme.set_success(rgb(palette[14]));
     theme.set_success_soft(rgb(palette[15]));
-    theme.set_warning(rgb(palette[16]));
-    theme.set_warning_soft(rgb(palette[17]));
-    theme.set_danger(rgb(palette[18]));
-    theme.set_danger_soft(rgb(palette[19]));
-    theme.set_skeleton(rgb(palette[20]));
-    theme.set_skeleton_shine(rgb(palette[21]));
-    theme.set_grid(rgb(palette[22]));
+    theme.set_success_border(rgb(palette[16]));
+    theme.set_aggregate(rgb(palette[17]));
+    theme.set_warning(rgb(palette[18]));
+    theme.set_warning_soft(rgb(palette[19]));
+    theme.set_danger(rgb(palette[20]));
+    theme.set_danger_soft(rgb(palette[21]));
+    theme.set_skeleton(rgb(palette[22]));
+    theme.set_skeleton_shine(rgb(palette[23]));
+    theme.set_grid(rgb(palette[24]));
 }
 
 #[cfg(test)]
@@ -2747,18 +3096,22 @@ mod tests {
     fn layout_heights_reserve_rows_and_follow_font_scale() {
         let one_row = arrange_card_height(CardId::Models, 1, 300.0, 1.0, true, false, None);
         let five_rows = arrange_card_height(CardId::Models, 5, 300.0, 1.0, true, false, None);
+        let ten_rows = arrange_card_height(CardId::Models, 10, 300.0, 1.0, true, false, None);
         let scaled_rows = arrange_card_height(CardId::Models, 5, 300.0, 1.16, true, false, None);
-        assert!(five_rows - one_row >= 4.0 * (42.0 + 2.0));
+        assert_eq!(one_row, 250.0);
+        assert_eq!(five_rows, 250.0);
+        assert!(ten_rows - five_rows >= 5.0 * 29.0);
         assert!(scaled_rows > five_rows);
 
         let compact_metrics =
             arrange_card_height(CardId::Metrics, 5, 700.0, 1.0, true, false, None);
         let wide_metrics = arrange_card_height(CardId::Metrics, 5, 900.0, 1.0, true, false, None);
-        assert_eq!(compact_metrics, 680.0);
-        assert_eq!(wide_metrics, 262.0);
+        assert_eq!(compact_metrics, 240.0);
+        assert_eq!(wide_metrics, 118.0);
 
         let normal_trend = arrange_card_height(CardId::Trend, 5, 600.0, 1.0, true, false, None);
         let editing_trend = arrange_card_height(CardId::Trend, 5, 600.0, 1.0, true, true, None);
+        assert_eq!(normal_trend, 250.0);
         assert!(editing_trend >= normal_trend + 180.0);
     }
 
@@ -2909,6 +3262,7 @@ mod tests {
             bar: 0.42,
             status: "预警".into(),
             status_kind: 2,
+            ..Default::default()
         });
 
         let data = support_card_data(Some(&view), "fallback");

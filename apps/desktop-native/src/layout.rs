@@ -482,14 +482,14 @@ impl CardConfig {
 pub fn default_cards() -> Vec<CardConfig> {
     vec![
         CardConfig::new(CardId::Metrics, true, DefaultWidth::Full.card_width()),
-        CardConfig::new(CardId::Trend, true, DefaultWidth::TwoThirds.card_width()),
-        CardConfig::new(CardId::Models, true, DefaultWidth::OneThird.card_width()),
-        CardConfig::new(CardId::Sessions, true, DefaultWidth::TwoThirds.card_width()),
-        CardConfig::new(CardId::Sources, true, DefaultWidth::OneThird.card_width()),
+        CardConfig::new(CardId::Trend, true, CardWidth::from_fraction(0.583)),
+        CardConfig::new(CardId::Models, true, CardWidth::from_fraction(0.417)),
+        CardConfig::new(CardId::Sessions, true, CardWidth::from_fraction(0.583)),
+        CardConfig::new(CardId::Sources, false, DefaultWidth::OneThird.card_width()),
         CardConfig::new(CardId::Budget, false, DefaultWidth::OneThird.card_width()),
         CardConfig::new(CardId::Integrity, false, DefaultWidth::Full.card_width()),
         CardConfig::new(CardId::Tools, false, DefaultWidth::OneThird.card_width()),
-        CardConfig::new(CardId::Projects, false, DefaultWidth::Half.card_width()),
+        CardConfig::new(CardId::Projects, true, CardWidth::from_fraction(0.417)),
         CardConfig::new(CardId::Quotas, false, DefaultWidth::OneThird.card_width()),
         CardConfig::new(CardId::Cost, false, DefaultWidth::OneThird.card_width()),
         CardConfig::new(
@@ -1375,7 +1375,7 @@ mod tests {
                 .filter(|card| card.visible)
                 .map(|card| card.id.id())
                 .collect::<Vec<_>>(),
-            ["metrics", "trend", "models", "sessions", "sources"]
+            ["metrics", "trend", "models", "sessions", "projects"]
         );
         let order = layout
             .cards
@@ -1403,7 +1403,16 @@ mod tests {
                 "subscription_roi",
             ]
         );
-        assert_eq!(layout.card(CardId::Sessions).unwrap().width.as_str(), "2/3");
+        assert_eq!(layout.card(CardId::Trend).unwrap().width.as_str(), "58.3%");
+        assert_eq!(layout.card(CardId::Models).unwrap().width.as_str(), "41.7%");
+        assert_eq!(
+            layout.card(CardId::Sessions).unwrap().width.as_str(),
+            "58.3%"
+        );
+        assert_eq!(
+            layout.card(CardId::Projects).unwrap().width.as_str(),
+            "41.7%"
+        );
         assert!(!CardId::Metrics.meta().can_resize);
         assert!(!CardId::Integrity.meta().can_resize);
         assert!(CardId::Cost.meta().can_set_rows);
@@ -1628,8 +1637,14 @@ mod tests {
             + keyboard.card(CardId::Models).unwrap().width.fraction();
         assert!((before - after).abs() < 0.01);
         assert!(reset_resize_pair(&mut keyboard, CardId::Trend));
-        assert_eq!(keyboard.card(CardId::Trend).unwrap().width.as_str(), "2/3");
-        assert_eq!(keyboard.card(CardId::Models).unwrap().width.as_str(), "1/3");
+        assert_eq!(
+            keyboard.card(CardId::Trend).unwrap().width.as_str(),
+            "58.3%"
+        );
+        assert_eq!(
+            keyboard.card(CardId::Models).unwrap().width.as_str(),
+            "41.7%"
+        );
     }
 
     #[test]
@@ -1672,16 +1687,16 @@ mod tests {
                 CardId::Trend,
                 CardId::Sessions,
                 CardId::Models,
-                CardId::Sources,
+                CardId::Projects,
             ]
         );
         assert_eq!(
             edit.draft().card(CardId::Trend).unwrap().width.as_str(),
-            "2/3"
+            "58.3%"
         );
         assert_eq!(
             edit.draft().card(CardId::Models).unwrap().width.as_str(),
-            "1/3"
+            "41.7%"
         );
     }
 
@@ -1785,7 +1800,7 @@ mod tests {
         assert_eq!(normalized.card(CardId::Metrics).unwrap().rows, None);
         assert_eq!(
             normalized.card(CardId::Models).unwrap().width.as_str(),
-            "1/3"
+            "41.7%"
         );
         assert_eq!(normalized.card(CardId::Models).unwrap().rows, None);
         assert_eq!(

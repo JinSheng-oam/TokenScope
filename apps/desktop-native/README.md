@@ -22,8 +22,8 @@ Slint 1.16.1 的 crate 元数据提供三选一许可：
 
 ## 实现范围
 
-- 默认卡片 5/5：核心用量指标、Token 使用趋势、模型用量分布、最近会话动态、采集源状态。
-- 可选卡片 11/11：数据精度与时间校验、工具用量分布、项目用量分布、额度与限额监控、费用估算分析、Token 构成与效率、多设备与同步、日均与峰值统计、额度重置倒计时、预算监控、订阅月费 ROI。
+- 默认卡片 5/5：核心用量指标、Token 使用趋势、模型用量分布、最近会话动态、项目用量分布。
+- 可选卡片 11/11：采集源状态、数据精度与时间校验、工具用量分布、额度与限额监控、费用估算分析、Token 构成与效率、多设备与同步、日均与峰值统计、额度重置倒计时、预算监控、订阅月费 ROI。
 - 布局：24 列分数宽度、1/3、1/2、2/3、全宽、分隔线拖动调宽、吸附与重置、跨行拖动、卡片间距、行数与默认行数、添加、隐藏、移动、恢复默认、保存和取消。
 - 编辑安全：拖动超过阈值后启用落点反馈；移动与调宽互斥；取消、Esc 和窗口失焦都会回滚草稿；编辑期间的图表设置仅在保存后持久化。
 - 偏好：原生版独立文件，Windows 位于 `%LOCALAPPDATA%\TokenScopeNative\preferences.json`，当前版本为 2。文件带合法值规范化、同目录临时文件同步后原子替换、损坏原件保留副本并回退默认值；不读取旧版 WebView 用户目录或 localStorage。
@@ -84,13 +84,13 @@ git diff --check
 if ($LASTEXITCODE -ne 0) { throw '差异检查失败' }
 ```
 
-2026-12-30 在 Windows、PowerShell 7、Rust 1.90.0 下完成的验证：
+2026-12-31 在 Windows、PowerShell 7、Rust 1.90.0 下完成的验证：
 
 - `cargo fmt --check`：退出码 0。
 - `cargo clippy -D warnings`：退出码 0，无告警。
 - `cargo test`：退出码 0，5 个测试套件共 90 项通过。
 - `cargo build --release`：退出码 0；加入窗口事件特性后的首次 Release 编译耗时 173.226 秒。
-- `--demo --check-data`：退出码 0，输出 `mode=demo elapsed_ms=0 rows=38 checksum=ok`。
+- `--demo --check-data`：退出码 0，输出 `mode=demo elapsed_ms=1 rows=324 checksum=ok`。
 - `git diff --check`：退出码 0。
 
 测试覆盖合成数据统计口径、临时 SQLite 只读访问、无效路径与不支持 schema、请求去重和迟到响应、曲线与热力图坐标、偏好迁移/损坏恢复/原子替换、布局拖动与调宽、隐藏卡调序、取消回滚及 16 张卡片能力映射。自动化测试不读取用户真实数据库。
@@ -123,7 +123,7 @@ if (-not (Test-Path -LiteralPath $dbPath -PathType Leaf)) { throw '数据库路�
 
 ## 性能实测与边界
 
-测量环境为 Windows NT 10.0.26300.0、PowerShell 7.6.11、Rust/Cargo 1.90.0，使用锁文件且未清理构建缓存。以下构建耗时均由 `Measure-Command` 包裹实际构建命令并另行核对退出码：
+以下为 2026-12-30 基线测量（Windows NT 10.0.26300.0、PowerShell 7.6.11、Rust/Cargo 1.90.0），使用锁文件且未清理构建缓存。以下构建耗时均由 `Measure-Command` 包裹实际构建命令并另行核对退出码：
 
 | 场景 | Debug | Release |
 | --- | ---: | ---: |
@@ -134,7 +134,7 @@ if (-not (Test-Path -LiteralPath $dbPath -PathType Leaf)) { throw '数据库路�
 | 从 UI 临时改动恢复到原版 | 20.500 秒 | 80.042 秒 |
 | 最终恢复态 Release 复建 | — | 76.802 秒 |
 
-无改动构建退出码均为 0；最终恢复态的 Debug、Release 构建及 `--demo --check-data` 退出码均为 0，数据校验输出为 `mode=demo elapsed_ms=0 rows=38 checksum=ok`。首次 Release 编译耗时为 173.226 秒，记录在自动验证阶段，未通过清理缓存重测。界面小改的 Debug 构建约需 20–24 秒、Release 约需 77–81 秒，未达到计划书中 `<3 秒` 的参考目标。
+无改动构建退出码均为 0；2026-12-31 完成总览还原后的 Debug、Release 构建、测试与 `--demo --check-data` 退出码均为 0，数据校验输出为 `mode=demo elapsed_ms=1 rows=324 checksum=ok`。首次 Release 编译耗时为 173.226 秒，记录在自动验证阶段，未通过清理缓存重测。界面小改的 Debug 构建约需 20–24 秒、Release 约需 77–81 秒，未达到计划书中 `<3 秒` 的参考目标。
 
 最终验证与恢复构建后的磁盘占用如下：
 

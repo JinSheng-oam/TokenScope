@@ -9,8 +9,9 @@ use tokenscope_local_store::{
 };
 
 use crate::data::{
-    ActivityState, BudgetRuleStatus, BudgetStatusSnapshot, OutputSpeedView, RangeSelection,
-    SessionActivityView, SubscriptionPlan, SupplementalAvailability, SupplementalData,
+    ActivityState, BudgetRuleStatus, BudgetStatusSnapshot, OutputSpeedView, RangePreset,
+    RangeSelection, SessionActivityView, SubscriptionPlan, SupplementalAvailability,
+    SupplementalData,
 };
 use crate::projection::empty_daily;
 
@@ -56,134 +57,421 @@ impl SyntheticRecord {
     }
 }
 
-fn local_records_for_offset(offset: i64) -> Vec<SyntheticRecord> {
-    match offset {
-        0 => vec![SyntheticRecord {
-            model: "openai/gpt-6",
+const DEMO_DAYS: usize = 287;
+const DEMO_TOTAL_TOKENS: u64 = 29_252_000_000;
+const DEMO_PROJECT_TOKENS: u64 = 28_400_000_000;
+const DEMO_INPUT_TOKENS: u64 = 1_311_000_000;
+const DEMO_CACHE_READ_TOKENS: u64 = 27_740_000_000;
+const DEMO_OUTPUT_TOKENS: u64 = 123_262_036;
+const DEMO_REASONING_TOKENS: u64 = 55_243_337;
+const DEMO_COST_MICROUSD: i64 = 4_869_103_448;
+const DEMO_SAVINGS_MICROUSD: i64 = 36_642_206_897;
+
+#[derive(Clone, Copy)]
+struct DemoModelBucket {
+    name: &'static str,
+    remaining: u64,
+    tool: &'static str,
+}
+
+#[derive(Clone, Copy)]
+struct DemoProjectBucket {
+    key: &'static str,
+    label: &'static str,
+    remaining: u64,
+}
+
+fn distribute_even(total: u64, count: usize) -> Vec<u64> {
+    let base = total / count as u64;
+    let remainder = total % count as u64;
+    (0..count)
+        .map(|index| base + u64::from(index < remainder as usize))
+        .collect()
+}
+
+fn build_demo_model_buckets() -> Vec<DemoModelBucket> {
+    let top = [
+        ("openai/gpt-5.6-luna", 4_919_810_064_u64),
+        ("google/gemini-3.8-flash", 3_313_928_692),
+        ("openai/gpt-6-luna", 2_993_632_854),
+        ("openai/gpt-5.6-sol", 2_133_085_978),
+        ("openai/gpt-6.1-sol", 1_546_252_177),
+    ];
+    let fixed = [
+        ("openai/shared-model", "codex", 900_000_000_u64),
+        ("anthropic/shared-model", "claude", 850_000_000),
+        ("openai/gpt-6", "codex", 1_200_000_000),
+        ("anthropic/unpriced-preview", "claude", 1_150_000_000),
+        ("openai/cache-only", "codex", 700_000_000),
+    ];
+    let extra_models = [
+        ("openai/gpt-5-mini", "codex"),
+        ("anthropic/claude-sonnet-4-5", "claude"),
+        ("google/gemini-3.8-pro", "antigravity"),
+        ("deepseek/deepseek-v4", "deepseek-harness"),
+        ("openai/gpt-6-codex", "codex"),
+        ("anthropic/claude-opus-4", "claude"),
+        ("google/gemini-3.8-flash-lite", "antigravity"),
+        ("moonshot/kimi-k2", "claude"),
+    ];
+    let top_sum: u64 = top.iter().map(|(_, tokens)| *tokens).sum();
+    let fixed_sum: u64 = fixed.iter().map(|(_, _, tokens)| *tokens).sum();
+    let extra = distribute_even(DEMO_TOTAL_TOKENS - top_sum - fixed_sum, extra_models.len());
+    let mut buckets = top
+        .iter()
+        .map(|(name, tokens)| DemoModelBucket {
+            name,
+            remaining: *tokens,
             tool: "codex",
-            project: Some((PROJECT_MAIN, "TokenScope 原生总览试点")),
-            input: 26_000_000_000,
-            cache_read: 1_000_000,
-            cache_write: 300_000,
-            output: 36_000_000,
-            unclassified: 56_148,
-            reasoning: Some(10_000_000),
-            cost_microusd: Some(4_200_000),
-            savings_microusd: Some(650_000),
-            precision: PrecisionKind::Exact,
-        }],
-        1 => vec![
-            SyntheticRecord {
-                model: "anthropic/shared-model",
-                tool: "claude",
-                project: Some((PROJECT_SYNC, "跨端同步")),
-                input: 40_000_000,
-                cache_read: 0,
-                cache_write: 0,
-                output: 500_000,
-                unclassified: 0,
-                reasoning: Some(100_000),
-                cost_microusd: Some(1_500_000),
-                savings_microusd: None,
-                precision: PrecisionKind::Exact,
-            },
-            SyntheticRecord {
-                model: "anthropic/unpriced-preview",
-                tool: "claude",
-                project: Some((PROJECT_SYNC, "跨端同步")),
-                input: 5_000_000,
+        })
+        .collect::<Vec<_>>();
+    buckets.extend(
+        extra_models
+            .iter()
+            .zip(extra)
+            .map(|((name, tool), tokens)| DemoModelBucket {
+                name,
+                remaining: tokens,
+                tool,
+            }),
+    );
+    buckets.extend(fixed.iter().map(|(name, tool, tokens)| DemoModelBucket {
+        name,
+        remaining: *tokens,
+        tool,
+    }));
+    buckets
+}
+
+fn build_demo_project_buckets() -> Vec<DemoProjectBucket> {
+    let top = [
+        ("prj-tokenscope", "TokenScope", 3_161_363_008_u64),
+        ("prj-app-proxy", "指定应用代理", 2_998_304_900),
+        ("prj-password-manager", "密码管理-utools", 2_213_200_000),
+        ("prj-xingcai2", "xingcai2", 1_492_582_765),
+        ("prj-codex", "Codex", 1_446_016_374),
+    ];
+    let others = [
+        (PROJECT_SYNC, "跨端同步"),
+        (PROJECT_LONG, LONG_PROJECT_NAME),
+        ("prj-workbuddy", "WorkBuddy"),
+        ("prj-jindeploy", "JinDeploy"),
+        ("prj-support", "客服工单"),
+        ("prj-analytics", "数据分析"),
+        ("prj-ops", "运维脚本"),
+        ("prj-web", "网页重构"),
+        ("prj-mobile", "移动端"),
+        ("prj-tests", "自动化测试"),
+        ("prj-docs", "文档助手"),
+        ("prj-platform", "内部平台"),
+        ("prj-toolbox", "工具箱"),
+        ("prj-lab", "临时试验"),
+    ];
+    let top_sum: u64 = top.iter().map(|(_, _, tokens)| *tokens).sum();
+    let extra = distribute_even(DEMO_PROJECT_TOKENS - top_sum, others.len());
+    let mut buckets = top
+        .iter()
+        .map(|(key, label, tokens)| DemoProjectBucket {
+            key,
+            label,
+            remaining: *tokens,
+        })
+        .collect::<Vec<_>>();
+    buckets.extend(
+        others
+            .iter()
+            .zip(extra)
+            .map(|((key, label), tokens)| DemoProjectBucket {
+                key,
+                label,
+                remaining: tokens,
+            }),
+    );
+    buckets
+}
+
+fn demo_daily_totals() -> Vec<u64> {
+    let mut weights = vec![0.0_f64; DEMO_DAYS];
+    for (index, weight) in weights.iter_mut().enumerate() {
+        if index == 7 || index == 31 {
+            continue;
+        }
+        let progress = index as f64 / (DEMO_DAYS - 1) as f64;
+        let baseline = 10.0 + 150.0 * progress.powf(2.0);
+        let wiggle = 1.0 + 0.16 * (index as f64 * 0.61).sin() + 0.08 * (index as f64 * 1.37).sin();
+        let jag = ((index * 37 % 19) as f64 / 18.0 - 0.5) * (0.35 + 0.4 * progress);
+        *weight = (baseline * (wiggle + jag)).max(0.0);
+    }
+    for (index, spike) in [
+        (165_usize, 900.0_f64),
+        (228, 470.0),
+        (262, 350.0),
+        (214, 150.0),
+        (135, 90.0),
+        (150, 70.0),
+        (176, 90.0),
+        (190, 80.0),
+        (200, 90.0),
+        (240, 90.0),
+        (248, 110.0),
+        (272, 100.0),
+        (284, 120.0),
+        (96, 45.0),
+        (118, 55.0),
+    ] {
+        weights[index] += spike;
+    }
+    let weight_sum = weights.iter().sum::<f64>();
+    let mut totals = weights
+        .iter()
+        .map(|weight| (weight / weight_sum * DEMO_TOTAL_TOKENS as f64).floor() as u64)
+        .collect::<Vec<_>>();
+    let assigned = totals.iter().sum::<u64>();
+    if let Some(last) = totals.iter_mut().rev().find(|value| **value > 0) {
+        *last += DEMO_TOTAL_TOKENS - assigned;
+    }
+    totals
+}
+
+fn proportional_u64(total: u64, part: u64, whole: u64) -> u64 {
+    if whole == 0 {
+        0
+    } else {
+        ((u128::from(total) * u128::from(part)) / u128::from(whole)) as u64
+    }
+}
+
+fn proportional_i64(total: i64, part: u64, whole: u64) -> i64 {
+    if whole == 0 {
+        0
+    } else {
+        ((i128::from(total) * i128::from(part)) / i128::from(whole)) as i64
+    }
+}
+
+fn build_demo_local_records() -> Vec<Vec<SyntheticRecord>> {
+    let mut models = build_demo_model_buckets();
+    let mut projects = build_demo_project_buckets();
+    let daily = demo_daily_totals();
+    let mut by_offset = vec![Vec::<SyntheticRecord>::new(); DEMO_DAYS];
+    let mut model_index = 0_usize;
+    let mut project_index = 0_usize;
+
+    for day_index in 0..DEMO_DAYS {
+        let mut day_remaining = daily[day_index];
+        while day_remaining > 0 {
+            while model_index < models.len() && models[model_index].remaining == 0 {
+                model_index += 1;
+            }
+            while project_index < projects.len() && projects[project_index].remaining == 0 {
+                project_index += 1;
+            }
+            assert!(model_index < models.len(), "demo model buckets exhausted");
+            let model = models[model_index];
+            let project = projects.get(project_index).copied();
+            let mut amount = day_remaining.min(model.remaining);
+            if let Some(project_bucket) = project {
+                amount = amount.min(project_bucket.remaining);
+            }
+            assert!(amount > 0, "demo record amount must advance");
+            by_offset[DEMO_DAYS - 1 - day_index].push(SyntheticRecord {
+                model: model.name,
+                tool: model.tool,
+                project: project.map(|bucket| (bucket.key, bucket.label)),
+                input: 0,
                 cache_read: 0,
                 cache_write: 0,
                 output: 0,
-                unclassified: 0,
+                unclassified: amount,
                 reasoning: None,
                 cost_microusd: None,
                 savings_microusd: None,
-                precision: PrecisionKind::Estimated,
-            },
-        ],
-        2 => vec![SyntheticRecord {
-            model: "openai/cache-only",
-            tool: "codex",
-            project: Some((PROJECT_MAIN, "TokenScope 原生总览试点")),
-            input: 0,
-            cache_read: 8_000_000,
-            cache_write: 0,
-            output: 0,
-            unclassified: 0,
-            reasoning: Some(0),
-            cost_microusd: Some(0),
-            savings_microusd: Some(1_200_000),
-            precision: PrecisionKind::Exact,
-        }],
-        3 => vec![SyntheticRecord {
-            model: "openai/shared-model",
-            tool: "codex",
-            project: Some((PROJECT_MAIN, "TokenScope 原生总览试点")),
-            input: 60_000_000,
-            cache_read: 0,
-            cache_write: 0,
-            output: 2_000_000,
-            unclassified: 0,
-            reasoning: Some(400_000),
-            cost_microusd: Some(5_000_000),
-            savings_microusd: None,
-            precision: PrecisionKind::Exact,
-        }],
-        4 => vec![SyntheticRecord {
-            model: "anthropic/claude-sonnet-4-5",
-            tool: "claude",
-            project: Some((PROJECT_LONG, LONG_PROJECT_NAME)),
-            input: 10_000_000,
-            cache_read: 0,
-            cache_write: 0,
-            output: 2_345_678,
-            unclassified: 0,
-            reasoning: Some(345_678),
-            cost_microusd: Some(2_000_000),
-            savings_microusd: None,
-            precision: PrecisionKind::Exact,
-        }],
-        5 => vec![],
-        6..=39 if offset % 7 == 0 => vec![],
-        6..=39 => {
-            let claude_day = offset % 2 == 0;
-            let precision = match offset {
-                8 => PrecisionKind::Aggregate,
-                9 => PrecisionKind::Estimated,
-                10 => PrecisionKind::Unknown,
-                _ => PrecisionKind::Exact,
-            };
-            let unclassified = if precision == PrecisionKind::Aggregate {
-                10_000
-            } else {
-                0
-            };
-            vec![SyntheticRecord {
-                model: if claude_day {
-                    "anthropic/claude-sonnet-4-5"
-                } else {
-                    "openai/gpt-5-mini"
-                },
-                tool: if claude_day { "claude" } else { "codex" },
-                project: if offset % 3 == 0 {
-                    Some((PROJECT_SYNC, "跨端同步"))
-                } else {
-                    Some((PROJECT_MAIN, "TokenScope 原生总览试点"))
-                },
-                input: 500_000 + offset as u64 * 1_000,
-                cache_read: 50_000,
-                cache_write: 2_000,
-                output: 20_000,
-                unclassified,
-                reasoning: Some(5_000),
-                cost_microusd: (offset != 11).then_some(100 + offset * 3),
-                savings_microusd: Some(10),
-                precision,
-            }]
+                precision: PrecisionKind::Exact,
+            });
+            day_remaining -= amount;
+            models[model_index].remaining -= amount;
+            if project.is_some() {
+                projects[project_index].remaining -= amount;
+            }
         }
-        _ => vec![],
     }
+
+    let mut flat = Vec::new();
+    for day in &mut by_offset {
+        for record in day {
+            flat.push(record);
+        }
+    }
+
+    let cache_only_indices = flat
+        .iter()
+        .enumerate()
+        .filter_map(|(index, record)| (record.model == "openai/cache-only").then_some(index))
+        .collect::<Vec<_>>();
+    let cache_only_total = cache_only_indices
+        .iter()
+        .map(|index| flat[*index].unclassified)
+        .sum::<u64>();
+    for index in &cache_only_indices {
+        let amount = flat[*index].unclassified;
+        let record = &mut *flat[*index];
+        record.cache_read = amount;
+        record.unclassified = 0;
+        record.reasoning = Some(0);
+        record.cost_microusd = Some(0);
+    }
+
+    let normal_indices = flat
+        .iter()
+        .enumerate()
+        .filter_map(|(index, record)| (record.model != "openai/cache-only").then_some(index))
+        .collect::<Vec<_>>();
+    let normal_total = normal_indices
+        .iter()
+        .map(|index| flat[*index].unclassified)
+        .sum::<u64>();
+    let mut remaining_total = normal_total;
+    let mut remaining_input = DEMO_INPUT_TOKENS;
+    let mut remaining_cache = DEMO_CACHE_READ_TOKENS - cache_only_total;
+    let mut remaining_output = DEMO_OUTPUT_TOKENS;
+    for (position, index) in normal_indices.iter().enumerate() {
+        let amount = flat[*index].unclassified;
+        let last = position + 1 == normal_indices.len();
+        let (input, cache_read, output) = if last {
+            (remaining_input, remaining_cache, remaining_output)
+        } else {
+            (
+                proportional_u64(remaining_input, amount, remaining_total),
+                proportional_u64(remaining_cache, amount, remaining_total),
+                proportional_u64(remaining_output, amount, remaining_total),
+            )
+        };
+        let unclassified = amount
+            .checked_sub(input + cache_read + output)
+            .expect("demo token breakdown remains non-negative");
+        let record = &mut *flat[*index];
+        record.input = input;
+        record.cache_read = cache_read;
+        record.output = output;
+        record.unclassified = unclassified;
+        remaining_total -= amount;
+        remaining_input -= input;
+        remaining_cache -= cache_read;
+        remaining_output -= output;
+    }
+    assert_eq!(
+        remaining_total + remaining_input + remaining_cache + remaining_output,
+        0
+    );
+
+    let priced_indices = normal_indices
+        .iter()
+        .copied()
+        .filter(|index| flat[*index].model != "anthropic/unpriced-preview")
+        .collect::<Vec<_>>();
+    let priced_total = priced_indices
+        .iter()
+        .map(|index| flat[*index].total_tokens())
+        .sum::<u64>();
+    let mut remaining_cost = DEMO_COST_MICROUSD;
+    let mut remaining_priced = priced_total;
+    for (position, index) in priced_indices.iter().enumerate() {
+        let amount = flat[*index].total_tokens();
+        let last = position + 1 == priced_indices.len();
+        let cost = if last {
+            remaining_cost
+        } else {
+            proportional_i64(remaining_cost, amount, remaining_priced)
+        };
+        flat[*index].cost_microusd = Some(cost);
+        remaining_cost -= cost;
+        remaining_priced -= amount;
+    }
+    assert_eq!(remaining_cost, 0);
+
+    let mut remaining_reasoning = DEMO_REASONING_TOKENS;
+    let mut remaining_reasoning_output = DEMO_OUTPUT_TOKENS;
+    let output_indices = normal_indices
+        .iter()
+        .copied()
+        .filter(|index| flat[*index].output > 0)
+        .collect::<Vec<_>>();
+    for (position, index) in output_indices.iter().enumerate() {
+        let output = flat[*index].output;
+        let last = position + 1 == output_indices.len();
+        let reasoning = if last {
+            remaining_reasoning
+        } else {
+            proportional_u64(remaining_reasoning, output, remaining_reasoning_output).min(output)
+        };
+        flat[*index].reasoning = Some(reasoning);
+        remaining_reasoning -= reasoning;
+        remaining_reasoning_output -= output;
+    }
+    assert_eq!(remaining_reasoning, 0);
+
+    let savings_indices = flat
+        .iter()
+        .enumerate()
+        .filter_map(|(index, record)| (record.cache_read > 0).then_some(index))
+        .collect::<Vec<_>>();
+    let savings_cache_total = savings_indices
+        .iter()
+        .map(|index| flat[*index].cache_read)
+        .sum::<u64>();
+    let mut remaining_savings = DEMO_SAVINGS_MICROUSD;
+    let mut remaining_savings_cache = savings_cache_total;
+    for (position, index) in savings_indices.iter().enumerate() {
+        let cache_read = flat[*index].cache_read;
+        let last = position + 1 == savings_indices.len();
+        let savings = if last {
+            remaining_savings
+        } else {
+            proportional_i64(remaining_savings, cache_read, remaining_savings_cache)
+        };
+        flat[*index].savings_microusd = Some(savings);
+        remaining_savings -= savings;
+        remaining_savings_cache -= cache_read;
+    }
+    assert_eq!(remaining_savings, 0);
+
+    let remote_exact_records = 3_usize;
+    let all_records = flat.len() + remote_exact_records;
+    let target_all_exact = (all_records as f64 * 0.644).round() as usize;
+    let target_local_exact = target_all_exact
+        .saturating_sub(remote_exact_records)
+        .clamp(3, flat.len().saturating_sub(3));
+    let needed_non_exact = flat.len() - target_local_exact;
+    let unpriced_position = flat
+        .iter()
+        .position(|record| record.model == "anthropic/unpriced-preview")
+        .expect("demo unpriced model");
+    let cache_position = flat
+        .iter()
+        .position(|record| record.model == "openai/cache-only")
+        .expect("demo cache-only model");
+    let unknown_position = flat
+        .iter()
+        .position(|record| record.model == "openai/gpt-5.6-luna")
+        .expect("demo exact model");
+    flat[unpriced_position].precision = PrecisionKind::Estimated;
+    flat[cache_position].precision = PrecisionKind::Aggregate;
+    flat[unknown_position].precision = PrecisionKind::Unknown;
+    let mut assigned_non_exact = 3_usize;
+    for record in &mut flat {
+        if assigned_non_exact >= needed_non_exact {
+            break;
+        }
+        if record.precision == PrecisionKind::Exact {
+            record.precision = match assigned_non_exact % 3 {
+                0 => PrecisionKind::Aggregate,
+                1 => PrecisionKind::Estimated,
+                _ => PrecisionKind::Unknown,
+            };
+            assigned_non_exact += 1;
+        }
+    }
+    by_offset
 }
 
 fn remote_records_for_offset(offset: i64) -> Vec<(&'static str, SyntheticRecord)> {
@@ -436,89 +724,200 @@ fn date_timestamp_ms(date: NaiveDate) -> i64 {
         .timestamp_millis()
 }
 
+fn demo_window(
+    selection: &RangeSelection,
+    today: NaiveDate,
+) -> Result<(NaiveDate, NaiveDate), String> {
+    if selection.preset == RangePreset::All {
+        Ok((today - Duration::days((DEMO_DAYS - 1) as i64), today))
+    } else {
+        selection.window(today)
+    }
+}
+
+struct DemoSessionSpec<'a> {
+    session_id: &'a str,
+    tool_id: &'a str,
+    display_name: &'a str,
+    total_tokens: u64,
+    model_id: &'a str,
+    last_event_at_ms: i64,
+    observed_at_ms: i64,
+    response_count: u64,
+    state: ActivityState,
+    speed_kind: &'a str,
+    output_tokens: u64,
+    generation_ms: u64,
+}
+
+fn demo_session(spec: DemoSessionSpec<'_>) -> (SessionUsage, SessionActivityView) {
+    let DemoSessionSpec {
+        session_id,
+        tool_id,
+        display_name,
+        total_tokens,
+        model_id,
+        last_event_at_ms,
+        observed_at_ms,
+        response_count,
+        state,
+        speed_kind,
+        output_tokens,
+        generation_ms,
+    } = spec;
+    let output_tokens_in_session = total_tokens / 10;
+    let cache_read_tokens = total_tokens * 55 / 100;
+    let input_uncached_tokens = total_tokens - output_tokens_in_session - cache_read_tokens;
+    let session = SessionUsage {
+        session_id: session_id.to_owned(),
+        tool_id: tool_id.to_owned(),
+        total_tokens,
+        input_uncached_tokens,
+        cache_read_tokens,
+        cache_write_tokens: 0,
+        usage_record_count: 1,
+        exact_records: 1,
+        aggregate_records: 0,
+        estimated_records: 0,
+        unknown_precision_records: 0,
+        untimed_records: 0,
+        model_count: 0,
+        known_response_count: Some(response_count),
+        unknown_response_count: None,
+        last_event_at_ms: Some(last_event_at_ms),
+        activity_observed_at_ms: Some(observed_at_ms),
+        display_name: Some(display_name.to_owned()),
+        project_ids: Vec::new(),
+        models: Vec::new(),
+    };
+    let activity = SessionActivityView {
+        tool_id: tool_id.to_owned(),
+        session_id: session_id.to_owned(),
+        state,
+        observed_at_ms,
+        display_name: Some(display_name.to_owned()),
+        model_id: Some(model_id.to_owned()),
+        output_speed: Some(OutputSpeedView {
+            output_tokens,
+            generation_ms,
+            completed_at_ms: observed_at_ms,
+            kind: speed_kind.to_owned(),
+            request_count: Some(1),
+            ttft_ms: Some(850),
+        }),
+    };
+    (session, activity)
+}
+
 fn build_sessions(
     window: (NaiveDate, NaiveDate),
     today: NaiveDate,
     now_ms: i64,
 ) -> (SessionUsagePage, Vec<SessionActivityView>) {
-    let active_date = today;
-    let ended_date = today - Duration::days(4);
-    let in_range = |date: NaiveDate| window.0 <= date && date <= window.1;
-    let mut sessions = Vec::new();
-    let mut activities = Vec::new();
-
-    if in_range(active_date) {
-        sessions.push(SessionUsage {
-            session_id: "sess_aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
-                .to_owned(),
-            tool_id: "codex".to_owned(),
-            total_tokens: 26_037_356_148,
-            input_uncached_tokens: 26_000_000_000,
-            cache_read_tokens: 1_000_000,
-            cache_write_tokens: 300_000,
-            usage_record_count: 1,
-            exact_records: 1,
-            aggregate_records: 0,
-            estimated_records: 0,
-            unknown_precision_records: 0,
-            untimed_records: 0,
-            model_count: 0,
-            known_response_count: Some(3),
-            unknown_response_count: None,
-            last_event_at_ms: Some(now_ms - 15_000),
-            activity_observed_at_ms: Some(now_ms - 10_000),
-            display_name: Some("结算系统跨端同步核对".to_owned()),
-            project_ids: vec![PROJECT_MAIN.to_owned()],
-            models: vec![],
-        });
-        activities.push(SessionActivityView {
-            tool_id: "codex".to_owned(),
-            session_id: "sess_aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
-                .to_owned(),
-            state: ActivityState::Generating,
+    if today < window.0 || today > window.1 {
+        return (
+            SessionUsagePage {
+                sessions: Vec::new(),
+                total: 0,
+                offset: 0,
+                limit: 10,
+            },
+            Vec::new(),
+        );
+    }
+    let specs = [
+        DemoSessionSpec {
+            session_id: "sess_aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+            tool_id: "codex",
+            display_name: "重构",
+            total_tokens: 128_633_261,
+            model_id: "vercel/deepseek/deepseek-v4.1-flash",
+            last_event_at_ms: now_ms - 10_000,
             observed_at_ms: now_ms - 10_000,
-            display_name: Some("结算系统跨端同步核对".to_owned()),
-            model_id: Some("openai/gpt-6".to_owned()),
-            output_speed: Some(OutputSpeedView {
-                output_tokens: 600,
-                generation_ms: 12_000,
-                completed_at_ms: now_ms - 10_000,
-                kind: "decode".to_owned(),
-                request_count: Some(1),
-                ttft_ms: Some(850),
-            }),
-        });
-    }
-
-    if in_range(ended_date) {
-        sessions.push(SessionUsage {
-            session_id: "sess_bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"
-                .to_owned(),
-            tool_id: "claude".to_owned(),
+            response_count: 12,
+            state: ActivityState::Generating,
+            speed_kind: "turn_est",
+            output_tokens: 992,
+            generation_ms: 10_000,
+        },
+        DemoSessionSpec {
+            session_id: "sess_bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+            tool_id: "codex",
+            display_name: "推送今日世界热门新闻和GitHub每日热榜",
+            total_tokens: 38_000_583,
+            model_id: "gpt-6 luna",
+            last_event_at_ms: now_ms - 4 * 3_600_000,
+            observed_at_ms: now_ms - 4 * 3_600_000,
+            response_count: 7,
+            state: ActivityState::Recent,
+            speed_kind: "turn_est",
+            output_tokens: 501,
+            generation_ms: 10_000,
+        },
+        DemoSessionSpec {
+            session_id: "sess_cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc",
+            tool_id: "antigravity",
+            display_name: "System Crash And Auto Reboot",
+            total_tokens: 640_911,
+            model_id: "gemini-4-helium",
+            last_event_at_ms: now_ms - 12 * 3_600_000,
+            observed_at_ms: now_ms - 12 * 3_600_000,
+            response_count: 3,
+            state: ActivityState::Recent,
+            speed_kind: "ag_decode",
+            output_tokens: 384,
+            generation_ms: 1_000,
+        },
+        DemoSessionSpec {
+            session_id: "sess_ddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddd",
+            tool_id: "codex",
+            display_name: "开发",
+            total_tokens: 977_193_535,
+            model_id: "command/deepseek/deepseek-v4.1-flash",
+            last_event_at_ms: now_ms - 13 * 3_600_000,
+            observed_at_ms: now_ms - 13 * 3_600_000,
+            response_count: 21,
+            state: ActivityState::Recent,
+            speed_kind: "turn_est",
+            output_tokens: 417,
+            generation_ms: 10_000,
+        },
+        DemoSessionSpec {
+            session_id: "sess_eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee",
+            tool_id: "antigravity",
+            display_name: "Git Commit And Push",
+            total_tokens: 16_836_763,
+            model_id: "gemini-4-helium",
+            last_event_at_ms: now_ms - 14 * 3_600_000,
+            observed_at_ms: now_ms - 14 * 3_600_000,
+            response_count: 6,
+            state: ActivityState::Recent,
+            speed_kind: "ag_decode",
+            output_tokens: 317,
+            generation_ms: 1_000,
+        },
+        DemoSessionSpec {
+            session_id: "sess_ffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff",
+            tool_id: "claude",
+            display_name: "跨地区多租户财务结算数据核对与历史审批记录迁移后的回归验证专题会话（含超长中文名称裁切测试）",
             total_tokens: 12_345_678,
-            input_uncached_tokens: 10_000_000,
-            cache_read_tokens: 0,
-            cache_write_tokens: 0,
-            usage_record_count: 1,
-            exact_records: 1,
-            aggregate_records: 0,
-            estimated_records: 0,
-            unknown_precision_records: 0,
-            untimed_records: 0,
-            model_count: 0,
-            known_response_count: Some(8),
-            unknown_response_count: None,
-            last_event_at_ms: Some(now_ms - Duration::days(4).num_milliseconds()),
-            activity_observed_at_ms: None,
-            display_name: Some(
-                "跨地区多租户财务结算数据核对与历史审批记录迁移后的回归验证专题会话（含超长中文名称裁切测试）"
-                    .to_owned(),
-            ),
-            project_ids: vec![PROJECT_LONG.to_owned()],
-            models: vec![],
-        });
+            model_id: "claude-sonnet-4-5",
+            last_event_at_ms: now_ms - 5 * 86_400_000,
+            observed_at_ms: now_ms - 5 * 86_400_000,
+            response_count: 8,
+            state: ActivityState::Recent,
+            speed_kind: "claude_decode",
+            output_tokens: 220,
+            generation_ms: 1_000,
+        },
+    ];
+    let mut sessions = Vec::with_capacity(specs.len());
+    let mut activities = Vec::with_capacity(specs.len());
+    for spec in specs {
+        let (session, activity) = demo_session(spec);
+        sessions.push(session);
+        activities.push(activity);
     }
-
     let total = sessions.len() as u64;
     (
         SessionUsagePage {
@@ -593,7 +992,7 @@ pub fn build_snapshot(
     now_ms: i64,
 ) -> Result<DashboardSnapshot, String> {
     selection.validate()?;
-    let window = selection.window(today)?;
+    let window = demo_window(selection, today)?;
     let mut dates = Vec::new();
     let mut date = window.0;
     while date <= window.1 {
@@ -620,11 +1019,16 @@ pub fn build_snapshot(
     let mut remote_by_model = Vec::<(String, UsageBreakdown)>::new();
     let mut remote_by_tool = Vec::<(String, UsageBreakdown)>::new();
     let mut remote_by_project = Vec::<(String, UsageBreakdown)>::new();
+    let demo_records = build_demo_local_records();
 
     for current_date in &dates {
         let offset = (today - *current_date).num_days();
         let day = &mut daily[daily_index[current_date]];
-        for record in local_records_for_offset(offset) {
+        let records = demo_records
+            .get(offset.max(0) as usize)
+            .cloned()
+            .unwrap_or_default();
+        for record in records {
             apply_record(&mut local, &record);
             apply_daily(day, &record);
             apply_breakdown_row(
@@ -896,7 +1300,7 @@ pub fn build_supplemental(
     today: NaiveDate,
     now_ms: i64,
 ) -> Result<SupplementalData, String> {
-    let window = selection.window(today)?;
+    let window = demo_window(selection, today)?;
     let (_, session_activity) = build_sessions(window, today, now_ms);
     let budget_status = BudgetStatusSnapshot {
         generated_at_ms: now_ms,
@@ -1039,7 +1443,7 @@ mod tests {
             .display_name
             .as_deref()
             .is_some_and(|name| name.chars().count() > 30)));
-        assert_eq!(bundle.supplemental.session_activity.len(), 1);
+        assert_eq!(bundle.supplemental.session_activity.len(), 6);
         assert_eq!(snapshot.codex_quota[0].remaining_basis_points, Some(0));
         assert_eq!(snapshot.codex_quota[3].remaining_basis_points, None);
     }

@@ -1,38 +1,41 @@
 export global Theme {
-    in-out property <bool> dark: true;
+    in-out property <bool> dark: false;
     in-out property <bool> visual: true;
     in-out property <float> scale: 1.0;
 
-    in-out property <color> background: #0c0d15;
-    in-out property <color> sidebar: #11131f;
-    in-out property <color> surface: #161925;
-    in-out property <color> surface-raised: #1b1f2f;
-    in-out property <color> surface-hover: #22273a;
-    in-out property <color> border: #2a2f44;
-    in-out property <color> border-strong: #3a405d;
-    in-out property <color> text: #f3f4fa;
-    in-out property <color> text-muted: #9ca1bd;
-    in-out property <color> text-faint: #707692;
-    in-out property <color> accent: #8378ff;
-    in-out property <color> accent-strong: #6c5ce7;
-    in-out property <color> accent-soft: #28234f;
+    in-out property <color> background: #f6f7f9;
+    in-out property <color> sidebar: #eff1f5;
+    in-out property <color> surface: #ffffff;
+    in-out property <color> surface-raised: #ffffff;
+    in-out property <color> surface-hover: #fafbfd;
+    in-out property <color> border: #e1e5ec;
+    in-out property <color> border-strong: #d5dce6;
+    in-out property <color> card-border: #cbd0e9;
+    in-out property <color> text: #0f172a;
+    in-out property <color> text-muted: #526071;
+    in-out property <color> text-faint: #7c8795;
+    in-out property <color> accent: #4f5bd5;
+    in-out property <color> accent-strong: #404bc2;
+    in-out property <color> accent-soft: #eef0fc;
     in-out property <color> accent-text: #ffffff;
-    in-out property <color> success: #38c992;
-    in-out property <color> success-soft: #173d35;
-    in-out property <color> warning: #f0aa45;
-    in-out property <color> warning-soft: #47351f;
-    in-out property <color> danger: #f16f80;
-    in-out property <color> danger-soft: #48242d;
-    in-out property <color> skeleton: #24293b;
-    in-out property <color> skeleton-shine: #30364e;
-    in-out property <color> grid: #252a3e;
+    in-out property <color> success: #047857;
+    in-out property <color> success-soft: #e8f5ef;
+    in-out property <color> success-border: #b7dfce;
+    in-out property <color> aggregate: #6d28d9;
+    in-out property <color> warning: #b45309;
+    in-out property <color> warning-soft: #fff4e5;
+    in-out property <color> danger: #b91c1c;
+    in-out property <color> danger-soft: #fdecec;
+    in-out property <color> skeleton: #e7ebf0;
+    in-out property <color> skeleton-shine: #f1f4f8;
+    in-out property <color> grid: #e8ecf2;
 
-    in-out property <string> font-family: "Microsoft YaHei UI";
+    in-out property <string> font-family: "Segoe UI Variable";
     in-out property <string> mono-family: "Cascadia Mono";
 
     out property <length> card-radius: visual ? 16px : 10px;
     out property <length> control-radius: visual ? 10px : 7px;
-    out property <length> card-padding: visual ? 18px : 15px;
-    out property <length> shadow-blur: visual ? 24px : 0px;
-    out property <length> shadow-offset: visual ? 8px : 0px;
+    out property <length> card-padding: visual ? 14px : 12px;
+    out property <length> shadow-blur: visual ? 10px : 0px;
+    out property <length> shadow-offset: visual ? 2px : 0px;
 }

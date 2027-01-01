@@ -34,7 +34,7 @@ pub(crate) enum Response {
     Instructions(instructions::View),
     Mcp(mcp::View),
     Shared(shared::View),
-    Skills(skills::View),
+    Skills(Box<skills::View>),
 }
 
 fn execute(request: Request, config: &Path, demo: bool) -> Result<Response, String> {
@@ -42,7 +42,7 @@ fn execute(request: Request, config: &Path, demo: bool) -> Result<Response, Stri
         Request::Instructions(action) => instructions::run(action).map(Response::Instructions),
         Request::Mcp(action) => mcp::run(*action).map(Response::Mcp),
         Request::Shared(action) => shared::run(config, action, demo).map(Response::Shared),
-        Request::Skills(action) => skills::run(action, demo).map(Response::Skills),
+        Request::Skills(action) => skills::run(action, demo).map(|v| Response::Skills(Box::new(v))),
     }
 }
 

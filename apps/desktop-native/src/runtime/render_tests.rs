@@ -553,6 +553,16 @@ fn render_and_test() {
     skills.invoke_command("open-trash".into(), "".into());
     wait_skills(&state, &window);
     assert_eq!(skills.get_panel(), "trash");
+    skills.invoke_command("open-presets".into(), "".into());
+    wait_skills(&state, &window);
+    assert_eq!(skills.get_panel(), "presets");
+    skills.set_preset_name("日常开发".into());
+    skills.invoke_command("save-preset".into(), "".into());
+    wait_skills(&state, &window);
+    assert_eq!(skills.get_presets().row_count(), 1);
+    skills.invoke_command("delete-preset".into(), "日常开发".into());
+    wait_skills(&state, &window);
+    assert_eq!(skills.get_presets().row_count(), 0);
     skills.invoke_command("panel".into(), "".into());
 
     navigation.invoke_navigate(Page::Mcp);

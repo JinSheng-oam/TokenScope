@@ -10,8 +10,8 @@ use super::RuntimeState;
 use crate::data::DataMode;
 use crate::toolbox::{self, skills as ops, Request, Response};
 use crate::{
-    AppWindow, SkillAssetRow, SkillCandidateRow, SkillCardRow, SkillDeployRow, SkillTrashRow,
-    SkillsUi,
+    AppWindow, SkillAssetRow, SkillCandidateRow, SkillCardRow, SkillDeployRow, SkillPresetRow,
+    SkillTrashRow, SkillsUi,
 };
 
 fn model<T: Clone + 'static>(items: Vec<T>) -> ModelRc<T> {
@@ -343,6 +343,17 @@ impl SkillsState {
         if !view.manifest_preview.is_empty() {
             ui.set_manifest_preview(view.manifest_preview.as_str().into());
         }
+        if !view.presets.is_empty() || ui.get_panel() == "presets" {
+            ui.set_presets(model(
+                view.presets
+                    .iter()
+                    .map(|p| SkillPresetRow {
+                        name: p.name.as_str().into(),
+                        count: p.count as i32,
+                    })
+                    .collect(),
+            ));
+        }
         if let Some(content) = view.selected_content {
             let norm = normalize_lines(&content);
             self.detail_original = Some(content);
@@ -453,7 +464,7 @@ impl RuntimeState {
         let ui = window.global::<SkillsUi>();
         ui.set_busy(false);
         match result {
-            Ok(Response::Skills(view)) => self.skills.apply_response(&ui, view),
+            Ok(Response::Skills(view)) => self.skills.apply_response(&ui, *view),
             Ok(_) => {}
             Err(error) => ui.set_error(error.into()),
         }
@@ -670,6 +681,38 @@ impl RuntimeState {
                 ui.set_panel("trash".into());
                 self.skills
                     .dispatch(&ui, &self.mode, ops::Action::ListTrashed);
+            }
+            "open-presets" => {
+                ui.set_panel("presets".into());
+                self.skills
+                    .dispatch(&ui, &self.mode, ops::Action::ListPresets);
+            }
+            "save-preset" => {
+                let name = ui.get_preset_name().trim().to_owned();
+                if name.is_empty() {
+                    return;
+                }
+                ui.set_preset_name(Default::default());
+                self.skills
+                    .dispatch(&ui, &self.mode, ops::Action::SavePreset { name });
+            }
+            "apply-preset" => {
+                self.skills.dispatch(
+                    &ui,
+                    &self.mode,
+                    ops::Action::ApplyPreset {
+                        name: arg.to_owned(),
+                    },
+                );
+            }
+            "delete-preset" => {
+                self.skills.dispatch(
+                    &ui,
+                    &self.mode,
+                    ops::Action::DeletePreset {
+                        name: arg.to_owned(),
+                    },
+                );
             }
             "restore-trash" => {
                 self.skills.dispatch(

@@ -59,6 +59,11 @@ export struct SkillCandidateRow {
     preview: string,
 }
 
+export struct SkillPresetRow {
+    name: string,
+    count: int,
+}
+
 export global SkillsUi {
     in-out property <bool> available: true;
     in-out property <bool> demo: true;
@@ -87,6 +92,8 @@ export global SkillsUi {
     in-out property <[SkillTrashRow]> trashed;
     in-out property <string> manifest-json;
     in-out property <string> manifest-preview;
+    in-out property <string> preset-name;
+    in-out property <[SkillPresetRow]> presets;
     in-out property <[string]> removal-paths;
     in-out property <string> removal-key;
 
@@ -425,6 +432,7 @@ export component SkillsPage inherits Rectangle {
                 AppButton { label: "仓库安装"; compact: true; enabled: SkillsUi.available && !SkillsUi.demo && !SkillsUi.busy; clicked => { SkillsUi.command("panel", "install"); } }
                 AppButton { label: "检查更新"; compact: true; enabled: SkillsUi.available && !SkillsUi.demo && !SkillsUi.busy; clicked => { SkillsUi.command("check-updates", ""); } }
                 AppButton { label: "回收站"; compact: true; enabled: SkillsUi.available && !SkillsUi.busy; clicked => { SkillsUi.command("open-trash", ""); } }
+                AppButton { label: "预设"; compact: true; enabled: SkillsUi.available && !SkillsUi.busy; clicked => { SkillsUi.command("open-presets", ""); } }
                 AppButton { label: "清单"; compact: true; enabled: SkillsUi.available && !SkillsUi.busy; clicked => { SkillsUi.command("export-manifest", ""); } }
                 IconButton { name: "refresh"; label: "刷新技能库"; enabled: SkillsUi.available && !SkillsUi.busy; clicked => { SkillsUi.command("refresh", ""); } }
             }
@@ -536,6 +544,33 @@ export component SkillsPage inherits Rectangle {
                         if item.conflict : VerticalLayout { alignment: center; Tag { label: "目标已存在"; tone: 2; } }
                         VerticalLayout { alignment: center; MiniButton { label: "恢复"; enabled: !SkillsUi.busy && !item.conflict; clicked => { SkillsUi.command("restore-trash", item.slot-path); } } }
                         VerticalLayout { alignment: center; MiniButton { label: "彻底清理"; enabled: !SkillsUi.busy; clicked => { SkillsUi.command("purge-trash", item.slot-path); } } }
+                    }
+                }
+            }
+
+            if SkillsUi.available && SkillsUi.panel == "presets" : Panel {
+                title: "技能场景预设";
+                inset: 14px;
+                gap: 8px;
+                HorizontalLayout {
+                    spacing: 8px;
+                    TextField { horizontal-stretch: 1; placeholder: "输入预设名（如：前端开发 / 后端排查）"; text <=> SkillsUi.preset-name; accepted => { SkillsUi.command("save-preset", ""); } }
+                    AppButton { label: "保存当前启用状态"; accent: true; compact: true; enabled: !SkillsUi.busy && SkillsUi.preset-name != ""; clicked => { SkillsUi.command("save-preset", ""); } }
+                    AppButton { label: "关闭"; compact: true; clicked => { SkillsUi.command("panel", ""); } }
+                }
+                if SkillsUi.presets.length == 0 : EmptyState { text: "暂无已保存的场景预设。"; }
+                for p in SkillsUi.presets : Rectangle {
+                    height: 44px;
+                    border-radius: 7px;
+                    border-width: 1px;
+                    border-color: Theme.border;
+                    background: Theme.background;
+                    HorizontalLayout {
+                        padding-left: 12px; padding-right: 12px; spacing: 8px;
+                        BodyText { text: p.name; strong: true; horizontal-stretch: 1; }
+                        Tag { label: p.count + " 个技能"; tone: 4; }
+                        VerticalLayout { alignment: center; MiniButton { label: "应用"; enabled: !SkillsUi.busy; clicked => { SkillsUi.command("apply-preset", p.name); } } }
+                        VerticalLayout { alignment: center; MiniButton { label: "删除"; danger: true; enabled: !SkillsUi.busy; clicked => { SkillsUi.command("delete-preset", p.name); } } }
                     }
                 }
             }

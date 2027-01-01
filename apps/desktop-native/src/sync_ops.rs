@@ -254,6 +254,41 @@ pub(crate) fn sync_webdav(db: &Path, reset_cursors: bool) -> Result<String, Stri
     ))
 }
 
+pub(crate) fn migrate_webdav(
+    db: &Path,
+    new_url: &str,
+    new_username: &str,
+    new_password: String,
+) -> Result<String, String> {
+    let app = paths::config_dir()?;
+    let (_, old_client) = require_saved_webdav_client(&app)?;
+    let parsed_new = WebDavUrl::parse(new_url).map_err(|e| e.to_string())?;
+    let user = new_username.trim().to_owned();
+    if user.is_empty() {
+        return Err("新 WebDAV 用户名不能为空".into());
+    }
+    let new_client = WebDavClient::new(
+        parsed_new.clone(),
+        WebDavCredentials {
+            username: user.clone(),
+            password: Zeroizing::new(new_password.clone()),
+        },
+    )
+    .map_err(|e| e.to_string())?;
+    new_client
+        .test_connection()
+        .map_err(|e| format!("新 WebDAV 连接测试未通过：{e}"))?;
+    let report =
+        tokenscope_sync_client::webdav::migrate_webdav_server_data(&old_client, &new_client)
+            .map_err(|e| format!("迁移数据失败：{e}"))?;
+    save_webdav(parsed_new.as_str(), &user, new_password)?;
+    let sync_msg = sync_webdav(db, false)?;
+    Ok(format!(
+        "已迁移 {} 台设备（{} 条记录）；{sync_msg}",
+        report.copied_devices, report.copied_records
+    ))
+}
+
 pub(crate) fn pair_hub(
     db: &Path,
     hub_url: &str,

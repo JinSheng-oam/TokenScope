@@ -30,6 +30,10 @@ export global SyncUi {
     in-out property <string> webdav-username;
     in-out property <string> webdav-password;
     in-out property <string> webdav-stats;
+    in-out property <bool> webdav-migrating;
+    in-out property <string> migrate-url;
+    in-out property <string> migrate-username;
+    in-out property <string> migrate-password;
     in-out property <[RemoteDeviceRow]> webdav-devices;
 
     // Hub
@@ -248,8 +252,21 @@ export component Devices inherits PageBody {
             if SyncUi.webdav-enabled : AppButton { label: "立即同步"; compact: true; enabled: !SyncUi.busy; clicked => { SyncUi.command("webdav-sync", ""); } }
             if SyncUi.webdav-enabled : AppButton { label: "远端设备"; compact: true; enabled: !SyncUi.busy; clicked => { SyncUi.command("webdav-devices", ""); } }
             if SyncUi.webdav-enabled : AppButton { label: "重置游标同步"; compact: true; enabled: !SyncUi.busy; clicked => { SyncUi.command("webdav-resync", ""); } }
+            if SyncUi.webdav-enabled : AppButton { label: "迁移服务器"; compact: true; enabled: !SyncUi.busy; clicked => { SyncUi.webdav-migrating = !SyncUi.webdav-migrating; } }
             Rectangle { horizontal-stretch: 1; }
-            if SyncUi.webdav-enabled : MiniButton { label: "断开"; enabled: !SyncUi.busy; clicked => { SyncUi.command("webdav-disconnect", ""); } }
+            if SyncUi.webdav-enabled : MiniButton { label: "断开"; danger: true; enabled: !SyncUi.busy; clicked => { SyncUi.command("webdav-disconnect", ""); } }
+        }
+        if SyncUi.webdav-enabled && SyncUi.webdav-migrating : VerticalLayout {
+            spacing: 8px;
+            Rectangle { height: 1px; background: Theme.border; }
+            BodyText { text: "迁移到新 WebDAV 服务器（先测试连接并复制所有设备与历史批次，再切换本机配置）"; muted: true; font-size: 11px * Theme.scale; }
+            HorizontalLayout {
+                spacing: 8px;
+                TextField { horizontal-stretch: 1; text <=> SyncUi.migrate-url; placeholder: "新 WebDAV 地址"; }
+                TextField { width: 150px; text <=> SyncUi.migrate-username; placeholder: "新用户名"; }
+                TextField { width: 150px; password: true; text <=> SyncUi.migrate-password; placeholder: "新密码"; }
+                AppButton { label: "开始迁移"; accent: true; compact: true; enabled: !SyncUi.busy && SyncUi.migrate-url != "" && SyncUi.migrate-username != ""; clicked => { SyncUi.command("webdav-migrate", ""); } }
+            }
         }
         for d in SyncUi.webdav-devices : HorizontalLayout {
             height: 28px; spacing: 8px;

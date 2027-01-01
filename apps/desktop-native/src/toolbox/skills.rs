@@ -249,6 +249,22 @@ pub(crate) enum Action {
     PreviewManifest {
         raw_json: String,
     },
+    ListPresets,
+    SavePreset {
+        name: String,
+    },
+    DeletePreset {
+        name: String,
+    },
+    ApplyPreset {
+        name: String,
+    },
+}
+
+#[derive(Clone, Debug, Serialize, Deserialize)]
+pub(crate) struct PresetDto {
+    pub name: String,
+    pub count: usize,
 }
 
 #[derive(Clone, Debug, Default, Serialize, Deserialize)]
@@ -268,6 +284,7 @@ pub(crate) struct View {
     pub updates: Vec<UpdateItemDto>,
     pub manifest_json: String,
     pub manifest_preview: String,
+    pub presets: Vec<PresetDto>,
     pub notice: String,
 }
 
@@ -627,9 +644,135 @@ pub(crate) fn run(action: Action, demo: bool) -> Result<View, String> {
             view.manifest_preview = lines.join("\n");
             view.notice = "清单差异预览完成".into();
         }
+        Action::ListPresets => {
+            view.presets = read_presets(demo)?
+                .into_iter()
+                .map(|p| PresetDto {
+                    name: p.name,
+                    count: p.enabled_matrix.len(),
+                })
+                .collect();
+        }
+        Action::SavePreset { name } => {
+            let clean = name.trim().to_owned();
+            if clean.is_empty() {
+                return Err("请输入预设名称".into());
+            }
+            let (items, _) = load_library(demo)?;
+            let mut matrix = std::collections::BTreeMap::new();
+            for item in items.into_iter().filter(|i| !i.builtin) {
+                let enabled: Vec<String> = item
+                    .deployments
+                    .into_iter()
+                    .filter(|d| d.enabled)
+                    .map(|d| d.provider)
+                    .collect();
+                if !enabled.is_empty() {
+                    matrix.insert(item.key, enabled);
+                }
+            }
+            let preset = manifest::SkillPreset {
+                name: clean.clone(),
+                enabled_matrix: matrix,
+                updated_at_ms: chrono::Utc::now().timestamp_millis(),
+            };
+            let mut list = read_presets(demo)?;
+            if let Some(existing) = list.iter_mut().find(|p| p.name == clean) {
+                *existing = preset;
+            } else {
+                list.push(preset);
+            }
+            write_presets(demo, &list)?;
+            view.presets = list
+                .into_iter()
+                .map(|p| PresetDto {
+                    name: p.name,
+                    count: p.enabled_matrix.len(),
+                })
+                .collect();
+            view.notice = format!("已保存场景预设「{clean}」");
+        }
+        Action::DeletePreset { name } => {
+            let mut list = read_presets(demo)?;
+            list.retain(|p| p.name != name);
+            write_presets(demo, &list)?;
+            view.presets = list
+                .into_iter()
+                .map(|p| PresetDto {
+                    name: p.name,
+                    count: p.enabled_matrix.len(),
+                })
+                .collect();
+            view.notice = format!("已删除场景预设「{name}」");
+        }
+        Action::ApplyPreset { name } => {
+            let list = read_presets(demo)?;
+            let Some(preset) = list.iter().find(|p| p.name == name) else {
+                return Err("未找到指定预设".into());
+            };
+            let (items, installed) = load_library(demo)?;
+            let mut updated = 0usize;
+            for item in items.into_iter().filter(|i| !i.builtin) {
+                let target_providers = preset
+                    .enabled_matrix
+                    .get(&item.key)
+                    .cloned()
+                    .unwrap_or_default();
+                for provider in &installed {
+                    let want = target_providers.contains(provider);
+                    let currently = item
+                        .deployments
+                        .iter()
+                        .any(|d| &d.provider == provider && d.enabled);
+                    if want != currently {
+                        let _ = library::set_skill_provider_enabled(
+                            &item.primary_id,
+                            provider,
+                            want,
+                            "copy",
+                        );
+                        updated += 1;
+                    }
+                }
+            }
+            view.presets = list
+                .into_iter()
+                .map(|p| PresetDto {
+                    name: p.name,
+                    count: p.enabled_matrix.len(),
+                })
+                .collect();
+            view.notice = format!("已应用预设「{name}」（变更 {updated} 处部署）");
+        }
     }
     let (items, installed) = load_library(demo)?;
     view.items = items;
     view.installed_providers = installed;
     Ok(view)
+}
+
+fn presets_path(demo: bool) -> Result<std::path::PathBuf, String> {
+    if demo {
+        Ok(files::home()?
+            .join(".tokenscope")
+            .join("skill-presets.json"))
+    } else {
+        tokenscope_config::default_presets_path().ok_or_else(|| "无法确定预设存储路径".to_owned())
+    }
+}
+
+fn read_presets(demo: bool) -> Result<Vec<manifest::SkillPreset>, String> {
+    let path = presets_path(demo)?;
+    manifest::load_presets(&path)
+}
+
+fn write_presets(demo: bool, presets: &[manifest::SkillPreset]) -> Result<(), String> {
+    let _guard = if demo {
+        None
+    } else {
+        Some(manifest::lock_presets()?)
+    };
+    let path = presets_path(demo)?;
+    manifest::save_presets(&path, presets)?;
+    Ok(())
 }

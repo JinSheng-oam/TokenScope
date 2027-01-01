@@ -303,6 +303,16 @@ impl RuntimeState {
                     sync_ops::sync_webdav(&db, true).map(Reply::Message)
                 });
             }
+            "webdav-migrate" => {
+                let url = ui.get_migrate_url().to_string();
+                let username = ui.get_migrate_username().to_string();
+                let password = ui.get_migrate_password().to_string();
+                ui.set_webdav_migrating(false);
+                ui.set_migrate_password(Default::default());
+                self.sync.dispatch(&ui, move || {
+                    sync_ops::migrate_webdav(&db, &url, &username, password).map(Reply::Message)
+                });
+            }
             "hub-pair" => {
                 let hub_url = ui.get_hub_url().to_string();
                 let pairing_code = ui.get_hub_pairing_code().to_string();

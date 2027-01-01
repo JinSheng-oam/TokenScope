@@ -124,6 +124,8 @@ component McpCard inherits Rectangle {
             if root.item.in-central : Tag { label: "统一库"; tone: 1; }
             if root.item.has-divergence : Tag { label: "配置有差异"; tone: 2; }
             Rectangle { horizontal-stretch: 1; }
+            MiniButton { label: "全开"; enabled: !McpUi.busy; clicked => { McpUi.command("toggle-all-on", root.item.name); } }
+            MiniButton { label: "全关"; enabled: !McpUi.busy; clicked => { McpUi.command("toggle-all-off", root.item.name); } }
             MiniButton { label: "编辑"; enabled: !McpUi.busy; clicked => { McpUi.command("edit", root.item.name); } }
             MiniButton { label: "删除"; enabled: !McpUi.busy; clicked => { McpUi.command("delete-confirm", root.item.name); } }
         }
@@ -317,6 +319,7 @@ export component McpPage inherits Rectangle {
                     }
                     Rectangle { horizontal-stretch: 1; }
                     if McpUi.raw-dirty : VerticalLayout { alignment: center; Tag { label: "未保存"; tone: 2; } }
+                    AppButton { label: "复制配置"; compact: true; enabled: !McpUi.busy && McpUi.raw-draft != ""; clicked => { McpUi.command("copy-raw", ""); } }
                     AppButton { label: "保存原始配置"; accent: true; compact: true; enabled: !McpUi.busy && McpUi.raw-dirty; clicked => { McpUi.command("raw-save", ""); } }
                 }
                 HorizontalLayout {

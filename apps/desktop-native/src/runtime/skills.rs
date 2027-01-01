@@ -773,6 +773,58 @@ impl RuntimeState {
                     self.notify(window, copy_text(self.skills.manifest_json.clone()));
                 }
             }
+            "toggle-all" => {
+                let enabled = arg == "1";
+                let Some(id) = self
+                    .skills
+                    .detail_key
+                    .as_deref()
+                    .and_then(|k| self.skills.items.iter().find(|i| i.key == k))
+                    .map(|i| i.primary_id.clone())
+                else {
+                    return;
+                };
+                let providers = self.skills.installed_providers.clone();
+                self.skills.dispatch(
+                    &ui,
+                    &self.mode,
+                    ops::Action::ToggleAll {
+                        id,
+                        enabled,
+                        providers,
+                    },
+                );
+            }
+            "sync-mode" => {
+                let Some((provider, mode)) = arg.split_once(':') else {
+                    return;
+                };
+                let Some(key) = self.skills.detail_key.clone() else {
+                    return;
+                };
+                self.skills.dispatch(
+                    &ui,
+                    &self.mode,
+                    ops::Action::ChangeSyncMode {
+                        provider: provider.to_owned(),
+                        sync_mode: mode.to_owned(),
+                        keys: vec![key],
+                    },
+                );
+            }
+            "update-skill" => {
+                let Some(id) = self
+                    .skills
+                    .detail_key
+                    .as_deref()
+                    .and_then(|k| self.skills.items.iter().find(|i| i.key == k))
+                    .map(|i| i.primary_id.clone())
+                else {
+                    return;
+                };
+                self.skills
+                    .dispatch(&ui, &self.mode, ops::Action::UpdateSkill { id });
+            }
             _ => {}
         }
     }

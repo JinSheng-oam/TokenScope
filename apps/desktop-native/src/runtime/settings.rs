@@ -3,7 +3,7 @@ use std::cell::RefCell;
 use std::rc::Rc;
 
 use chrono::Local;
-use slint::{ComponentHandle, SharedString};
+use slint::{ComponentHandle, Model, SharedString};
 
 use super::analysis::{fact, model, AnalysisState};
 use super::{apply_theme, navigation, Controller, RuntimeState, UiSettings};
@@ -174,6 +174,16 @@ pub(super) fn install(window: &AppWindow, state: &Rc<RefCell<RuntimeState>>) {
             "diagnose" => {
                 state.refresh(&window);
                 ui.set_busy(true);
+            }
+            "copy-diagnostics" => {
+                let mut lines = vec![format!("TokenScope 原生诊断（{}）", ui.get_mode())];
+                for item in ui.get_diagnostics().iter() {
+                    lines.push(format!("{}: {} {}", item.label, item.value, item.note));
+                }
+                for src in ui.get_sources().iter() {
+                    lines.push(format!("[来源] {}: {} {}", src.label, src.value, src.note));
+                }
+                state.notify(&window, super::analysis::copy_text(lines.join("\n")));
             }
             "home" | "versions" => {
                 let url = if action == "home" {

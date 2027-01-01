@@ -276,17 +276,35 @@ component SkillDetailDrawer inherits Rectangle {
             gap: 4px;
             BodyText { text: SkillsUi.detail-summary-brief; strong: true; wrap: word-wrap; }
             if SkillsUi.detail-summary-overview != "" : BodyText { text: SkillsUi.detail-summary-overview; muted: true; wrap: word-wrap; font-size: 11.5px * Theme.scale; }
+            if SkillsUi.detail-summary-scenarios != "" : BodyText { text: "适用场景：" + SkillsUi.detail-summary-scenarios; muted: true; wrap: word-wrap; font-size: 11px * Theme.scale; }
+            if SkillsUi.detail-summary-usage != "" : BodyText { text: "使用指南：" + SkillsUi.detail-summary-usage; muted: true; wrap: word-wrap; font-size: 11px * Theme.scale; }
         }
         Panel {
             title: "跨工具部署";
             inset: 12px;
             gap: 6px;
+            if !SkillsUi.detail-builtin : HorizontalLayout {
+                height: 26px;
+                spacing: 6px;
+                BodyText { text: "批量操作"; muted: true; horizontal-stretch: 1; font-size: 11px * Theme.scale; }
+                MiniButton { label: "全部启用"; enabled: !SkillsUi.busy; clicked => { SkillsUi.command("toggle-all", "1"); } }
+                MiniButton { label: "全部停用"; enabled: !SkillsUi.busy; clicked => { SkillsUi.command("toggle-all", "0"); } }
+                if !SkillsUi.demo : MiniButton { label: "更新此技能"; enabled: !SkillsUi.busy; clicked => { SkillsUi.command("update-skill", ""); } }
+            }
             for dep in SkillsUi.detail-deployments : HorizontalLayout {
                 height: 28px;
                 spacing: 8px;
                 BodyText { text: dep.label; strong: true; width: 110px; }
                 VerticalLayout { alignment: center; Tag { label: dep.enabled ? "已启用" : "未启用"; tone: dep.enabled ? 1 : 0; } }
-                VerticalLayout { alignment: center; Tag { label: dep.sync-mode == "link" ? "软链接" : "副本"; tone: 0; } }
+                VerticalLayout {
+                    alignment: center;
+                    MiniButton {
+                        label: dep.sync-mode == "link" ? "软链接" : "副本";
+                        dense: true;
+                        enabled: !SkillsUi.busy && !dep.builtin && dep.enabled;
+                        clicked => { SkillsUi.command("sync-mode", dep.provider + ":" + (dep.sync-mode == "link" ? "copy" : "link")); }
+                    }
+                }
                 BodyText { text: Theme.privacy ? "已隐藏" : dep.path; muted: true; font-size: 10.5px * Theme.scale; horizontal-stretch: 1; }
                 if !dep.builtin : VerticalLayout {
                     alignment: center;

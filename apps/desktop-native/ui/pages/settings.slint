@@ -232,7 +232,9 @@ component Diagnostics inherits Panel {
     gap: 5px;
     HorizontalLayout {
         height: 34px;
+        spacing: 8px;
         BodyText { text: PreferencesUi.mode; muted: true; horizontal-stretch: 1; }
+        AppButton { label: "复制诊断"; width: 88px; compact: true; enabled: PreferencesUi.diagnostics.length > 0; clicked => { PreferencesUi.action("copy-diagnostics"); } }
         AppButton { label: PreferencesUi.busy ? "检查中…" : "运行诊断"; width: 100px; compact: true; enabled: !PreferencesUi.busy; clicked => { PreferencesUi.action("diagnose"); } }
     }
     if PreferencesUi.diagnostics.length == 0 : EmptyState { text: "暂无数据库快照"; }

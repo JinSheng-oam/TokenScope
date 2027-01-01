@@ -620,6 +620,38 @@ impl RuntimeState {
                     },
                 );
             }
+            "toggle-all-on" | "toggle-all-off" => {
+                let enabled = action == "toggle-all-on";
+                let Some(item) = self.mcp.library.items.iter().find(|i| i.name == arg) else {
+                    return;
+                };
+                let providers: Vec<String> = self
+                    .mcp
+                    .library
+                    .providers
+                    .iter()
+                    .filter(|p| p.installed)
+                    .map(|p| p.provider.clone())
+                    .collect();
+                let source_entry = item.canonical.clone();
+                self.mcp.dispatch(
+                    &ui,
+                    &self.mode,
+                    ops::Action::ToggleAll {
+                        name: arg.to_owned(),
+                        source_entry,
+                        providers,
+                        profile: None,
+                        enabled,
+                    },
+                );
+            }
+            "copy-raw" => {
+                let text = ui.get_raw_draft().to_string();
+                if !text.is_empty() {
+                    self.notify(window, super::analysis::copy_text(text));
+                }
+            }
             _ => {}
         }
     }

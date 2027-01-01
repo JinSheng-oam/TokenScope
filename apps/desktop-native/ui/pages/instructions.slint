@@ -175,7 +175,6 @@ component SharedWorkbench inherits VerticalLayout {
 
     HorizontalLayout {
         spacing: 14px;
-        min-height: 280px;
 
         // Left: Master draft editor
         Panel {
@@ -194,7 +193,8 @@ component SharedWorkbench inherits VerticalLayout {
             }
             TextEdit {
                 vertical-stretch: 1;
-                min-height: 210px;
+                min-height: InstructionsUi.shared-changes.length > 0 ? 120px : 190px;
+                max-height: InstructionsUi.shared-changes.length > 0 ? 150px : 440px;
                 font-size: 12.5px * Theme.scale;
                 wrap: word-wrap;
                 enabled: !InstructionsUi.busy && InstructionsUi.shared-loaded;
@@ -292,8 +292,7 @@ component SharedWorkbench inherits VerticalLayout {
                     }
                 }
                 ScrollView {
-                    vertical-stretch: 1;
-                    min-height: 180px;
+                    height: InstructionsUi.shared-changes.length > 0 ? 126px : 240px;
                     viewport-width: self.width;
                     viewport-height: target-list.preferred-height;
                     horizontal-scrollbar-policy: always-off;

@@ -157,8 +157,17 @@ export component McpPage inherits Rectangle {
             width: root.body-width;
             spacing: 14px;
 
-            PageHeader {
-                label: "MCP 配置";
+            HorizontalLayout {
+                height: 34px;
+                spacing: 12px;
+                Text {
+                    text: "MCP 配置";
+                    font-size: 19px;
+                    font-weight: 700;
+                    vertical-alignment: center;
+                    color: Theme.text;
+                    horizontal-stretch: 0;
+                }
                 VerticalLayout {
                     alignment: center;
                     Tabs {
@@ -172,9 +181,10 @@ export component McpPage inherits Rectangle {
                     alignment: center;
                     Tag { label: McpUi.enabled-count + " / " + McpUi.total-count + " 已启用"; tone: 4; }
                 }
-                if !McpUi.raw-mode : AppButton { label: "＋ 新增"; compact: true; accent: true; enabled: McpUi.available && !McpUi.busy; clicked => { McpUi.command("new", ""); } }
-                if !McpUi.raw-mode : AppButton { label: "批量导入"; compact: true; enabled: McpUi.available && !McpUi.busy; clicked => { McpUi.command("panel", "import"); } }
-                IconButton { name: "refresh"; label: "刷新 MCP 配置"; enabled: McpUi.available && !McpUi.busy; clicked => { McpUi.command("refresh", ""); } }
+                Rectangle { horizontal-stretch: 1; }
+                if !McpUi.raw-mode : VerticalLayout { alignment: center; AppButton { label: "＋ 新增"; compact: true; accent: true; enabled: McpUi.available && !McpUi.busy; clicked => { McpUi.command("new", ""); } } }
+                if !McpUi.raw-mode : VerticalLayout { alignment: center; AppButton { label: "批量导入"; compact: true; enabled: McpUi.available && !McpUi.busy; clicked => { McpUi.command("panel", "import"); } } }
+                VerticalLayout { alignment: center; IconButton { name: "refresh"; label: "刷新 MCP 配置"; enabled: McpUi.available && !McpUi.busy; clicked => { McpUi.command("refresh", ""); } } }
             }
 
             if !McpUi.available : Panel {

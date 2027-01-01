@@ -12,6 +12,7 @@ mod history;
 mod instructions;
 mod jobs;
 mod live;
+mod mcp;
 mod navigation;
 mod prices;
 mod quota;
@@ -125,6 +126,7 @@ struct RuntimeState {
     quotas: quota::Quotas,
     history: history::Dialog,
     instructions: instructions::InstructionsState,
+    mcp: mcp::McpState,
     skills: skills::SkillsState,
     source_selection: Option<settings::SourceSelection>,
     mode_label: String,
@@ -251,6 +253,7 @@ fn create_window(
         quotas: Default::default(),
         history: Default::default(),
         instructions: Default::default(),
+        mcp: Default::default(),
         skills: Default::default(),
         source_selection: None,
         mode_label,
@@ -286,6 +289,7 @@ fn create_window(
     analysis::install(&window, &state);
     history::install(&window, &state);
     instructions::install(&window, &state);
+    mcp::install(&window, &state);
     skills::install(&window, &state);
     sharing::install(&window, &state);
     settings::install(&window, &state);
@@ -942,6 +946,7 @@ impl RuntimeState {
         self.poll_quotas(window);
         self.poll_history(window);
         self.poll_instructions(window);
+        self.poll_mcp(window);
         self.poll_skills(window);
     }
 

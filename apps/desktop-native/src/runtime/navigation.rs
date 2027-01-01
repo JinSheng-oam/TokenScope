@@ -224,6 +224,9 @@ impl RuntimeState {
         if page == Page::Skills {
             self.enter_skills(window);
         }
+        if page == Page::Mcp {
+            self.enter_mcp(window);
+        }
         self.populate_page(window);
     }
 }

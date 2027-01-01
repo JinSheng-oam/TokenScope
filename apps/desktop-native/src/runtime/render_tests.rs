@@ -551,6 +551,44 @@ fn render_and_test() {
     assert_eq!(skills.get_panel(), "trash");
     skills.invoke_command("panel".into(), "".into());
 
+    navigation.invoke_navigate(Page::Mcp);
+    let mcp = window.global::<crate::McpUi>();
+    let wait_mcp = |state: &Rc<RefCell<RuntimeState>>, window: &AppWindow| {
+        let deadline = Instant::now() + Duration::from_secs(10);
+        while mcp.get_busy() {
+            assert!(Instant::now() < deadline, "mcp worker timed out");
+            state.borrow_mut().poll_mcp(window);
+            std::thread::yield_now();
+        }
+    };
+    wait_mcp(&state, &window);
+    assert!(mcp.get_available() && mcp.get_loaded());
+    assert!(mcp.get_total_count() >= 1);
+    frame(&window, "mcp");
+
+    // Add a new stdio MCP server and verify it appears
+    mcp.invoke_command("new".into(), "".into());
+    mcp.set_edit_name("demo-notes".into());
+    mcp.set_edit_command("npx".into());
+    mcp.set_edit_args("-y sample-notes".into());
+    mcp.invoke_command("save".into(), "".into());
+    wait_mcp(&state, &window);
+    assert!(mcp.get_total_count() >= 2);
+
+    // Switch to raw config mode
+    mcp.invoke_command("mode".into(), "1".into());
+    wait_mcp(&state, &window);
+    assert!(mcp.get_raw_mode());
+    assert!(!mcp.get_raw_draft().is_empty());
+    frame(&window, "mcp-raw");
+
+    // Switch back and delete demo-notes
+    mcp.invoke_command("mode".into(), "0".into());
+    wait_mcp(&state, &window);
+    mcp.invoke_command("delete-confirm".into(), "demo-notes".into());
+    mcp.invoke_command("delete-confirm-yes".into(), "".into());
+    wait_mcp(&state, &window);
+
     window.hide().unwrap();
     fs::remove_file(path).unwrap();
     fs::remove_dir(temp).unwrap();

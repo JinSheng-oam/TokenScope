@@ -1,0 +1,337 @@
+import { ScrollView, TextEdit } from "std-widgets.slint";
+import { Theme } from "../theme.slint";
+import { AppButton, IconButton, MiniButton, TextField } from "../components/controls.slint";
+import { BodyText, Choice, EmptyState, PageHeader, Panel, SearchBox, Tabs, Tag } from "../components/page.slint";
+import { Switch } from "../components/preferences.slint";
+import { Navigation, Page } from "../components/shell.slint";
+
+export struct McpServerRow {
+    key: string,
+    name: string,
+    transport: string,
+    endpoint: string,
+    enabled: bool,
+    in-central: bool,
+    has-divergence: bool,
+    codex: bool,
+    claude: bool,
+    antigravity: bool,
+    pi: bool,
+    deepseek: bool,
+}
+
+export struct McpProviderRow {
+    provider: string,
+    label: string,
+    installed: bool,
+    ready: bool,
+    format: string,
+    path: string,
+    error: string,
+}
+
+export global McpUi {
+    in-out property <bool> available: true;
+    in-out property <bool> demo: true;
+    in-out property <bool> busy: false;
+    in-out property <bool> loaded: false;
+    in-out property <bool> raw-mode: false;
+    in-out property <string> notice;
+    in-out property <string> error;
+
+    // Filters
+    in-out property <string> search;
+    in-out property <int> status-filter: 0; // 0=all, 1=enabled, 2=disabled
+    in-out property <int> provider-filter: 0;
+    in-out property <int> total-count: 0;
+    in-out property <int> enabled-count: 0;
+    in-out property <[McpServerRow]> rows;
+    in-out property <[McpProviderRow]> providers;
+
+    // Active panel: "", "edit", "import", "delete"
+    in-out property <string> panel;
+    in-out property <string> edit-original-name;
+    in-out property <string> edit-name;
+    in-out property <int> edit-transport: 0; // 0=stdio, 1=http, 2=sse
+    in-out property <string> edit-command;
+    in-out property <string> edit-args; // newline or space separated
+    in-out property <string> edit-url;
+    in-out property <string> edit-env; // KEY=VALUE lines
+    in-out property <string> edit-headers; // KEY=VALUE lines
+    in-out property <string> edit-cwd;
+    in-out property <bool> edit-enabled: true;
+    in-out property <bool> edit-central: true;
+    in-out property <bool> edit-codex: true;
+    in-out property <bool> edit-claude: true;
+    in-out property <bool> edit-ag: true;
+    in-out property <bool> edit-pi: true;
+    in-out property <bool> edit-dsh: true;
+
+    in-out property <string> import-json;
+    in-out property <bool> import-overwrite: false;
+    in-out property <string> delete-name;
+
+    // Raw config mode
+    in-out property <int> raw-provider-index: 0;
+    in-out property <string> raw-path;
+    in-out property <string> raw-format;
+    in-out property <string> raw-draft;
+    in-out property <bool> raw-dirty;
+
+    callback command(string, string);
+    callback toggle-provider(string, string, bool);
+    callback search-edited(string);
+    callback raw-edited(string);
+}
+
+component McpChip inherits Rectangle {
+    in property <string> label;
+    in property <bool> active;
+    in property <bool> enabled: true;
+    callback clicked();
+    height: 20px;
+    width: txt.preferred-width + 12px;
+    border-radius: 5px;
+    border-width: 1px;
+    border-color: root.active ? Theme.accent : Theme.border;
+    background: root.active ? Theme.accent-soft : Theme.background;
+    opacity: root.enabled ? 1.0 : 0.45;
+    txt := BodyText {
+        x: 6px; width: parent.width - 12px;
+        text: root.label; font-size: 10px * Theme.scale;
+        strong: root.active; color: root.active ? Theme.accent : Theme.text-muted;
+        horizontal-alignment: center;
+    }
+    TouchArea { enabled: root.enabled; mouse-cursor: pointer; clicked => { root.clicked(); } }
+}
+
+component McpCard inherits Rectangle {
+    in property <McpServerRow> item;
+    height: 80px;
+    border-radius: 10px;
+    border-width: 1px;
+    border-color: hit.has-hover ? Theme.accent : Theme.border;
+    background: Theme.surface;
+    hit := TouchArea { mouse-cursor: pointer; clicked => { McpUi.command("edit", root.item.name); } }
+    VerticalLayout {
+        padding: 14px;
+        spacing: 8px;
+        HorizontalLayout {
+            height: 22px;
+            spacing: 7px;
+            BodyText { text: root.item.name; strong: true; font-size: 13.5px * Theme.scale; }
+            Tag { label: root.item.transport; tone: 4; }
+            if root.item.in-central : Tag { label: "统一库"; tone: 1; }
+            if root.item.has-divergence : Tag { label: "配置有差异"; tone: 2; }
+            Rectangle { horizontal-stretch: 1; }
+            MiniButton { label: "编辑"; enabled: !McpUi.busy; clicked => { McpUi.command("edit", root.item.name); } }
+            MiniButton { label: "删除"; enabled: !McpUi.busy; clicked => { McpUi.command("delete-confirm", root.item.name); } }
+        }
+        HorizontalLayout {
+            height: 22px;
+            spacing: 6px;
+            BodyText { text: Theme.privacy ? "已隐藏命令/地址" : root.item.endpoint; muted: true; font-size: 11px * Theme.scale; horizontal-stretch: 1; }
+            McpChip { label: "Codex"; active: root.item.codex; enabled: !McpUi.busy; clicked => { McpUi.toggle-provider(root.item.name, "codex", !root.item.codex); } }
+            McpChip { label: "Claude"; active: root.item.claude; enabled: !McpUi.busy; clicked => { McpUi.toggle-provider(root.item.name, "claude", !root.item.claude); } }
+            McpChip { label: "AG"; active: root.item.antigravity; enabled: !McpUi.busy; clicked => { McpUi.toggle-provider(root.item.name, "antigravity", !root.item.antigravity); } }
+            McpChip { label: "Pi"; active: root.item.pi; enabled: !McpUi.busy; clicked => { McpUi.toggle-provider(root.item.name, "pi", !root.item.pi); } }
+            McpChip { label: "DSH"; active: root.item.deepseek; enabled: !McpUi.busy; clicked => { McpUi.toggle-provider(root.item.name, "deepseek", !root.item.deepseek); } }
+        }
+    }
+}
+
+export component McpPage inherits Rectangle {
+    property <length> body-width: clamp(root.width - 48px, 1px, 1392px);
+
+    scroll := ScrollView {
+        viewport-width: self.width;
+        viewport-height: max(self.visible-height, layout.preferred-height + 36px);
+        horizontal-scrollbar-policy: always-off;
+        vertical-scrollbar-policy: as-needed;
+
+        layout := VerticalLayout {
+            x: max(24px, (scroll.visible-width - root.body-width) / 2);
+            y: 18px;
+            width: root.body-width;
+            spacing: 14px;
+
+            PageHeader {
+                label: "MCP 配置";
+                if McpUi.loaded && !McpUi.raw-mode : VerticalLayout {
+                    alignment: center;
+                    Tag { label: McpUi.enabled-count + " / " + McpUi.total-count + " 已启用"; tone: 4; }
+                }
+                VerticalLayout {
+                    alignment: center;
+                    Tabs {
+                        width: 170px;
+                        labels: ["统一管理", "原始配置"];
+                        selected: McpUi.raw-mode ? 1 : 0;
+                        choose(i) => { McpUi.command("mode", "" + i); }
+                    }
+                }
+                if !McpUi.raw-mode : AppButton { label: "＋ 新增"; compact: true; accent: true; enabled: McpUi.available && !McpUi.busy; clicked => { McpUi.command("new", ""); } }
+                if !McpUi.raw-mode : AppButton { label: "批量导入"; compact: true; enabled: McpUi.available && !McpUi.busy; clicked => { McpUi.command("panel", "import"); } }
+                IconButton { name: "refresh"; label: "刷新 MCP 配置"; enabled: McpUi.available && !McpUi.busy; clicked => { McpUi.command("refresh", ""); } }
+            }
+
+            if !McpUi.available : Panel {
+                EmptyState { text: "只读数据库模式不访问本机 MCP 配置。请在「系统设置」中连接本机数据，或切换回离线样例体验。"; }
+                HorizontalLayout {
+                    alignment: center;
+                    AppButton { label: "前往系统设置"; accent: true; compact: true; clicked => { Navigation.navigate(Page.settings); } }
+                }
+            }
+
+            if McpUi.available && (McpUi.error != "" || McpUi.notice != "") : Rectangle {
+                height: max(36px, msg.preferred-height + 16px);
+                border-radius: 8px;
+                border-width: 1px;
+                border-color: McpUi.error != "" ? Theme.danger : Theme.success;
+                background: McpUi.error != "" ? Theme.danger-soft : Theme.success-soft;
+                msg := BodyText {
+                    x: 12px; width: parent.width - 52px;
+                    text: McpUi.error != "" ? McpUi.error : McpUi.notice;
+                    color: McpUi.error != "" ? Theme.danger : Theme.success;
+                    wrap: word-wrap;
+                }
+                IconButton {
+                    x: parent.width - 32px; y: (parent.height - self.height) / 2;
+                    width: 24px; height: 24px; flat: true; name: "close"; label: "关闭提示";
+                    clicked => { McpUi.error = ""; McpUi.notice = ""; }
+                }
+            }
+
+            if McpUi.available && McpUi.panel == "delete" : Panel {
+                title: "确认删除 MCP 服务器";
+                inset: 14px; gap: 8px;
+                BodyText { text: "将从统一库及已部署工具中移除「" + McpUi.delete-name + "」。"; color: Theme.danger; }
+                HorizontalLayout {
+                    spacing: 8px;
+                    Rectangle { horizontal-stretch: 1; }
+                    AppButton { label: "取消"; compact: true; clicked => { McpUi.command("panel", ""); } }
+                    AppButton { label: "确认删除"; accent: true; compact: true; enabled: !McpUi.busy; clicked => { McpUi.command("delete-confirm-yes", ""); } }
+                }
+            }
+
+            if McpUi.available && McpUi.panel == "import" : Panel {
+                title: "批量导入 JSON MCP 配置";
+                inset: 14px; gap: 10px;
+                BodyText { text: "支持粘贴标准 mcpServers JSON 对象或数组："; muted: true; }
+                TextEdit { height: 150px; wrap: word-wrap; font-size: 11.5px * Theme.scale; text <=> McpUi.import-json; }
+                HorizontalLayout {
+                    spacing: 10px; height: 32px;
+                    Switch { label: "覆盖同名项"; checked: McpUi.import-overwrite; toggled(v) => { McpUi.import-overwrite = v; } }
+                    BodyText { text: "覆盖已存在的同名服务器"; muted: true; horizontal-stretch: 1; }
+                    AppButton { label: "取消"; compact: true; clicked => { McpUi.command("panel", ""); } }
+                    AppButton { label: "导入"; accent: true; compact: true; enabled: !McpUi.busy && McpUi.import-json != ""; clicked => { McpUi.command("import-run", ""); } }
+                }
+            }
+
+            if McpUi.available && McpUi.panel == "edit" : Panel {
+                title: McpUi.edit-original-name == "" ? "新增 MCP 服务器" : "编辑 MCP 服务器 · " + McpUi.edit-original-name;
+                inset: 14px; gap: 9px;
+                HorizontalLayout {
+                    spacing: 10px;
+                    BodyText { text: "名称"; width: 64px; strong: true; }
+                    TextField { horizontal-stretch: 1; placeholder: "例如 filesystem"; text <=> McpUi.edit-name; }
+                    BodyText { text: "协议"; width: 42px; strong: true; }
+                    Tabs { width: 210px; labels: ["stdio", "http", "sse"]; selected: McpUi.edit-transport; choose(i) => { McpUi.edit-transport = i; } }
+                }
+                if McpUi.edit-transport == 0 : HorizontalLayout {
+                    spacing: 10px;
+                    BodyText { text: "命令"; width: 64px; strong: true; }
+                    TextField { horizontal-stretch: 1; placeholder: "例如 npx / node / uvx"; text <=> McpUi.edit-command; }
+                    BodyText { text: "目录"; width: 42px; strong: true; }
+                    TextField { horizontal-stretch: 1; placeholder: "可选工作目录 cwd"; text <=> McpUi.edit-cwd; }
+                }
+                if McpUi.edit-transport == 0 : HorizontalLayout {
+                    spacing: 10px;
+                    BodyText { text: "参数"; width: 64px; strong: true; }
+                    TextField { horizontal-stretch: 1; placeholder: "按行或空格分隔，例如 -y @modelcontextprotocol/server-filesystem"; text <=> McpUi.edit-args; }
+                }
+                if McpUi.edit-transport != 0 : HorizontalLayout {
+                    spacing: 10px;
+                    BodyText { text: "URL"; width: 64px; strong: true; }
+                    TextField { horizontal-stretch: 1; placeholder: "https://example.com/mcp"; text <=> McpUi.edit-url; }
+                }
+                HorizontalLayout {
+                    spacing: 10px;
+                    VerticalLayout {
+                        horizontal-stretch: 1; spacing: 4px;
+                        BodyText { text: "环境变量（每行 KEY=VALUE，留空保留已脱敏值）"; muted: true; font-size: 11px * Theme.scale; }
+                        TextEdit { height: 76px; wrap: word-wrap; font-size: 11px * Theme.scale; text <=> McpUi.edit-env; }
+                    }
+                    if McpUi.edit-transport != 0 : VerticalLayout {
+                        horizontal-stretch: 1; spacing: 4px;
+                        BodyText { text: "请求头（每行 KEY=VALUE）"; muted: true; font-size: 11px * Theme.scale; }
+                        TextEdit { height: 76px; wrap: word-wrap; font-size: 11px * Theme.scale; text <=> McpUi.edit-headers; }
+                    }
+                }
+                HorizontalLayout {
+                    spacing: 10px; height: 28px;
+                    BodyText { text: "部署目标"; width: 64px; strong: true; }
+                    McpChip { label: "Codex"; active: McpUi.edit-codex; clicked => { McpUi.edit-codex = !McpUi.edit-codex; } }
+                    McpChip { label: "Claude"; active: McpUi.edit-claude; clicked => { McpUi.edit-claude = !McpUi.edit-claude; } }
+                    McpChip { label: "Antigravity"; active: McpUi.edit-ag; clicked => { McpUi.edit-ag = !McpUi.edit-ag; } }
+                    McpChip { label: "Pi Agent"; active: McpUi.edit-pi; clicked => { McpUi.edit-pi = !McpUi.edit-pi; } }
+                    McpChip { label: "DeepSeek"; active: McpUi.edit-dsh; clicked => { McpUi.edit-dsh = !McpUi.edit-dsh; } }
+                    Rectangle { horizontal-stretch: 1; }
+                    AppButton { label: "取消"; compact: true; clicked => { McpUi.command("panel", ""); } }
+                    AppButton { label: "保存服务器"; accent: true; compact: true; enabled: !McpUi.busy && McpUi.edit-name != ""; clicked => { McpUi.command("save", ""); } }
+                }
+            }
+
+            if McpUi.available && !McpUi.raw-mode : Rectangle {
+                height: 50px;
+                border-radius: 10px;
+                border-width: 1px;
+                border-color: Theme.border;
+                background: Theme.sidebar;
+                HorizontalLayout {
+                    padding: 8px; spacing: 8px;
+                    SearchBox { horizontal-stretch: 1; value <=> McpUi.search; placeholder: "搜索 MCP 服务器名或命令/URL"; search(v) => { McpUi.search-edited(v); } }
+                    Tabs { width: 170px; labels: ["全部", "已启用", "未启用"]; selected: McpUi.status-filter; choose(i) => { McpUi.command("status-filter", "" + i); } }
+                    Choice { width: 126px; labels: ["全部工具", "Codex", "Claude Code", "Antigravity", "Pi Agent", "DeepSeek"]; selected: McpUi.provider-filter; choose(i) => { McpUi.command("provider-filter", "" + i); } }
+                }
+            }
+
+            if McpUi.available && !McpUi.raw-mode && McpUi.rows.length == 0 : Panel {
+                EmptyState { text: McpUi.busy ? "正在读取 MCP 配置…" : "当前没有匹配的 MCP 服务器。点击「新增」或「批量导入」添加。"; }
+            }
+
+            if McpUi.available && !McpUi.raw-mode && McpUi.rows.length > 0 : VerticalLayout {
+                spacing: 8px;
+                for item in McpUi.rows : McpCard { item: item; }
+            }
+
+            if McpUi.available && McpUi.raw-mode : Panel {
+                inset: 14px; gap: 10px;
+                HorizontalLayout {
+                    height: 34px; spacing: 10px;
+                    Tabs {
+                        width: min(560px, root.width - 220px);
+                        labels: ["Codex", "Claude Code", "Antigravity", "Pi Agent", "DeepSeek"];
+                        selected: McpUi.raw-provider-index;
+                        choose(i) => { McpUi.command("raw-provider", "" + i); }
+                    }
+                    Rectangle { horizontal-stretch: 1; }
+                    if McpUi.raw-dirty : VerticalLayout { alignment: center; Tag { label: "未保存"; tone: 2; } }
+                    AppButton { label: "保存原始配置"; accent: true; compact: true; enabled: !McpUi.busy && McpUi.raw-dirty; clicked => { McpUi.command("raw-save", ""); } }
+                }
+                HorizontalLayout {
+                    height: 22px; spacing: 8px;
+                    Tag { label: McpUi.raw-format; tone: 4; }
+                    BodyText { text: Theme.privacy ? "已隐藏路径" : McpUi.raw-path; muted: true; font-size: 11px * Theme.scale; horizontal-stretch: 1; }
+                }
+                TextEdit {
+                    min-height: 380px;
+                    wrap: word-wrap;
+                    font-size: 12px * Theme.scale;
+                    text <=> McpUi.raw-draft;
+                    edited => { McpUi.raw-edited(self.text); }
+                }
+            }
+        }
+    }
+}

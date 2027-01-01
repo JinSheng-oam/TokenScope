@@ -45,6 +45,8 @@ import { InstructionsPage, InstructionsUi, InstructionEntry, SharedTargetRow, Sh
 export { InstructionsUi, InstructionEntry, SharedTargetRow, SharedChangeRow }
 import { SkillsPage, SkillsUi, SkillCardRow, SkillDeployRow, SkillAssetRow, SkillTrashRow, SkillCandidateRow } from "pages/skills.slint";
 export { SkillsUi, SkillCardRow, SkillDeployRow, SkillAssetRow, SkillTrashRow, SkillCandidateRow }
+import { McpPage, McpUi, McpServerRow, McpProviderRow } from "pages/mcp.slint";
+export { McpUi, McpServerRow, McpProviderRow }
 import { PageBody, PageHeader, BodyText, EmptyState } from "components/page.slint";
 
 component PanelBase inherits Rectangle {
@@ -631,6 +633,7 @@ export component AppWindow inherits Window {
             if Navigation.page == Page.pricing : PricingPage { vertical-stretch: 1; cny: root.currency-cny; }
             if Navigation.page == Page.instructions : InstructionsPage { vertical-stretch: 1; }
             if Navigation.page == Page.skills : SkillsPage { vertical-stretch: 1; }
+            if Navigation.page == Page.mcp : McpPage { vertical-stretch: 1; }
             if Navigation.analytics && !root.overview && !root.has-data : PageBody {
                 vertical-stretch: 1;
                 PageHeader { label: Navigation.current.label; }

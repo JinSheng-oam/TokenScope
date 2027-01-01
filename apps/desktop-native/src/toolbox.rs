@@ -2,6 +2,7 @@
 //! a child with a private home so no global environment is changed in a UI,
 //! collection or sync thread.
 pub(crate) mod instructions;
+pub(crate) mod mcp;
 pub(crate) mod shared;
 pub(crate) mod skills;
 
@@ -23,6 +24,7 @@ pub(crate) const PROVIDERS: [(&str, &str); 5] = [
 #[derive(Serialize, Deserialize)]
 pub(crate) enum Request {
     Instructions(instructions::Action),
+    Mcp(Box<mcp::Action>),
     Shared(shared::Action),
     Skills(skills::Action),
 }
@@ -30,6 +32,7 @@ pub(crate) enum Request {
 #[derive(Serialize, Deserialize)]
 pub(crate) enum Response {
     Instructions(instructions::View),
+    Mcp(mcp::View),
     Shared(shared::View),
     Skills(skills::View),
 }
@@ -37,6 +40,7 @@ pub(crate) enum Response {
 fn execute(request: Request, config: &Path, demo: bool) -> Result<Response, String> {
     match request {
         Request::Instructions(action) => instructions::run(action).map(Response::Instructions),
+        Request::Mcp(action) => mcp::run(*action).map(Response::Mcp),
         Request::Shared(action) => shared::run(config, action, demo).map(Response::Shared),
         Request::Skills(action) => skills::run(action, demo).map(Response::Skills),
     }

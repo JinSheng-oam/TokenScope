@@ -20,7 +20,7 @@ pub mod view_model;
 
 use data::{check_source, DataMode};
 
-slint::include_modules!();
+pub use tokenscope_native_ui::*;
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum CliAction {

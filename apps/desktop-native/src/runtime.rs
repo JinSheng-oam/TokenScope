@@ -1007,6 +1007,27 @@ impl RuntimeState {
         };
         let now_ms = Local::now().timestamp_millis();
         let today = Local::now().date_naive();
+        let navigation = window.global::<crate::Navigation>();
+        let quotas = crate::optional_cards::unified_quotas(
+            &current.data.snapshot.codex_quota,
+            &current.data.snapshot.antigravity_quota,
+            now_ms,
+        );
+        let available = quotas
+            .iter()
+            .filter(|item| !item.stale)
+            .filter_map(|item| item.remaining_basis_points);
+        navigation.set_exhausted(
+            available
+                .clone()
+                .filter(|remaining| *remaining == 0)
+                .count() as i32,
+        );
+        navigation.set_warning(
+            available
+                .filter(|remaining| (1..2000).contains(remaining))
+                .count() as i32,
+        );
         let charts = ChartBuildContext {
             snapshot: current.data.snapshot.as_ref(),
             heatmap_snapshot: current.data.heatmap_snapshot.as_ref(),

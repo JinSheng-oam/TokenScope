@@ -35,9 +35,7 @@ slint = { version = "=1.16.1", default-features = false, features = [
 ] }
 tokenscope-core-domain = { path = "../../crates/core-domain" }
 tokenscope-local-store = { path = "../../crates/local-store" }
-
-[build-dependencies]
-slint-build = "=1.16.1"
+tokenscope-native-ui = { path = "ui" }
 
 [target.'cfg(windows)'.dependencies]
 clipboard-win = "5.5"
@@ -48,3 +46,8 @@ tray-icon = { version = "0.21", default-features = false }
 rusqlite = { version = "0.32", features = ["bundled"] }
 
 [workspace]
+members = ["ui"]
+default-members = ["."]
+
+[profile.dev.package.tokenscope-native-ui]
+debug = 0

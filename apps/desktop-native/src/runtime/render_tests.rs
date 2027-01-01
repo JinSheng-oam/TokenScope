@@ -316,6 +316,12 @@ fn render_and_test() {
     frame(&window, "settings-horizontal");
     navigation.invoke_navigate(Page::Overview);
     frame(&window, "overview-horizontal");
+    preferences_ui.invoke_change("toolbox".into(), 1);
+    preferences_ui.invoke_change("scale".into(), 1);
+    assert_eq!(navigation.get_toolbox().row_count(), 4);
+    frame(&window, "top-navigation");
+    host.set_size(PhysicalSize::new(830, 610));
+    frame(&window, "top-compact");
     window.hide().unwrap();
     fs::remove_file(path).unwrap();
     fs::remove_dir(temp).unwrap();

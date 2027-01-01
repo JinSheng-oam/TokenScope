@@ -29,6 +29,14 @@ fn entry((id, label, icon): (Page, &str, &str)) -> NavItem {
 }
 
 pub(super) fn update_items(window: &AppWindow, toolbox: bool) {
+    let navigation = window.global::<Navigation>();
+    let links = |pages: &[(Page, &str, &str)]| {
+        ModelRc::new(VecModel::from(
+            pages.iter().copied().map(entry).collect::<Vec<_>>(),
+        ))
+    };
+    navigation.set_monitoring(links(&PAGES[..7]));
+    navigation.set_toolbox(links(if toolbox { &PAGES[7..11] } else { &[] }));
     let items: Vec<_> = PAGES
         .into_iter()
         .filter(|(page, _, _)| {

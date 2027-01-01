@@ -5120,9 +5120,9 @@ dependencies = [
  "serde",
  "serde_json",
  "slint",
- "slint-build",
  "tokenscope-core-domain",
  "tokenscope-local-store",
+ "tokenscope-native-ui",
  "tray-icon",
  "webbrowser",
  "winreg",
@@ -5139,6 +5139,14 @@ dependencies = [
  "serde_json",
  "sha2",
  "tokenscope-core-domain",
+]
+
+[[package]]
+name = "tokenscope-native-ui"
+version = "0.1.0"
+dependencies = [
+ "slint",
+ "slint-build",
 ]
 
 [[package]]

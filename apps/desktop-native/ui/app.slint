@@ -589,6 +589,7 @@ export component AppWindow inherits Window {
             height: parent.height;
             spacing: 0;
 
+            if Navigation.horizontal : TopNavigation { width: root.width; }
             bar := Topbar {
                 tight: root.width - root.sidebar-width < 925px;
                 small: root.width - root.sidebar-width < 765px;
@@ -608,7 +609,6 @@ export component AppWindow inherits Window {
                     }
                 }
             }
-            if Navigation.horizontal : TopNavigation { }
             if Navigation.page == Page.settings : SettingsPage { vertical-stretch: 1; cny: root.currency-cny; }
             if Navigation.analytics && !root.overview && !root.has-data : PageBody {
                 vertical-stretch: 1;
@@ -979,7 +979,7 @@ export component AppWindow inherits Window {
     if root.export-open : ExportMenu {
         z: 40;
         x: root.width - self.width - max(24px, (root.width - root.sidebar-width - 1392px) / 2);
-        y: 103px + (Navigation.horizontal ? 42px : 0px);
+        y: bar.y + bar.height + 55px;
     }
 
     if Analysis.details : Details {
@@ -992,7 +992,7 @@ export component AppWindow inherits Window {
 
     if root.device-menu-open : PanelBase {
         x: clamp(root.sidebar-width + bar.device-x, 8px, root.width - self.width - 8px);
-        y: 44px;
+        y: bar.y + bar.height - 4px;
         z: 40;
         width: 326px;
         height: min(56px + root.devices.length * 58px, root.height - 100px);
@@ -1084,7 +1084,7 @@ export component AppWindow inherits Window {
 
     if root.custom-panel-open : PanelBase {
         x: clamp(root.sidebar-width + bar.range-right - self.width, 8px, root.width - self.width - 8px);
-        y: 44px;
+        y: bar.y + bar.height - 4px;
         z: 40;
         width: 408px;
         height: 214px;

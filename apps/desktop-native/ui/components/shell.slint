@@ -13,6 +13,11 @@ export struct NavItem {
 
 export global Navigation {
     in-out property <[NavItem]> items;
+    in-out property <[NavItem]> monitoring;
+    in-out property <[NavItem]> toolbox;
+    in-out property <int> exhausted;
+    in-out property <int> warning;
+    out property <int> badge: exhausted > 0 ? exhausted : warning;
     in-out property <NavItem> current;
     in-out property <bool> collapsed: false;
     in-out property <bool> horizontal: false;
@@ -43,6 +48,21 @@ component DragHandle inherits TouchArea {
         }
     }
     double-clicked => { Navigation.window-action("maximize"); }
+}
+
+component QuotaBadge inherits Rectangle {
+    height: 16px;
+    width: max(16px, amount.preferred-width + 8px);
+    border-radius: 8px;
+    background: Navigation.exhausted > 0 ? Theme.danger-soft : Theme.warning-soft;
+    amount := Text {
+        text: Navigation.badge;
+        color: Navigation.exhausted > 0 ? Theme.danger : Theme.warning;
+        font-size: 10px;
+        font-weight: 700;
+        horizontal-alignment: center;
+        vertical-alignment: center;
+    }
 }
 
 component NavRow inherits Rectangle {
@@ -76,6 +96,10 @@ component NavRow inherits Rectangle {
         vertical-alignment: center;
         overflow: elide;
         wrap: no-wrap;
+    }
+    if root.item.id == Page.quota && Navigation.badge > 0 : QuotaBadge {
+        x: parent.width - self.width - (root.compact ? 0px : 10px);
+        y: root.compact ? 0px : (parent.height - self.height)/2;
     }
     keyboard := FocusScope {
         focus-on-click: false;
@@ -129,22 +153,137 @@ export component ThemeSwitcher inherits Rectangle {
     }
 }
 
+component WindowControls inherits HorizontalLayout {
+    height: 30px;
+    spacing: 2px;
+    IconButton {
+        name: "minimize";
+        label: "最小化";
+        flat: true;
+        clicked => { Navigation.window-action("minimize"); }
+    }
+    IconButton {
+        name: Navigation.maximized ? "restore" : "maximize";
+        label: Navigation.maximized ? "还原窗口" : "最大化";
+        flat: true;
+        clicked => { Navigation.window-action("maximize"); }
+    }
+    IconButton {
+        name: "closeWindow";
+        label: "关闭窗口";
+        flat: true;
+        danger: true;
+        clicked => { Navigation.window-action("close"); }
+    }
+}
+
+component Pill inherits Rectangle {
+    in property <string> label;
+    in property <string> icon;
+    in property <bool> active;
+    in property <bool> compact;
+    in property <bool> toolbox;
+    in property <bool> quota;
+    callback clicked();
+    border-radius: 14px;
+    height: 26px;
+    horizontal-stretch: 1;
+    min-width: 0px;
+    border-color: keyboard.has-focus ? Theme.accent : root.active ? Theme.border : transparent;
+    border-width: 1px;
+    background: root.active ? Theme.surface : action.has-hover ? Theme.surface-hover : transparent;
+    accessible-role: button;
+    accessible-label: root.label;
+    accessible-action-default => { root.clicked(); }
+    forward-focus: keyboard;
+    HorizontalLayout {
+        spacing: 5px;
+        padding-left: 4px; padding-right: 4px;
+        alignment: center;
+        if root.active && !root.compact : VerticalLayout { alignment: center; Rectangle { background: Theme.accent; width: 5px; height: 5px; border-radius: 3px; } }
+        if root.compact : VerticalLayout { alignment: center; AppIcon { name: root.icon; width: 15px; height: 15px; tint: root.active ? Theme.accent : Theme.text-muted; } }
+        if !root.compact : Text {
+            min-width: 0px;
+            text: root.label;
+            color: root.active ? Theme.accent : Theme.text-muted;
+            vertical-alignment: center;
+            horizontal-alignment: center;
+            font-size: 12.5px * Theme.scale;
+            font-weight: root.active ? 600 : 500;
+            overflow: elide;
+            wrap: no-wrap;
+        }
+        if root.quota && Navigation.badge > 0 : VerticalLayout { alignment: center; QuotaBadge { } }
+        if root.toolbox : VerticalLayout { alignment: center; AppIcon { name: "chevronDown"; width: 11px; height: 11px; tint: Theme.text-muted; } }
+    }
+    keyboard := FocusScope {
+        focus-on-click: false;
+        key-pressed(event) => {
+            if event.text == Key.Return || event.text == " " { root.clicked(); return accept; }
+            reject
+        }
+    }
+    action := TouchArea { mouse-cursor: pointer; clicked => { root.clicked(); } }
+}
+
 export component TopNavigation inherits Rectangle {
     height: 42px;
     background: Theme.sidebar;
-    property <length> item-width: (root.width - 128px) / max(Navigation.items.length, 1);
+    property <bool> compact: root.width < (Navigation.toolbox.length > 0 ? 972px : 865px) * Theme.scale;
+    property <bool> in-toolbox: !Navigation.analytics && Navigation.page != Page.settings;
+    DragHandle {}
     HorizontalLayout {
-        padding-left: 12px;
-        padding-right: 12px;
-        padding-top: 4px;
-        padding-bottom: 4px;
-        spacing: 2px;
-        for entry in Navigation.items : NavRow {
-            horizontal-stretch: 1;
-            item: entry;
-            compact: root.item-width < 98px * Theme.scale;
+        padding-left: 16px; padding-right: 10px;
+        padding-top: 5px; padding-bottom: 5px;
+        spacing: 10px;
+        VerticalLayout { alignment: center; Image { source: @image-url("../../../desktop/src-tauri/icons/tokenscope-v1/128x128.png"); width: 24px; height: 24px; } }
+        if !root.compact : Text { text: "TokenScope"; font-size: 15px; font-weight: 700; color: Theme.text; vertical-alignment: center; }
+        Rectangle { horizontal-stretch: 1; }
+        Rectangle {
+            width: min(root.width - (root.compact ? 326px : 420px), (Navigation.toolbox.length > 0 ? 709px : 589px) * Theme.scale);
+            background: Theme.grid; height: 32px;
+            border-width: 1px; border-color: Theme.border; border-radius: 16px;
+            HorizontalLayout {
+                spacing: 2px; padding: 3px;
+                for entry in Navigation.monitoring : Pill {
+                    label: entry.label; icon: entry.icon; compact: root.compact;
+                    quota: entry.id == Page.quota;
+                    active: entry.id == Navigation.page;
+                    clicked => { Navigation.navigate(entry.id); }
+                }
+                if Navigation.toolbox.length > 0 : Pill {
+                    label: root.in-toolbox ? Navigation.current.label : "Agent 配置箱";
+                    icon: root.in-toolbox ? Navigation.current.icon : "layers";
+                    compact: root.compact;
+                    toolbox: true;
+                    active: root.in-toolbox;
+                    width: root.compact ? 55px : 112px * Theme.scale;
+                    clicked => { menu.show(); }
+                    menu := PopupWindow {
+                        x: parent.width - self.width;
+                        y: 32px;
+                        width: 167px;
+                        height: 10px + Navigation.toolbox.length * 34px;
+                        close-policy: close-on-click-outside;
+                        Rectangle {
+                            border-radius: 9px; border-color: Theme.border; border-width: 1px; background: Theme.surface;
+                            VerticalLayout {
+                                padding: 5px;
+                                for option in Navigation.toolbox : Pill {
+                                    active: option.id == Navigation.page;
+                                    label: option.label; icon: option.icon;
+                                    clicked => { menu.close(); Navigation.navigate(option.id); }
+                                }
+                            }
+                        }
+                    }
+                }
+            }
         }
-        ThemeSwitcher { width: 96px; }
+        Rectangle { horizontal-stretch: 1; }
+        ThemeSwitcher { width: 98px; }
+        IconButton { name: "settings"; label: "系统设置"; selected: Navigation.page == Page.settings; clicked => { Navigation.navigate(Page.settings); } }
+        if Navigation.custom-frame : WindowControls {}
     }
     Rectangle { y: parent.height - 1px; height: 1px; background: Theme.border; }
 }
@@ -233,30 +372,6 @@ export component Sidebar inherits Rectangle {
     }
 }
 
-component WindowControls inherits HorizontalLayout {
-    height: 30px;
-    spacing: 2px;
-    IconButton {
-        name: "minimize";
-        label: "最小化";
-        flat: true;
-        clicked => { Navigation.window-action("minimize"); }
-    }
-    IconButton {
-        name: Navigation.maximized ? "restore" : "maximize";
-        label: Navigation.maximized ? "还原窗口" : "最大化";
-        flat: true;
-        clicked => { Navigation.window-action("maximize"); }
-    }
-    IconButton {
-        name: "closeWindow";
-        label: "关闭窗口";
-        flat: true;
-        danger: true;
-        clicked => { Navigation.window-action("close"); }
-    }
-}
-
 export component Topbar inherits Rectangle {
     in property <string> device-label;
     in property <bool> device-open;
@@ -270,23 +385,25 @@ export component Topbar inherits Rectangle {
     out property <length> range-right: ranges.x + ranges.width;
     in property <bool> tight;
     in property <bool> small;
-    height: 48px;
+    visible: !Navigation.horizontal || Navigation.analytics;
+    height: !self.visible ? 0px : Navigation.horizontal ? 36px : 48px;
+    clip: true;
     background: Theme.background;
     Rectangle { y: parent.height - 1px; height: 1px; background: Theme.border; }
     DragHandle {}
     HorizontalLayout {
         padding-left: root.small ? 10px : 24px;
         padding-right: Navigation.custom-frame ? 10px : 24px;
-        padding-top: 9px;
-        padding-bottom: 9px;
+        padding-top: Navigation.horizontal ? 2px : 9px;
+        padding-bottom: Navigation.horizontal ? 2px : 9px;
         spacing: root.tight ? 5px : 8px;
-        if !root.tight || !Navigation.analytics : Text {
+        if !Navigation.horizontal && (!root.tight || !Navigation.analytics) : Text {
             text: "TokenScope";
             color: Theme.text-muted;
             font-size: 12.5px * Theme.scale;
             vertical-alignment: center;
         }
-        if !root.tight || !Navigation.analytics : Text {
+        if !Navigation.horizontal && (!root.tight || !Navigation.analytics) : Text {
             text: "/";
             color: Theme.border-strong;
             font-size: 13px;
@@ -295,7 +412,7 @@ export component Topbar inherits Rectangle {
         Text {
             horizontal-stretch: 1;
             min-width: 0px;
-            text: Navigation.current.label;
+            text: Navigation.horizontal ? "" : Navigation.current.label;
             color: Theme.text;
             font-weight: 600;
             font-size: 12.5px * Theme.scale;
@@ -305,7 +422,7 @@ export component Topbar inherits Rectangle {
         }
         device := Rectangle {
             visible: Navigation.analytics;
-            width: !Navigation.analytics ? 0px : root.small ? 120px : (root.tight ? 146px : 158px);
+            width: !Navigation.analytics ? 0px : Navigation.horizontal ? 158px : root.small ? 120px : (root.tight ? 146px : 158px);
             height: 30px;
             border-radius: 15px;
             border-width: 1px;
@@ -401,8 +518,8 @@ export component Topbar inherits Rectangle {
             enabled: !root.refreshing;
             clicked => { Navigation.action("refresh"); }
         }
-        if Navigation.custom-frame : Rectangle { width: root.small ? 0px : 2px; }
-        if Navigation.custom-frame : WindowControls {}
+        if Navigation.custom-frame && !Navigation.horizontal : Rectangle { width: root.small ? 0px : 2px; }
+        if Navigation.custom-frame && !Navigation.horizontal : WindowControls {}
     }
 }
 

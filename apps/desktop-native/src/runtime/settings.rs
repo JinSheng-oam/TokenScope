@@ -478,6 +478,7 @@ impl RuntimeState {
         self.history.close(window);
         self.history = Default::default();
         self.instructions.reset(window, &mode);
+        self.skills.reset(window, &mode);
         self.live.reset(window);
         self.quotas.reset(window);
         self.account_save = None;

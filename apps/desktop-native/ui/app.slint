@@ -43,6 +43,8 @@ import { PricingPage, Pricing, PriceRow } from "pages/pricing.slint";
 export { Pricing, PriceRow }
 import { InstructionsPage, InstructionsUi, InstructionEntry, SharedTargetRow, SharedChangeRow } from "pages/instructions.slint";
 export { InstructionsUi, InstructionEntry, SharedTargetRow, SharedChangeRow }
+import { SkillsPage, SkillsUi, SkillCardRow, SkillDeployRow, SkillAssetRow, SkillTrashRow, SkillCandidateRow } from "pages/skills.slint";
+export { SkillsUi, SkillCardRow, SkillDeployRow, SkillAssetRow, SkillTrashRow, SkillCandidateRow }
 import { PageBody, PageHeader, BodyText, EmptyState } from "components/page.slint";
 
 component PanelBase inherits Rectangle {
@@ -628,6 +630,7 @@ export component AppWindow inherits Window {
             if Navigation.page == Page.settings : SettingsPage { vertical-stretch: 1; cny: root.currency-cny; }
             if Navigation.page == Page.pricing : PricingPage { vertical-stretch: 1; cny: root.currency-cny; }
             if Navigation.page == Page.instructions : InstructionsPage { vertical-stretch: 1; }
+            if Navigation.page == Page.skills : SkillsPage { vertical-stretch: 1; }
             if Navigation.analytics && !root.overview && !root.has-data : PageBody {
                 vertical-stretch: 1;
                 PageHeader { label: Navigation.current.label; }

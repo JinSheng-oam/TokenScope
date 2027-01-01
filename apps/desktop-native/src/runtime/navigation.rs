@@ -221,6 +221,9 @@ impl RuntimeState {
         if page == Page::Instructions {
             self.enter_instructions(window);
         }
+        if page == Page::Skills {
+            self.enter_skills(window);
+        }
         self.populate_page(window);
     }
 }

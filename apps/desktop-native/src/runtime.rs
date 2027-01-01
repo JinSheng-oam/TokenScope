@@ -19,6 +19,7 @@ mod quota;
 mod render_tests;
 mod settings;
 mod sharing;
+mod skills;
 
 use chrono::{Duration as ChronoDuration, Local};
 use slint::winit_030::{winit, EventResult, WinitWindowAccessor};
@@ -124,6 +125,7 @@ struct RuntimeState {
     quotas: quota::Quotas,
     history: history::Dialog,
     instructions: instructions::InstructionsState,
+    skills: skills::SkillsState,
     source_selection: Option<settings::SourceSelection>,
     mode_label: String,
     current_generation: u64,
@@ -249,6 +251,7 @@ fn create_window(
         quotas: Default::default(),
         history: Default::default(),
         instructions: Default::default(),
+        skills: Default::default(),
         source_selection: None,
         mode_label,
         current_generation: 0,
@@ -283,6 +286,7 @@ fn create_window(
     analysis::install(&window, &state);
     history::install(&window, &state);
     instructions::install(&window, &state);
+    skills::install(&window, &state);
     sharing::install(&window, &state);
     settings::install(&window, &state);
     prices::install(&window, &state);
@@ -938,6 +942,7 @@ impl RuntimeState {
         self.poll_quotas(window);
         self.poll_history(window);
         self.poll_instructions(window);
+        self.poll_skills(window);
     }
 
     fn handle_event(&mut self, window: &AppWindow, event: ControllerEvent) {

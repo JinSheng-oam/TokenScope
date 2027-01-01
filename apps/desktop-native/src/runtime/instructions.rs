@@ -450,6 +450,7 @@ impl RuntimeState {
         match result {
             Ok(Response::Instructions(view)) => self.instructions.render_local(&ui, view),
             Ok(Response::Shared(view)) => self.instructions.render_shared(&ui, view),
+            Ok(_) => {}
             Err(error) => {
                 self.instructions.replace_local_content = false;
                 self.instructions.replace_shared_draft = false;

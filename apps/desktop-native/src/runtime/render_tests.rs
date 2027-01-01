@@ -520,6 +520,37 @@ fn render_and_test() {
     instr.invoke_command("provider".into(), "0".into());
     wait_instr(&state, &window);
 
+    navigation.invoke_navigate(Page::Skills);
+    let skills = window.global::<crate::SkillsUi>();
+    let wait_skills = |state: &Rc<RefCell<RuntimeState>>, window: &AppWindow| {
+        let deadline = Instant::now() + Duration::from_secs(10);
+        while skills.get_busy() {
+            assert!(Instant::now() < deadline, "skills worker timed out");
+            state.borrow_mut().poll_skills(window);
+            std::thread::yield_now();
+        }
+    };
+    wait_skills(&state, &window);
+    assert!(skills.get_available() && skills.get_loaded());
+    assert!(skills.get_total_count() >= 4);
+    frame(&window, "skills");
+
+    let first_skill = skills.get_rows().row_data(0).unwrap();
+    skills.invoke_command("open".into(), first_skill.key);
+    wait_skills(&state, &window);
+    assert!(skills.get_detail_open());
+    assert!(!skills.get_detail_content().is_empty());
+    frame(&window, "skills-detail");
+    skills.invoke_command("close-detail".into(), "".into());
+    assert!(!skills.get_detail_open());
+
+    skills.invoke_command("view-mode".into(), "1".into());
+    frame(&window, "skills-list");
+    skills.invoke_command("open-trash".into(), "".into());
+    wait_skills(&state, &window);
+    assert_eq!(skills.get_panel(), "trash");
+    skills.invoke_command("panel".into(), "".into());
+
     window.hide().unwrap();
     fs::remove_file(path).unwrap();
     fs::remove_dir(temp).unwrap();

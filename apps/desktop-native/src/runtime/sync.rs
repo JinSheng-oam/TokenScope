@@ -1,0 +1,302 @@
+use std::cell::RefCell;
+use std::rc::Rc;
+
+use slint::{ComponentHandle, ModelRc, VecModel};
+use tokenscope_config::update_network::UpdateProxyMode;
+use tokenscope_sync_client::pairing::DeviceSummary;
+
+use super::jobs::{receive, spawn, Job};
+use super::RuntimeState;
+use crate::data::DataMode;
+use crate::sync_ops;
+use crate::{AppWindow, RemoteDeviceRow, SyncUi};
+
+enum Reply {
+    Loaded(sync_ops::SyncOverview),
+    Message(String),
+    Renamed(String),
+    WebDavDevices(Vec<DeviceSummary>),
+    HubDevices(Vec<DeviceSummary>),
+    HubPaired(String),
+    UpdateStatus(String),
+    ProxySaved(String),
+}
+
+#[derive(Default)]
+pub(super) struct SyncState {
+    job: Job<Reply>,
+    loaded: bool,
+}
+
+fn device_rows(items: Vec<DeviceSummary>) -> ModelRc<RemoteDeviceRow> {
+    ModelRc::new(VecModel::from(
+        items
+            .into_iter()
+            .map(|d| {
+                let seen = d
+                    .last_seen_ms
+                    .and_then(chrono::DateTime::from_timestamp_millis)
+                    .map(|t| {
+                        t.with_timezone(&chrono::Local)
+                            .format("%m-%d %H:%M")
+                            .to_string()
+                    })
+                    .unwrap_or_else(|| "—".to_owned());
+                RemoteDeviceRow {
+                    id: d.device_id.into(),
+                    name: d.display_name.into(),
+                    detail: format!("{} · v{} · {}", d.os_name, d.app_version, d.time_zone).into(),
+                    seen: seen.into(),
+                }
+            })
+            .collect::<Vec<_>>(),
+    ))
+}
+
+impl SyncState {
+    pub(super) fn reset(&mut self, window: &AppWindow, mode: &DataMode) {
+        self.job = None;
+        self.loaded = false;
+        let ui = window.global::<SyncUi>();
+        ui.set_live(matches!(mode, DataMode::Live(_)));
+        ui.set_busy(false);
+        ui.set_notice(Default::default());
+        ui.set_error(Default::default());
+        ui.set_webdav_password(Default::default());
+        ui.set_hub_pairing_code(Default::default());
+        ui.set_webdav_devices(Default::default());
+        ui.set_hub_devices(Default::default());
+        ui.set_renaming_local(false);
+    }
+
+    fn dispatch(
+        &mut self,
+        ui: &SyncUi<'_>,
+        work: impl FnOnce() -> Result<Reply, String> + Send + 'static,
+    ) {
+        if self.job.is_some() {
+            return;
+        }
+        ui.set_error(Default::default());
+        ui.set_notice(Default::default());
+        match spawn(work) {
+            Ok(job) => {
+                self.job = Some(job);
+                ui.set_busy(true);
+            }
+            Err(error) => ui.set_error(error.into()),
+        }
+    }
+}
+
+pub(super) fn install(window: &AppWindow, state: &Rc<RefCell<RuntimeState>>) {
+    let ui = window.global::<SyncUi>();
+    let cfg = sync_ops::load_proxy_config();
+    ui.set_proxy_mode(match cfg.mode {
+        UpdateProxyMode::System => 0,
+        UpdateProxyMode::Direct => 1,
+        UpdateProxyMode::Custom => 2,
+    });
+    ui.set_proxy_url(cfg.url.into());
+
+    let weak = window.as_weak();
+    let shared = Rc::clone(state);
+    ui.on_command(move |action, _arg| {
+        if let Some(window) = weak.upgrade() {
+            shared.borrow_mut().sync_command(&window, action.as_str());
+        }
+    });
+}
+
+impl RuntimeState {
+    pub(super) fn enter_devices(&mut self, window: &AppWindow) {
+        let ui = window.global::<SyncUi>();
+        let DataMode::Live(db) = self.mode.clone() else {
+            ui.set_live(false);
+            return;
+        };
+        ui.set_live(true);
+        if !self.sync.loaded {
+            self.sync
+                .dispatch(&ui, move || sync_ops::load_overview(&db).map(Reply::Loaded));
+        }
+    }
+
+    pub(super) fn poll_sync(&mut self, window: &AppWindow) {
+        let Some(result) = receive(&mut self.sync.job) else {
+            return;
+        };
+        let ui = window.global::<SyncUi>();
+        ui.set_busy(false);
+        match result {
+            Ok(Reply::Loaded(info)) => {
+                self.sync.loaded = true;
+                ui.set_webdav_enabled(info.webdav_enabled);
+                ui.set_webdav_url(info.webdav_url.into());
+                ui.set_webdav_username(info.webdav_username.into());
+                ui.set_hub_url(info.hub_url.into());
+                ui.set_local_device_name_or_clear(&info.local_device_name, &info.local_device_id);
+                ui.set_webdav_stats(info.stats_text.into());
+            }
+            Ok(Reply::Message(msg)) => {
+                ui.set_notice(msg.as_str().into());
+                ui.set_webdav_password(Default::default());
+                if let DataMode::Live(db) = self.mode.clone() {
+                    if let Ok(info) = sync_ops::load_overview(&db) {
+                        ui.set_webdav_enabled(info.webdav_enabled);
+                        ui.set_webdav_stats(info.stats_text.into());
+                        ui.set_hub_url(info.hub_url.into());
+                    }
+                }
+                self.show_toast(window, &msg, 0);
+            }
+            Ok(Reply::Renamed(name)) => {
+                ui.set_local_name(name.as_str().into());
+                ui.set_renaming_local(false);
+                ui.set_notice(format!("已更新本机名称为「{name}」").into());
+                self.refresh(window);
+            }
+            Ok(Reply::WebDavDevices(items)) => {
+                let count = items.len();
+                ui.set_webdav_devices(device_rows(items));
+                ui.set_notice(format!("已读取 {count} 台 WebDAV 远端设备").into());
+            }
+            Ok(Reply::HubDevices(items)) => {
+                let count = items.len();
+                ui.set_hub_devices(device_rows(items));
+                ui.set_notice(format!("已读取 {count} 台 Hub 设备").into());
+            }
+            Ok(Reply::HubPaired(msg)) => {
+                // One-use pairing code must be cleared from transient form state.
+                ui.set_hub_pairing_code(Default::default());
+                ui.set_notice(msg.as_str().into());
+                self.show_toast(window, &msg, 0);
+            }
+            Ok(Reply::UpdateStatus(status)) => {
+                ui.set_update_status(status.as_str().into());
+                self.show_toast(window, &status, 0);
+            }
+            Ok(Reply::ProxySaved(msg)) => {
+                self.show_toast(window, &msg, 0);
+            }
+            Err(error) => {
+                ui.set_error(error.as_str().into());
+                self.show_toast(window, &error, 2);
+            }
+        }
+    }
+
+    fn sync_command(&mut self, window: &AppWindow, action: &str) {
+        let ui = window.global::<SyncUi>();
+        match action {
+            "proxy-save" => {
+                let mode = ui.get_proxy_mode();
+                let url = ui.get_proxy_url().to_string();
+                self.sync.dispatch(&ui, move || {
+                    sync_ops::save_proxy_config(mode, &url)?;
+                    Ok(Reply::ProxySaved("已保存网络代理设置".into()))
+                });
+                return;
+            }
+            "check-update" => {
+                ui.set_update_status("正在检查更新…".into());
+                self.sync.dispatch(&ui, || {
+                    sync_ops::check_latest_release().map(Reply::UpdateStatus)
+                });
+                return;
+            }
+            "rename-begin" => {
+                ui.set_local_name_draft(ui.get_local_name());
+                ui.set_renaming_local(true);
+                return;
+            }
+            _ => {}
+        }
+
+        let DataMode::Live(db) = self.mode.clone() else {
+            return;
+        };
+        match action {
+            "rename-save" => {
+                let name = ui.get_local_name_draft().to_string();
+                self.sync.dispatch(&ui, move || {
+                    sync_ops::rename_local_device(&db, &name).map(Reply::Renamed)
+                });
+            }
+            "webdav-test" => {
+                let url = ui.get_webdav_url().to_string();
+                let username = ui.get_webdav_username().to_string();
+                let password = ui.get_webdav_password().to_string();
+                self.sync.dispatch(&ui, move || {
+                    sync_ops::test_webdav(&url, &username, password).map(Reply::Message)
+                });
+            }
+            "webdav-save" => {
+                let url = ui.get_webdav_url().to_string();
+                let username = ui.get_webdav_username().to_string();
+                let password = ui.get_webdav_password().to_string();
+                self.sync.dispatch(&ui, move || {
+                    sync_ops::save_webdav(&url, &username, password).map(Reply::Message)
+                });
+            }
+            "webdav-disconnect" => {
+                self.sync
+                    .dispatch(&ui, || sync_ops::disconnect_webdav().map(Reply::Message));
+            }
+            "webdav-devices" => {
+                self.sync.dispatch(&ui, || {
+                    sync_ops::list_webdav_devices().map(Reply::WebDavDevices)
+                });
+            }
+            "webdav-sync" => {
+                self.sync.dispatch(&ui, move || {
+                    sync_ops::sync_webdav(&db, false).map(Reply::Message)
+                });
+            }
+            "webdav-resync" => {
+                self.sync.dispatch(&ui, move || {
+                    sync_ops::sync_webdav(&db, true).map(Reply::Message)
+                });
+            }
+            "hub-pair" => {
+                let hub_url = ui.get_hub_url().to_string();
+                let pairing_code = ui.get_hub_pairing_code().to_string();
+                let display_name = ui.get_hub_display_name().to_string();
+                self.sync.dispatch(&ui, move || {
+                    sync_ops::pair_hub(&db, &hub_url, pairing_code, &display_name)
+                        .map(Reply::HubPaired)
+                });
+            }
+            "hub-devices" => {
+                let hub_url = ui.get_hub_url().to_string();
+                self.sync.dispatch(&ui, move || {
+                    sync_ops::list_hub_devices(&db, &hub_url).map(Reply::HubDevices)
+                });
+            }
+            "hub-rotate" => {
+                let hub_url = ui.get_hub_url().to_string();
+                self.sync.dispatch(&ui, move || {
+                    sync_ops::rotate_hub_token(&db, &hub_url).map(Reply::Message)
+                });
+            }
+            "hub-disconnect" => {
+                let hub_url = ui.get_hub_url().to_string();
+                self.sync.dispatch(&ui, move || {
+                    sync_ops::disconnect_hub(&db, &hub_url).map(Reply::Message)
+                });
+            }
+            _ => {}
+        }
+    }
+}
+
+trait LocalNameExt {
+    fn set_local_device_name_or_clear(&self, name: &str, id: &str);
+}
+
+impl LocalNameExt for SyncUi<'_> {
+    fn set_local_device_name_or_clear(&self, name: &str, id: &str) {
+        self.set_local_name(name.into());
+        self.set_local_id(id.into());
+    }
+}

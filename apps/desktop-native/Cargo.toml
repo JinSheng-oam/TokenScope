@@ -26,6 +26,7 @@ rusqlite = { version = "0.32", features = ["bundled"] }
 sha2 = "0.10"
 tempfile = "3"
 zstd = "0.13"
+zeroize = { version = "1.8", features = ["alloc"] }
 copypasta = "0.10"
 png = "0.18"
 rfd = { version = "0.17", default-features = false, features = ["xdg-portal"] }

@@ -25,6 +25,7 @@ pub mod runtime;
 mod session_activity;
 mod session_history;
 mod share;
+mod sync_ops;
 mod toolbox;
 pub mod trend;
 pub mod view_model;

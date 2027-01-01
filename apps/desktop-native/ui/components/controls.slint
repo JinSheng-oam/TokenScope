@@ -136,6 +136,7 @@ export component TextField inherits Rectangle {
     in-out property <string> text;
     in property <string> placeholder;
     in property <bool> enabled: true;
+    in property <bool> password: false;
     callback accepted();
     callback edited(string);
     forward-focus: input;
@@ -166,6 +167,7 @@ export component TextField inherits Rectangle {
         height: parent.height;
         text <=> root.text;
         enabled: root.enabled;
+        input-type: root.password ? InputType.password : InputType.text;
         single-line: true;
         font-family: Theme.mono-family;
         font-size: 13px * Theme.scale;

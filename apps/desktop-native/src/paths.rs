@@ -1,7 +1,7 @@
 use fs2::FileExt;
 use serde::{Deserialize, Serialize};
 use std::fs::{self, OpenOptions};
-use std::io;
+use std::io::{self, Write};
 use std::path::{Path, PathBuf};
 
 const IDENTIFIER: &str = "dev.tokenscope.desktop";
@@ -16,6 +16,82 @@ pub(crate) struct WebDavConfigFile {
 pub(crate) fn webdav_config_path(app: &Path) -> Result<PathBuf, String> {
     fs::create_dir_all(app).map_err(|_| "无法创建同步配置目录")?;
     Ok(app.join("sync-webdav.json"))
+}
+
+pub(crate) fn sync_config_path(app: &Path) -> Result<PathBuf, String> {
+    fs::create_dir_all(app).map_err(|_| "无法创建同步配置目录")?;
+    Ok(app.join("sync-hub-url.txt"))
+}
+
+fn write_atomic_secret_free(path: &Path, content: &str, label: &str) -> Result<(), String> {
+    let mut temp = path.to_owned();
+    temp.set_extension(format!("tmp-{}", std::process::id()));
+    match fs::remove_file(&temp) {
+        Ok(()) => {}
+        Err(error) if error.kind() == io::ErrorKind::NotFound => {}
+        Err(error) => return Err(format!("清理旧{label}临时文件失败：{error}")),
+    }
+    let mut options = OpenOptions::new();
+    options.create_new(true).write(true);
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::OpenOptionsExt;
+        options.mode(0o600);
+    }
+    let mut file = options
+        .open(&temp)
+        .map_err(|error| format!("创建{label}失败：{error}"))?;
+    file.write_all(content.as_bytes())
+        .and_then(|_| file.sync_all())
+        .map_err(|error| format!("写入{label}失败：{error}"))?;
+    match fs::remove_file(path) {
+        Ok(()) => {}
+        Err(error) if error.kind() == io::ErrorKind::NotFound => {}
+        Err(error) => return Err(format!("清理旧{label}失败：{error}")),
+    }
+    fs::rename(&temp, path).map_err(|error| format!("原子替换{label}失败：{error}"))?;
+    Ok(())
+}
+
+pub(crate) fn persist_webdav_config_file(app: &Path, json: &str) -> Result<(), String> {
+    let path = webdav_config_path(app)?;
+    write_atomic_secret_free(&path, json, "WebDAV 配置")
+}
+
+pub(crate) fn clear_webdav_config_file(app: &Path) -> Result<(), String> {
+    let path = webdav_config_path(app)?;
+    match fs::remove_file(path) {
+        Ok(()) => Ok(()),
+        Err(error) if error.kind() == io::ErrorKind::NotFound => Ok(()),
+        Err(error) => Err(format!("删除 WebDAV 配置失败：{error}")),
+    }
+}
+
+pub(crate) fn persist_sync_hub_url(app: &Path, hub_origin: &str) -> Result<(), String> {
+    let hub = tokenscope_sync_client::HubUrl::parse(hub_origin).map_err(|e| e.to_string())?;
+    let path = sync_config_path(app)?;
+    write_atomic_secret_free(&path, hub.origin(), "Hub 地址配置")
+}
+
+pub(crate) fn read_sync_hub_url(app: &Path) -> Result<Option<String>, String> {
+    let path = sync_config_path(app)?;
+    match fs::read_to_string(path) {
+        Ok(raw) => {
+            let trimmed = raw.trim();
+            Ok((!trimmed.is_empty()).then(|| trimmed.to_owned()))
+        }
+        Err(error) if error.kind() == io::ErrorKind::NotFound => Ok(None),
+        Err(error) => Err(format!("读取 Hub 配置失败：{error}")),
+    }
+}
+
+pub(crate) fn clear_sync_hub_url(app: &Path) -> Result<(), String> {
+    let path = sync_config_path(app)?;
+    match fs::remove_file(path) {
+        Ok(()) => Ok(()),
+        Err(error) if error.kind() == io::ErrorKind::NotFound => Ok(()),
+        Err(error) => Err(format!("删除 Hub 配置失败：{error}")),
+    }
 }
 
 pub(crate) fn database() -> Result<PathBuf, String> {

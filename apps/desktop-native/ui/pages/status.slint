@@ -2,8 +2,49 @@ import { Theme } from "../theme.slint";
 import { PageBody, PageHeader, BodyText, Tag, Panel, SummaryStrip, Meter, EmptyState } from "../components/page.slint";
 import { Navigation, Page } from "../components/shell.slint";
 import { AppIcon } from "../components/icons.slint";
-import { MiniButton, AppButton } from "../components/controls.slint";
+import { MiniButton, AppButton, TextField } from "../components/controls.slint";
 import { Analysis, QuotaLine } from "analysis.slint";
+
+export struct RemoteDeviceRow {
+    id: string,
+    name: string,
+    detail: string,
+    seen: string,
+}
+
+export global SyncUi {
+    in-out property <bool> live: false;
+    in-out property <bool> busy: false;
+    in-out property <string> notice;
+    in-out property <string> error;
+
+    // Local device rename
+    in-out property <string> local-name;
+    in-out property <string> local-id;
+    in-out property <bool> renaming-local;
+    in-out property <string> local-name-draft;
+
+    // WebDAV
+    in-out property <bool> webdav-enabled;
+    in-out property <string> webdav-url;
+    in-out property <string> webdav-username;
+    in-out property <string> webdav-password;
+    in-out property <string> webdav-stats;
+    in-out property <[RemoteDeviceRow]> webdav-devices;
+
+    // Hub
+    in-out property <string> hub-url;
+    in-out property <string> hub-pairing-code;
+    in-out property <string> hub-display-name;
+    in-out property <[RemoteDeviceRow]> hub-devices;
+
+    // Network proxy & updates (shown in Settings)
+    in-out property <int> proxy-mode: 0; // 0=system, 1=direct, 2=custom
+    in-out property <string> proxy-url;
+    in-out property <string> update-status;
+
+    callback command(string, string);
+}
 
 component QuotaGroup inherits Panel {
     in property <[QuotaLine]> entries;
@@ -143,6 +184,101 @@ export component Devices inherits PageBody {
             height: 30px * Theme.scale;
             BodyText { text: fact.label; muted: true; horizontal-stretch: 1; }
             BodyText { text: fact.value; strong: true; horizontal-alignment: right; }
+        }
+    }
+    if SyncUi.live && (SyncUi.error != "" || SyncUi.notice != "") : Rectangle {
+        height: max(36px, sync-msg.preferred-height + 16px);
+        border-radius: 8px;
+        border-width: 1px;
+        border-color: SyncUi.error != "" ? Theme.danger : Theme.success;
+        background: SyncUi.error != "" ? Theme.danger-soft : Theme.success-soft;
+        sync-msg := BodyText {
+            x: 12px; width: parent.width - 24px;
+            text: SyncUi.error != "" ? SyncUi.error : SyncUi.notice;
+            color: SyncUi.error != "" ? Theme.danger : Theme.success;
+            wrap: word-wrap;
+        }
+    }
+    if !SyncUi.live : Panel {
+        title: "多设备同步与配对";
+        EmptyState { text: "当前为离线样例或只读模式。请在「系统设置」中连接本机数据后管理本机名称、WebDAV 与自建 Hub 同步。"; }
+    }
+    if SyncUi.live : Panel {
+        title: "本机设备名称";
+        tag: Theme.privacy ? "已隐藏标识" : SyncUi.local-id;
+        if !SyncUi.renaming-local : HorizontalLayout {
+            height: 34px; spacing: 10px;
+            BodyText { text: Theme.privacy ? "已隐藏设备名" : SyncUi.local-name; strong: true; horizontal-stretch: 1; }
+            AppButton { label: "修改名称"; compact: true; enabled: !SyncUi.busy; clicked => { SyncUi.command("rename-begin", ""); } }
+        }
+        if SyncUi.renaming-local : HorizontalLayout {
+            height: 34px; spacing: 8px;
+            TextField { horizontal-stretch: 1; text <=> SyncUi.local-name-draft; placeholder: "输入本机显示名称"; accepted => { SyncUi.command("rename-save", ""); } }
+            AppButton { label: "取消"; compact: true; clicked => { SyncUi.renaming-local = false; } }
+            AppButton { label: "保存"; accent: true; compact: true; enabled: !SyncUi.busy; clicked => { SyncUi.command("rename-save", ""); } }
+        }
+    }
+    if SyncUi.live : Panel {
+        title: "WebDAV 云盘同步";
+        tag: SyncUi.webdav-enabled ? "已启用" : "未配置";
+        if SyncUi.webdav-stats != "" : BodyText { text: SyncUi.webdav-stats; muted: true; font-size: 11px * Theme.scale; }
+        HorizontalLayout {
+            spacing: 8px;
+            BodyText { text: "服务器地址"; width: 72px; strong: true; }
+            TextField { horizontal-stretch: 1; text <=> SyncUi.webdav-url; placeholder: "https://dav.example.com/tokenscope/"; }
+        }
+        HorizontalLayout {
+            spacing: 8px;
+            BodyText { text: "用户名"; width: 72px; strong: true; }
+            TextField { horizontal-stretch: 1; text <=> SyncUi.webdav-username; placeholder: "WebDAV 用户名"; }
+            BodyText { text: "密码"; width: 40px; strong: true; }
+            TextField { horizontal-stretch: 1; password: true; text <=> SyncUi.webdav-password; placeholder: "仅存入系统凭据库"; }
+        }
+        HorizontalLayout {
+            height: 34px; spacing: 8px;
+            AppButton { label: "测试连接"; compact: true; enabled: !SyncUi.busy; clicked => { SyncUi.command("webdav-test", ""); } }
+            AppButton { label: "保存配置"; accent: true; compact: true; enabled: !SyncUi.busy; clicked => { SyncUi.command("webdav-save", ""); } }
+            if SyncUi.webdav-enabled : AppButton { label: "立即同步"; compact: true; enabled: !SyncUi.busy; clicked => { SyncUi.command("webdav-sync", ""); } }
+            if SyncUi.webdav-enabled : AppButton { label: "远端设备"; compact: true; enabled: !SyncUi.busy; clicked => { SyncUi.command("webdav-devices", ""); } }
+            if SyncUi.webdav-enabled : AppButton { label: "重置游标同步"; compact: true; enabled: !SyncUi.busy; clicked => { SyncUi.command("webdav-resync", ""); } }
+            Rectangle { horizontal-stretch: 1; }
+            if SyncUi.webdav-enabled : MiniButton { label: "断开"; enabled: !SyncUi.busy; clicked => { SyncUi.command("webdav-disconnect", ""); } }
+        }
+        for d in SyncUi.webdav-devices : HorizontalLayout {
+            height: 28px; spacing: 8px;
+            BodyText { text: Theme.privacy ? "远端设备" : d.name; strong: true; }
+            BodyText { text: d.detail; muted: true; horizontal-stretch: 1; }
+            BodyText { text: d.seen; muted: true; font-size: 11px * Theme.scale; }
+        }
+    }
+    if SyncUi.live : Panel {
+        title: "自建 Hub 配对同步";
+        tag: SyncUi.hub-url != "" ? "已配置地址" : "未配对";
+        HorizontalLayout {
+            spacing: 8px;
+            BodyText { text: "Hub 地址"; width: 72px; strong: true; }
+            TextField { horizontal-stretch: 1; text <=> SyncUi.hub-url; placeholder: "https://hub.example.com（本机可使用 http://localhost）"; }
+        }
+        HorizontalLayout {
+            spacing: 8px;
+            BodyText { text: "配对码"; width: 72px; strong: true; }
+            TextField { horizontal-stretch: 1; password: true; text <=> SyncUi.hub-pairing-code; placeholder: "一次性配对码（配对成功后自动清空）"; }
+            BodyText { text: "设备名"; width: 52px; strong: true; }
+            TextField { horizontal-stretch: 1; text <=> SyncUi.hub-display-name; placeholder: "可选显示名称"; }
+        }
+        HorizontalLayout {
+            height: 34px; spacing: 8px;
+            AppButton { label: "配对本机"; accent: true; compact: true; enabled: !SyncUi.busy && SyncUi.hub-url != "" && SyncUi.hub-pairing-code != ""; clicked => { SyncUi.command("hub-pair", ""); } }
+            AppButton { label: "刷新设备"; compact: true; enabled: !SyncUi.busy && SyncUi.hub-url != ""; clicked => { SyncUi.command("hub-devices", ""); } }
+            AppButton { label: "轮换凭证"; compact: true; enabled: !SyncUi.busy && SyncUi.hub-url != ""; clicked => { SyncUi.command("hub-rotate", ""); } }
+            Rectangle { horizontal-stretch: 1; }
+            AppButton { label: "断开本地连接"; compact: true; enabled: !SyncUi.busy && SyncUi.hub-url != ""; clicked => { SyncUi.command("hub-disconnect", ""); } }
+        }
+        for d in SyncUi.hub-devices : HorizontalLayout {
+            height: 28px; spacing: 8px;
+            BodyText { text: Theme.privacy ? "Hub 设备" : d.name; strong: true; }
+            BodyText { text: d.detail; muted: true; horizontal-stretch: 1; }
+            BodyText { text: d.seen; muted: true; font-size: 11px * Theme.scale; }
         }
     }
 }

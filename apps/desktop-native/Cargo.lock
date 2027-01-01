@@ -6000,6 +6000,7 @@ dependencies = [
  "tray-icon",
  "webbrowser",
  "winreg",
+ "zeroize",
  "zstd",
 ]
 

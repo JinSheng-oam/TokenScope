@@ -6,6 +6,7 @@ import { Switch, PrefRow, ThemeChoice, NavButton } from "../components/preferenc
 import { AppButton, IconButton, TextField } from "../components/controls.slint";
 import { AppIcon } from "../components/icons.slint";
 import { BudgetSection } from "finance.slint";
+import { SyncUi } from "status.slint";
 
 export global PreferencesUi {
     in-out property <int> typeface;
@@ -161,6 +162,25 @@ component RuntimePanel inherits Panel {
         }
         if PreferencesUi.db-file != "" && !Theme.privacy : BodyText {
             height: 40px; text: PreferencesUi.db-file; wrap: word-wrap; muted: true;
+        }
+        PrefRow {
+            label: "更新与仓库代理"; note: "用于技能仓库拉取、更新检查与版本查询。";
+            HorizontalLayout {
+                height: 32px; spacing: 6px;
+                Tabs {
+                    width: 196px; labels: ["系统代理","直连","自定义"];
+                    selected: SyncUi.proxy-mode;
+                    choose(i) => { SyncUi.proxy-mode = i; }
+                }
+                if SyncUi.proxy-mode == 2 : TextField {
+                    width: 170px; text <=> SyncUi.proxy-url; placeholder: "http://127.0.0.1:7890";
+                }
+                AppButton { compact: true; label: "保存"; width: 58px; enabled: !SyncUi.busy; clicked => { SyncUi.command("proxy-save", ""); } }
+            }
+        }
+        PrefRow {
+            label: "项目版本更新"; note: SyncUi.update-status != "" ? SyncUi.update-status : "检查 GitHub 最新发行版。"; divider: false;
+            AppButton { compact: true; label: "检查更新"; width: 92px; enabled: !SyncUi.busy; clicked => { SyncUi.command("check-update", ""); } }
         }
         if PreferencesUi.feedback != "" : BodyText { height: 42px; text: PreferencesUi.feedback; wrap: word-wrap; color: Theme.warning; }
     }

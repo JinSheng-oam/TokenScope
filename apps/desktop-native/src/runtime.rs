@@ -21,6 +21,7 @@ mod render_tests;
 mod settings;
 mod sharing;
 mod skills;
+mod sync;
 
 use chrono::{Duration as ChronoDuration, Local};
 use slint::winit_030::{winit, EventResult, WinitWindowAccessor};
@@ -128,6 +129,7 @@ struct RuntimeState {
     instructions: instructions::InstructionsState,
     mcp: mcp::McpState,
     skills: skills::SkillsState,
+    sync: sync::SyncState,
     source_selection: Option<settings::SourceSelection>,
     mode_label: String,
     current_generation: u64,
@@ -255,6 +257,7 @@ fn create_window(
         instructions: Default::default(),
         mcp: Default::default(),
         skills: Default::default(),
+        sync: Default::default(),
         source_selection: None,
         mode_label,
         current_generation: 0,
@@ -291,6 +294,7 @@ fn create_window(
     instructions::install(&window, &state);
     mcp::install(&window, &state);
     skills::install(&window, &state);
+    sync::install(&window, &state);
     sharing::install(&window, &state);
     settings::install(&window, &state);
     prices::install(&window, &state);
@@ -948,6 +952,7 @@ impl RuntimeState {
         self.poll_instructions(window);
         self.poll_mcp(window);
         self.poll_skills(window);
+        self.poll_sync(window);
     }
 
     fn handle_event(&mut self, window: &AppWindow, event: ControllerEvent) {

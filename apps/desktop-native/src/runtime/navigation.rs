@@ -227,6 +227,9 @@ impl RuntimeState {
         if page == Page::Mcp {
             self.enter_mcp(window);
         }
+        if page == Page::Devices {
+            self.enter_devices(window);
+        }
         self.populate_page(window);
     }
 }

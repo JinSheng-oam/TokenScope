@@ -281,6 +281,7 @@ pub struct SupplementalData {
     pub availability: SupplementalAvailability,
     pub session_activity: Vec<SessionActivityView>,
     pub budget_status: Option<BudgetStatusSnapshot>,
+    pub budget_error: Option<String>,
     pub subscription_plans: Vec<SubscriptionPlan>,
 }
 

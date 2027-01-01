@@ -35,6 +35,10 @@ import { ShareDialog, Share } from "pages/share.slint";
 export { Share }
 import { SettingsPage, PreferencesUi } from "pages/settings.slint";
 export { PreferencesUi }
+import { AccountRow, Accounts } from "pages/finance.slint";
+export { AccountRow, Accounts }
+import { PricingPage, Pricing, PriceRow } from "pages/pricing.slint";
+export { Pricing, PriceRow }
 import { PageBody, PageHeader, BodyText, EmptyState } from "components/page.slint";
 
 component PanelBase inherits Rectangle {
@@ -610,6 +614,7 @@ export component AppWindow inherits Window {
                 }
             }
             if Navigation.page == Page.settings : SettingsPage { vertical-stretch: 1; cny: root.currency-cny; }
+            if Navigation.page == Page.pricing : PricingPage { vertical-stretch: 1; cny: root.currency-cny; }
             if Navigation.analytics && !root.overview && !root.has-data : PageBody {
                 vertical-stretch: 1;
                 PageHeader { label: Navigation.current.label; }

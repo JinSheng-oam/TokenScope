@@ -1,16 +1,14 @@
 use std::cell::RefCell;
 use std::path::PathBuf;
 use std::rc::Rc;
-use std::sync::{mpsc, Arc};
+use std::sync::mpsc;
 
 use chrono::Local;
 use slint::{ComponentHandle, SharedString};
 
 use super::analysis::{fact, model, AnalysisState};
 use super::{apply_theme, navigation, Controller, RuntimeState, UiSettings};
-use crate::data::{
-    DataMode, DemoSource, OverviewSource, RangePreset, RangeSelection, ReadOnlySource,
-};
+use crate::data::{DataMode, OverviewSource, RangePreset, RangeSelection, ReadOnlySource};
 use crate::format::format_number;
 use crate::preferences::DisplayPreferences;
 use crate::projection::DeviceScope;
@@ -35,7 +33,12 @@ impl UiSettings {
         let currency_cny = display.currency_cny.unwrap_or(demo);
         Self {
             currency_cny,
-            rate_millionths: display.rate_millionths,
+            rate_millionths: display
+                .online_quote
+                .as_ref()
+                .filter(|_| display.rate_online && !demo)
+                .map(|quote| quote.rate)
+                .unwrap_or(display.rate_millionths),
             decimals: if currency_cny {
                 display.cny_decimals
             } else {
@@ -161,6 +164,7 @@ pub(super) fn install(window: &AppWindow, state: &Rc<RefCell<RuntimeState>>) {
                     return;
                 };
                 state.preferences.display.rate_millionths = value;
+                state.preferences.display.rate_online = false;
                 state.apply_display(&window);
             }
             "browse" => state.browse_source(&window),
@@ -378,20 +382,33 @@ impl RuntimeState {
             _ => return Err("设置选项无效".into()),
         }
         self.apply_display(window);
+        if key == "billing" {
+            self.reload_accounts(window);
+        }
         Ok(())
     }
 
-    fn apply_display(&mut self, window: &AppWindow) {
+    pub(super) fn apply_display(&mut self, window: &AppWindow) {
         let dark = self.settings.dark;
         self.settings = UiSettings::from_preferences(
             &self.preferences.display,
             matches!(self.mode, DataMode::Demo),
         );
         self.settings.dark = dark;
+        if window.global::<crate::Accounts>().get_currency()
+            != if self.settings.currency_cny {
+                "CNY"
+            } else {
+                "USD"
+            }
+        {
+            self.reset_accounts(window);
+        }
         apply_theme(window, &self.settings);
         self.sync_settings(window);
         self.save_display(window);
         window.set_currency_cny(self.settings.currency_cny);
+        self.render_prices(window);
         if let Err(error) = self.rebuild_view(window) {
             self.show_toast(window, &error, 2);
         }
@@ -446,10 +463,7 @@ impl RuntimeState {
     }
 
     fn switch_source(&mut self, window: &AppWindow, mode: DataMode) {
-        let source: Arc<dyn OverviewSource> = match &mode {
-            DataMode::Demo => Arc::new(DemoSource::new()),
-            DataMode::ReadOnly(path) => Arc::new(ReadOnlySource::new(path)),
-        };
+        let source = crate::finance::source(&mode, &self.preferences);
         self.mode_label = if matches!(mode, DataMode::Demo) {
             "离线样例"
         } else {
@@ -457,6 +471,7 @@ impl RuntimeState {
         }
         .into();
         self.mode = mode;
+        self.clear_prices(window);
         let dark = self.settings.dark;
         self.settings = UiSettings::from_preferences(
             &self.preferences.display,
@@ -468,6 +483,7 @@ impl RuntimeState {
         self.invalidate_analysis(window, true);
         self.analysis = AnalysisState::default();
         self.current = None;
+        self.reset_accounts(window);
         self.view = None;
         self.scope = DeviceScope::All;
         self.last_probe_request = None;

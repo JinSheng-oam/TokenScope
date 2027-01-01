@@ -5,6 +5,7 @@ import { PageHeader, Panel, BodyText, Tag, Tabs, Choice, Fact, EmptyState } from
 import { Switch, PrefRow, ThemeChoice, NavButton } from "../components/preferences.slint";
 import { AppButton, IconButton, TextField } from "../components/controls.slint";
 import { AppIcon } from "../components/icons.slint";
+import { BudgetSection } from "finance.slint";
 
 export global PreferencesUi {
     in-out property <int> typeface;
@@ -173,6 +174,7 @@ component CostSettings inherits Panel {
                 choose(index) => { PreferencesUi.change("decimals",index); }
             }
         }
+        BudgetSection { }
     }
 }
 

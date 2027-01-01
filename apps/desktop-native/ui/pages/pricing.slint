@@ -1,0 +1,266 @@
+import { ScrollView } from "std-widgets.slint";
+import { Theme } from "../theme.slint";
+import { BodyText, Choice, EmptyState, PageBody, PageHeader, PageInfo, Pager, Panel, SearchBox, Tabs, Tag } from "../components/page.slint";
+import { AppButton, MiniButton, TextField, IconButton } from "../components/controls.slint";
+import { SubscriptionSection } from "finance.slint";
+import { PreferencesUi } from "settings.slint";
+
+export struct PriceRow {
+    key: string,
+    model: string,
+    provider: string,
+    manual: bool,
+    rates: [string],
+}
+
+export global Pricing {
+    in-out property <[PriceRow]> rows;
+    in-out property <[string]> providers;
+    in-out property <int> provider;
+    in-out property <string> query;
+    in-out property <int> manual-count;
+    in-out property <bool> manual-only;
+    in-out property <bool> matching;
+    in-out property <bool> online;
+    in-out property <bool> quote-loading;
+    in-out property <bool> loading;
+    in-out property <string> quote;
+    in-out property <PageInfo> paging;
+    in-out property <string> summary;
+    in-out property <string> source;
+    in-out property <string> error;
+    in-out property <int> sort;
+    in-out property <bool> descending;
+    in-out property <bool> editing;
+    in-out property <string> confirm;
+    in-out property <string> entry-key;
+    in-out property <string> vendor;
+    in-out property <string> identifier;
+    in-out property <string> input;
+    in-out property <string> output;
+    in-out property <string> cache-read;
+    in-out property <string> cache-write;
+    in-out property <string> reasoning;
+    in-out property <string> validation;
+    callback command(string, string);
+    callback select(string, int);
+    callback search(string);
+}
+
+component PriceInput inherits VerticalLayout {
+    in property <string> label;
+    in property <string> placeholder;
+    in-out property <string> value;
+    spacing: 4px;
+    horizontal-stretch: 1;
+    BodyText { text: root.label; muted: true; height: 18px * Theme.scale; }
+    TextField { text <=> root.value; placeholder: root.placeholder; accepted => { Pricing.command("save",""); } }
+}
+
+component PriceEditor inherits Rectangle {
+    min-height: form.preferred-height;
+    background: Theme.surface-hover;
+    border-radius: 8px; border-color: Theme.border; border-width: 1px;
+    form := VerticalLayout {
+        spacing: 9px; padding: 12px;
+        HorizontalLayout {
+            height: 24px; spacing: 10px;
+            BodyText { text: Pricing.entry-key == "" ? "添加报价" : "编辑报价"; strong: true; horizontal-stretch: 1; }
+            BodyText { text: "USD / 百万 Token"; muted: true; }
+        }
+        HorizontalLayout {
+            spacing: 8px;
+            PriceInput { label: "厂商标识"; placeholder: "custom"; value <=> Pricing.vendor; }
+            PriceInput { label: "模型标识"; placeholder: "完整模型名"; value <=> Pricing.identifier; }
+        }
+        HorizontalLayout {
+            spacing: 8px;
+            PriceInput { label: "输入"; placeholder: "0.00"; value <=> Pricing.input; }
+            PriceInput { label: "输出"; placeholder: "0.00"; value <=> Pricing.output; }
+            PriceInput { label: "缓存读取"; placeholder: "默认按输入价"; value <=> Pricing.cache-read; }
+            PriceInput { label: "缓存写入"; placeholder: "默认按输入价"; value <=> Pricing.cache-write; }
+            PriceInput { label: "推理"; placeholder: "默认按输出价"; value <=> Pricing.reasoning; }
+        }
+        HorizontalLayout {
+            spacing: 8px; height: 32px;
+            BodyText { text: Pricing.validation; color: Theme.danger; horizontal-stretch: 1; wrap: word-wrap; }
+            AppButton { label: "取消"; width: 66px; compact: true; clicked => { Pricing.command("cancel",""); } }
+            AppButton { label: "保存报价"; width: 86px; compact: true; accent: true; clicked => { Pricing.command("save",""); } }
+        }
+    }
+}
+
+component PriceHeading inherits Rectangle {
+    in property <int> index;
+    in property <string> label;
+    accessible-role: button;
+    accessible-label: "按" + root.label + "排序";
+    accessible-action-default => { Pricing.select("sort",root.index); }
+    BodyText {
+        x: 0px; width: parent.width; height: parent.height;
+        text: root.label + (Pricing.sort == root.index ? (Pricing.descending ? " ↓" : " ↑") : " ↕");
+        strong: true;
+        color: Pricing.sort == root.index || hover.has-hover ? Theme.accent : Theme.text;
+        horizontal-alignment: root.index < 2 ? left : right;
+    }
+    hover := TouchArea { mouse-cursor: pointer; clicked => { Pricing.select("sort",root.index); } }
+}
+
+component CatalogTable inherits Rectangle {
+    border-width: 1px; border-color: Theme.border; border-radius: 7px;
+    clip: true;
+    property <length> inner: max(795px * Theme.scale,root.width - 2px);
+    property <length> name-width: root.inner * 0.31;
+    property <length> provider-width: root.inner * 0.16;
+    property <length> rate-width: (root.inner - root.name-width - root.provider-width - 28px - 6 * 8px) / 5;
+    property <length> header-height: 33px * Theme.scale;
+    property <length> row-height: 37px * Theme.scale;
+    property <int> page-number: Pricing.paging.page;
+    changed page-number => { table.viewport-y = 0px; }
+    table := ScrollView {
+        x: 1px; y: 1px; width: parent.width - 2px; height: parent.height - 2px;
+        viewport-width: root.inner;
+        viewport-height: root.header-height + root.row-height * Pricing.rows.length;
+        horizontal-scrollbar-policy: as-needed;
+        vertical-scrollbar-policy: as-needed;
+        VerticalLayout {
+            x: 0px; y: root.header-height;
+            width: root.inner;
+            for entry in Pricing.rows : Rectangle {
+                height: root.row-height;
+                background: entry.manual ? Theme.surface-hover : transparent;
+                Rectangle { y: parent.height - 1px; height: 1px; background: Theme.border; }
+                HorizontalLayout {
+                    padding-left: 14px; padding-right: 14px; spacing: 8px;
+                    HorizontalLayout {
+                        width: root.name-width; spacing: 6px;
+                        BodyText { text: entry.model; strong: true; horizontal-stretch: 1; }
+                        if entry.manual : VerticalLayout { alignment: center; Tag { label: "手动"; tone: 4; } }
+                        if entry.manual : VerticalLayout {
+                            alignment: center;
+                            MiniButton { label: entry.key == Pricing.confirm ? "取消" : "编辑"; dense: true; width: 40px;
+                                clicked => { Pricing.command(entry.key == Pricing.confirm ? "cancel" : "edit",entry.key); } }
+                        }
+                        if entry.manual : VerticalLayout {
+                            alignment: center;
+                            MiniButton { label: entry.key == Pricing.confirm ? "确认" : "移除"; dense: true; width: 40px;
+                                clicked => { Pricing.command(entry.key == Pricing.confirm ? "delete" : "confirm",entry.key); } }
+                        }
+                    }
+                    HorizontalLayout {
+                        width: root.provider-width;
+                        VerticalLayout { alignment: center; Tag { label: entry.provider; max-width: root.provider-width - 4px; } }
+                        Rectangle { horizontal-stretch: 1; }
+                    }
+                    for rate in entry.rates : BodyText {
+                        width: root.rate-width; text: rate; horizontal-alignment: right;
+                        font-size: 12px * Theme.scale; muted: rate == "—"; strong: rate != "—";
+                    }
+                }
+            }
+        }
+        Rectangle {
+            x: 0px;
+            y: -table.viewport-y;
+            height: root.header-height;
+            width: root.inner;
+            background: Theme.surface;
+            Rectangle { y: parent.height - 1px; height: 1px; background: Theme.border; }
+            HorizontalLayout {
+                padding-left: 14px; padding-right: 14px; spacing: 8px;
+                PriceHeading { label: "模型"; index: 0; width: root.name-width; }
+                PriceHeading { label: "厂商"; index: 1; width: root.provider-width; }
+                for label[index] in ["输入","输出","缓存读取","缓存写入","推理"] : PriceHeading {
+                    width: root.rate-width; label: label; index: index + 2;
+                }
+            }
+        }
+    }
+    if Pricing.rows.length == 0 : EmptyState { text: Pricing.loading ? "正在读取目录…" : "未找到匹配的模型"; }
+}
+
+component BillingControls inherits VerticalLayout {
+    in property <bool> cny;
+    in property <bool> compact;
+    spacing: 7px;
+    HorizontalLayout {
+        height: 34px; spacing: 7px;
+        Tabs { width: 108px; labels: ["$ USD","¥ CNY"]; selected: root.cny ? 1 : 0; choose(index) => { PreferencesUi.change("currency",index); } }
+        if root.cny : Tabs {
+            width: 108px; labels: ["手动","在线"]; selected: Pricing.online ? 1 : 0;
+            choose(index) => { Pricing.select("online",index); }
+        }
+        if root.cny && !Pricing.online : TextField {
+            width: 93px; text <=> PreferencesUi.exchange; placeholder: "汇率";
+            accepted => { PreferencesUi.action("rate"); }
+        }
+        if root.cny && !Pricing.online : AppButton {
+            width: 56px; label: "应用"; compact: true;
+            clicked => { PreferencesUi.action("rate"); }
+        }
+        if root.cny && Pricing.online : IconButton {
+            label: "刷新汇率"; name:"refresh"; enabled: !Pricing.quote-loading;
+            clicked => { Pricing.command("quote",""); }
+        }
+        BodyText { text: root.cny && Pricing.online ? Pricing.quote : ""; horizontal-stretch: 1; muted: true; }
+        if !root.compact : BodyText { text: "费用小数位"; muted: true; }
+        Choice {
+            width: 76px; labels: ["0 位","1 位","2 位","3 位","4 位","5 位","6 位"];
+            selected: PreferencesUi.decimals; choose(index) => { PreferencesUi.change("decimals",index); }
+        }
+        AppButton { width: 107px; selected: Pricing.matching; label: Pricing.matching ? "✓  关键词匹配" : "关键词匹配";
+            compact: true; clicked => { Pricing.command("matching",""); } }
+    }
+    Rectangle {
+        height: 50px; background: Theme.sidebar; border-width: 1px; border-color: Theme.border; border-radius: 10px;
+        HorizontalLayout {
+            padding: 8px; spacing: 8px;
+            SearchBox { horizontal-stretch: 1; value <=> Pricing.query; placeholder: "搜索模型或厂商"; search(value) => { Pricing.search(value); } }
+            Choice {
+                width: root.compact ? 115px : 160px; menu-width: 210px; labels: Pricing.providers;
+                selected: Pricing.provider; choose(index) => { Pricing.select("provider",index); }
+            }
+            AppButton { label: "仅手动报价  " + Pricing.manual-count; width: 112px; selected: Pricing.manual-only;
+                compact: true; clicked => { Pricing.command("manual",""); } }
+            IconButton { label: "重置筛选"; name: "refresh"; clicked => { Pricing.command("reset",""); } }
+            AppButton { label: "＋ 添加报价"; enabled: !Pricing.loading; compact: true; accent: true; width: 96px; clicked => { Pricing.command("edit",""); } }
+        }
+    }
+}
+
+export component PricingPage inherits PageBody {
+    in property <bool> cny;
+    property <bool> compact: root.width < 900px;
+    PageHeader { label: "模型定价"; }
+    Panel {
+        inset: 16px; gap: 10px;
+        HorizontalLayout {
+            height: 36px * Theme.scale;
+            spacing: 12px;
+            VerticalLayout {
+                horizontal-stretch: 1;
+                HorizontalLayout {
+                    spacing: 10px;
+                    BodyText { text: "模型费率目录"; strong: true; font-size: 14px * Theme.scale; }
+                    BodyText { text: Pricing.summary; muted: true; horizontal-stretch: 1; }
+                }
+                BodyText { text: Pricing.source; muted: true; font-size: 11.5px * Theme.scale; }
+            }
+            AppButton { width: 92px; label: Pricing.loading ? "更新中…" : "更新目录"; enabled: !Pricing.loading; compact: true; clicked => { Pricing.command("reload",""); } }
+        }
+        BillingControls { cny: root.cny; compact: root.compact; }
+        if Pricing.error != "" : BodyText { text: Pricing.error; color: Theme.warning; height: 34px; wrap: word-wrap; }
+        if Pricing.editing : PriceEditor { }
+        CatalogTable { height: clamp(root.height - 482px,230px,552px); }
+        Rectangle { height: 1px; background: Theme.border; }
+        if Pricing.paging.total > 0 : Pager {
+            info: Pricing.paging;
+            sizes: [10,15,25,50,100];
+            labels: ["10 条 / 页","15 条 / 页","25 条 / 页","50 条 / 页","100 条 / 页"];
+            unit: root.compact ? "条报价" : "条报价  (" + (root.cny ? "CNY" : "USD") + " / 百万 Token)";
+            go(page) => { Pricing.select("page",page); }
+            resize(size) => { Pricing.select("size",size); }
+        }
+    }
+    SubscriptionSection { compact: root.width < 1070px * Theme.scale; narrow: root.width < 965px * Theme.scale; }
+}

@@ -279,6 +279,50 @@ fn render_and_test() {
     navigation.invoke_action("privacy".into());
     navigation.invoke_navigate(Page::Settings);
     frame(&window, "settings");
+    let accounts = window.global::<crate::Accounts>();
+    assert_eq!(accounts.get_budgets().row_count(), 3);
+    assert_eq!(accounts.get_subscriptions().row_count(), 3);
+    accounts.invoke_command("preset".into(), "1".into(), true);
+    assert_eq!(accounts.get_name(), "Claude Max");
+    assert_eq!(accounts.get_amount(), "725");
+    accounts.invoke_command("cancel".into(), "".into(), true);
+    click(&window, 307.0, 214.0);
+    frame(&window, "budget");
+    accounts.invoke_command("edit".into(), "".into(), false);
+    accounts.set_amount("0".into());
+    accounts.set_name("演示预算".into());
+    accounts.invoke_command("save".into(), "".into(), false);
+    assert!(!accounts.get_error().is_empty());
+    accounts.set_amount("72.5".into());
+    accounts.invoke_command("save".into(), "".into(), false);
+    finish_load(&state, &window);
+    assert_eq!(accounts.get_budgets().row_count(), 4);
+    let rule = accounts.get_budgets().row_data(3).unwrap();
+    accounts.invoke_command("delete".into(), rule.key.clone(), false);
+    assert_eq!(accounts.get_budgets().row_count(), 4);
+    accounts.invoke_command("confirm".into(), rule.key.clone(), false);
+    accounts.invoke_command("delete".into(), rule.key, false);
+    finish_load(&state, &window);
+    assert_eq!(accounts.get_budgets().row_count(), 3);
+    accounts.invoke_command("edit".into(), "".into(), true);
+    accounts.set_amount("145".into());
+    accounts.set_name("演示订阅".into());
+    accounts.set_day(15);
+    accounts.invoke_command("save".into(), "".into(), true);
+    finish_load(&state, &window);
+    assert_eq!(accounts.get_subscriptions().row_count(), 4);
+    let config = crate::finance::Config::get(
+        &DataMode::Demo,
+        &preferences::load_from_path(&path).preferences,
+    );
+    assert_eq!(config.plans[3].monthly_price_microusd, 20_000_000);
+    assert_eq!(config.plans[3].billing_day, Some(15));
+    accounts.set_threshold("3".into());
+    accounts.invoke_setting("threshold".into(), true);
+    assert_eq!(accounts.get_threshold(), "20");
+    accounts.set_threshold("18".into());
+    accounts.invoke_setting("threshold".into(), true);
+    assert_eq!(accounts.get_threshold(), "18");
     let preferences_ui = window.global::<crate::PreferencesUi>();
     assert!(preferences_ui.get_diagnostics().row_count() >= 8);
     preferences_ui.invoke_change("toolbox".into(), 0);
@@ -292,6 +336,7 @@ fn render_and_test() {
     preferences_ui.invoke_change("refresh".into(), 5);
     preferences_ui.invoke_change("rolling".into(), 1);
     preferences_ui.invoke_change("billing".into(), 31);
+    finish_load(&state, &window);
     assert!(navigation.get_horizontal());
     assert_eq!(preferences_ui.get_refresh_seconds(), 0);
     assert_eq!(theme.get_scale(), 1.2);
@@ -322,6 +367,54 @@ fn render_and_test() {
     frame(&window, "top-navigation");
     host.set_size(PhysicalSize::new(830, 610));
     frame(&window, "top-compact");
+    host.set_size(PhysicalSize::new(1280, 820));
+    preferences_ui.invoke_change("navigation".into(), 0);
+    preferences_ui.invoke_change("decimals".into(), 2);
+    navigation.invoke_navigate(Page::Pricing);
+    let prices = window.global::<crate::Pricing>();
+    let deadline = Instant::now() + Duration::from_secs(6);
+    while prices.get_loading() {
+        assert!(Instant::now() < deadline);
+        state.borrow_mut().poll_prices(&window);
+        std::thread::yield_now();
+    }
+    assert_eq!(prices.get_paging().total, 11);
+    assert!(prices.get_rows().row_data(0).unwrap().manual);
+    frame(&window, "pricing");
+    prices.invoke_select("page".into(), 2);
+    assert_eq!(prices.get_rows().row_count(), 1);
+    prices.invoke_search("haiku   anth".into());
+    assert_eq!(prices.get_paging().total, 1);
+    prices.invoke_command("reset".into(), "".into());
+    prices.invoke_command("edit".into(), "".into());
+    prices.set_vendor("custom".into());
+    prices.set_identifier("native-code".into());
+    prices.set_input("1.0000000007".into());
+    prices.set_output("0".into());
+    prices.invoke_command("save".into(), "".into());
+    assert!(!prices.get_validation().is_empty());
+    prices.set_input("0.000000001".into());
+    prices.invoke_command("save".into(), "".into());
+    assert_eq!(prices.get_paging().total, 12);
+    prices.invoke_command("manual".into(), "".into());
+    assert_eq!(prices.get_rows().row_count(), 2);
+    prices.invoke_command("edit".into(), "custom/native-code".into());
+    assert_eq!(prices.get_input(), "0.000000001");
+    prices.set_output("2".into());
+    prices.invoke_command("save".into(), "".into());
+    assert_eq!(prices.get_paging().total, 2);
+    assert_eq!(
+        preferences::load_from_path(&path).preferences.pricing["demo"].manual_entries[0]
+            .output_rate_nanos,
+        Some(2_000_000_000)
+    );
+    prices.invoke_command("confirm".into(), "custom/native-code".into());
+    prices.invoke_command("delete".into(), "custom/native-code".into());
+    prices.invoke_command("reset".into(), "".into());
+    assert_eq!(prices.get_paging().total, 11);
+    preferences_ui.invoke_change("currency".into(), 1);
+    prices.invoke_command("edit".into(), "custom/internal-coder-v2".into());
+    frame(&window, "pricing-edit");
     window.hide().unwrap();
     fs::remove_file(path).unwrap();
     fs::remove_dir(temp).unwrap();

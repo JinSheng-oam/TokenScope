@@ -3,7 +3,8 @@ use std::rc::Rc;
 use std::sync::mpsc::{self, Receiver, Sender};
 use std::time::{Duration, Instant};
 
-use chrono::{Datelike, Days, Local, Months, NaiveDate};
+use crate::finance::billing_cycle;
+use chrono::Local;
 use slint::{ComponentHandle, Image, Model, Rgba8Pixel, SharedPixelBuffer};
 use tokenscope_local_store::DashboardSnapshot;
 
@@ -21,36 +22,6 @@ use crate::share::{self, Design, Picture};
 use crate::trend::{format_hex_color, parse_hex_color, HeatmapConfig, HeatmapRangeMode};
 use crate::view_model::{build_overview_view_parts_with_charts, ChartBuildContext};
 use crate::{AppWindow, Share};
-
-pub(super) fn billing_cycle(today: NaiveDate, day: u8) -> Result<(NaiveDate, NaiveDate), String> {
-    let month = today.with_day(1).ok_or("账期月份无效")?;
-    let anchor = |month: NaiveDate| {
-        let last = month.checked_add_months(Months::new(1))?.pred_opt()?;
-        month.with_day(u32::from(day.clamp(1, 31)).min(last.day()))
-    };
-    let active = anchor(month).ok_or("账期起点无效")?;
-    let (start, next) = if today >= active {
-        (
-            active,
-            month
-                .checked_add_months(Months::new(1))
-                .and_then(anchor)
-                .ok_or("账期终点无效")?,
-        )
-    } else {
-        (
-            month
-                .checked_sub_months(Months::new(1))
-                .and_then(anchor)
-                .ok_or("账期起点无效")?,
-            active,
-        )
-    };
-    Ok((
-        start,
-        next.checked_sub_days(Days::new(1)).ok_or("账期终点无效")?,
-    ))
-}
 
 fn suggested_title(range: i32) -> &'static str {
     match range {
@@ -484,7 +455,7 @@ mod tests {
 
     #[test]
     fn month_end_billing_preserves_the_configured_anchor() {
-        let today = NaiveDate::from_ymd_opt(2024, 2, 29).unwrap();
+        let today = chrono::NaiveDate::from_ymd_opt(2024, 2, 29).unwrap();
         let (start, end) = billing_cycle(today, 31).unwrap();
         assert_eq!(start, today);
         assert_eq!(end.to_string(), "2024-03-30");

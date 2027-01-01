@@ -17,6 +17,8 @@ path = "src/main.rs"
 [dependencies]
 chrono = { version = "0.4", default-features = false, features = ["std", "clock"] }
 chrono-tz = "0.10"
+iana-time-zone = "0.1"
+reqwest = {version="0.12",default-features=false,features=["blocking","json","rustls-tls","system-proxy"]}
 dirs = "6"
 copypasta = "0.10"
 png = "0.18"
@@ -40,6 +42,7 @@ tokenscope-native-ui = { path = "ui" }
 [target.'cfg(windows)'.dependencies]
 clipboard-win = "5.5"
 winreg = "0.56"
+tauri-winrt-notification = "0.8"
 tray-icon = { version = "0.21", default-features = false }
 
 [dev-dependencies]

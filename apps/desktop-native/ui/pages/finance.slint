@@ -1,0 +1,236 @@
+import { Theme } from "../theme.slint";
+import { BodyText, Choice, EmptyState, Meter, Panel, Tabs, Tag } from "../components/page.slint";
+import { AppButton, TextField } from "../components/controls.slint";
+import { Switch, PrefRow } from "../components/preferences.slint";
+
+export struct AccountRow {
+    key: string,
+    name: string,
+    tool: string,
+    period: string,
+    amount: string,
+    status: string,
+    note: string,
+    fraction: float,
+    tone: int,
+    enabled: bool,
+}
+
+export global Accounts {
+    in-out property <[AccountRow]> budgets;
+    in-out property <[AccountRow]> subscriptions;
+    in-out property <[string]> presets;
+    in-out property <string> cycle;
+    in-out property <[string]> tools;
+    in-out property <[string]> days;
+    in-out property <string> currency;
+    in-out property <bool> low;
+    in-out property <bool> reset;
+    in-out property <bool> exceeded;
+    in-out property <string> threshold;
+    in-out property <string> error;
+    in-out property <string> notice;
+    in-out property <string> key;
+    in-out property <string> confirm;
+    in-out property <string> name;
+    in-out property <string> amount;
+    in-out property <int> tool;
+    in-out property <int> period;
+    in-out property <int> day;
+    in-out property <bool> enabled: true;
+    in-out property <bool> editing;
+    in-out property <bool> plan;
+    callback command(string, string, bool);
+    callback setting(string, bool);
+}
+
+component Editor inherits Rectangle {
+    background: Theme.surface-raised;
+    min-height: form.preferred-height;
+    border-color: Theme.border; border-width: 1px; border-radius: 9px;
+    form := VerticalLayout {
+        spacing: 10px; padding: 14px;
+        BodyText {
+            text: (Accounts.key == "" ? "添加" : "编辑") + (Accounts.plan ? "订阅方案" : "预算规则");
+            strong: true; height: 22px * Theme.scale;
+        }
+        HorizontalLayout {
+            spacing: 12px; height: 55px * Theme.scale;
+            VerticalLayout {
+                spacing: 5px; horizontal-stretch: 1;
+                BodyText { text: Accounts.plan ? "方案名称" : "规则名称"; muted: true; }
+                TextField { text <=> Accounts.name; placeholder: Accounts.plan ? "例如 Claude Pro" : "例如 月度总预算"; }
+            }
+            VerticalLayout {
+                spacing: 5px; horizontal-stretch: 1;
+                BodyText { text: "适用工具"; muted: true; }
+                Choice { labels: Accounts.tools; selected: Accounts.tool; choose(index) => { Accounts.tool = index; } }
+            }
+        }
+        HorizontalLayout {
+            spacing: 12px; height: 55px * Theme.scale;
+            VerticalLayout {
+                spacing: 5px; horizontal-stretch: 1;
+                BodyText { text: Accounts.plan ? "账单日" : "统计周期"; muted: true; }
+                if Accounts.plan : Choice {
+                    labels: Accounts.days; selected: Accounts.day;
+                    choose(index) => { Accounts.day = index; }
+                }
+                if !Accounts.plan : Tabs {
+                    labels: ["每日","每周","每月"]; selected: Accounts.period;
+                    choose(index) => { Accounts.period = index; }
+                }
+            }
+            VerticalLayout {
+                spacing: 5px; horizontal-stretch: 1;
+                BodyText { text: (Accounts.plan ? "月费" : "预算上限") + " (" + Accounts.currency + ")"; muted: true; }
+                TextField {
+                    text <=> Accounts.amount;
+                    placeholder: Accounts.plan ? "20" : "100";
+                    accepted => { Accounts.command("save", Accounts.key, Accounts.plan); }
+                }
+            }
+        }
+        HorizontalLayout {
+            spacing: 8px; height: 32px;
+            BodyText { text: "启用"; width: 42px; }
+            VerticalLayout { alignment: center; Switch { checked: Accounts.enabled; label: "启用"; toggled(on) => { Accounts.enabled = on; } } }
+            Rectangle { horizontal-stretch: 1; }
+            AppButton { label: "取消"; compact: true; width: 70px; clicked => { Accounts.command("cancel","",Accounts.plan); } }
+            AppButton { label: "保存"; compact: true; width: 70px; accent: true; clicked => { Accounts.command("save",Accounts.key,Accounts.plan); } }
+        }
+    }
+}
+
+component BudgetEntries inherits VerticalLayout {
+    spacing: 9px;
+    if Accounts.editing && !Accounts.plan : Editor { }
+    if Accounts.error != "" && !Accounts.plan : BodyText {
+        height: 30px * Theme.scale; wrap: word-wrap; text: Accounts.error; color: Theme.danger;
+    }
+    if Accounts.budgets.length == 0 && !Accounts.editing : EmptyState {
+        text: "还没有预算规则";
+    }
+    for item in Accounts.budgets : VerticalLayout {
+        spacing: 6px;
+        Rectangle { height: 1px; background: Theme.border; }
+        HorizontalLayout {
+            height: 32px * Theme.scale; spacing: 7px;
+            BodyText { text: item.name; strong: true; horizontal-stretch: 1; muted: !item.enabled; }
+            VerticalLayout { alignment: center; Tag { label: item.tool; } }
+            VerticalLayout { alignment: center; Tag { label: item.period; } }
+            BodyText { text: item.amount; strong: true; horizontal-alignment: right; horizontal-stretch: 0; }
+        }
+        HorizontalLayout {
+            height: 32px; spacing: 7px;
+            VerticalLayout {
+                horizontal-stretch: 1; alignment: center; spacing: 6px;
+                Meter { fraction: item.fraction; tint: item.tone == 3 ? Theme.danger : item.tone == 2 ? Theme.warning : Theme.accent; }
+                BodyText { height: 16px; font-size: 11px; text: item.status; muted: true; }
+            }
+            if Accounts.confirm != item.key : VerticalLayout {
+                alignment: center;
+                Switch { label: "启用 " + item.name; checked: item.enabled; toggled(on) => { Accounts.command("toggle",item.key,false); } }
+            }
+            AppButton {
+                compact: true; width: 58px; label: Accounts.confirm == item.key ? "取消" : "编辑";
+                clicked => { Accounts.command(Accounts.confirm == item.key ? "cancel" : "edit",item.key,false); }
+            }
+            AppButton {
+                compact: true; width: Accounts.confirm == item.key ? 84px : 58px;
+                label: Accounts.confirm == item.key ? "确认删除" : "删除";
+                clicked => { Accounts.command(Accounts.confirm == item.key ? "delete" : "confirm",item.key,false); }
+            }
+        }
+        if item.note != "" : BodyText { text: item.note; height: 18px * Theme.scale; muted: true; font-size: 11px * Theme.scale; }
+    }
+}
+
+export component BudgetSection inherits VerticalLayout {
+    spacing: 6px;
+    PrefRow {
+        label: "额度低水位通知"; note: "剩余额度低于阈值时提醒。";
+        HorizontalLayout {
+            spacing: 8px; height: 34px;
+            TextField {
+                width: 60px; text <=> Accounts.threshold;
+                accepted => { Accounts.setting("threshold",true); }
+            }
+            BodyText { text:"%"; width: 15px; muted: true; }
+            AppButton { label: "应用"; width: 56px; compact: true; clicked => { Accounts.setting("threshold",true); } }
+            VerticalLayout { alignment: center; Switch { label: "额度低水位通知"; checked: Accounts.low; toggled(on) => { Accounts.setting("low",on); } } }
+        }
+    }
+    PrefRow {
+        label: "额度重置通知"; note: "额度恢复后提醒。";
+        Switch { label: "额度重置通知"; checked: Accounts.reset; toggled(on) => { Accounts.setting("reset",on); } }
+    }
+    PrefRow {
+        label: "预算超额通知"; note: "已用 80% 和 100% 时各提醒一次。";
+        Switch { label: "预算超额通知"; checked: Accounts.exceeded; toggled(on) => { Accounts.setting("exceeded",on); } }
+    }
+    HorizontalLayout {
+        height: 36px; spacing: 10px;
+        BodyText { text: "预算规则"; strong: true; horizontal-stretch: 1; }
+        AppButton { width: 110px; label: "添加预算规则"; compact: true; accent: true; clicked => { Accounts.command("edit","",false); } }
+    }
+    if Accounts.notice != "" : BodyText { height: 32px; text: Accounts.notice; color: Theme.warning; wrap: word-wrap; }
+    BudgetEntries { }
+}
+
+component SubscriptionRow inherits Rectangle {
+    in property <AccountRow> item;
+    height: 42px * Theme.scale; border-radius: 7px; background: Theme.grid;
+    property <bool> confirming: Accounts.confirm == root.item.key;
+    HorizontalLayout {
+        padding-left: 9px; padding-right: 8px; spacing: 6px;
+        BodyText { text: root.item.name; strong: true; horizontal-stretch: 1; }
+        VerticalLayout { alignment: center; Tag { label: root.item.tool; background: Theme.surface; } }
+        BodyText { text: root.item.amount; muted: true; }
+        VerticalLayout { alignment: center; Tag { label: root.item.period; background: Theme.surface; } }
+        VerticalLayout {
+            alignment: center;
+            AppButton { label: root.item.enabled ? "已启用" : "已停用"; selected: root.item.enabled; width: 62px; compact: true;
+                clicked => { Accounts.command("toggle",root.item.key,true); } }
+        }
+        VerticalLayout {
+            alignment: center;
+            AppButton { label: root.confirming ? "取消" : "编辑"; width: 46px; compact: true;
+                clicked => { Accounts.command(root.confirming ? "cancel" : "edit",root.item.key,true); } }
+        }
+        VerticalLayout {
+            alignment: center;
+            AppButton { label: root.confirming ? "确认" : "删除"; width: 46px; compact: true;
+                clicked => { Accounts.command(root.confirming ? "delete" : "confirm",root.item.key,true); } }
+        }
+    }
+}
+
+export component SubscriptionSection inherits Panel {
+    in property <bool> compact;
+    in property <bool> narrow;
+    title: "订阅月费与 ROI"; gap: 8px; inset: 16px;
+    BodyText {
+        text: "设置包月订阅费用与账单周期，对比等效 API 消耗与回本倍率。" + Accounts.cycle;
+        height: root.narrow ? 34px : 17px * Theme.scale; muted: true; wrap: word-wrap;
+    }
+    for row in (root.narrow ? 2 : 1) : HorizontalLayout {
+        height: 30px; spacing: 8px;
+        Rectangle { horizontal-stretch: 1; }
+        for index in (root.narrow ? 2 : 4) : AppButton {
+            label: Accounts.presets[row * 2 + index];
+            compact: true; width: 184px * Theme.scale;
+            clicked => { Accounts.command("preset","" + (row * 2 + index),true); }
+        }
+        if !root.narrow || row == 1 : AppButton { label: "＋ 添加订阅"; compact: true; accent: true; width: 98px; clicked => { Accounts.command("edit","",true); } }
+    }
+    if Accounts.editing && Accounts.plan : Editor { }
+    if Accounts.plan && Accounts.error != "" : BodyText { text: Accounts.error; color: Theme.danger; height: 25px; }
+    if Accounts.subscriptions.length == 0 && !Accounts.editing : EmptyState { text: "还没有订阅方案"; }
+    for row in (root.compact ? Accounts.subscriptions.length : ceil(Accounts.subscriptions.length/2)) : HorizontalLayout {
+        spacing: 9px;
+        SubscriptionRow { horizontal-stretch: 1; item: Accounts.subscriptions[root.compact ? row : row*2]; }
+        if !root.compact && row*2 + 1 < Accounts.subscriptions.length : SubscriptionRow { horizontal-stretch: 1; item: Accounts.subscriptions[row*2 + 1]; }
+        if !root.compact && row*2 + 1 >= Accounts.subscriptions.length : Rectangle { horizontal-stretch: 1; }
+    }
+}

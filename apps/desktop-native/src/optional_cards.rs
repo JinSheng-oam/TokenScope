@@ -457,7 +457,7 @@ fn antigravity_period(window_id: &str) -> String {
     .to_owned()
 }
 
-fn latest_codex_quotas(rows: &[CodexQuota]) -> Vec<&CodexQuota> {
+pub(crate) fn latest_codex_quotas(rows: &[CodexQuota]) -> Vec<&CodexQuota> {
     let mut latest = HashMap::<(&str, &str), i64>::new();
     for row in rows {
         let entry = latest
@@ -472,7 +472,7 @@ fn latest_codex_quotas(rows: &[CodexQuota]) -> Vec<&CodexQuota> {
         .collect()
 }
 
-fn active_antigravity_quotas(rows: &[AntigravityQuota]) -> Vec<&AntigravityQuota> {
+pub(crate) fn active_antigravity_quotas(rows: &[AntigravityQuota]) -> Vec<&AntigravityQuota> {
     let structured = rows
         .iter()
         .filter(|row| matches!(row.window_id.as_str(), "five_hour" | "weekly" | "daily"))

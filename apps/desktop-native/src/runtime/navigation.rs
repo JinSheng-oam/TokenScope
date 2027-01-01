@@ -166,6 +166,7 @@ impl RuntimeState {
                 let privacy = !self.preferences.display.privacy;
                 self.preferences.display.privacy = privacy;
                 window.global::<Theme>().set_privacy(privacy);
+                self.reset_accounts(window);
                 self.sync_settings(window);
                 window.invoke_dismiss_popups();
                 self.reset_private_filters(window);
@@ -199,8 +200,12 @@ impl RuntimeState {
         window.invoke_dismiss_popups();
         self.clear_chart_hover(window);
         window.global::<Navigation>().set_current(entry(*item));
+        self.reset_accounts(window);
         if page == Page::Settings {
             self.sync_settings(window);
+        }
+        if page == Page::Pricing {
+            self.enter_prices(window);
         }
         self.populate_page(window);
     }

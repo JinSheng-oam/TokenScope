@@ -16,9 +16,10 @@ use super::{
     create_window, install_focus_cancel_handler, preferences, AppWindow, RuntimeState,
     POLL_INTERVAL,
 };
-use crate::data::{DataMode, DemoSource, OverviewSource, RangeSelection, ReadOnlySource};
+use crate::data::{DataMode, RangeSelection};
 use crate::format::{format_basis_points, format_compact_tokens};
 use crate::optional_cards::unified_quotas;
+use std::sync::{Arc, Mutex};
 
 const LOGIN_KEY: &str = r"Software\Microsoft\Windows\CurrentVersion\Run";
 const LOGIN_NAME: &str = "TokenScopeNative";
@@ -83,21 +84,22 @@ fn app_icon() -> Result<Icon, String> {
     Icon::from_rgba(data, info.width, info.height).map_err(|error| error.to_string())
 }
 
-fn summary(mode: DataMode) -> Result<[String; 3], String> {
-    let source: Box<dyn OverviewSource> = match mode {
-        DataMode::Demo => Box::new(DemoSource::new()),
-        DataMode::ReadOnly(path) => Box::new(ReadOnlySource::new(path)),
-    };
+fn summary(
+    mode: DataMode,
+    prefs: &preferences::Preferences,
+    alerts: &mut crate::alerts::Alerts,
+) -> Result<[String; 3], String> {
+    let source = crate::finance::source(&mode, prefs);
     let today = RangeSelection::today();
     let snapshot = source.load_snapshot(&today)?;
     let local = format!(
         "今日用量 · {} Token",
         format_compact_tokens(snapshot.local.total_tokens)
     );
-    let budget = source
-        .load_supplemental(&today)
-        .ok()
-        .and_then(|value| value.budget_status)
+    let extra = source.load_supplemental(&today)?;
+    let notification_result = alerts.evaluate(&mode, prefs, &snapshot, &extra);
+    let budget = extra
+        .budget_status
         .and_then(|value| {
             value
                 .rules
@@ -129,7 +131,7 @@ fn summary(mode: DataMode) -> Result<[String; 3], String> {
         || "额度 · 暂无有效快照".to_owned(),
         |value| format!("最低剩余额度 · {}", format_basis_points(Some(value))),
     );
-    Ok([local, budget, quota])
+    Ok([local, notification_result.err().unwrap_or(budget), quota])
 }
 
 struct Tray {
@@ -137,6 +139,7 @@ struct Tray {
     fields: [MenuItem; 3],
     pending: Option<mpsc::Receiver<Result<[String; 3], String>>>,
     update_at: Instant,
+    alerts: Arc<Mutex<crate::alerts::Alerts>>,
 }
 
 impl Tray {
@@ -164,6 +167,7 @@ impl Tray {
             fields,
             pending: None,
             update_at: Instant::now(),
+            alerts: Default::default(),
         })
     }
 
@@ -195,10 +199,19 @@ impl Tray {
             self.update_at = Instant::now() + Duration::from_secs(60);
             let (sender, receiver) = mpsc::channel();
             let source = mode.clone();
+            let alerts = Arc::clone(&self.alerts);
             if std::thread::Builder::new()
                 .name("tokenscope-tray".into())
                 .spawn(move || {
-                    let _ = sender.send(summary(source));
+                    let prefs = preferences::default_path()
+                        .ok()
+                        .map(|path| preferences::load_from_path(&path).preferences)
+                        .unwrap_or_default();
+                    let result = alerts
+                        .lock()
+                        .map_err(|_| "无法读取通知状态".to_owned())
+                        .and_then(|mut service| summary(source, &prefs, &mut service));
+                    let _ = sender.send(result);
                 })
                 .is_ok()
             {
@@ -347,7 +360,7 @@ mod tests {
     #[test]
     fn reads_tray_assets_and_summary_from_offline_data() {
         assert!(app_icon().is_ok());
-        let items = summary(DataMode::Demo).unwrap();
+        let items = summary(DataMode::Demo, &Default::default(), &mut Default::default()).unwrap();
         assert!(items[0].ends_with("Token"));
         assert!(items[1].contains("预算"));
         assert!(items[2].contains("额度"));

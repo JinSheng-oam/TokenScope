@@ -18,8 +18,13 @@ static TEMP_COUNTER: AtomicU64 = AtomicU64::new(0);
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(default)]
 pub struct Preferences {
+    #[serde(skip_serializing_if = "std::collections::BTreeMap::is_empty")]
+    pub(crate) pricing:
+        std::collections::BTreeMap<String, tokenscope_local_store::PricingPreferences>,
     pub version: u32,
     pub display: DisplayPreferences,
+    #[serde(skip_serializing_if = "std::collections::BTreeMap::is_empty")]
+    pub(crate) accounts: std::collections::BTreeMap<String, crate::finance::Config>,
     pub tooltip_fields: Vec<TooltipField>,
     pub heatmap: HeatmapConfig,
     pub layout: LayoutPreferences,
@@ -28,6 +33,9 @@ pub struct Preferences {
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(default)]
 pub struct DisplayPreferences {
+    pub price_rows: usize,
+    pub rate_online: bool,
+    pub online_quote: Option<crate::pricing::Quote>,
     pub theme: String,
     pub visual: bool,
     pub scale_percent: u16,
@@ -52,6 +60,9 @@ impl Default for DisplayPreferences {
     fn default() -> Self {
         Self {
             theme: "light".to_owned(),
+            price_rows: 10,
+            rate_online: false,
+            online_quote: None,
             visual: true,
             scale_percent: 100,
             currency_cny: None,
@@ -77,6 +88,8 @@ impl Default for Preferences {
     fn default() -> Self {
         Self {
             version: PREFERENCES_VERSION,
+            pricing: Default::default(),
+            accounts: Default::default(),
             display: DisplayPreferences::default(),
             tooltip_fields: crate::trend::DEFAULT_TOOLTIP_FIELDS.to_vec(),
             heatmap: HeatmapConfig::default(),
@@ -88,6 +101,18 @@ impl Default for Preferences {
 impl Preferences {
     pub fn normalized(mut self) -> Self {
         self.version = PREFERENCES_VERSION;
+        if !crate::pricing::SIZES.contains(&self.display.price_rows) {
+            self.display.price_rows = 10;
+        }
+        if !self
+            .display
+            .online_quote
+            .as_ref()
+            .is_some_and(|quote| quote.timestamp > 0 && (1..=1_000_000_000).contains(&quote.rate))
+        {
+            self.display.online_quote = None;
+            self.display.rate_online = false;
+        }
         self.display.scale_percent = (self.display.scale_percent.clamp(90, 130) + 5) / 10 * 10;
         if self.display.typeface > 7 {
             self.display.typeface = 0;
@@ -197,13 +222,16 @@ pub fn load_from_path(path: &Path) -> LoadOutcome {
 }
 
 pub fn save_to_path(path: &Path, preferences: &Preferences) -> Result<(), String> {
+    save_json(path, &preferences.clone().normalized())
+}
+
+pub(crate) fn save_json(path: &Path, value: &impl Serialize) -> Result<(), String> {
     let parent = path
         .parent()
         .ok_or_else(|| "偏好文件缺少父目录".to_owned())?;
     fs::create_dir_all(parent).map_err(|error| format!("无法创建偏好目录：{error}"))?;
-    let normalized = preferences.clone().normalized();
-    let json = serde_json::to_vec_pretty(&normalized)
-        .map_err(|error| format!("无法序列化偏好：{error}"))?;
+    let json =
+        serde_json::to_vec_pretty(value).map_err(|error| format!("无法序列化偏好：{error}"))?;
     let temp = unique_temp_path(parent, path);
     let write_result = (|| -> Result<(), String> {
         let mut file = OpenOptions::new()
@@ -285,6 +313,8 @@ mod tests {
         let path = directory.join("preferences.json");
         let preferences = Preferences {
             version: 99,
+            pricing: Default::default(),
+            accounts: Default::default(),
             display: DisplayPreferences::default(),
             tooltip_fields: parse_tooltip_fields(&[
                 "cost".into(),

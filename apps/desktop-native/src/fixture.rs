@@ -474,6 +474,25 @@ fn build_demo_local_records() -> Vec<Vec<SyntheticRecord>> {
     by_offset
 }
 
+pub(crate) fn budget_usage(days: usize) -> Vec<tokenscope_local_store::BudgetUsageTotals> {
+    let mut totals = std::collections::BTreeMap::new();
+    for record in build_demo_local_records().into_iter().take(days).flatten() {
+        let usage = totals.entry(record.tool).or_insert_with(|| {
+            tokenscope_local_store::BudgetUsageTotals {
+                tool_id: record.tool.into(),
+                ..Default::default()
+            }
+        });
+        if let Some(cost) = record.cost_microusd {
+            usage.spent_microusd += cost;
+            usage.priced_records += 1;
+        } else {
+            usage.unpriced_records += 1;
+        }
+    }
+    totals.into_values().collect()
+}
+
 fn remote_records_for_offset(offset: i64) -> Vec<(&'static str, SyntheticRecord)> {
     match offset {
         0 => vec![
@@ -1375,6 +1394,7 @@ pub fn build_supplemental(
         },
         session_activity,
         budget_status: Some(budget_status),
+        budget_error: None,
         subscription_plans: vec![
             SubscriptionPlan {
                 id: "sub-openai".to_owned(),

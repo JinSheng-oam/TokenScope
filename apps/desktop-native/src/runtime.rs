@@ -2,13 +2,14 @@ use std::cell::RefCell;
 use std::fmt::Write as _;
 use std::path::PathBuf;
 use std::rc::Rc;
-use std::sync::Arc;
 use std::time::{Duration, Instant};
 
+mod accounts;
 mod analysis;
 #[cfg(windows)]
 mod desktop;
 mod navigation;
+mod prices;
 #[cfg(test)]
 mod render_tests;
 mod settings;
@@ -21,10 +22,7 @@ use slint::{ComponentHandle, Model, ModelRc, SharedString, VecModel};
 use slint::{Timer, TimerMode};
 
 use crate::controller::{Controller, ControllerEvent, OverviewData};
-use crate::data::{
-    parse_strict_iso_date, DataMode, DemoSource, OverviewSource, RangePreset, RangeSelection,
-    ReadOnlySource,
-};
+use crate::data::{parse_strict_iso_date, DataMode, RangePreset, RangeSelection};
 use crate::format::{CurrencyCode, DisplayCurrency};
 use crate::layout::{
     arrange_cards, reset_resize_pair, ArrangedLayout, CardId, CardWidth, LayoutEditSession,
@@ -115,6 +113,7 @@ struct RuntimeState {
     current: Option<CurrentData>,
     view: Option<OverviewViewModel>,
     settings: UiSettings,
+    prices: prices::Prices,
     source_selection: Option<settings::SourceSelection>,
     mode_label: String,
     current_generation: u64,
@@ -187,11 +186,12 @@ fn create_window(
     preferences_path: Option<PathBuf>,
 ) -> Result<(AppWindow, Rc<RefCell<RuntimeState>>), String> {
     let demo_mode = matches!(&mode, DataMode::Demo);
-    let (source, mode_label): (Arc<dyn OverviewSource>, String) = match mode.clone() {
-        DataMode::Demo => (Arc::new(DemoSource::new()), "离线样例".to_owned()),
-        DataMode::ReadOnly(path) => (Arc::new(ReadOnlySource::new(path)), "只读数据".to_owned()),
-    };
-    let controller = Controller::new(Arc::clone(&source));
+    let mode_label = if demo_mode {
+        "离线样例"
+    } else {
+        "只读数据"
+    }
+    .to_owned();
     let window = AppWindow::new().map_err(|error| error.to_string())?;
     crate::icons::install(&window);
     let load_outcome = preferences_path
@@ -202,6 +202,7 @@ fn create_window(
             warning: Some("无法确定原生偏好目录，本次使用默认设置".to_owned()),
             preserved_copy: None,
         });
+    let controller = Controller::new(crate::finance::source(&mode, &load_outcome.preferences));
     let today = Local::now().date_naive();
     let initial_selection = RangeSelection::preset(RangePreset::All);
 
@@ -237,6 +238,7 @@ fn create_window(
         current: None,
         view: None,
         settings: initial_settings,
+        prices: Default::default(),
         source_selection: None,
         mode_label,
         current_generation: 0,
@@ -271,6 +273,8 @@ fn create_window(
     analysis::install(&window, &state);
     sharing::install(&window, &state);
     settings::install(&window, &state);
+    prices::install(&window, &state);
+    accounts::install(&window, &state);
     state.borrow_mut().populate_cards(&window);
     if let Some(warning) = load_outcome.warning {
         window.set_toast_text(warning.into());
@@ -916,6 +920,7 @@ impl RuntimeState {
         self.drain_analysis(window);
         self.poll_share(window);
         self.poll_settings(window);
+        self.poll_prices(window);
     }
 
     fn handle_event(&mut self, window: &AppWindow, event: ControllerEvent) {
@@ -1057,6 +1062,7 @@ impl RuntimeState {
             &self.settings,
         );
         self.view = Some(view);
+        self.sync_accounts(window);
         self.populate_trend(window);
         self.populate_cards(window);
         self.populate_page(window);

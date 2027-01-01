@@ -2,14 +2,18 @@ use std::ffi::OsString;
 use std::path::PathBuf;
 use std::time::Instant;
 
+#[cfg(windows)]
+mod alerts;
 pub mod controller;
 pub mod data;
+mod finance;
 mod fixture;
 pub mod format;
 mod icons;
 pub mod layout;
 pub mod optional_cards;
 pub mod preferences;
+mod pricing;
 mod privacy;
 pub mod projection;
 mod report;

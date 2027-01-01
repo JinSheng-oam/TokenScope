@@ -46,16 +46,16 @@ fn int(value: usize) -> i32 {
 }
 
 #[derive(Default)]
-struct Table {
+pub(super) struct Table {
     search: String,
     sort: i32,
     ascending: bool,
-    page: usize,
-    size: usize,
+    pub(super) page: usize,
+    pub(super) size: usize,
 }
 
 impl Table {
-    fn new(size: usize) -> Self {
+    pub(super) fn new(size: usize) -> Self {
         Self {
             page: 1,
             size,
@@ -63,7 +63,7 @@ impl Table {
         }
     }
 
-    fn bounds(&mut self, total: usize) -> PageInfo {
+    pub(super) fn bounds(&mut self, total: usize) -> PageInfo {
         let pages = total.div_ceil(self.size).max(1);
         self.page = self.page.clamp(1, pages);
         let offset = self.offset();
@@ -81,7 +81,7 @@ impl Table {
         self.page.saturating_sub(1).saturating_mul(self.size)
     }
 
-    fn select_size(&mut self, value: usize, options: &[usize]) {
+    pub(super) fn select_size(&mut self, value: usize, options: &[usize]) {
         if options.contains(&value) {
             self.size = value;
             self.page = 1;

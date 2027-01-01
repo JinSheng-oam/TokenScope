@@ -426,6 +426,9 @@ impl RuntimeState {
 
     pub(super) fn populate_page(&mut self, window: &AppWindow) {
         let page = window.global::<Navigation>().get_current().id;
+        if page == Page::Settings {
+            self.diagnostics(window);
+        }
         if !matches!(
             page,
             Page::Models
@@ -446,9 +449,12 @@ impl RuntimeState {
             return;
         };
         let Some(view) = &self.view else { return };
+        let supplemental = data
+            .supplemental
+            .with_speed_mode(self.preferences.display.wait_inclusive);
         let context = Context {
             snapshot: &data.snapshot,
-            supplemental: &data.supplemental,
+            supplemental: &supplemental,
             selection,
             mode: &self.mode,
             scope: &self.scope,

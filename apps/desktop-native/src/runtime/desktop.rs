@@ -1,0 +1,355 @@
+use std::cell::{Cell, RefCell};
+use std::io::Cursor;
+use std::path::Path;
+use std::rc::Rc;
+use std::sync::mpsc;
+use std::time::{Duration, Instant};
+
+use slint::winit_030::WinitWindowAccessor;
+use slint::{CloseRequestResponse, ComponentHandle, Timer, TimerMode};
+use tray_icon::menu::{Menu, MenuEvent, MenuItem, PredefinedMenuItem};
+use tray_icon::{Icon, MouseButton, MouseButtonState, TrayIcon, TrayIconBuilder, TrayIconEvent};
+use winreg::enums::{HKEY_CURRENT_USER, KEY_SET_VALUE};
+use winreg::RegKey;
+
+use super::{
+    create_window, install_focus_cancel_handler, preferences, AppWindow, RuntimeState,
+    POLL_INTERVAL,
+};
+use crate::data::{DataMode, DemoSource, OverviewSource, RangeSelection, ReadOnlySource};
+use crate::format::{format_basis_points, format_compact_tokens};
+use crate::optional_cards::unified_quotas;
+
+const LOGIN_KEY: &str = r"Software\Microsoft\Windows\CurrentVersion\Run";
+const LOGIN_NAME: &str = "TokenScopeNative";
+
+fn login_command(exe: &Path, mode: &DataMode) -> Result<String, String> {
+    fn quoted(path: &Path) -> Result<String, String> {
+        let text = path
+            .to_str()
+            .filter(|value| !value.contains(['"', '\r', '\n', '\0']) && !value.ends_with('\\'))
+            .ok_or("启动路径无效")?;
+        Ok(format!("\"{text}\""))
+    }
+    let arg = match mode {
+        DataMode::Demo => "--demo".to_owned(),
+        DataMode::ReadOnly(path) => format!("--db {}", quoted(path)?),
+    };
+    let command = format!("{} --background {arg}", quoted(exe)?);
+    if command.encode_utf16().count() > 260 {
+        return Err("启动路径过长，无法登记登录启动项".into());
+    }
+    Ok(command)
+}
+
+pub(super) fn autostart_enabled() -> bool {
+    RegKey::predef(HKEY_CURRENT_USER)
+        .open_subkey(LOGIN_KEY)
+        .and_then(|key| key.get_value::<String, _>(LOGIN_NAME))
+        .is_ok_and(|value| !value.trim().is_empty())
+}
+
+pub(super) fn set_autostart(enable: bool, mode: &DataMode) -> Result<(), String> {
+    let registry = RegKey::predef(HKEY_CURRENT_USER);
+    let key = registry
+        .open_subkey_with_flags(LOGIN_KEY, KEY_SET_VALUE)
+        .map_err(|_| "无法修改当前用户的登录启动项")?;
+    if enable {
+        let exe = std::env::current_exe().map_err(|_| "无法取得程序位置")?;
+        let command = login_command(&exe, mode)?;
+        key.set_value(LOGIN_NAME, &command)
+            .map_err(|_| "无法保存登录启动项")?;
+    } else if let Err(error) = key.delete_value(LOGIN_NAME) {
+        if error.kind() != std::io::ErrorKind::NotFound {
+            return Err("无法移除登录启动项".into());
+        }
+    }
+    if autostart_enabled() != enable {
+        return Err("登录启动项状态未能确认".into());
+    }
+    Ok(())
+}
+
+fn app_icon() -> Result<Icon, String> {
+    let bytes = include_bytes!("../../../desktop/src-tauri/icons/tokenscope-v1/128x128.png");
+    let mut reader = png::Decoder::new(Cursor::new(bytes))
+        .read_info()
+        .map_err(|error| error.to_string())?;
+    let mut data = vec![0; reader.output_buffer_size().ok_or("应用图标尺寸无效")?];
+    let info = reader
+        .next_frame(&mut data)
+        .map_err(|error| error.to_string())?;
+    data.truncate(info.buffer_size());
+    Icon::from_rgba(data, info.width, info.height).map_err(|error| error.to_string())
+}
+
+fn summary(mode: DataMode) -> Result<[String; 3], String> {
+    let source: Box<dyn OverviewSource> = match mode {
+        DataMode::Demo => Box::new(DemoSource::new()),
+        DataMode::ReadOnly(path) => Box::new(ReadOnlySource::new(path)),
+    };
+    let today = RangeSelection::today();
+    let snapshot = source.load_snapshot(&today)?;
+    let local = format!(
+        "今日用量 · {} Token",
+        format_compact_tokens(snapshot.local.total_tokens)
+    );
+    let budget = source
+        .load_supplemental(&today)
+        .ok()
+        .and_then(|value| value.budget_status)
+        .and_then(|value| {
+            value
+                .rules
+                .into_iter()
+                .filter(|row| row.enabled)
+                .map(|row| row.percent_used)
+                .max_by(f64::total_cmp)
+        })
+        .map_or_else(
+            || "预算 · 暂无启用规则".into(),
+            |percent| format!("预算最高已用 · {percent:.1}%"),
+        );
+    let quotas = unified_quotas(
+        &snapshot.codex_quota,
+        &snapshot.antigravity_quota,
+        snapshot.generated_at_ms,
+    );
+    let remaining = quotas
+        .iter()
+        .filter(|row| {
+            !row.stale
+                && row
+                    .reset_at_ms
+                    .is_none_or(|stamp| stamp > snapshot.generated_at_ms)
+        })
+        .filter_map(|row| row.remaining_basis_points)
+        .min();
+    let quota = remaining.map_or_else(
+        || "额度 · 暂无有效快照".to_owned(),
+        |value| format!("最低剩余额度 · {}", format_basis_points(Some(value))),
+    );
+    Ok([local, budget, quota])
+}
+
+struct Tray {
+    icon: TrayIcon,
+    fields: [MenuItem; 3],
+    pending: Option<mpsc::Receiver<Result<[String; 3], String>>>,
+    update_at: Instant,
+}
+
+impl Tray {
+    fn new() -> Result<Self, String> {
+        let fields = ["今日用量 · 读取中", "预算 · 读取中", "额度 · 读取中"]
+            .map(|label| MenuItem::new(label, false, None));
+        let first = PredefinedMenuItem::separator();
+        let second = PredefinedMenuItem::separator();
+        let open = MenuItem::with_id("open", "打开 TokenScope", true, None);
+        let refresh = MenuItem::with_id("refresh", "立即刷新额度", true, None);
+        let quit = MenuItem::with_id("quit", "退出 TokenScope", true, None);
+        let menu = Menu::with_items(&[
+            &fields[0], &fields[1], &fields[2], &first, &refresh, &open, &second, &quit,
+        ])
+        .map_err(|error| error.to_string())?;
+        let icon = TrayIconBuilder::new()
+            .with_tooltip("TokenScope")
+            .with_icon(app_icon()?)
+            .with_menu(Box::new(menu))
+            .with_menu_on_left_click(false)
+            .build()
+            .map_err(|error| error.to_string())?;
+        Ok(Self {
+            icon,
+            fields,
+            pending: None,
+            update_at: Instant::now(),
+        })
+    }
+
+    fn refresh(&mut self) {
+        self.pending = None;
+        self.update_at = Instant::now();
+    }
+
+    fn poll(&mut self, mode: &DataMode) {
+        if let Some(result) = &self.pending {
+            let values = match result.try_recv() {
+                Ok(Ok(items)) => items,
+                Err(mpsc::TryRecvError::Empty) => return,
+                _ => [
+                    "今日用量 · 暂不可用".into(),
+                    "预算 · —".into(),
+                    "额度 · —".into(),
+                ],
+            };
+            let _ = self
+                .icon
+                .set_tooltip(Some(format!("TokenScope\n{}", values.join("\n"))));
+            for (field, text) in self.fields.iter().zip(values) {
+                field.set_text(text);
+            }
+            self.pending = None;
+        }
+        if self.pending.is_none() && self.update_at <= Instant::now() {
+            self.update_at = Instant::now() + Duration::from_secs(60);
+            let (sender, receiver) = mpsc::channel();
+            let source = mode.clone();
+            if std::thread::Builder::new()
+                .name("tokenscope-tray".into())
+                .spawn(move || {
+                    let _ = sender.send(summary(source));
+                })
+                .is_ok()
+            {
+                self.pending = Some(receiver);
+            }
+        }
+    }
+}
+
+struct Desktop {
+    mode: DataMode,
+    main: Option<(AppWindow, Rc<RefCell<RuntimeState>>)>,
+    closed: Rc<Cell<bool>>,
+    tray: Tray,
+}
+
+impl Desktop {
+    fn show(&mut self) -> Result<(), String> {
+        if self.main.is_none() {
+            let (window, state) =
+                create_window(self.mode.clone(), preferences::default_path().ok())?;
+            install_focus_cancel_handler(&window, &state);
+            let closed = self.closed.clone();
+            window.window().on_close_requested(move || {
+                closed.set(true);
+                CloseRequestResponse::HideWindow
+            });
+            self.main = Some((window, state));
+        }
+        if let Some((window, state)) = &self.main {
+            if !window.window().is_visible() {
+                window.show().map_err(|error| error.to_string())?;
+            }
+            window.window().set_minimized(false);
+            window
+                .window()
+                .with_winit_window(|host| host.focus_window());
+            let mut state = state.borrow_mut();
+            state.sync_theme(window);
+            if state.current.is_some() {
+                state.request_probe();
+            }
+        }
+        Ok(())
+    }
+
+    fn tick(&mut self) {
+        if let Some((window, state)) = &self.main {
+            let mut state = state.borrow_mut();
+            state.drain_events(window);
+            if self.mode != state.mode {
+                self.mode = state.mode.clone();
+                self.tray.refresh();
+            }
+        }
+        if self.closed.replace(false)
+            && self
+                .main
+                .as_ref()
+                .is_some_and(|(_, state)| state.borrow().preferences.display.low_memory)
+        {
+            self.main = None;
+        }
+        self.tray.poll(&self.mode);
+        let mut open = false;
+        while let Ok(event) = TrayIconEvent::receiver().try_recv() {
+            if event.id() == self.tray.icon.id()
+                && matches!(
+                    event,
+                    TrayIconEvent::Click {
+                        button: MouseButton::Left,
+                        button_state: MouseButtonState::Up,
+                        ..
+                    }
+                )
+            {
+                open = true;
+            }
+        }
+        while let Ok(event) = MenuEvent::receiver().try_recv() {
+            match event.id().as_ref() {
+                "open" => open = true,
+                "quit" => {
+                    if let Some((window, _)) = self.main.take() {
+                        let _ = window.hide();
+                    }
+                    let _ = slint::quit_event_loop();
+                    return;
+                }
+                "refresh" => {
+                    self.tray.refresh();
+                    if let Some((window, state)) = &self.main {
+                        state.borrow_mut().refresh(window);
+                    }
+                }
+                _ => {}
+            }
+        }
+        if open && self.show().is_err() {
+            let _ = self
+                .tray
+                .icon
+                .set_tooltip(Some("TokenScope · 无法打开主窗口"));
+        }
+    }
+}
+
+pub(super) fn run(mode: DataMode, background: bool) -> Result<(), String> {
+    slint::BackendSelector::new()
+        .backend_name("winit".into())
+        .select()
+        .map_err(|error| error.to_string())?;
+    let mut desktop = Desktop {
+        mode,
+        main: None,
+        closed: Rc::new(Cell::new(false)),
+        tray: Tray::new()?,
+    };
+    if !background {
+        desktop.show()?;
+    }
+    let poll = Timer::default();
+    poll.start(TimerMode::Repeated, POLL_INTERVAL, move || desktop.tick());
+    let result = slint::run_event_loop_until_quit().map_err(|error| error.to_string());
+    poll.stop();
+    result
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    #[test]
+    fn startup_command_quotes_both_paths_and_preserves_demo() {
+        let path = Path::new(r"D:\示例 目录\desktop.exe");
+        assert_eq!(
+            login_command(path, &DataMode::Demo).unwrap(),
+            r#""D:\示例 目录\desktop.exe" --background --demo"#
+        );
+        assert_eq!(
+            login_command(path, &DataMode::ReadOnly(r"C:\资料 目录\用量.db".into())).unwrap(),
+            r#""D:\示例 目录\desktop.exe" --background --db "C:\资料 目录\用量.db""#
+        );
+        assert!(login_command(path, &DataMode::ReadOnly("bad\" --demo".into())).is_err());
+    }
+
+    #[test]
+    fn reads_tray_assets_and_summary_from_offline_data() {
+        assert!(app_icon().is_ok());
+        let items = summary(DataMode::Demo).unwrap();
+        assert!(items[0].ends_with("Token"));
+        assert!(items[1].contains("预算"));
+        assert!(items[2].contains("额度"));
+    }
+}

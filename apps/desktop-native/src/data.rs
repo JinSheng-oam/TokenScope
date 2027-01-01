@@ -284,6 +284,29 @@ pub struct SupplementalData {
     pub subscription_plans: Vec<SubscriptionPlan>,
 }
 
+impl SupplementalData {
+    pub fn with_speed_mode(&self, include_wait: bool) -> std::borrow::Cow<'_, Self> {
+        if !include_wait {
+            return std::borrow::Cow::Borrowed(self);
+        }
+        let mut data = self.clone();
+        for speed in data
+            .session_activity
+            .iter_mut()
+            .filter_map(|item| item.output_speed.as_mut())
+        {
+            if !matches!(speed.kind.as_str(), "live_turn_est" | "request_est")
+                && speed.generation_ms > 0
+            {
+                speed.generation_ms = speed
+                    .generation_ms
+                    .saturating_add(speed.ttft_ms.unwrap_or_default());
+            }
+        }
+        std::borrow::Cow::Owned(data)
+    }
+}
+
 #[derive(Clone, Debug)]
 pub struct OverviewBundle {
     pub snapshot: DashboardSnapshot,

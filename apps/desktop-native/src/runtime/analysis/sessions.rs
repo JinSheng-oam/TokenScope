@@ -270,12 +270,10 @@ impl AnalysisState {
         let sessions = page.page.sessions;
         let formatted = build_local_sessions(&sessions, context.supplemental, context.now);
         let mut rows = sessions.into_iter().zip(formatted).collect::<Vec<_>>();
+        let priority = |kind| if matches!(kind, 1 | 2) { kind } else { 0 };
         rows.sort_by(|(left, left_view), (right, right_view)| {
             let order = match self.sessions.sort {
-                1 => left_view
-                    .status_kind
-                    .min(2)
-                    .cmp(&right_view.status_kind.min(2)),
+                1 => priority(left_view.status_kind).cmp(&priority(right_view.status_kind)),
                 2 => left.total_tokens.cmp(&right.total_tokens),
                 3 => left.known_response_count.cmp(&right.known_response_count),
                 4 => left.usage_record_count.cmp(&right.usage_record_count),

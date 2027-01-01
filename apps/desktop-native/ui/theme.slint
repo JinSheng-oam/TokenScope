@@ -1,5 +1,7 @@
 export global Theme {
     pure callback icon(string) -> image;
+    pure callback animated-value(string, float) -> string;
+    in-out property <bool> rolling: false;
     in-out property <string> mode: "light";
     in-out property <bool> privacy: false;
     in-out property <bool> dark: false;

@@ -6,14 +6,19 @@ use std::sync::Arc;
 use std::time::{Duration, Instant};
 
 mod analysis;
+#[cfg(windows)]
+mod desktop;
 mod navigation;
 #[cfg(test)]
 mod render_tests;
+mod settings;
 mod sharing;
 
 use chrono::{Duration as ChronoDuration, Local};
 use slint::winit_030::{winit, EventResult, WinitWindowAccessor};
-use slint::{ComponentHandle, Model, ModelRc, SharedString, Timer, TimerMode, VecModel};
+use slint::{ComponentHandle, Model, ModelRc, SharedString, VecModel};
+#[cfg(not(windows))]
+use slint::{Timer, TimerMode};
 
 use crate::controller::{Controller, ControllerEvent, OverviewData};
 use crate::data::{
@@ -61,16 +66,14 @@ struct UiSettings {
     visual: bool,
     font_scale: f32,
     currency_cny: bool,
+    family: &'static str,
+    rate_millionths: u64,
+    decimals: u8,
 }
 
 impl Default for UiSettings {
     fn default() -> Self {
-        Self {
-            dark: false,
-            visual: true,
-            font_scale: 1.0,
-            currency_cny: false,
-        }
+        Self::from_preferences(&Default::default(), false)
     }
 }
 
@@ -79,11 +82,14 @@ impl UiSettings {
         if self.currency_cny {
             DisplayCurrency {
                 code: CurrencyCode::Cny,
-                rate_millionths: DisplayCurrency::DEFAULT_CNY_RATE_MILLIONTHS,
-                decimal_places: 0,
+                rate_millionths: self.rate_millionths,
+                decimal_places: self.decimals,
             }
         } else {
-            DisplayCurrency::USD
+            DisplayCurrency {
+                decimal_places: self.decimals,
+                ..DisplayCurrency::USD
+            }
         }
     }
 }
@@ -109,6 +115,7 @@ struct RuntimeState {
     current: Option<CurrentData>,
     view: Option<OverviewViewModel>,
     settings: UiSettings,
+    source_selection: Option<settings::SourceSelection>,
     mode_label: String,
     current_generation: u64,
     last_probe_request: Option<Instant>,
@@ -133,6 +140,30 @@ struct RuntimeState {
 }
 
 pub fn run(mode: DataMode) -> Result<(), String> {
+    #[cfg(windows)]
+    {
+        desktop::run(mode, false)
+    }
+    #[cfg(not(windows))]
+    {
+        run_window(mode)
+    }
+}
+
+pub fn run_background(mode: DataMode) -> Result<(), String> {
+    #[cfg(windows)]
+    {
+        desktop::run(mode, true)
+    }
+    #[cfg(not(windows))]
+    {
+        let _ = mode;
+        Err("当前平台暂不支持后台托盘".to_owned())
+    }
+}
+
+#[cfg(not(windows))]
+fn run_window(mode: DataMode) -> Result<(), String> {
     let (window, state) = create_window(mode, preferences::default_path().ok())?;
     install_focus_cancel_handler(&window, &state);
     let poll_timer = Timer::default();
@@ -189,12 +220,8 @@ fn create_window(
     window.set_refreshing(false);
 
     let display = &load_outcome.preferences.display;
-    let initial_settings = UiSettings {
-        currency_cny: display.currency_cny.unwrap_or(demo_mode),
-        visual: display.visual,
-        font_scale: f32::from(display.scale_percent) / 100.0,
-        dark: display.theme == "dark",
-    };
+    let initial_settings = UiSettings::from_preferences(display, demo_mode);
+    window.set_currency_cny(initial_settings.currency_cny);
     let trend_mode = if display.heatmap_view {
         "heatmap"
     } else {
@@ -210,6 +237,7 @@ fn create_window(
         current: None,
         view: None,
         settings: initial_settings,
+        source_selection: None,
         mode_label,
         current_generation: 0,
         last_probe_request: None,
@@ -242,6 +270,7 @@ fn create_window(
     navigation::install(&window, &state);
     analysis::install(&window, &state);
     sharing::install(&window, &state);
+    settings::install(&window, &state);
     state.borrow_mut().populate_cards(&window);
     if let Some(warning) = load_outcome.warning {
         window.set_toast_text(warning.into());
@@ -301,65 +330,6 @@ fn install_callbacks(window: &AppWindow, state: &Rc<RefCell<RuntimeState>>) {
         move || {
             if let Some(window) = weak_window.upgrade() {
                 state.borrow_mut().retry(&window);
-            }
-        }
-    });
-
-    window.on_theme_requested({
-        let state = Rc::clone(state);
-        let weak_window = weak_window.clone();
-        move |dark| {
-            if let Some(window) = weak_window.upgrade() {
-                let mut state = state.borrow_mut();
-                state.select_theme(&window, if dark { "dark" } else { "light" });
-            }
-        }
-    });
-
-    window.on_style_requested({
-        let state = Rc::clone(state);
-        let weak_window = weak_window.clone();
-        move |visual| {
-            if let Some(window) = weak_window.upgrade() {
-                let mut state = state.borrow_mut();
-                state.settings.visual = visual;
-                state.preferences.display.visual = visual;
-                state.save_display(&window);
-                apply_theme(&window, &state.settings);
-                state.refresh_trend_presentation(&window);
-            }
-        }
-    });
-
-    window.on_font_scale_requested({
-        let state = Rc::clone(state);
-        let weak_window = weak_window.clone();
-        move |scale| {
-            if let Some(window) = weak_window.upgrade() {
-                let mut state = state.borrow_mut();
-                state.settings.font_scale = scale.clamp(0.9, 1.16);
-                state.preferences.display.scale_percent =
-                    (state.settings.font_scale * 100.0).round() as u16;
-                state.save_display(&window);
-                apply_theme(&window, &state.settings);
-                state.refresh_trend_presentation(&window);
-            }
-        }
-    });
-
-    window.on_currency_requested({
-        let state = Rc::clone(state);
-        let weak_window = weak_window.clone();
-        move |code| {
-            if let Some(window) = weak_window.upgrade() {
-                let mut state = state.borrow_mut();
-                state.settings.currency_cny = code.as_str().eq_ignore_ascii_case("CNY");
-                state.preferences.display.currency_cny = Some(state.settings.currency_cny);
-                state.save_display(&window);
-                window.set_currency_cny(state.settings.currency_cny);
-                if let Err(message) = state.rebuild_view(&window) {
-                    state.show_toast(&window, &message, 2);
-                }
             }
         }
     });
@@ -945,6 +915,7 @@ impl RuntimeState {
         }
         self.drain_analysis(window);
         self.poll_share(window);
+        self.poll_settings(window);
     }
 
     fn handle_event(&mut self, window: &AppWindow, event: ControllerEvent) {
@@ -1019,6 +990,9 @@ impl RuntimeState {
                 }
             }
         }
+        if window.global::<crate::Navigation>().get_current().id == crate::Page::Settings {
+            self.diagnostics(window);
+        }
     }
 
     fn rebuild_view(&mut self, window: &AppWindow) -> Result<(), String> {
@@ -1041,7 +1015,10 @@ impl RuntimeState {
         };
         let mut view = build_overview_view_parts_with_charts(
             &charts,
-            &current.data.supplemental,
+            &current
+                .data
+                .supplemental
+                .with_speed_mode(self.preferences.display.wait_inclusive),
             &current.selection,
             &self.scope,
             &self.mode_label,
@@ -3077,7 +3054,7 @@ fn apply_theme(window: &AppWindow, settings: &UiSettings) {
     theme.set_dark(settings.dark);
     theme.set_visual(settings.visual);
     theme.set_scale(settings.font_scale);
-    theme.set_font_family("Segoe UI Variable Text".into());
+    theme.set_font_family(settings.family.into());
     theme.set_mono_family("Cascadia Code".into());
 
     let palette = if settings.dark {

@@ -36,6 +36,16 @@ pub struct DisplayPreferences {
     pub collapsed: bool,
     pub heatmap_view: bool,
     pub billing_day: u8,
+    pub horizontal: bool,
+    pub toolbox: bool,
+    pub typeface: u8,
+    pub wait_inclusive: bool,
+    pub rolling: bool,
+    pub refresh_seconds: u32,
+    pub low_memory: bool,
+    pub rate_millionths: u64,
+    pub cny_decimals: u8,
+    pub usd_decimals: u8,
 }
 
 impl Default for DisplayPreferences {
@@ -49,6 +59,16 @@ impl Default for DisplayPreferences {
             collapsed: false,
             heatmap_view: false,
             billing_day: 1,
+            horizontal: false,
+            toolbox: true,
+            typeface: 0,
+            wait_inclusive: false,
+            rolling: false,
+            refresh_seconds: 300,
+            low_memory: true,
+            rate_millionths: crate::format::DisplayCurrency::DEFAULT_CNY_RATE_MILLIONTHS,
+            cny_decimals: 0,
+            usd_decimals: 2,
         }
     }
 }
@@ -68,7 +88,19 @@ impl Default for Preferences {
 impl Preferences {
     pub fn normalized(mut self) -> Self {
         self.version = PREFERENCES_VERSION;
-        self.display.scale_percent = self.display.scale_percent.clamp(90, 116);
+        self.display.scale_percent = (self.display.scale_percent.clamp(90, 130) + 5) / 10 * 10;
+        if self.display.typeface > 7 {
+            self.display.typeface = 0;
+        }
+        self.display.usd_decimals = self.display.usd_decimals.min(6);
+        self.display.cny_decimals = self.display.cny_decimals.min(6);
+        if !(1..=1_000_000_000).contains(&self.display.rate_millionths) {
+            self.display.rate_millionths =
+                crate::format::DisplayCurrency::DEFAULT_CNY_RATE_MILLIONTHS;
+        }
+        if !matches!(self.display.refresh_seconds, 0 | 15 | 30 | 60 | 300 | 900) {
+            self.display.refresh_seconds = 300;
+        }
         self.display.billing_day = self.display.billing_day.clamp(1, 31);
         if !matches!(self.display.theme.as_str(), "dark" | "light" | "system") {
             self.display.theme = "light".to_owned();

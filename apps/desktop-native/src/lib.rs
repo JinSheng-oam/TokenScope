@@ -26,6 +26,7 @@ slint::include_modules!();
 pub enum CliAction {
     Help,
     CheckData(DataMode),
+    Background(DataMode),
     Open(DataMode),
 }
 
@@ -33,6 +34,7 @@ pub fn parse_args(args: impl IntoIterator<Item = OsString>) -> Result<CliAction,
     let mut args = args.into_iter();
     let _program = args.next();
     let mut demo = false;
+    let mut background = false;
     let mut check_data = false;
     let mut db: Option<PathBuf> = None;
     let mut pending = args.peekable();
@@ -44,6 +46,7 @@ pub fn parse_args(args: impl IntoIterator<Item = OsString>) -> Result<CliAction,
         match text {
             "--help" | "-h" => return Ok(CliAction::Help),
             "--demo" => demo = true,
+            "--background" => background = true,
             "--check-data" => check_data = true,
             "--db" => {
                 let value = pending
@@ -71,7 +74,12 @@ pub fn parse_args(args: impl IntoIterator<Item = OsString>) -> Result<CliAction,
         DataMode::Demo
     };
 
-    Ok(if check_data {
+    if check_data && background {
+        return Err("--background 与 --check-data 互斥".into());
+    }
+    Ok(if background {
+        CliAction::Background(mode)
+    } else if check_data {
         CliAction::CheckData(mode)
     } else {
         CliAction::Open(mode)
@@ -79,7 +87,7 @@ pub fn parse_args(args: impl IntoIterator<Item = OsString>) -> Result<CliAction,
 }
 
 pub fn help_text() -> &'static str {
-    "TokenScope 原生总览试点\n\n用法：\n  tokenscope-desktop-native [--demo]\n  tokenscope-desktop-native --db <绝对路径>\n  tokenscope-desktop-native [--demo|--db <绝对路径>] --check-data\n\n选项：\n  --demo        使用离线合成数据（默认）\n  --db <路径>   以只读方式打开指定 SQLite 数据库\n  --check-data  不创建窗口，仅校验并输出摘要\n  --help        显示本帮助\n"
+    "TokenScope 原生桌面端\n\n用法：\n  tokenscope-desktop-native [--demo]\n  tokenscope-desktop-native --db <绝对路径>\n  tokenscope-desktop-native [--demo|--db <绝对路径>] --check-data\n\n选项：\n  --demo        使用离线合成数据（默认）\n  --db <路径>   以只读方式打开指定 SQLite 数据库\n  --background  后台启动托盘，按需创建主窗口（Windows）\n  --check-data  不创建窗口，仅校验并输出摘要\n  --help        显示本帮助\n"
 }
 
 pub fn execute_cli(action: CliAction) -> Result<(), String> {
@@ -101,12 +109,22 @@ pub fn execute_cli(action: CliAction) -> Result<(), String> {
             Ok(())
         }
         CliAction::Open(mode) => runtime::run(mode),
+        CliAction::Background(mode) => runtime::run_background(mode),
     }
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn background_mode_does_not_fall_through_to_window_or_check() {
+        assert_eq!(
+            parse_args(args(&["app", "--demo", "--background"])).unwrap(),
+            CliAction::Background(DataMode::Demo)
+        );
+        assert!(parse_args(args(&["app", "--background", "--check-data"])).is_err());
+    }
 
     fn args(values: &[&str]) -> Vec<OsString> {
         values.iter().map(OsString::from).collect()

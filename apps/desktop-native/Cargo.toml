@@ -20,6 +20,8 @@ chrono-tz = "0.10"
 dirs = "6"
 copypasta = "0.10"
 png = "0.18"
+rfd = { version = "0.17", default-features = false, features = ["xdg-portal"] }
+webbrowser = "1.2"
 fontdb = { version = "0.23", default-features = false, features = ["fs"] }
 resvg = { version = "0.47", default-features = false, features = ["text"] }
 serde = { version = "1", features = ["derive"] }
@@ -39,6 +41,8 @@ slint-build = "=1.16.1"
 
 [target.'cfg(windows)'.dependencies]
 clipboard-win = "5.5"
+winreg = "0.56"
+tray-icon = { version = "0.21", default-features = false }
 
 [dev-dependencies]
 rusqlite = { version = "0.32", features = ["bundled"] }

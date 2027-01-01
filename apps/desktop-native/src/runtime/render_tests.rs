@@ -277,6 +277,45 @@ fn render_and_test() {
     assert_eq!(studio.get_flags().row_data(7), Some(true));
     studio.invoke_action("close".into());
     navigation.invoke_action("privacy".into());
+    navigation.invoke_navigate(Page::Settings);
+    frame(&window, "settings");
+    let preferences_ui = window.global::<crate::PreferencesUi>();
+    assert!(preferences_ui.get_diagnostics().row_count() >= 8);
+    preferences_ui.invoke_change("toolbox".into(), 0);
+    assert_eq!(navigation.get_items().row_count(), 8);
+    assert_eq!(
+        navigation.get_items().row_data(7).unwrap().id,
+        Page::Settings
+    );
+    preferences_ui.invoke_change("navigation".into(), 1);
+    preferences_ui.invoke_change("scale".into(), 3);
+    preferences_ui.invoke_change("refresh".into(), 5);
+    preferences_ui.invoke_change("rolling".into(), 1);
+    preferences_ui.invoke_change("billing".into(), 31);
+    assert!(navigation.get_horizontal());
+    assert_eq!(preferences_ui.get_refresh_seconds(), 0);
+    assert_eq!(theme.get_scale(), 1.2);
+    assert!(theme.get_rolling());
+    preferences_ui.set_exchange("7.150123".into());
+    preferences_ui.invoke_action("rate".into());
+    assert_eq!(
+        state.borrow().settings.display_currency().rate_millionths,
+        7_150_123
+    );
+    preferences_ui.invoke_change("currency".into(), 0);
+    preferences_ui.invoke_change("decimals".into(), 4);
+    assert_eq!(state.borrow().settings.display_currency().decimal_places, 4);
+    assert_eq!(
+        state.borrow().settings.display_currency().rate_millionths,
+        1_000_000
+    );
+    let saved = preferences::load_from_path(&path).preferences.display;
+    assert!(saved.horizontal && saved.rolling && !saved.toolbox);
+    assert_eq!(saved.billing_day, 31);
+    assert_eq!(saved.rate_millionths, 7_150_123);
+    frame(&window, "settings-horizontal");
+    navigation.invoke_navigate(Page::Overview);
+    frame(&window, "overview-horizontal");
     window.hide().unwrap();
     fs::remove_file(path).unwrap();
     fs::remove_dir(temp).unwrap();

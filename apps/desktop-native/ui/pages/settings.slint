@@ -1,0 +1,279 @@
+import { ScrollView } from "std-widgets.slint";
+import { Theme } from "../theme.slint";
+import { Navigation, Page } from "../components/shell.slint";
+import { PageHeader, Panel, BodyText, Tag, Tabs, Choice, Fact, EmptyState } from "../components/page.slint";
+import { Switch, PrefRow, ThemeChoice, NavButton } from "../components/preferences.slint";
+import { AppButton, IconButton, TextField } from "../components/controls.slint";
+import { AppIcon } from "../components/icons.slint";
+
+export global PreferencesUi {
+    in-out property <int> typeface;
+    in-out property <int> scale;
+    in-out property <bool> toolbox: true;
+    in-out property <bool> wait-inclusive;
+    in-out property <bool> rolling;
+    in-out property <int> refresh-index;
+    in-out property <int> refresh-seconds: 300;
+    in-out property <int> billing-day: 1;
+    in-out property <[string]> billing-options;
+    in-out property <int> decimals;
+    in-out property <string> exchange;
+    in-out property <[Fact]> diagnostics;
+    in-out property <[Fact]> sources;
+    in-out property <string> clock;
+    in-out property <string> mode;
+    in-out property <bool> demo;
+    in-out property <string> db-file;
+    in-out property <bool> busy;
+    in-out property <bool> low-memory;
+    in-out property <bool> autostart;
+    in-out property <bool> supports-autostart;
+    in-out property <string> version;
+    in-out property <string> feedback;
+    callback change(string, int);
+    callback action(string);
+}
+
+component Appearance inherits Panel {
+    title: "外观与显示";
+    tag: Theme.mode == "system" ? "跟随系统" : Theme.dark ? "深色" : "浅色";
+    gap: 6px;
+    HorizontalLayout {
+        spacing: 10px; padding-top: 6px; padding-bottom: 6px;
+        ThemeChoice { mode: "dark"; label: "深色"; subtitle: "Obsidian"; icon: "moon"; choose => { Navigation.theme-change("dark"); } }
+        ThemeChoice { mode: "light"; label: "浅色"; subtitle: "Soft Zinc"; icon: "sun"; choose => { Navigation.theme-change("light"); } }
+        ThemeChoice { mode: "system"; label: "跟随系统"; subtitle: "自动切换"; icon: "laptop"; choose => { Navigation.theme-change("system"); } }
+    }
+    HorizontalLayout {
+        height: 34px; spacing: 10px;
+        BodyText { text: "界面字体"; strong: true; width: 58px; }
+        Choice {
+            labels: ["默认","系统界面字体","Inter","Source Sans 3","IBM Plex Sans","微软雅黑","思源黑体 / Noto Sans CJK","等线"];
+            selected: PreferencesUi.typeface;
+            horizontal-stretch: 2;
+            menu-width: 222px;
+            choose(index) => { PreferencesUi.change("font",index); }
+        }
+        BodyText { text: "字号"; strong: true; width: 34px; }
+        Choice {
+            labels: ["90%","100%（默认）","110%","120%","130%"];
+            selected: PreferencesUi.scale;
+            horizontal-stretch: 1;
+            min-width: 122px;
+            choose(index) => { PreferencesUi.change("scale",index); }
+        }
+    }
+    VerticalLayout {
+        PrefRow {
+            label: "导航栏布局"; note: "左侧垂直栏或顶部横向胶囊。";
+            Tabs {
+                width: 206px; labels: ["侧边栏","顶部横向"]; selected: Navigation.horizontal ? 1 : 0;
+                choose(index) => { PreferencesUi.change("navigation",index); }
+            }
+        }
+        PrefRow {
+            label: "组件风格"; note: "经典简约或数据图表增强。";
+            Tabs {
+                width: 206px; labels: ["经典简约","数据图表"]; selected: Theme.visual ? 1 : 0;
+                choose(index) => { PreferencesUi.change("visual",index); }
+            }
+        }
+        PrefRow {
+            label: "Token 速率口径"; note: "是否计入等待首字输出的时间。";
+            Tabs {
+                width: 206px; labels: ["纯解码","含首字"]; selected: PreferencesUi.wait-inclusive ? 1 : 0;
+                choose(index) => { PreferencesUi.change("wait",index); }
+            }
+        }
+        PrefRow {
+            label: "核心指标数字滚动动效";
+            Switch { checked: PreferencesUi.rolling; label: "核心指标数字滚动动效"; toggled(value) => { PreferencesUi.change("rolling",value ? 1 : 0); } }
+        }
+        PrefRow {
+            label: "显示 Agent 配置工具箱";
+            Switch { checked: PreferencesUi.toolbox; label: "显示 Agent 配置工具箱"; toggled(value) => { PreferencesUi.change("toolbox",value ? 1 : 0); } }
+        }
+        PrefRow {
+            label: "隐私脱敏"; note: "隐藏设备名、项目名和会话标题。"; divider: false;
+            Switch { checked: Theme.privacy; label: "隐私脱敏"; toggled(value) => { Navigation.action("privacy"); } }
+        }
+    }
+}
+
+component RuntimePanel inherits Panel {
+    title: "运行与更新";
+    tag: PreferencesUi.mode;
+    gap: 6px;
+    VerticalLayout {
+        PrefRow {
+            label: "数据更新速率";
+            Choice {
+                width: 170px;
+                labels: ["15 秒","30 秒","1 分钟","5 分钟","15 分钟","仅手动刷新"];
+                selected: PreferencesUi.refresh-index;
+                choose(index) => { PreferencesUi.change("refresh",index); }
+            }
+        }
+        if PreferencesUi.supports-autostart : PrefRow {
+            label: "开机自启动"; note: "登录后在后台启动原生版。";
+            Switch { label: "开机自启动"; checked: PreferencesUi.autostart; toggled(on) => { PreferencesUi.change("autostart", on ? 1 : 0); } }
+        }
+        if PreferencesUi.supports-autostart : PrefRow {
+            label: "低内存模式"; note: "收到托盘时释放界面和缓存。";
+            Switch { label: "低内存模式"; checked: PreferencesUi.low-memory; toggled(on) => { PreferencesUi.change("low-memory", on ? 1 : 0); } }
+        }
+        PrefRow {
+            label: "用量数据源"; note: PreferencesUi.demo ? "离线样例不读取本机采集记录。" : "使用已选数据库的只读快照。";
+            HorizontalLayout {
+                height: 30px; spacing: 6px;
+                if !PreferencesUi.demo : AppButton { compact: true; label: "返回样例"; width: 88px; enabled: !PreferencesUi.busy; clicked => { PreferencesUi.action("demo"); } }
+                AppButton { compact: true; label: "选择数据库"; width: 100px; enabled: !PreferencesUi.busy; clicked => { PreferencesUi.action("browse"); } }
+            }
+        }
+        if PreferencesUi.db-file != "" && !Theme.privacy : BodyText {
+            height: 40px; text: PreferencesUi.db-file; wrap: word-wrap; muted: true;
+        }
+        if PreferencesUi.feedback != "" : BodyText { height: 42px; text: PreferencesUi.feedback; wrap: word-wrap; color: Theme.warning; }
+    }
+}
+
+component CostSettings inherits Panel {
+    in property <bool> cny;
+    title: "预算与桌面通知";
+    gap: 5px;
+    VerticalLayout {
+        PrefRow {
+            label: "账单周期起始日"; note: "月份不足时按该月最后一天计算。";
+            Choice {
+                width: 210px; labels: PreferencesUi.billing-options;
+                selected: PreferencesUi.billing-day - 1;
+                choose(index) => { PreferencesUi.change("billing",index + 1); }
+            }
+        }
+        PrefRow {
+            label: "费用币种";
+            Tabs {
+                width: 184px; labels: ["美元 USD","人民币 CNY"]; selected: root.cny ? 1 : 0;
+                choose(index) => { PreferencesUi.change("currency",index); }
+            }
+        }
+        if root.cny : PrefRow {
+            label: "美元兑人民币汇率"; note: "1 USD 折合人民币金额。";
+            HorizontalLayout {
+                height: 34px; spacing: 6px;
+                TextField { width: 122px; text <=> PreferencesUi.exchange; placeholder: "汇率"; accepted => { PreferencesUi.action("rate"); } }
+                AppButton { width: 60px; compact: true; label: "应用"; clicked => { PreferencesUi.action("rate"); } }
+            }
+        }
+        PrefRow {
+            label: "费用小数位数"; divider: false;
+            Choice {
+                width: 184px; selected: PreferencesUi.decimals;
+                labels: ["0 位","1 位","2 位","3 位","4 位","5 位","6 位"];
+                choose(index) => { PreferencesUi.change("decimals",index); }
+            }
+        }
+    }
+}
+
+component Diagnostics inherits Panel {
+    title: "状态与诊断";
+    tag: PreferencesUi.clock;
+    gap: 5px;
+    HorizontalLayout {
+        height: 34px;
+        BodyText { text: PreferencesUi.mode; muted: true; horizontal-stretch: 1; }
+        AppButton { label: PreferencesUi.busy ? "检查中…" : "运行诊断"; width: 100px; compact: true; enabled: !PreferencesUi.busy; clicked => { PreferencesUi.action("diagnose"); } }
+    }
+    if PreferencesUi.diagnostics.length == 0 : EmptyState { text: "暂无数据库快照"; }
+    for item in PreferencesUi.diagnostics : VerticalLayout {
+        HorizontalLayout {
+            height: 35px * Theme.scale; spacing: 12px;
+            BodyText { width: 108px; text: item.label; muted: true; }
+            BodyText { text: item.note; font-size: 11px * Theme.scale; muted: true; horizontal-stretch: 1; }
+            BodyText { text: item.value; strong: true; horizontal-alignment: right; }
+        }
+        Rectangle { height: 1px; background: Theme.border; }
+    }
+    for source in PreferencesUi.sources : HorizontalLayout {
+        spacing: 12px; height: 33px * Theme.scale;
+        BodyText { width: 120px; text: source.label; strong: true; }
+        BodyText { text: source.note; horizontal-stretch: 1; muted: true; }
+        VerticalLayout { alignment: center; Tag { label: source.value; tone: source.value == "正常" ? 1 : 2; } }
+    }
+}
+
+component AboutPanel inherits Panel {
+    title: "关于项目"; tag: PreferencesUi.version;
+    HorizontalLayout {
+        spacing: 14px; height: 61px;
+        Rectangle {
+            width: 48px;
+            Image { width: 46px; height: 46px; source: @image-url("../../../desktop/src-tauri/icons/tokenscope-v1/128x128.png"); }
+        }
+        VerticalLayout {
+            horizontal-stretch: 1; alignment: center; spacing: 3px;
+            BodyText { text: "TokenScope"; height: 25px; font-size: 18px; strong: true; }
+            BodyText { text: "多设备 AI Token 用量监控 · Rust + Slint"; muted: true; height: 20px; }
+        }
+    }
+    HorizontalLayout {
+        height: 32px; spacing: 8px;
+        AppButton { label: "项目主页"; compact: true; width: 92px; clicked => { PreferencesUi.action("home"); } }
+        AppButton { label: "版本记录"; compact: true; width: 92px; clicked => { PreferencesUi.action("versions"); } }
+        AppButton { label: "关于与 Slint 许可"; compact: true; width: 139px; clicked => { PreferencesUi.action("about"); } }
+        Rectangle { horizontal-stretch: 1; }
+    }
+}
+
+export component SettingsPage inherits Rectangle {
+    in property <bool> cny;
+    property <length> body-width: clamp(root.width - 48px, 1px, 1392px);
+    property <bool> compact: root.width < 845px;
+    property <int> section: -main.viewport-y + 20px >= about.y ? 5 : -main.viewport-y + 20px >= diagnostics.y ? 4
+        : -main.viewport-y + 20px >= costs.y ? 3 : -main.viewport-y + 20px >= runtime.y ? 1 : 0;
+    VerticalLayout {
+        width: root.body-width;
+        x: (root.width - self.width)/2;
+        padding-top: 18px; spacing: 14px;
+        PageHeader { label: "系统设置"; }
+        HorizontalLayout {
+            spacing: 18px;
+            VerticalLayout {
+                width: root.compact ? 52px : 168px;
+                Panel {
+                    inset: 7px; gap: 2px;
+                    for item in [
+                        {label:"外观与显示",icon:"sun",section:0},
+                        {label:"运行与更新",icon:"zap",section:1},
+                        {label:"预算与通知",icon:"bell",section:3},
+                        {label:"状态与诊断",icon:"shield",section:4},
+                        {label:"关于项目",icon:"info",section:5}
+                    ] : NavButton {
+                        label: item.label; icon: item.icon; compact: root.compact; selected: root.section == item.section;
+                        clicked => {
+                            main.viewport-y = -min(max(0px, main.viewport-height - main.visible-height),
+                                item.section == 5 ? about.y : item.section == 4 ? diagnostics.y : item.section == 3 ? costs.y : item.section == 1 ? runtime.y : 0px);
+                        }
+                    }
+                }
+                Rectangle { vertical-stretch: 1; }
+            }
+            main := ScrollView {
+                horizontal-stretch: 1;
+                viewport-width: self.width;
+                viewport-height: sections.preferred-height + 24px;
+                horizontal-scrollbar-policy: always-off;
+                sections := VerticalLayout {
+                    spacing: 14px;
+                    width: main.visible-width - 2px;
+                    Appearance { }
+                    runtime := RuntimePanel { }
+                    costs := CostSettings { cny: root.cny; }
+                    diagnostics := Diagnostics { }
+                    about := AboutPanel { }
+                }
+            }
+        }
+    }
+}

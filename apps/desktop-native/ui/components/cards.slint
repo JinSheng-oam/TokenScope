@@ -126,6 +126,11 @@ component KpiCard inherits Rectangle {
                 ? "推理 " + root.metrics.reasoning-share
                 : "缓存率 " + root.metrics.cache-rate));
     property <bool> exact-chip: root.kind == 0 || root.kind == 3;
+    property <bool> forward: false;
+    property <float> position: root.forward ? 1 : 0;
+    animate position { duration: 420ms; easing: ease-out; }
+    property <float> progress: root.forward ? root.position : 1 - root.position;
+    changed display-value => { if Theme.rolling { root.forward = !root.forward; } }
     property <string> display-value: root.kind == 0
         ? root.metrics.total-display
         : (root.kind == 1
@@ -178,7 +183,7 @@ component KpiCard inherits Rectangle {
             spacing: 4px;
 
             Text {
-                text: root.display-value;
+                text: Theme.rolling && root.progress < 1 ? Theme.animated-value(root.display-value,root.progress) : root.display-value;
                 color: Theme.text;
                 font-family: Theme.font-family;
                 font-size: 22px * Theme.scale;
@@ -189,7 +194,7 @@ component KpiCard inherits Rectangle {
                 wrap: no-wrap;
             }
 
-            if root.kind == 0 : Rectangle {
+            if Theme.visual && root.kind == 0 : Rectangle {
                 width: 54px;
                 height: 34px;
                 background: transparent;
@@ -224,7 +229,7 @@ component KpiCard inherits Rectangle {
                 }
             }
 
-            if root.kind == 1 : Rectangle {
+            if Theme.visual && root.kind == 1 : Rectangle {
                 width: 60px;
                 height: 28px;
                 background: transparent;
@@ -256,7 +261,7 @@ component KpiCard inherits Rectangle {
                 }
             }
 
-            if root.kind == 2 : Rectangle {
+            if Theme.visual && root.kind == 2 : Rectangle {
                 width: 60px;
                 height: 28px;
                 background: transparent;
@@ -288,7 +293,7 @@ component KpiCard inherits Rectangle {
                 }
             }
 
-            if root.kind == 3 : Rectangle {
+            if Theme.visual && root.kind == 3 : Rectangle {
                 width: 38px;
                 height: 38px;
                 background: transparent;

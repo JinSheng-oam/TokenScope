@@ -1,0 +1,503 @@
+use std::cell::RefCell;
+use std::path::PathBuf;
+use std::rc::Rc;
+use std::sync::{mpsc, Arc};
+
+use chrono::Local;
+use slint::{ComponentHandle, SharedString};
+
+use super::analysis::{fact, model, AnalysisState};
+use super::{apply_theme, navigation, Controller, RuntimeState, UiSettings};
+use crate::data::{
+    DataMode, DemoSource, OverviewSource, RangePreset, RangeSelection, ReadOnlySource,
+};
+use crate::format::format_number;
+use crate::preferences::DisplayPreferences;
+use crate::projection::DeviceScope;
+use crate::{AppWindow, Navigation, PreferencesUi, Theme};
+
+const FONTS: [&str; 8] = [
+    "Segoe UI Variable Text",
+    "Segoe UI",
+    "Inter",
+    "Source Sans 3",
+    "IBM Plex Sans",
+    "Microsoft YaHei",
+    "Noto Sans CJK SC",
+    "DengXian",
+];
+const REFRESH: [u32; 6] = [15, 30, 60, 300, 900, 0];
+
+pub(super) type SourceSelection = mpsc::Receiver<Result<Option<PathBuf>, String>>;
+
+impl UiSettings {
+    pub(super) fn from_preferences(display: &DisplayPreferences, demo: bool) -> Self {
+        let currency_cny = display.currency_cny.unwrap_or(demo);
+        Self {
+            currency_cny,
+            rate_millionths: display.rate_millionths,
+            decimals: if currency_cny {
+                display.cny_decimals
+            } else {
+                display.usd_decimals
+            },
+            visual: display.visual,
+            font_scale: f32::from(display.scale_percent) / 100.0,
+            dark: display.theme == "dark",
+            family: FONTS[usize::from(display.typeface).min(FONTS.len() - 1)],
+        }
+    }
+}
+
+pub(super) fn fixed_decimal(text: &str, places: u32, maximum: u64) -> Option<u64> {
+    let raw = text.trim();
+    let (base, decimal) = raw.split_once('.').unwrap_or((raw, ""));
+    if base.is_empty()
+        || decimal.len() > places as usize
+        || !base
+            .bytes()
+            .chain(decimal.bytes())
+            .all(|digit| digit.is_ascii_digit())
+    {
+        return None;
+    }
+    let integer = base
+        .parse::<u64>()
+        .ok()?
+        .checked_mul(10u64.checked_pow(places)?)?;
+    let part = if decimal.is_empty() {
+        0
+    } else {
+        decimal
+            .parse::<u64>()
+            .ok()?
+            .checked_mul(10u64.checked_pow(places - decimal.len() as u32)?)?
+    };
+    integer.checked_add(part).filter(|value| *value <= maximum)
+}
+
+pub(super) fn decimal(value: u64, places: u32) -> String {
+    let scale = 10u64.pow(places);
+    let fraction = format!("{:0width$}", value % scale, width = places as usize);
+    let suffix = fraction.trim_end_matches('0');
+    if suffix.is_empty() {
+        (value / scale).to_string()
+    } else {
+        format!("{}.{suffix}", value / scale)
+    }
+}
+
+fn file_size(bytes: u64) -> String {
+    if bytes >= 1024 * 1024 {
+        format!("{:.2} MiB", bytes as f64 / 1048576.0)
+    } else {
+        format!("{:.1} KiB", bytes as f64 / 1024.0)
+    }
+}
+
+pub(super) fn install(window: &AppWindow, state: &Rc<RefCell<RuntimeState>>) {
+    window
+        .global::<Theme>()
+        .on_animated_value(|text, progress| {
+            let number: String = text.chars().filter(char::is_ascii_digit).collect();
+            let Ok(value) = number.parse::<u64>() else {
+                return text;
+            };
+            let digits = format!(
+                "{:0width$}",
+                (value as f64 * f64::from(progress.clamp(0.0, 1.0))).round() as u64,
+                width = number.len()
+            );
+            let mut digits = digits.chars();
+            text.chars()
+                .map(|ch| {
+                    if ch.is_ascii_digit() {
+                        digits.next().unwrap_or(ch)
+                    } else {
+                        ch
+                    }
+                })
+                .collect::<String>()
+                .into()
+        });
+    let ui = window.global::<PreferencesUi>();
+    ui.set_version(format!("v{} · Slint 1.16.1", env!("CARGO_PKG_VERSION")).into());
+    ui.set_billing_options(model(
+        (1..=31)
+            .map(|day| match day {
+                1 => "每月 1 日（自然月）".into(),
+                31 => "每月 31 日（月末对齐）".into(),
+                _ => format!("每月 {day} 日").into(),
+            })
+            .collect(),
+    ));
+    state.borrow().sync_settings(window);
+    let shared = Rc::clone(state);
+    let weak = window.as_weak();
+    ui.on_change(move |key, index| {
+        let Some(window) = weak.upgrade() else { return };
+        let mut state = shared.borrow_mut();
+        if let Err(error) = state.change_setting(&window, key.as_str(), index) {
+            state.show_toast(&window, &error, 2);
+        }
+    });
+    let shared = Rc::clone(state);
+    let weak = window.as_weak();
+    ui.on_action(move |action| {
+        let Some(window) = weak.upgrade() else { return };
+        let mut state = shared.borrow_mut();
+        let ui = window.global::<PreferencesUi>();
+        match action.as_str() {
+            "about" => window.set_about_open(true),
+            "rate" => {
+                let Some(value) =
+                    fixed_decimal(&ui.get_exchange(), 6, 1_000_000_000).filter(|value| *value > 0)
+                else {
+                    state.show_toast(
+                        &window,
+                        "请输入大于 0 且不超过 1000 的汇率，最多 6 位小数",
+                        1,
+                    );
+                    return;
+                };
+                state.preferences.display.rate_millionths = value;
+                state.apply_display(&window);
+            }
+            "browse" => state.browse_source(&window),
+            "demo" => state.switch_source(&window, DataMode::Demo),
+            "diagnose" => {
+                state.refresh(&window);
+                ui.set_busy(true);
+            }
+            "home" | "versions" => {
+                let url = if action == "home" {
+                    "https://github.com/JinSheng-oam/TokenScope"
+                } else {
+                    "https://github.com/JinSheng-oam/TokenScope/releases"
+                };
+                if webbrowser::open(url).is_err() {
+                    state.show_toast(&window, "无法打开默认浏览器", 2);
+                }
+            }
+            _ => {}
+        }
+    });
+}
+
+impl RuntimeState {
+    pub(super) fn sync_settings(&self, window: &AppWindow) {
+        let ui = window.global::<PreferencesUi>();
+        let display = &self.preferences.display;
+        let navigation = window.global::<Navigation>();
+        navigation.set_horizontal(display.horizontal);
+        navigation.set_collapsed(display.collapsed);
+        window.global::<Theme>().set_rolling(display.rolling);
+        ui.set_typeface(i32::from(display.typeface));
+        ui.set_scale((i32::from(display.scale_percent) - 90 + 5) / 10);
+        ui.set_toolbox(display.toolbox);
+        ui.set_wait_inclusive(display.wait_inclusive);
+        ui.set_rolling(display.rolling);
+        ui.set_low_memory(display.low_memory);
+        #[cfg(windows)]
+        {
+            ui.set_supports_autostart(true);
+            ui.set_autostart(super::desktop::autostart_enabled());
+        }
+        ui.set_refresh_seconds(display.refresh_seconds as i32);
+        ui.set_refresh_index(
+            REFRESH
+                .iter()
+                .position(|value| *value == display.refresh_seconds)
+                .unwrap_or(3) as i32,
+        );
+        ui.set_billing_day(i32::from(display.billing_day));
+        ui.set_decimals(i32::from(self.settings.decimals));
+        ui.set_exchange(decimal(display.rate_millionths, 6).into());
+        ui.set_mode(self.mode_label.as_str().into());
+        ui.set_demo(matches!(self.mode, DataMode::Demo));
+        ui.set_db_file(match &self.mode {
+            DataMode::ReadOnly(path) if !display.privacy => {
+                path.to_string_lossy().to_string().into()
+            }
+            _ => SharedString::default(),
+        });
+        ui.set_busy(
+            self.source_selection.is_some() || window.get_refreshing() || window.get_loading(),
+        );
+    }
+
+    pub(super) fn diagnostics(&self, window: &AppWindow) {
+        let ui = window.global::<PreferencesUi>();
+        ui.set_busy(
+            self.source_selection.is_some() || window.get_refreshing() || window.get_loading(),
+        );
+        ui.set_clock(Local::now().format("更新于 %H:%M:%S").to_string().into());
+        let Some(data) = self
+            .current
+            .as_ref()
+            .filter(|current| current.selection == self.selection)
+        else {
+            ui.set_diagnostics(Default::default());
+            ui.set_sources(Default::default());
+            return;
+        };
+        let snapshot = &data.data.snapshot;
+        let local = &snapshot.local;
+        let identity = snapshot
+            .identity
+            .as_ref()
+            .map(|value| value.device_id.as_str())
+            .unwrap_or("");
+        let id = if identity.is_empty() {
+            "未初始化".to_owned()
+        } else if self.preferences.display.privacy {
+            crate::privacy::masked_id("device-id", identity)
+        } else {
+            identity.chars().take(22).collect()
+        };
+        let mut facts = vec![
+            fact(
+                "数据库结构",
+                format!(
+                    "v{} / v{}",
+                    snapshot.schema_version,
+                    tokenscope_local_store::schema::VERSION
+                ),
+                "当前版本 / 预期版本",
+            ),
+            fact("本机设备 ID", id, ""),
+            fact(
+                "统计时区",
+                snapshot.time_zone.as_str(),
+                if snapshot.time_zone_valid {
+                    "设备时区"
+                } else {
+                    "已回退到 UTC"
+                },
+            ),
+            fact(
+                "有效记录",
+                format_number(local.record_count),
+                self.selection.label(),
+            ),
+            fact("本机用量", format_number(local.total_tokens), "Token"),
+            fact(
+                "数据修订号",
+                format_number(snapshot.data_revision),
+                "快照版本",
+            ),
+            fact(
+                "来源检查点",
+                format_number(
+                    snapshot
+                        .source_health
+                        .iter()
+                        .map(|source| source.source_count)
+                        .sum(),
+                ),
+                "本机",
+            ),
+            fact(
+                "待同步",
+                format_number(snapshot.sync_status.pending),
+                format!(
+                    "延迟 {} · 阻塞 {}",
+                    snapshot.sync_status.deferred, snapshot.sync_status.blocked
+                ),
+            ),
+        ];
+        if let DataMode::ReadOnly(path) = &self.mode {
+            let mut wal = path.as_os_str().to_os_string();
+            wal.push("-wal");
+            let db_size = path
+                .metadata()
+                .map(|info| file_size(info.len()))
+                .unwrap_or_else(|_| "读取失败".to_owned());
+            let wal_size = std::fs::metadata(&wal)
+                .map(|info| file_size(info.len()))
+                .unwrap_or_else(|_| "—".to_owned());
+            facts.insert(0, fact("数据库大小", db_size, format!("WAL {wal_size}")));
+        }
+        ui.set_diagnostics(model(facts));
+        ui.set_sources(model(
+            snapshot
+                .source_health
+                .iter()
+                .map(|row| {
+                    fact(
+                        crate::format::format_tool_label(&row.tool_id),
+                        match row.status.as_str() {
+                            "complete" => "正常",
+                            "partial" => "部分",
+                            "degraded" => "异常",
+                            _ => "未知",
+                        },
+                        format!(
+                            "{} 个来源 · {}",
+                            row.source_count,
+                            crate::format::format_relative_time(
+                                row.last_scan_ms,
+                                Local::now().timestamp_millis()
+                            )
+                        ),
+                    )
+                })
+                .collect(),
+        ));
+    }
+
+    fn change_setting(&mut self, window: &AppWindow, key: &str, index: i32) -> Result<(), String> {
+        let display = &mut self.preferences.display;
+        let on = index == 1;
+        match key {
+            "font" if (0..8).contains(&index) => display.typeface = index as u8,
+            "scale" if (0..=4).contains(&index) => display.scale_percent = (90 + index * 10) as u16,
+            "visual" => display.visual = on,
+            "toolbox" => {
+                display.toolbox = on;
+                navigation::update_items(window, on);
+            }
+            "wait" => display.wait_inclusive = on,
+            "rolling" => display.rolling = on,
+            "low-memory" => display.low_memory = on,
+            #[cfg(windows)]
+            "autostart" => super::desktop::set_autostart(on, &self.mode)?,
+            "navigation" => display.horizontal = on,
+            "billing" if (1..=31).contains(&index) => display.billing_day = index as u8,
+            "refresh" if (0..6).contains(&index) => {
+                display.refresh_seconds = REFRESH[index as usize]
+            }
+            "currency" => display.currency_cny = Some(on),
+            "decimals" if (0..=6).contains(&index) => {
+                if self.settings.currency_cny {
+                    display.cny_decimals = index as u8;
+                } else {
+                    display.usd_decimals = index as u8;
+                }
+            }
+            _ => return Err("设置选项无效".into()),
+        }
+        self.apply_display(window);
+        Ok(())
+    }
+
+    fn apply_display(&mut self, window: &AppWindow) {
+        let dark = self.settings.dark;
+        self.settings = UiSettings::from_preferences(
+            &self.preferences.display,
+            matches!(self.mode, DataMode::Demo),
+        );
+        self.settings.dark = dark;
+        apply_theme(window, &self.settings);
+        self.sync_settings(window);
+        self.save_display(window);
+        window.set_currency_cny(self.settings.currency_cny);
+        if let Err(error) = self.rebuild_view(window) {
+            self.show_toast(window, &error, 2);
+        }
+    }
+
+    fn browse_source(&mut self, window: &AppWindow) {
+        if self.source_selection.is_some() {
+            return;
+        }
+        let (send, receiver) = mpsc::channel();
+        let result = std::thread::Builder::new()
+            .name("tokenscope-source".into())
+            .spawn(move || {
+                let selection = rfd::FileDialog::new()
+                    .set_title("只读打开 TokenScope 数据库")
+                    .add_filter("SQLite 数据库", &["db", "sqlite", "sqlite3"])
+                    .pick_file();
+                let checked = selection
+                    .map(|path| ReadOnlySource::new(&path).check().map(|_| path))
+                    .transpose();
+                let _ = send.send(checked);
+            });
+        if result.is_err() {
+            self.show_toast(window, "无法打开文件选择器", 2);
+            return;
+        }
+        self.source_selection = Some(receiver);
+        let ui = window.global::<PreferencesUi>();
+        ui.set_busy(true);
+        ui.set_feedback(Default::default());
+    }
+
+    pub(super) fn poll_settings(&mut self, window: &AppWindow) {
+        let Some(receiver) = &self.source_selection else {
+            return;
+        };
+        let result = match receiver.try_recv() {
+            Ok(result) => result,
+            Err(mpsc::TryRecvError::Empty) => return,
+            Err(mpsc::TryRecvError::Disconnected) => Err("文件选择已中断".into()),
+        };
+        self.source_selection = None;
+        let ui = window.global::<PreferencesUi>();
+        ui.set_busy(false);
+        match result {
+            Ok(Some(path)) => self.switch_source(window, DataMode::ReadOnly(path)),
+            Ok(None) => {}
+            Err(_) => {
+                ui.set_feedback("无法只读打开该文件，请确认它是兼容的 TokenScope 数据库。".into())
+            }
+        }
+    }
+
+    fn switch_source(&mut self, window: &AppWindow, mode: DataMode) {
+        let source: Arc<dyn OverviewSource> = match &mode {
+            DataMode::Demo => Arc::new(DemoSource::new()),
+            DataMode::ReadOnly(path) => Arc::new(ReadOnlySource::new(path)),
+        };
+        self.mode_label = if matches!(mode, DataMode::Demo) {
+            "离线样例"
+        } else {
+            "只读数据"
+        }
+        .into();
+        self.mode = mode;
+        let dark = self.settings.dark;
+        self.settings = UiSettings::from_preferences(
+            &self.preferences.display,
+            matches!(self.mode, DataMode::Demo),
+        );
+        self.settings.dark = dark;
+        window.set_currency_cny(self.settings.currency_cny);
+        self.controller = Controller::new(source);
+        self.invalidate_analysis(window, true);
+        self.analysis = AnalysisState::default();
+        self.current = None;
+        self.view = None;
+        self.scope = DeviceScope::All;
+        self.last_probe_request = None;
+        self.last_probe_error = None;
+        self.clear_return_range(window);
+        window.set_selected_device_id("all".into());
+        window.set_mode_label(self.mode_label.as_str().into());
+        window.set_has_data(false);
+        window.set_refreshing(false);
+        window.invoke_dismiss_popups();
+        window
+            .global::<PreferencesUi>()
+            .set_feedback(Default::default());
+        self.start_request(window, RangeSelection::preset(RangePreset::All), false);
+        self.sync_settings(window);
+        self.diagnostics(window);
+        self.show_toast(window, "已切换用量数据源", 0);
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    #[test]
+    fn rates_are_parsed_without_floating_point_rounding() {
+        assert_eq!(fixed_decimal("7.250001", 6, 1_000_000_000), Some(7_250_001));
+        assert_eq!(decimal(7_250_001, 6), "7.250001");
+        assert_eq!(decimal(7_250_000, 6), "7.25");
+        for invalid in ["NaN", "-1", "1e9", "1001", "7.1234567", "1.4.3"] {
+            assert!(fixed_decimal(invalid, 6, 1_000_000_000).is_none());
+        }
+    }
+}

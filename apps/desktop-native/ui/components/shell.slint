@@ -129,6 +129,26 @@ export component ThemeSwitcher inherits Rectangle {
     }
 }
 
+export component TopNavigation inherits Rectangle {
+    height: 42px;
+    background: Theme.sidebar;
+    property <length> item-width: (root.width - 128px) / max(Navigation.items.length, 1);
+    HorizontalLayout {
+        padding-left: 12px;
+        padding-right: 12px;
+        padding-top: 4px;
+        padding-bottom: 4px;
+        spacing: 2px;
+        for entry in Navigation.items : NavRow {
+            horizontal-stretch: 1;
+            item: entry;
+            compact: root.item-width < 98px * Theme.scale;
+        }
+        ThemeSwitcher { width: 96px; }
+    }
+    Rectangle { y: parent.height - 1px; height: 1px; background: Theme.border; }
+}
+
 export component Sidebar inherits Rectangle {
     in property <bool> compact;
     background: Theme.sidebar;

@@ -28,9 +28,26 @@ fn entry((id, label, icon): (Page, &str, &str)) -> NavItem {
     }
 }
 
+pub(super) fn update_items(window: &AppWindow, toolbox: bool) {
+    let items: Vec<_> = PAGES
+        .into_iter()
+        .filter(|(page, _, _)| {
+            toolbox
+                || !matches!(
+                    page,
+                    Page::Skills | Page::Instructions | Page::Mcp | Page::Pricing
+                )
+        })
+        .map(entry)
+        .collect();
+    window
+        .global::<Navigation>()
+        .set_items(ModelRc::new(VecModel::from(items)));
+}
+
 pub(super) fn install(window: &AppWindow, state: &Rc<RefCell<RuntimeState>>) {
     let navigation = window.global::<Navigation>();
-    navigation.set_items(ModelRc::new(VecModel::from(PAGES.map(entry).to_vec())));
+    update_items(window, state.borrow().preferences.display.toolbox);
     navigation.set_current(entry(PAGES[0]));
     navigation.set_custom_frame(cfg!(target_os = "windows"));
     {
@@ -141,6 +158,7 @@ impl RuntimeState {
                 let privacy = !self.preferences.display.privacy;
                 self.preferences.display.privacy = privacy;
                 window.global::<Theme>().set_privacy(privacy);
+                self.sync_settings(window);
                 window.invoke_dismiss_popups();
                 self.reset_private_filters(window);
                 if let Err(message) = self.rebuild_view(window) {
@@ -173,6 +191,9 @@ impl RuntimeState {
         window.invoke_dismiss_popups();
         self.clear_chart_hover(window);
         window.global::<Navigation>().set_current(entry(*item));
+        if page == Page::Settings {
+            self.sync_settings(window);
+        }
         self.populate_page(window);
     }
 }

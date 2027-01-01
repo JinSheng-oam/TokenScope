@@ -1,0 +1,126 @@
+import { Theme } from "../theme.slint";
+import { BodyText } from "page.slint";
+import { AppIcon } from "icons.slint";
+
+export component Switch inherits Rectangle {
+    in property <bool> checked;
+    in property <bool> enabled: true;
+    in property <string> label;
+    callback toggled(bool);
+    width: 36px;
+    height: 20px;
+    border-radius: 10px;
+    background: root.checked ? Theme.accent : Theme.dark ? #475064 : #b7c0cf;
+    border-width: keyboard.has-focus ? 1px : 0px;
+    border-color: Theme.accent-strong;
+    opacity: root.enabled ? 1 : 0.55;
+    accessible-role: checkbox;
+    accessible-checkable: true;
+    accessible-label: root.label;
+    accessible-checked: root.checked;
+    accessible-action-default => { if root.enabled { root.toggled(!root.checked); } }
+    forward-focus: keyboard;
+    Rectangle {
+        width: 16px; height: 16px;
+        x: root.checked ? 18px : 2px;
+        border-radius: 8px;
+        background: #ffffff;
+        animate x { duration: 120ms; easing: ease-in-out; }
+    }
+    keyboard := FocusScope {
+        enabled: root.enabled;
+        focus-on-click: false;
+        key-pressed(event) => {
+            if root.enabled && (event.text == " " || event.text == Key.Return) { root.toggled(!root.checked); return accept; }
+            reject
+        }
+    }
+    TouchArea { enabled: root.enabled; mouse-cursor: pointer; clicked => { root.toggled(!root.checked); } }
+}
+
+export component PrefRow inherits Rectangle {
+    in property <string> label;
+    in property <string> note;
+    in property <bool> divider: true;
+    height: root.note == "" ? 47px * Theme.scale : 56px * Theme.scale;
+    if root.divider : Rectangle { x: 0px; y: parent.height - 1px; height: 1px; background: Theme.border; }
+    HorizontalLayout {
+        spacing: 12px;
+        VerticalLayout {
+            horizontal-stretch: 1; alignment: center; spacing: 2px;
+            BodyText { text: root.label; height: 20px * Theme.scale; strong: true; font-size: 13px * Theme.scale; }
+            if root.note != "" : BodyText { text: root.note; height: 17px * Theme.scale; muted: true; font-size: 11px * Theme.scale; }
+        }
+        VerticalLayout {
+            alignment: center;
+            @children
+        }
+    }
+}
+
+export component NavButton inherits Rectangle {
+    in property <string> label;
+    in property <string> icon;
+    in property <bool> selected;
+    in property <bool> compact: false;
+    callback clicked();
+    height: 36px;
+    min-width: 0px;
+    border-radius: 6px;
+    background: root.selected ? Theme.accent-soft : hit.has-hover ? Theme.grid : transparent;
+    border-width: keyboard.has-focus ? 1px : 0px;
+    border-color: Theme.accent;
+    accessible-role: button; accessible-label: root.label;
+    accessible-action-default => { root.clicked(); }
+    forward-focus: keyboard;
+    if root.icon != "" : AppIcon {
+        x: root.compact ? (parent.width - self.width)/2 : 12px;
+        name: root.icon; width: 15px; height: 15px;
+        tint: root.selected ? Theme.accent : Theme.text-muted;
+    }
+    if !root.compact : BodyText {
+        x: root.icon == "" ? 12px : 36px;
+        width: parent.width - self.x - 6px;
+        color: root.selected ? Theme.accent : Theme.text;
+        text: root.label; strong: root.selected;
+    }
+    keyboard := FocusScope {
+        focus-on-click: false;
+        key-pressed(event) => {
+            if event.text == " " || event.text == Key.Return { root.clicked(); return accept; }
+            reject
+        }
+    }
+    hit := TouchArea { mouse-cursor: pointer; clicked => { root.clicked(); } }
+}
+
+export component ThemeChoice inherits Rectangle {
+    in property <string> label;
+    in property <string> subtitle;
+    in property <string> icon;
+    in property <string> mode;
+    callback choose();
+    property <bool> selected: root.mode == Theme.mode;
+    height: 88px * Theme.scale;
+    horizontal-stretch: 1;
+    border-radius: 10px;
+    border-color: root.selected || hit.has-hover ? Theme.accent : Theme.border-strong;
+    border-width: root.selected ? 2px : 1px;
+    background: root.selected ? Theme.accent-soft : Theme.background;
+    accessible-role: button; accessible-label: root.label;
+    accessible-action-default => { root.choose(); }
+    Rectangle {
+        x: 10px; y: 10px; height: 31px; width: parent.width - 20px;
+        border-radius: 6px;
+        background: root.mode == "system" ? @linear-gradient(110deg, #1b2130 49%, #ffffff 51%) : root.mode == "dark" ? #1b2130 : #ffffff;
+        border-color: Theme.border; border-width: 1px;
+        Rectangle { x: 9px; y: 8px; width: 22px; height: 15px; border-radius: 4px; background: root.mode == "light" ? #dfe3ff : #4c568b; }
+        Rectangle { x: 37px; y: 9px; width: max(10px, parent.width * 0.4); height: 4px; border-radius: 2px; background: #8994ff; }
+        Rectangle { x: 37px; y: 18px; width: max(10px, parent.width * 0.25); height: 4px; border-radius: 2px; background: #a6aec6; }
+        if root.selected : AppIcon { x: parent.width - 23px; width: 14px; height: 14px; name: "check"; tint: root.mode == "dark" ? #a1abff : #4f5bd5; }
+    }
+    AppIcon { name: root.icon; x: 12px; y: 51px; width: 16px; height: 16px; tint: root.selected ? Theme.accent : Theme.text-muted; }
+    BodyText { x: 36px; width: parent.width - 44px; y: 45px; height: 20px * Theme.scale; text: root.label; strong: true; color: root.selected ? Theme.accent : Theme.text; }
+    BodyText { x: 36px; width: parent.width - 44px; y: 45px + 19px * Theme.scale; height: 16px * Theme.scale; text: root.subtitle; font-size: 10px * Theme.scale; muted: true; }
+    hit := TouchArea { mouse-cursor: pointer; clicked => { root.choose(); } }
+}

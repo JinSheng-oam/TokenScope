@@ -201,7 +201,12 @@ impl Alerts {
             return Ok(());
         }
         let scope = finance::scope(mode);
-        let Some(config) = prefs.accounts.get(&scope) else {
+        let Some(config) = extra
+            .local_accounts
+            .as_ref()
+            .map(|settings| &settings.config)
+            .or_else(|| prefs.accounts.get(&scope))
+        else {
             return Ok(());
         };
         config.validate()?;

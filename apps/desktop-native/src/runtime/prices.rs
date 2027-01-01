@@ -1,8 +1,8 @@
+use super::jobs::{receive, spawn, Job};
 use chrono::{DateTime, Local};
 use slint::{ComponentHandle, SharedString};
 use std::cell::RefCell;
 use std::rc::Rc;
-use std::sync::mpsc::{self, Receiver};
 use tokenscope_local_store::{ModelPriceEntry as Entry, PricingPreferences};
 
 use super::analysis::{model, Table};
@@ -19,8 +19,9 @@ pub(super) struct Prices {
     selection: Selection,
     table: Table,
     providers: Vec<String>,
-    catalog_job: Option<Receiver<Result<Catalog, String>>>,
-    quote_job: Option<Receiver<Result<Quote, String>>>,
+    catalog_job: Job<Catalog>,
+    quote_job: Job<Quote>,
+    save_job: Job<PricingPreferences>,
 }
 
 impl Default for Prices {
@@ -32,31 +33,9 @@ impl Default for Prices {
             providers: Vec::new(),
             catalog_job: None,
             quote_job: None,
+            save_job: None,
         }
     }
-}
-
-fn spawn<T: Send + 'static>(
-    job: impl FnOnce() -> Result<T, String> + Send + 'static,
-) -> Result<Receiver<Result<T, String>>, String> {
-    let (send, receiver) = mpsc::channel();
-    std::thread::Builder::new()
-        .name("tokenscope-pricing".into())
-        .spawn(move || {
-            let _ = send.send(job());
-        })
-        .map_err(|_| "无法启动价格查询任务")?;
-    Ok(receiver)
-}
-
-fn receive<T>(job: &mut Option<Receiver<Result<T, String>>>) -> Option<Result<T, String>> {
-    let result = match job.as_ref()?.try_recv() {
-        Ok(result) => result,
-        Err(mpsc::TryRecvError::Empty) => return None,
-        Err(mpsc::TryRecvError::Disconnected) => Err("读取任务已中断".into()),
-    };
-    *job = None;
-    Some(result)
 }
 
 pub(super) fn install(window: &AppWindow, state: &Rc<RefCell<RuntimeState>>) {
@@ -179,7 +158,7 @@ impl RuntimeState {
     }
 
     fn load_prices(&mut self, window: &AppWindow, refresh: bool) -> Result<(), String> {
-        if self.prices.catalog_job.is_some() {
+        if self.prices.catalog_job.is_some() || self.prices.save_job.is_some() {
             return Ok(());
         }
         let mode = self.mode.clone();
@@ -189,7 +168,16 @@ impl RuntimeState {
             .get(&finance::scope(&mode))
             .cloned();
         let ui = window.global::<Pricing>();
-        self.prices.catalog_job = Some(spawn(move || Catalog::load(&mode, manual))?);
+        self.prices.catalog_job = Some(spawn(move || {
+            if let DataMode::Live(path) = &mode {
+                if refresh {
+                    crate::agent::refresh_prices(path)?;
+                }
+                Catalog::load(&mode, None)
+            } else {
+                Catalog::load(&mode, manual)
+            }
+        })?);
         ui.set_loading(true);
         if refresh {
             self.show_toast(
@@ -229,7 +217,25 @@ impl RuntimeState {
                     self.prices.catalog = Some(data);
                     ui.set_error(Default::default());
                 }
-                Err(_) => ui.set_error("价格目录读取失败，请检查数据库和报价配置".into()),
+                Err(error) => ui.set_error(error.into()),
+            }
+            self.render_prices(window);
+        }
+        if let Some(result) = receive(&mut self.prices.save_job) {
+            ui.set_loading(false);
+            match result {
+                Ok(prices) => {
+                    if let Some(catalog) = &mut self.prices.catalog {
+                        catalog.preferences = prices;
+                    }
+                    ui.set_editing(false);
+                    ui.set_confirm(Default::default());
+                    ui.set_error(Default::default());
+                    self.show_toast(window, "已保存本机定价设置", 0);
+                    self.refresh(window);
+                }
+                Err(error) if ui.get_editing() => ui.set_validation(error.into()),
+                Err(error) => ui.set_error(error.into()),
             }
             self.render_prices(window);
         }
@@ -402,6 +408,26 @@ impl RuntimeState {
         prices: PricingPreferences,
     ) -> Result<(), String> {
         pricing::validate(&prices)?;
+        if let DataMode::Live(path) = self.mode.clone() {
+            let expected = self
+                .prices
+                .catalog
+                .as_ref()
+                .ok_or("请先加载报价目录")?
+                .preferences
+                .clone();
+            self.prices.save_job = Some(spawn(move || {
+                let current =
+                    PricingPreferences::read(&path).map_err(|_| "原报价文件不可读，未写入")?;
+                if current != expected {
+                    return Err("本机报价已在其他窗口更新，请先重新读取".into());
+                }
+                prices.write(&path).map_err(|_| "无法保存本机报价")?;
+                Ok(prices)
+            })?);
+            window.global::<Pricing>().set_loading(true);
+            return Ok(());
+        }
         let mut prefs = self.preferences.clone();
         prefs
             .pricing
@@ -436,7 +462,7 @@ impl RuntimeState {
                 self.prices.table.page = 1;
             }
             _ => {
-                if self.prices.catalog_job.is_some() {
+                if self.prices.catalog_job.is_some() || self.prices.save_job.is_some() {
                     return Err("请等待目录加载完成".into());
                 }
                 let mut prefs = self
@@ -483,7 +509,7 @@ impl RuntimeState {
                     _ => return Err("无效定价操作".into()),
                 }
                 self.save_prices(window, prefs)?;
-                if action != "matching" {
+                if action != "matching" && self.prices.save_job.is_none() {
                     ui.set_confirm(Default::default());
                     ui.set_editing(false);
                     self.prices.table.page = 1;

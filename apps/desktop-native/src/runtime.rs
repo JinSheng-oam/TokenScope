@@ -8,8 +8,12 @@ mod accounts;
 mod analysis;
 #[cfg(windows)]
 mod desktop;
+mod history;
+mod jobs;
+mod live;
 mod navigation;
 mod prices;
+mod quota;
 #[cfg(test)]
 mod render_tests;
 mod settings;
@@ -114,6 +118,10 @@ struct RuntimeState {
     view: Option<OverviewViewModel>,
     settings: UiSettings,
     prices: prices::Prices,
+    live: live::Connection,
+    account_save: jobs::Job<crate::local_accounts::Accounts>,
+    quotas: quota::Quotas,
+    history: history::Dialog,
     source_selection: Option<settings::SourceSelection>,
     mode_label: String,
     current_generation: u64,
@@ -186,12 +194,7 @@ fn create_window(
     preferences_path: Option<PathBuf>,
 ) -> Result<(AppWindow, Rc<RefCell<RuntimeState>>), String> {
     let demo_mode = matches!(&mode, DataMode::Demo);
-    let mode_label = if demo_mode {
-        "离线样例"
-    } else {
-        "只读数据"
-    }
-    .to_owned();
+    let mode_label = mode.label().to_owned();
     let window = AppWindow::new().map_err(|error| error.to_string())?;
     crate::icons::install(&window);
     let load_outcome = preferences_path
@@ -239,6 +242,10 @@ fn create_window(
         view: None,
         settings: initial_settings,
         prices: Default::default(),
+        live: Default::default(),
+        account_save: None,
+        quotas: Default::default(),
+        history: Default::default(),
         source_selection: None,
         mode_label,
         current_generation: 0,
@@ -271,6 +278,7 @@ fn create_window(
     install_callbacks(&window, &state);
     navigation::install(&window, &state);
     analysis::install(&window, &state);
+    history::install(&window, &state);
     sharing::install(&window, &state);
     settings::install(&window, &state);
     prices::install(&window, &state);
@@ -921,6 +929,10 @@ impl RuntimeState {
         self.poll_share(window);
         self.poll_settings(window);
         self.poll_prices(window);
+        self.poll_live(window);
+        self.poll_account_save(window);
+        self.poll_quotas(window);
+        self.poll_history(window);
     }
 
     fn handle_event(&mut self, window: &AppWindow, event: ControllerEvent) {
@@ -935,6 +947,9 @@ impl RuntimeState {
                     return;
                 }
                 self.invalidate_analysis(window, false);
+                self.live.ready();
+                let mut data = data;
+                self.quotas.apply(&mut data.snapshot);
                 self.current = Some(CurrentData {
                     data,
                     selection: selection.clone(),

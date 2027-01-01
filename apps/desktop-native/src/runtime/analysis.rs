@@ -122,6 +122,7 @@ pub(super) struct AnalysisState {
     queries: Queries,
     report: Option<Report>,
     details: Vec<Details>,
+    pub(super) session_targets: std::collections::BTreeMap<String, super::history::Target>,
     focus: Option<String>,
     linked: Option<Filters>,
     search_due: Option<Instant>,
@@ -141,6 +142,7 @@ impl Default for AnalysisState {
             queries: Queries::default(),
             report: None,
             details: Vec::new(),
+            session_targets: Default::default(),
             focus: None,
             linked: None,
             search_due: None,
@@ -214,6 +216,7 @@ impl AnalysisState {
 
     fn show(&mut self, page: Page, context: &Context<'_>, ui: &Analysis<'_>) -> Result<(), String> {
         self.details.clear();
+        self.session_targets.clear();
         self.report = None;
         ui.set_pending(false);
         ui.set_message("暂无记录".into());
@@ -316,10 +319,7 @@ pub(super) fn install(window: &AppWindow, state: &Rc<RefCell<RuntimeState>>) {
             table.page = 1;
         }
         state.analysis.activity.page = 1;
-        if page == Page::Sessions
-            && !query.is_empty()
-            && matches!(state.mode, DataMode::ReadOnly(_))
-        {
+        if page == Page::Sessions && !query.is_empty() && !matches!(state.mode, DataMode::Demo) {
             state.analysis.search_due = Some(Instant::now() + Duration::from_millis(180));
             window.global::<Analysis>().set_pending(true);
             state.analysis.report = None;
@@ -375,6 +375,7 @@ impl RuntimeState {
         self.analysis.focus = None;
         self.analysis.report = None;
         self.analysis.details.clear();
+        self.analysis.session_targets.clear();
         self.analysis.linked = None;
         self.analysis.search_due = None;
         window.global::<Analysis>().set_details(false);
@@ -388,6 +389,7 @@ impl RuntimeState {
     }
 
     pub(super) fn reset_private_filters(&mut self, window: &AppWindow) {
+        self.history.close(window);
         self.invalidate_analysis(window, true);
         self.analysis.sessions.search.clear();
         self.analysis.projects.search.clear();

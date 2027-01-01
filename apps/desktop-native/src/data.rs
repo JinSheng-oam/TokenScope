@@ -226,11 +226,16 @@ pub struct BudgetStatusSnapshot {
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
 pub struct SubscriptionPlan {
     pub id: String,
+    #[serde(alias = "tool_id")]
     pub tool_id: Option<String>,
+    #[serde(alias = "plan_name")]
     pub plan_name: String,
+    #[serde(alias = "monthly_price_microusd")]
     pub monthly_price_microusd: i64,
+    #[serde(alias = "billing_day")]
     pub billing_day: Option<u32>,
     pub enabled: bool,
 }
@@ -278,6 +283,7 @@ pub struct SupplementalAvailability {
 
 #[derive(Clone, Debug, Default)]
 pub struct SupplementalData {
+    pub(crate) local_accounts: Option<crate::local_accounts::Accounts>,
     pub availability: SupplementalAvailability,
     pub session_activity: Vec<SessionActivityView>,
     pub budget_status: Option<BudgetStatusSnapshot>,
@@ -658,6 +664,12 @@ pub fn check_source(mode: &DataMode) -> Result<CheckSummary, String> {
     match mode {
         DataMode::Demo => DemoSource::new().check(),
         DataMode::ReadOnly(path) => ReadOnlySource::new(path).check(),
+        DataMode::Live(path) => ReadOnlySource::new(path)
+            .check()
+            .map(|summary| CheckSummary {
+                mode: "live",
+                ..summary
+            }),
     }
 }
 
@@ -665,12 +677,23 @@ pub fn check_source(mode: &DataMode) -> Result<CheckSummary, String> {
 pub enum DataMode {
     Demo,
     ReadOnly(PathBuf),
+    Live(PathBuf),
+}
+impl DataMode {
+    pub(crate) fn label(&self) -> &'static str {
+        match self {
+            Self::Demo => "离线样例",
+            Self::ReadOnly(_) => "只读数据",
+            Self::Live(_) => "本机数据",
+        }
+    }
 }
 
 impl fmt::Display for DataMode {
     fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
             Self::Demo => formatter.write_str("demo"),
+            Self::Live(_) => formatter.write_str("live"),
             Self::ReadOnly(_) => formatter.write_str("read-only"),
         }
     }

@@ -1,7 +1,8 @@
 import { Fact, PageInfo, BodyText, Tag, Panel } from "../components/page.slint";
 import { AppIcon } from "../components/icons.slint";
 import { IconButton, AppButton } from "../components/controls.slint";
-import { Navigation } from "../components/shell.slint";
+import { HistoryUi } from "history.slint";
+import { Navigation, Page } from "../components/shell.slint";
 import { Theme } from "../theme.slint";
 import { ScrollView } from "std-widgets.slint";
 
@@ -21,6 +22,9 @@ export struct QuotaLine {
 }
 
 export global Analysis {
+    in-out property <bool> quota-busy;
+    in-out property <string> codex-error;
+    in-out property <string> ag-error;
     in-out property <[UsageLine]> rows;
     in-out property <[Fact]> summary;
     in-out property <[Fact]> extra;
@@ -104,6 +108,18 @@ export component Details inherits Rectangle {
                     }
                     if fact.note != "" : BodyText { text: fact.note; muted: true; font-size: 11px * Theme.scale; wrap: word-wrap; }
                 }
+            }
+        }
+        if Navigation.current.id == Page.sessions && !Theme.privacy : VerticalLayout {
+            if HistoryUi.live || HistoryUi.demo : HorizontalLayout {
+                height: 36px; spacing: 8px;
+                AppButton { label: "历史会话"; accent: true; horizontal-stretch: 1;
+                    clicked => { HistoryUi.command("open",0); } }
+                if HistoryUi.live : AppButton { label: "删除用量"; width: 104px;
+                    clicked => { HistoryUi.command("usage",0); } }
+            }
+            if !HistoryUi.live && !HistoryUi.demo : BodyText {
+                text: "在系统设置中连接本机后可查看会话正文。"; muted: true; wrap: word-wrap;
             }
         }
         if Analysis.detail-action != "" : AppButton {

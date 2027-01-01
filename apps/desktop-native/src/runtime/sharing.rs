@@ -83,7 +83,7 @@ impl Renderer {
             {
                 let snapshot = match &self.mode {
                     DataMode::Demo => DemoSource::new().load_snapshot(&job.range)?,
-                    DataMode::ReadOnly(path) => {
+                    DataMode::ReadOnly(path) | DataMode::Live(path) => {
                         ReadOnlySource::new(path).load_snapshot(&job.range)?
                     }
                 };
@@ -178,7 +178,7 @@ impl Studio {
     }
 
     fn request(&self, ui: &Share<'_>, state: &RuntimeState) -> Result<(), String> {
-        let range = selected_range(ui, state.preferences.display.billing_day)?;
+        let range = selected_range(ui, state.billing_day())?;
         let device = self
             .devices
             .get(ui.get_scope() as usize)

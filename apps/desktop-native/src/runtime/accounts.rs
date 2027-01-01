@@ -97,7 +97,7 @@ pub(super) fn install(window: &AppWindow, state: &Rc<RefCell<RuntimeState>>) {
         let Some(window) = weak.upgrade() else { return };
         let mut state = shared.borrow_mut();
         let ui = window.global::<Accounts>();
-        let mut config = Config::get(&state.mode, &state.preferences);
+        let mut config = state.account_config();
         match key.as_str() {
             "low" => config.quota_alerts_enabled = enabled,
             "reset" => config.quota_reset_notify_enabled = enabled,
@@ -108,6 +108,7 @@ pub(super) fn install(window: &AppWindow, state: &Rc<RefCell<RuntimeState>>) {
             _ => return,
         }
         match state.store_accounts(&window, config, false) {
+            Ok(()) if state.account_save.is_some() => {}
             Ok(()) => state.show_toast(&window, "已保存通知设置", 0),
             Err(message) => {
                 state.sync_accounts(&window);
@@ -119,6 +120,65 @@ pub(super) fn install(window: &AppWindow, state: &Rc<RefCell<RuntimeState>>) {
 }
 
 impl RuntimeState {
+    fn connected_accounts(&self) -> Option<&crate::local_accounts::Accounts> {
+        self.current
+            .as_ref()?
+            .data
+            .supplemental
+            .local_accounts
+            .as_ref()
+    }
+    fn account_config(&self) -> Config {
+        self.connected_accounts()
+            .map(|data| data.config.clone())
+            .unwrap_or_else(|| Config::get(&self.mode, &self.preferences))
+    }
+    pub(super) fn billing_day(&self) -> u8 {
+        self.connected_accounts()
+            .map_or(self.preferences.display.billing_day, |data| data.day)
+    }
+    pub(super) fn save_live_day(&mut self, day: u8) -> Result<(), String> {
+        self.save_connected(self.account_config(), day)
+    }
+    fn save_connected(&mut self, config: Config, day: u8) -> Result<(), String> {
+        if self.account_save.is_some() {
+            return Err("正在保存本机配置".into());
+        }
+        let crate::data::DataMode::Live(db) = self.mode.clone() else {
+            return Err("请先连接本机".into());
+        };
+        let expected = self
+            .connected_accounts()
+            .cloned()
+            .ok_or("请先加载有效的本机预算与订阅配置")?;
+        let next = crate::local_accounts::Accounts { config, day };
+        self.account_save = Some(super::jobs::spawn(move || {
+            crate::local_accounts::save(&db, &expected, &next)?;
+            Ok(next)
+        })?);
+        Ok(())
+    }
+    pub(super) fn poll_account_save(&mut self, window: &AppWindow) {
+        let Some(result) = super::jobs::receive(&mut self.account_save) else {
+            return;
+        };
+        match result {
+            Ok(next) => {
+                if let Some(current) = &mut self.current {
+                    current.data.supplemental.local_accounts = Some(next);
+                }
+                self.reset_accounts(window);
+                self.sync_settings(window);
+                self.reload_accounts(window);
+                self.show_toast(window, "已保存本机配置", 0);
+            }
+            Err(error) => {
+                self.sync_settings(window);
+                self.sync_accounts(window);
+                self.show_toast(window, &error, 2);
+            }
+        }
+    }
     pub(super) fn reset_accounts(&self, window: &AppWindow) {
         reset(&window.global::<Accounts>());
         self.sync_accounts(window);
@@ -126,13 +186,11 @@ impl RuntimeState {
 
     pub(super) fn sync_accounts(&self, window: &AppWindow) {
         let ui = window.global::<Accounts>();
-        let config = Config::get(&self.mode, &self.preferences);
+        let config = self.account_config();
         let currency = self.settings.display_currency();
         let private = self.preferences.display.privacy;
         let today = chrono::Local::now().date_naive();
-        if let Ok((first, last)) =
-            finance::billing_cycle(today, self.preferences.display.billing_day)
-        {
+        if let Ok((first, last)) = finance::billing_cycle(today, self.billing_day()) {
             ui.set_cycle(
                 format!(
                     "当前全局周期 {} ～ {}（余 {} 天）",
@@ -268,6 +326,9 @@ impl RuntimeState {
         reload: bool,
     ) -> Result<(), String> {
         config.validate()?;
+        if matches!(self.mode, crate::data::DataMode::Live(_)) {
+            return self.save_connected(config, self.billing_day());
+        }
         let mut updated = self.preferences.clone();
         updated.accounts.insert(finance::scope(&self.mode), config);
         let path = self.preferences_path.as_ref().ok_or("未找到原生偏好目录")?;
@@ -294,7 +355,10 @@ impl RuntimeState {
         plan: bool,
     ) -> Result<(), String> {
         let ui = window.global::<Accounts>();
-        let mut config = Config::get(&self.mode, &self.preferences);
+        if self.account_save.is_some() {
+            return Err("正在保存本机配置".into());
+        }
+        let mut config = self.account_config();
         let currency = self.settings.display_currency();
         let existing_plan = config.plans.iter().position(|row| row.id == key);
         if action == "preset" {
@@ -436,6 +500,9 @@ impl RuntimeState {
             _ => return Err("无效操作".into()),
         }
         self.store_accounts(window, config, true)?;
+        if self.account_save.is_some() {
+            return Ok(());
+        }
         reset(&ui);
         self.show_toast(
             window,

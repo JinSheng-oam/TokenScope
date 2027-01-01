@@ -2,6 +2,8 @@ use std::ffi::OsString;
 use std::path::PathBuf;
 use std::time::Instant;
 
+use tokenscope_config::agent_customizations;
+mod agent;
 #[cfg(windows)]
 mod alerts;
 pub mod controller;
@@ -11,13 +13,17 @@ mod fixture;
 pub mod format;
 mod icons;
 pub mod layout;
+mod local_accounts;
 pub mod optional_cards;
+mod paths;
 pub mod preferences;
 mod pricing;
 mod privacy;
 pub mod projection;
 mod report;
 pub mod runtime;
+mod session_activity;
+mod session_history;
 mod share;
 pub mod trend;
 pub mod view_model;
@@ -38,6 +44,7 @@ pub fn parse_args(args: impl IntoIterator<Item = OsString>) -> Result<CliAction,
     let mut args = args.into_iter();
     let _program = args.next();
     let mut demo = false;
+    let mut live = false;
     let mut background = false;
     let mut check_data = false;
     let mut db: Option<PathBuf> = None;
@@ -50,6 +57,7 @@ pub fn parse_args(args: impl IntoIterator<Item = OsString>) -> Result<CliAction,
         match text {
             "--help" | "-h" => return Ok(CliAction::Help),
             "--demo" => demo = true,
+            "--live" => live = true,
             "--background" => background = true,
             "--check-data" => check_data = true,
             "--db" => {
@@ -68,11 +76,13 @@ pub fn parse_args(args: impl IntoIterator<Item = OsString>) -> Result<CliAction,
         }
     }
 
-    if demo && db.is_some() {
-        return Err("--demo 与 --db 互斥".to_owned());
+    if u8::from(demo) + u8::from(live) + u8::from(db.is_some()) > 1 {
+        return Err("--demo、--live 与 --db 互斥".to_owned());
     }
 
-    let mode = if let Some(path) = db {
+    let mode = if live {
+        DataMode::Live(paths::database()?)
+    } else if let Some(path) = db {
         DataMode::ReadOnly(path)
     } else {
         DataMode::Demo
@@ -91,7 +101,7 @@ pub fn parse_args(args: impl IntoIterator<Item = OsString>) -> Result<CliAction,
 }
 
 pub fn help_text() -> &'static str {
-    "TokenScope 原生桌面端\n\n用法：\n  tokenscope-desktop-native [--demo]\n  tokenscope-desktop-native --db <绝对路径>\n  tokenscope-desktop-native [--demo|--db <绝对路径>] --check-data\n\n选项：\n  --demo        使用离线合成数据（默认）\n  --db <路径>   以只读方式打开指定 SQLite 数据库\n  --background  后台启动托盘，按需创建主窗口（Windows）\n  --check-data  不创建窗口，仅校验并输出摘要\n  --help        显示本帮助\n"
+    "TokenScope 原生桌面端\n\n用法：\n  tokenscope-desktop-native [--demo|--live]\n  tokenscope-desktop-native --db <绝对路径>\n  tokenscope-desktop-native [--demo|--live|--db <绝对路径>] --check-data\n\n选项：\n  --demo        使用离线合成数据（默认）\n  --live        连接原版的本机数据库与会话目录\n  --db <路径>   以只读方式打开指定 SQLite 数据库\n  --background  后台启动托盘，按需创建主窗口（Windows）\n  --check-data  不创建窗口，仅校验并输出摘要\n  --help        显示本帮助\n"
 }
 
 pub fn execute_cli(action: CliAction) -> Result<(), String> {
@@ -140,6 +150,20 @@ mod tests {
             parse_args(args(&["tokenscope-native"])).unwrap(),
             CliAction::Open(DataMode::Demo)
         );
+    }
+
+    #[test]
+    fn live_and_read_only_sources_are_explicit_and_mutually_exclusive() {
+        assert!(matches!(
+            parse_args(args(&["app", "--live"])),
+            Ok(CliAction::Open(DataMode::Live(_)))
+        ));
+        assert!(parse_args(args(&["app", "--live", "--demo"])).is_err());
+        assert!(parse_args(args(&["app", "--live", "--db", r"C:\temp\tokenscope.db"])).is_err());
+        assert!(matches!(
+            parse_args(args(&["app", "--live", "--check-data"])),
+            Ok(CliAction::CheckData(DataMode::Live(_)))
+        ));
     }
 
     #[test]

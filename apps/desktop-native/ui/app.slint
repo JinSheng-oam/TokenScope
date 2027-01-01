@@ -28,6 +28,8 @@ import { ExportButton, Sidebar, Topbar, TopNavigation, Page, Navigation, NavItem
 export { Navigation, Page, NavItem }
 import { Analysis, Details, ExportMenu } from "pages/analysis.slint";
 export { Analysis }
+import { SessionHistoryDialog, HistoryUi, ConversationLine } from "pages/history.slint";
+export { HistoryUi, ConversationLine }
 import { Rankings } from "pages/rankings.slint";
 import { Sessions } from "pages/sessions.slint";
 import { Devices, Quotas } from "pages/status.slint";
@@ -518,7 +520,7 @@ export component AppWindow inherits Window {
     property <bool> overview: Navigation.page == Page.overview;
     in-out property <bool> export-open: false;
     in-out property <bool> share-open: false;
-    property <bool> any-popup: root.device-menu-open || root.custom-panel-open || root.about-open || root.export-open || root.share-open || Analysis.details;
+    property <bool> any-popup: root.device-menu-open || root.custom-panel-open || root.about-open || root.export-open || root.share-open || Analysis.details || HistoryUi.open;
     property <bool> show-grid: (!root.error-visible || root.has-data) && (root.has-data || root.loading);
 
     public function dismiss-popups() {
@@ -560,6 +562,14 @@ export component AppWindow inherits Window {
         focus-on-click: false;
         focus-on-tab-navigation: false;
         capture-key-pressed(event) => {
+            if (HistoryUi.open && event.text == Key.Escape) {
+                HistoryUi.command("escape",0);
+                return accept;
+            }
+            if (HistoryUi.open && HistoryUi.operation == "edit" && event.modifiers.control && event.text == Key.Return) {
+                HistoryUi.command("save",HistoryUi.selected);
+                return accept;
+            }
             if (root.any-popup && event.text == Key.Escape) {
                 root.dismiss-popups();
                 return accept;
@@ -972,8 +982,8 @@ export component AppWindow inherits Window {
         width: root.width;
         height: root.height;
         z: 30;
-        background: root.about-open || root.share-open || Analysis.details ? rgba(13, 22, 43, 0.32) : transparent;
-        TouchArea { clicked => { root.dismiss-popups(); } }
+        background: root.about-open || root.share-open || Analysis.details || HistoryUi.open ? rgba(13, 22, 43, 0.32) : transparent;
+        TouchArea { clicked => { if (!HistoryUi.open) { root.dismiss-popups(); } } }
     }
 
     if root.share-open : ShareDialog {
@@ -987,6 +997,11 @@ export component AppWindow inherits Window {
         y: bar.y + bar.height + 55px;
     }
 
+    if HistoryUi.open && !Theme.privacy : SessionHistoryDialog {
+        z: 42;
+        width: min(900px,root.width - 40px);
+        height: HistoryUi.operation == "usage" ? 248px : min(900px,root.height - 48px);
+    }
     if Analysis.details : Details {
         z: 40;
         width: min(468px, root.width - 32px);

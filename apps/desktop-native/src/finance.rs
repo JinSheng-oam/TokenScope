@@ -56,6 +56,7 @@ pub fn scope(mode: &DataMode) -> String {
     use std::hash::{Hash, Hasher};
     match mode {
         DataMode::Demo => "demo".into(),
+        DataMode::Live(_) => "live".into(),
         DataMode::ReadOnly(path) => {
             let mut hash = std::hash::DefaultHasher::new();
             path.hash(&mut hash);
@@ -301,7 +302,7 @@ pub(super) fn status(
 ) -> Result<BudgetStatusSnapshot, String> {
     let now = Utc::now().timestamp_millis();
     match mode {
-        DataMode::ReadOnly(path) => {
+        DataMode::ReadOnly(path) | DataMode::Live(path) => {
             let store = ReadOnlySource::new(path).open()?;
             let identity = store.identity().map_err(|_| "无法读取设备标识")?;
             let zone = identity
@@ -350,7 +351,7 @@ struct ConfiguredSource {
 pub fn source(mode: &DataMode, prefs: &Preferences) -> Arc<dyn OverviewSource> {
     let base: Box<dyn OverviewSource> = match mode {
         DataMode::Demo => Box::new(DemoSource::new()),
-        DataMode::ReadOnly(path) => Box::new(ReadOnlySource::new(path)),
+        DataMode::ReadOnly(path) | DataMode::Live(path) => Box::new(ReadOnlySource::new(path)),
     };
     Arc::new(ConfiguredSource {
         base,
@@ -362,7 +363,7 @@ pub fn source(mode: &DataMode, prefs: &Preferences) -> Arc<dyn OverviewSource> {
 
 impl OverviewSource for ConfiguredSource {
     fn mode_label(&self) -> &'static str {
-        self.base.mode_label()
+        self.mode.label()
     }
     fn load_snapshot(&self, selection: &RangeSelection) -> Result<DashboardSnapshot, String> {
         self.base.load_snapshot(selection)
@@ -378,10 +379,23 @@ impl OverviewSource for ConfiguredSource {
     }
     fn load_supplemental(&self, selection: &RangeSelection) -> Result<SupplementalData, String> {
         let mut data = self.base.load_supplemental(selection)?;
-        data.subscription_plans = self.config.plans.clone();
+        if let DataMode::Live(db) = &self.mode {
+            match crate::local_accounts::read(db) {
+                Ok(settings) => data.local_accounts = Some(settings),
+                Err(error) => {
+                    data.budget_error = Some(error);
+                    return Ok(data);
+                }
+            }
+        }
+        let (config, day) = data
+            .local_accounts
+            .as_ref()
+            .map_or((&self.config, self.day), |state| (&state.config, state.day));
+        data.subscription_plans = config.plans.clone();
         data.availability.subscriptions = true;
         data.availability.budgets = true;
-        data.budget_status = match status(&self.mode, &self.config, self.day) {
+        data.budget_status = match status(&self.mode, config, day) {
             Ok(snapshot) => Some(snapshot),
             Err(error) => {
                 data.budget_error = Some(error);

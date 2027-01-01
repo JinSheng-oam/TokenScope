@@ -178,6 +178,7 @@ impl RuntimeState {
             }
             "device" => window.set_device_menu_open(!window.get_device_menu_open()),
             "return" => self.return_to_previous_range(window),
+            "quota" => self.refresh_quota(window),
             "refresh" => self.refresh(window),
             "layout" if self.layout_editing => self.save_layout_edit(window),
             "layout" => self.begin_layout_editing(window),
@@ -197,6 +198,10 @@ impl RuntimeState {
             self.show_toast(window, "请先保存或取消当前看板布局", 1);
             return;
         }
+        if window.global::<crate::HistoryUi>().get_saving() {
+            return;
+        }
+        self.history.close(window);
         window.invoke_dismiss_popups();
         self.clear_chart_hover(window);
         window.global::<Navigation>().set_current(entry(*item));

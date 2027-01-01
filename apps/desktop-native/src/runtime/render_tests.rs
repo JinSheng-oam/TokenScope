@@ -221,6 +221,44 @@ fn render_and_test() {
     frame(&window, "sessions");
     let count = analysis.get_sessions().row_count();
     assert!(count >= 5);
+    let history = window.global::<crate::HistoryUi>();
+    let completed = analysis
+        .get_sessions()
+        .iter()
+        .find(|item| item.tool == "Codex" && item.tone != 4)
+        .unwrap();
+    navigation.invoke_inspect(Page::Sessions, completed.key.clone());
+    assert!(analysis.get_details());
+    history.invoke_command("open".into(), 0);
+    assert!(history.get_open() && history.get_writable());
+    assert_eq!(history.get_lines().row_count(), 4);
+    frame(&window, "history");
+    history.invoke_command("delete".into(), 0);
+    assert!(!history.get_error().is_empty());
+    history.invoke_command("edit".into(), 0);
+    history.set_draft("  ".into());
+    history.invoke_command("save".into(), 0);
+    assert!(!history.get_error().is_empty());
+    history.set_draft("示例\n已编辑".into());
+    frame(&window, "history-edit");
+    history.invoke_command("save".into(), 0);
+    assert_eq!(
+        history.get_lines().row_data(0).unwrap().text,
+        "示例\n已编辑"
+    );
+    history.invoke_command("confirm".into(), 1);
+    history.invoke_command("delete".into(), 1);
+    assert_eq!(history.get_total(), 3);
+    history.invoke_command("close".into(), 0);
+    assert_eq!(history.get_lines().row_count(), 0);
+    assert!(history.get_draft().is_empty());
+    navigation.invoke_inspect(Page::Sessions, completed.key.clone());
+    history.invoke_command("open".into(), 0);
+    assert_eq!(history.get_total(), 3);
+    history.invoke_command("remove".into(), 0);
+    history.invoke_command("escape".into(), 0);
+    assert!(history.get_open());
+    history.invoke_command("close".into(), 0);
     analysis.invoke_change("tool".into(), 1);
     assert!((1..count).contains(&analysis.get_sessions().row_count()));
     analysis.invoke_change("clear".into(), 0);
@@ -230,7 +268,16 @@ fn render_and_test() {
     navigation.invoke_inspect(Page::Sessions, session.key.clone());
     assert!(analysis.get_details());
     frame(&window, "session-details");
+    history.invoke_command("open".into(), 0);
+    assert!(history.get_generating() && !history.get_writable());
+    history.invoke_command("edit".into(), 0);
+    assert!(history.get_draft().is_empty());
     navigation.invoke_action("privacy".into());
+    assert!(!history.get_open());
+    assert!(history.get_name().is_empty());
+    assert_eq!(history.get_lines().row_count(), 0);
+    history.invoke_command("open".into(), 0);
+    assert!(!history.get_open());
     assert!(!analysis.get_details());
     assert_eq!(analysis.get_sessions().row_count(), count);
     assert!(analysis

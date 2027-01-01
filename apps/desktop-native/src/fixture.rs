@@ -1387,6 +1387,7 @@ pub fn build_supplemental(
         ],
     };
     Ok(SupplementalData {
+        local_accounts: None,
         availability: SupplementalAvailability {
             session_activity: true,
             budgets: true,

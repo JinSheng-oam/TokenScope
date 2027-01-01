@@ -1,0 +1,183 @@
+import { ScrollView, TextEdit } from "std-widgets.slint";
+import { Theme } from "../theme.slint";
+import { BodyText, Tag, EmptyState } from "../components/page.slint";
+import { AppButton, MiniButton, TextField } from "../components/controls.slint";
+
+export struct ConversationLine { role: string, line: string, text: string }
+
+export global HistoryUi {
+    in-out property <bool> open;
+    in-out property <bool> live;
+    in-out property <bool> demo;
+    in-out property <bool> busy;
+    in-out property <bool> saving;
+    in-out property <bool> writable;
+    in-out property <bool> generating;
+    in-out property <string> name;
+    in-out property <string> tool;
+    in-out property <string> message;
+    in-out property <string> error;
+    in-out property <string> draft;
+    in-out property <string> jump;
+    in-out property <int> page;
+    in-out property <int> pages;
+    in-out property <int> part;
+    in-out property <int> parts;
+    in-out property <int> total;
+    in-out property <int> revision;
+    in-out property <bool> bottom;
+    in-out property <[ConversationLine]> lines;
+    in-out property <int> selected: -1;
+    in-out property <string> operation;
+    out property <bool> locked: busy || operation != "";
+    callback command(string, int);
+}
+
+component ConfirmAction inherits HorizontalLayout {
+    in property <string> prompt;
+    in property <string> action;
+    in property <string> label: "确认删除";
+    height: 34px * Theme.scale; spacing: 8px;
+    BodyText { text: root.prompt; color: Theme.danger; wrap: word-wrap; horizontal-stretch: 1; }
+    AppButton { label: "取消"; compact: true; width: 68px; enabled: !HistoryUi.busy;
+        clicked => { HistoryUi.command("cancel",0); } }
+    AppButton { label: root.label; compact: true; width: 100px * Theme.scale; accent: true; enabled: !HistoryUi.busy;
+        clicked => { HistoryUi.command(root.action,HistoryUi.selected); } }
+}
+
+component HistoryCard inherits Rectangle {
+    in property <ConversationLine> entry;
+    in property <int> index;
+    property <bool> selected: HistoryUi.selected == root.index;
+    property <bool> editing: root.selected && HistoryUi.operation == "edit";
+    height: content.preferred-height;
+    border-width: 1px; border-radius: 11px;
+    border-color: root.selected ? Theme.accent : Theme.border;
+    background: Theme.surface;
+    content := VerticalLayout {
+        padding: 14px; spacing: 9px;
+        HorizontalLayout {
+            height: 26px; spacing: 9px;
+            VerticalLayout { alignment: center; Tag { label: root.entry.role; tone: root.entry.role == "用户" ? 4 : 1; } }
+            BodyText { text: root.entry.line; muted: true; horizontal-stretch: 1; }
+            if HistoryUi.writable && !root.editing : MiniButton {
+                label: "编辑正文"; width: 85px * Theme.scale; enabled: !HistoryUi.locked;
+                clicked => { HistoryUi.command("edit",root.index); }
+            }
+            if HistoryUi.writable && !root.editing : MiniButton {
+                label: "删除"; width: 58px * Theme.scale; enabled: !HistoryUi.locked;
+                clicked => { HistoryUi.command("confirm",root.index); }
+            }
+        }
+        if root.editing : VerticalLayout {
+            spacing: 9px;
+            editor := TextEdit {
+                height: 160px;
+                wrap: word-wrap;
+                text <=> HistoryUi.draft;
+                enabled: !HistoryUi.busy;
+            }
+            HorizontalLayout {
+                height: 30px; spacing: 8px;
+                BodyText { text: "Ctrl + Enter 保存 · Esc 取消"; muted: true; horizontal-stretch: 1; }
+                AppButton { label: "取消"; compact: true; width: 70px; enabled: !HistoryUi.busy; clicked => { HistoryUi.command("cancel",0); } }
+                AppButton { label: "保存"; compact: true; width: 74px; accent: true; enabled: !HistoryUi.busy && HistoryUi.draft != "";
+                    clicked => { HistoryUi.command("save",root.index); } }
+            }
+            // Publish focus only once the repeated item has a geometry.
+            Timer {
+                interval: 1ms;
+                running: true;
+                triggered => { self.running = false; editor.focus(); }
+            }
+        }
+        if !root.editing : Text {
+            color: Theme.text; font-size: 14px * Theme.scale;
+            text: root.entry.text; wrap: word-wrap; min-width: 0px;
+        }
+        if root.selected && HistoryUi.operation == "confirm" : ConfirmAction {
+            prompt: "从本地源会话中删除这段正文？"; action: "delete";
+        }
+    }
+}
+
+export component SessionHistoryDialog inherits Rectangle {
+    border-width: 1px; border-color: Theme.border; border-radius: Theme.card-radius;
+    background: Theme.surface;
+    drop-shadow-color: #24000000; drop-shadow-blur: 32px; drop-shadow-offset-y: 8px;
+    property <int> revision: HistoryUi.revision;
+    changed revision => { viewport.viewport-y = HistoryUi.bottom ? min(0px,viewport.visible-height - viewport.viewport-height) : 0px; }
+    TouchArea { }
+    VerticalLayout {
+        padding: 22px; spacing: 12px;
+        HorizontalLayout {
+            height: 32px; spacing: 9px;
+            BodyText {
+                text: HistoryUi.operation == "usage" ? "删除会话用量" : HistoryUi.writable ? "编辑历史会话" : "查看历史会话";
+                strong: true; font-size: 18px;
+            }
+            VerticalLayout { alignment: center; Tag { label: HistoryUi.tool; tone: 4; } }
+            if !HistoryUi.writable && HistoryUi.operation != "usage" : VerticalLayout {
+                alignment: center; Tag { label: HistoryUi.generating ? "进行中 · 只读" : "只读模式"; tone: 2; }
+            }
+            Rectangle { horizontal-stretch: 1; }
+            AppButton { label: "关闭"; width: 70px; compact: true; enabled: !HistoryUi.saving;
+                clicked => { HistoryUi.command("close",0); } }
+        }
+        BodyText { text: HistoryUi.name; strong: true; height: 20px; font-size: 14px * Theme.scale; }
+        if HistoryUi.operation != "usage" : BodyText {
+            text: HistoryUi.demo ? "离线样例 · 修改只在当前窗口生效。" :
+                HistoryUi.writable ? "保存前会在源文件旁创建 .bak 备份。编辑正文不会重新计算已采集的用量。" :
+                "正文只从本机读取。正在生成、刚更新或不支持编辑的会话为只读。";
+            wrap: word-wrap; muted: true; height: 24px * Theme.scale;
+        }
+        if HistoryUi.parts > 1 : HorizontalLayout {
+            height: 30px; spacing: 8px;
+            AppButton { label: "上一段"; compact: true; width: 78px; enabled: !HistoryUi.locked && HistoryUi.part > 1;
+                clicked => { HistoryUi.command("part", HistoryUi.part - 1); } }
+            BodyText { text: "第 " + HistoryUi.part + " 段 / 共 " + HistoryUi.parts + " 段"; strong: true; }
+            AppButton { label: "下一段"; compact: true; width: 78px; enabled: !HistoryUi.locked && HistoryUi.part < HistoryUi.parts;
+                clicked => { HistoryUi.command("part", HistoryUi.part + 1); } }
+            BodyText { text: "编辑与删除仅作用于当前分段"; muted: true; horizontal-alignment: right; horizontal-stretch: 1; }
+        }
+        if HistoryUi.error != "" || HistoryUi.message != "" : BodyText {
+            text: HistoryUi.error != "" ? HistoryUi.error : HistoryUi.message;
+            color: HistoryUi.error != "" ? Theme.danger : Theme.success;
+            wrap: word-wrap; max-height: 78px * Theme.scale;
+        }
+        if HistoryUi.operation == "remove" : ConfirmAction {
+            prompt: "确认移除整个会话源文件？原文件将重命名为 .bak 以便恢复。"; action: "remove-file"; label: "确认移除";
+        }
+        if HistoryUi.operation == "usage" : ConfirmAction {
+            prompt: "将删除这条会话已采集的用量及关联统计，保留源会话文件。"; action: "delete-usage";
+        }
+        viewport := ScrollView {
+            vertical-stretch: 1;
+            viewport-width: self.width;
+            viewport-height: cards.preferred-height;
+            horizontal-scrollbar-policy: always-off;
+            cards := VerticalLayout {
+                width: viewport.visible-width; padding-right: 6px; spacing: 10px;
+                if HistoryUi.lines.length == 0 && HistoryUi.operation != "usage" && HistoryUi.message == "" && HistoryUi.error == "" : EmptyState {
+                    text: HistoryUi.busy ? "正在读取会话…" : "此页没有可显示的对话正文。";
+                }
+                for line[index] in HistoryUi.lines : HistoryCard { entry: line; index: index; }
+            }
+        }
+        if HistoryUi.parts > 0 : HorizontalLayout {
+            height: 34px; spacing: 8px;
+            BodyText { text: "共 " + HistoryUi.total + " 条"; muted: true; horizontal-stretch: 1; }
+            if HistoryUi.writable && HistoryUi.parts == 1 : AppButton {
+                label: "移除源文件"; compact: true; width: 100px * Theme.scale; enabled: !HistoryUi.locked;
+                clicked => { HistoryUi.command("remove",0); }
+            }
+            AppButton { label: "上一页"; compact: true; width: 74px; enabled: !HistoryUi.locked && HistoryUi.page > 1;
+                clicked => { HistoryUi.command("page", HistoryUi.page - 1); } }
+            TextField { width: 58px; text <=> HistoryUi.jump; enabled: !HistoryUi.locked;
+                placeholder: "页码"; accepted => { HistoryUi.command("jump",0); } }
+            BodyText { text: "/ " + HistoryUi.pages; }
+            AppButton { label: "下一页"; compact: true; width: 74px; enabled: !HistoryUi.locked && HistoryUi.page < HistoryUi.pages;
+                clicked => { HistoryUi.command("page", HistoryUi.page + 1); } }
+        }
+    }
+}

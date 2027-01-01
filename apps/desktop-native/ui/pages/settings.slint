@@ -24,6 +24,12 @@ export global PreferencesUi {
     in-out property <string> clock;
     in-out property <string> mode;
     in-out property <bool> demo;
+    in-out property <bool> live;
+    in-out property <bool> live-confirm;
+    in-out property <bool> agent-busy;
+    in-out property <bool> agent-confirm;
+    in-out property <string> agent-status: "正在检查…";
+    in-out property <string> agent-button;
     in-out property <string> db-file;
     in-out property <bool> busy;
     in-out property <bool> low-memory;
@@ -124,12 +130,34 @@ component RuntimePanel inherits Panel {
             Switch { label: "低内存模式"; checked: PreferencesUi.low-memory; toggled(on) => { PreferencesUi.change("low-memory", on ? 1 : 0); } }
         }
         PrefRow {
-            label: "用量数据源"; note: PreferencesUi.demo ? "离线样例不读取本机采集记录。" : "使用已选数据库的只读快照。";
+            label: "用量数据源"; note: PreferencesUi.demo ? "离线样例不读取本机采集记录。" : PreferencesUi.live ? "已连接原版的本机数据库。" : "使用已选数据库的只读快照。";
             HorizontalLayout {
                 height: 30px; spacing: 6px;
+                if !PreferencesUi.live : AppButton { compact: true; label: PreferencesUi.live-confirm ? "取消连接" : "连接本机"; width: 90px; enabled: !PreferencesUi.busy;
+                    clicked => { PreferencesUi.live-confirm = !PreferencesUi.live-confirm; } }
                 if !PreferencesUi.demo : AppButton { compact: true; label: "返回样例"; width: 88px; enabled: !PreferencesUi.busy; clicked => { PreferencesUi.action("demo"); } }
                 AppButton { compact: true; label: "选择数据库"; width: 100px; enabled: !PreferencesUi.busy; clicked => { PreferencesUi.action("browse"); } }
             }
+        }
+        if PreferencesUi.live-confirm && !PreferencesUi.live : PrefRow {
+            label: "连接本机数据与工具"; note: "读取本机用量、会话活动和配置，启用本地编辑操作。";
+            AppButton { compact: true; accent: true; label: "确认连接"; width: 102px; enabled: !PreferencesUi.busy;
+                clicked => { PreferencesUi.action("live"); } }
+        }
+        if PreferencesUi.live : PrefRow {
+            label: "后台采集器"; note: PreferencesUi.agent-status;
+            HorizontalLayout {
+                height: 30px; spacing: 6px;
+                AppButton { compact: true; label: "检查状态"; width: 90px; enabled: !PreferencesUi.agent-busy; clicked => { PreferencesUi.action("probe"); } }
+                if PreferencesUi.agent-button != "" : AppButton { compact: true; label: PreferencesUi.agent-confirm ? "取消" : PreferencesUi.agent-button;
+                    width: 98px; enabled: !PreferencesUi.agent-busy; clicked => { PreferencesUi.agent-confirm = !PreferencesUi.agent-confirm; } }
+            }
+        }
+        if PreferencesUi.live && PreferencesUi.agent-confirm : PrefRow {
+            label: PreferencesUi.agent-button;
+            note: PreferencesUi.agent-button == "启动采集" ? "采集器会扫描工具日志、刷新额度并使用已配置的同步。" : "当前采集事务结束后停止。";
+            AppButton { label: "确认"; width: 86px; compact: true; accent: true; enabled: !PreferencesUi.agent-busy;
+                clicked => { PreferencesUi.action("agent"); } }
         }
         if PreferencesUi.db-file != "" && !Theme.privacy : BodyText {
             height: 40px; text: PreferencesUi.db-file; wrap: word-wrap; muted: true;

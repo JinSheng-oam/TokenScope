@@ -4,7 +4,7 @@ version = "0.1.0"
 edition = "2021"
 license = "MIT"
 rust-version = "1.90"
-description = "Read-only native Slint overview prototype for TokenScope"
+description = "Native Slint desktop for TokenScope"
 
 [lib]
 name = "tokenscope_desktop_native"
@@ -20,6 +20,12 @@ chrono-tz = "0.10"
 iana-time-zone = "0.1"
 reqwest = {version="0.12",default-features=false,features=["blocking","json","rustls-tls","system-proxy"]}
 dirs = "6"
+fs2 = "0.4"
+notify = "8.2"
+rusqlite = { version = "0.32", features = ["bundled"] }
+sha2 = "0.10"
+tempfile = "3"
+zstd = "0.13"
 copypasta = "0.10"
 png = "0.18"
 rfd = { version = "0.17", default-features = false, features = ["xdg-portal"] }
@@ -35,6 +41,8 @@ slint = { version = "=1.16.1", default-features = false, features = [
     "compat-1-2",
     "unstable-winit-030",
 ] }
+tokenscope-config = { path = "../../crates/tokenscope-config" }
+tokenscope-local-ipc = { path = "../../crates/local-ipc" }
 tokenscope-core-domain = { path = "../../crates/core-domain" }
 tokenscope-local-store = { path = "../../crates/local-store" }
 tokenscope-native-ui = { path = "ui" }
@@ -44,9 +52,6 @@ clipboard-win = "5.5"
 winreg = "0.56"
 tauri-winrt-notification = "0.8"
 tray-icon = { version = "0.21", default-features = false }
-
-[dev-dependencies]
-rusqlite = { version = "0.32", features = ["bundled"] }
 
 [workspace]
 members = ["ui"]

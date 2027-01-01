@@ -7,6 +7,8 @@ import { Analysis, QuotaLine } from "analysis.slint";
 
 component QuotaGroup inherits Panel {
     in property <[QuotaLine]> entries;
+    in property <string> error;
+    if root.error != "" : BodyText { text: root.error; color: Theme.warning; wrap: word-wrap; }
     tag: root.entries.length == 0 ? "暂无快照" : root.entries.length + " 个额度窗口";
     if root.entries.length == 0 : EmptyState { text: Analysis.empty; }
     for item in root.entries : VerticalLayout {
@@ -40,17 +42,18 @@ component QuotaGroup inherits Panel {
 
 export component Quotas inherits PageBody {
     in property <bool> refreshing;
+    property <bool> busy: root.refreshing || Analysis.quota-busy;
     PageHeader {
         label: "额度与活动";
         VerticalLayout { alignment: center; Tag { label: "本机快照"; } }
-        AppButton { label: root.refreshing ? "刷新中…" : "刷新额度"; width: 100px; compact: true; enabled: !root.refreshing; clicked => { Navigation.action("refresh"); } }
+        AppButton { label: root.busy ? "刷新中…" : "刷新额度"; width: 100px; compact: true; enabled: !root.busy; clicked => { Navigation.action("quota"); } }
     }
     HorizontalLayout {
         spacing: 14px;
         VerticalLayout {
             horizontal-stretch: 1; spacing: 14px;
-            QuotaGroup { title: "Codex 可用额度"; entries: Analysis.codex; }
-            QuotaGroup { title: "Antigravity 可用额度"; entries: Analysis.antigravity; }
+            QuotaGroup { title: "Codex 可用额度"; entries: Analysis.codex; error: Analysis.codex-error; }
+            QuotaGroup { title: "Antigravity 可用额度"; entries: Analysis.antigravity; error: Analysis.ag-error; }
             if Analysis.extra.length > 0 : Panel {
                 title: "本机活动";
                 for fact in Analysis.extra : HorizontalLayout {

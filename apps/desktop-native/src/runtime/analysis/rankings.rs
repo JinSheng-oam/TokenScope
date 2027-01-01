@@ -379,7 +379,7 @@ impl AnalysisState {
         }
         let data = match context.mode {
             DataMode::Demo => &context.snapshot.model_activity,
-            DataMode::ReadOnly(path) => match self.queries.query(
+            DataMode::ReadOnly(path) | DataMode::Live(path) => match self.queries.query(
                 path,
                 Query::Activity {
                     start: context.snapshot.range_start_ms,

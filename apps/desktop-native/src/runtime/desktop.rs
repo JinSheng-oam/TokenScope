@@ -34,6 +34,7 @@ fn login_command(exe: &Path, mode: &DataMode) -> Result<String, String> {
     }
     let arg = match mode {
         DataMode::Demo => "--demo".to_owned(),
+        DataMode::Live(_) => "--live".into(),
         DataMode::ReadOnly(path) => format!("--db {}", quoted(path)?),
     };
     let command = format!("{} --background {arg}", quoted(exe)?);
@@ -337,6 +338,7 @@ pub(super) fn run(mode: DataMode, background: bool) -> Result<(), String> {
     poll.start(TimerMode::Repeated, POLL_INTERVAL, move || desktop.tick());
     let result = slint::run_event_loop_until_quit().map_err(|error| error.to_string());
     poll.stop();
+    let _ = crate::agent::stop();
     result
 }
 

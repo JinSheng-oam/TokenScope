@@ -211,7 +211,7 @@ impl Catalog {
     pub fn load(mode: &DataMode, overrides: Option<PricingPreferences>) -> Result<Self, String> {
         let mut catalog = match mode {
             DataMode::Demo => demo(),
-            DataMode::ReadOnly(path) => {
+            DataMode::ReadOnly(path) | DataMode::Live(path) => {
                 let store = ReadOnlySource::new(path).open()?;
                 let (updated, entries) = store
                     .active_model_price_catalog()

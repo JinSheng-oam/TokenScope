@@ -1,14 +1,13 @@
+use super::jobs::{receive, spawn};
 use std::cell::RefCell;
-use std::path::PathBuf;
 use std::rc::Rc;
-use std::sync::mpsc;
 
 use chrono::Local;
 use slint::{ComponentHandle, SharedString};
 
 use super::analysis::{fact, model, AnalysisState};
 use super::{apply_theme, navigation, Controller, RuntimeState, UiSettings};
-use crate::data::{DataMode, OverviewSource, RangePreset, RangeSelection, ReadOnlySource};
+use crate::data::{check_source, DataMode, RangePreset, RangeSelection};
 use crate::format::format_number;
 use crate::preferences::DisplayPreferences;
 use crate::projection::DeviceScope;
@@ -26,7 +25,7 @@ const FONTS: [&str; 8] = [
 ];
 const REFRESH: [u32; 6] = [15, 30, 60, 300, 900, 0];
 
-pub(super) type SourceSelection = mpsc::Receiver<Result<Option<PathBuf>, String>>;
+pub(super) type SourceSelection = std::sync::mpsc::Receiver<Result<Option<DataMode>, String>>;
 
 impl UiSettings {
     pub(super) fn from_preferences(display: &DisplayPreferences, demo: bool) -> Self {
@@ -167,7 +166,10 @@ pub(super) fn install(window: &AppWindow, state: &Rc<RefCell<RuntimeState>>) {
                 state.preferences.display.rate_online = false;
                 state.apply_display(&window);
             }
-            "browse" => state.browse_source(&window),
+            "browse" => state.browse_source(&window, false),
+            "live" if ui.get_live_confirm() => state.browse_source(&window, true),
+            "probe" => state.agent_action(&window, false),
+            "agent" if ui.get_agent_confirm() => state.agent_action(&window, true),
             "demo" => state.switch_source(&window, DataMode::Demo),
             "diagnose" => {
                 state.refresh(&window);
@@ -214,13 +216,17 @@ impl RuntimeState {
                 .position(|value| *value == display.refresh_seconds)
                 .unwrap_or(3) as i32,
         );
-        ui.set_billing_day(i32::from(display.billing_day));
+        ui.set_billing_day(i32::from(self.billing_day()));
         ui.set_decimals(i32::from(self.settings.decimals));
         ui.set_exchange(decimal(display.rate_millionths, 6).into());
         ui.set_mode(self.mode_label.as_str().into());
         ui.set_demo(matches!(self.mode, DataMode::Demo));
+        ui.set_live(matches!(self.mode, DataMode::Live(_)));
+        let history = window.global::<crate::HistoryUi>();
+        history.set_demo(ui.get_demo());
+        history.set_live(ui.get_live());
         ui.set_db_file(match &self.mode {
-            DataMode::ReadOnly(path) if !display.privacy => {
+            DataMode::ReadOnly(path) | DataMode::Live(path) if !display.privacy => {
                 path.to_string_lossy().to_string().into()
             }
             _ => SharedString::default(),
@@ -310,7 +316,7 @@ impl RuntimeState {
                 ),
             ),
         ];
-        if let DataMode::ReadOnly(path) = &self.mode {
+        if let DataMode::ReadOnly(path) | DataMode::Live(path) = &self.mode {
             let mut wal = path.as_os_str().to_os_string();
             wal.push("-wal");
             let db_size = path
@@ -351,6 +357,9 @@ impl RuntimeState {
     }
 
     fn change_setting(&mut self, window: &AppWindow, key: &str, index: i32) -> Result<(), String> {
+        if key == "billing" && (1..=31).contains(&index) && matches!(self.mode, DataMode::Live(_)) {
+            return self.save_live_day(index as u8);
+        }
         let display = &mut self.preferences.display;
         let on = index == 1;
         match key {
@@ -414,62 +423,66 @@ impl RuntimeState {
         }
     }
 
-    fn browse_source(&mut self, window: &AppWindow) {
+    fn browse_source(&mut self, window: &AppWindow, live: bool) {
         if self.source_selection.is_some() {
             return;
         }
-        let (send, receiver) = mpsc::channel();
-        let result = std::thread::Builder::new()
-            .name("tokenscope-source".into())
-            .spawn(move || {
-                let selection = rfd::FileDialog::new()
+        let ui = window.global::<PreferencesUi>();
+        ui.set_feedback(Default::default());
+        let result = spawn(move || {
+            let mode = if live {
+                DataMode::Live(crate::paths::database()?)
+            } else {
+                let Some(path) = rfd::FileDialog::new()
                     .set_title("只读打开 TokenScope 数据库")
                     .add_filter("SQLite 数据库", &["db", "sqlite", "sqlite3"])
-                    .pick_file();
-                let checked = selection
-                    .map(|path| ReadOnlySource::new(&path).check().map(|_| path))
-                    .transpose();
-                let _ = send.send(checked);
-            });
-        if result.is_err() {
-            self.show_toast(window, "无法打开文件选择器", 2);
-            return;
+                    .pick_file()
+                else {
+                    return Ok(None);
+                };
+                DataMode::ReadOnly(path)
+            };
+            check_source(&mode).map_err(|_| {
+                if live {
+                    "无法打开原版的本机数据库，请检查该设备是否已初始化 TokenScope。"
+                } else {
+                    "无法只读打开该文件，请确认它是兼容的 TokenScope 数据库。"
+                }
+            })?;
+            Ok(Some(mode))
+        });
+        match result {
+            Ok(job) => {
+                self.source_selection = Some(job);
+                ui.set_busy(true);
+            }
+            Err(error) => ui.set_feedback(error.into()),
         }
-        self.source_selection = Some(receiver);
-        let ui = window.global::<PreferencesUi>();
-        ui.set_busy(true);
-        ui.set_feedback(Default::default());
     }
 
     pub(super) fn poll_settings(&mut self, window: &AppWindow) {
-        let Some(receiver) = &self.source_selection else {
+        let Some(result) = receive(&mut self.source_selection) else {
             return;
         };
-        let result = match receiver.try_recv() {
-            Ok(result) => result,
-            Err(mpsc::TryRecvError::Empty) => return,
-            Err(mpsc::TryRecvError::Disconnected) => Err("文件选择已中断".into()),
-        };
-        self.source_selection = None;
         let ui = window.global::<PreferencesUi>();
         ui.set_busy(false);
         match result {
-            Ok(Some(path)) => self.switch_source(window, DataMode::ReadOnly(path)),
+            Ok(Some(mode)) => self.switch_source(window, mode),
             Ok(None) => {}
-            Err(_) => {
-                ui.set_feedback("无法只读打开该文件，请确认它是兼容的 TokenScope 数据库。".into())
-            }
+            Err(error) => ui.set_feedback(error.into()),
         }
     }
 
     fn switch_source(&mut self, window: &AppWindow, mode: DataMode) {
         let source = crate::finance::source(&mode, &self.preferences);
-        self.mode_label = if matches!(mode, DataMode::Demo) {
-            "离线样例"
-        } else {
-            "只读数据"
-        }
-        .into();
+        self.history.close(window);
+        self.history = Default::default();
+        self.live.reset(window);
+        self.quotas.reset(window);
+        self.account_save = None;
+        self.studio = None;
+        self.reset_private_filters(window);
+        self.mode_label = mode.label().into();
         self.mode = mode;
         self.clear_prices(window);
         let dark = self.settings.dark;

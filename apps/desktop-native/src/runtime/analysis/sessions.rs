@@ -240,7 +240,7 @@ impl AnalysisState {
         let size = self.sessions.size;
         let page = match context.mode {
             DataMode::Demo => demo_page(context, &self.filters, offset, size),
-            DataMode::ReadOnly(path) => {
+            DataMode::ReadOnly(path) | DataMode::Live(path) => {
                 let query = Query::Sessions {
                     range: context.selection.clone(),
                     filters: self.filters.clone(),
@@ -290,6 +290,14 @@ impl AnalysisState {
         let mut export = Vec::new();
         for (row, card) in rows {
             let key = &row.session_id;
+            self.session_targets.insert(
+                key.clone(),
+                super::super::history::Target {
+                    tool: row.tool_id.clone(),
+                    id: key.clone(),
+                    generating: card.status_kind == 2,
+                },
+            );
             let identifier = if context.privacy {
                 privacy::masked_id("session-id", key)
             } else {

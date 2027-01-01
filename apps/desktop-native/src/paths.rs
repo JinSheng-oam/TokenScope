@@ -1,9 +1,22 @@
 use fs2::FileExt;
+use serde::{Deserialize, Serialize};
 use std::fs::{self, OpenOptions};
 use std::io;
 use std::path::{Path, PathBuf};
 
 const IDENTIFIER: &str = "dev.tokenscope.desktop";
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub(crate) struct WebDavConfigFile {
+    pub enabled: bool,
+    pub url: String,
+    pub username: String,
+}
+
+pub(crate) fn webdav_config_path(app: &Path) -> Result<PathBuf, String> {
+    fs::create_dir_all(app).map_err(|_| "无法创建同步配置目录")?;
+    Ok(app.join("sync-webdav.json"))
+}
 
 pub(crate) fn database() -> Result<PathBuf, String> {
     dirs::data_local_dir()

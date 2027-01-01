@@ -25,6 +25,7 @@ pub mod runtime;
 mod session_activity;
 mod session_history;
 mod share;
+mod toolbox;
 pub mod trend;
 pub mod view_model;
 
@@ -35,6 +36,7 @@ pub use tokenscope_native_ui::*;
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum CliAction {
     Help,
+    ExampleTools,
     CheckData(DataMode),
     Background(DataMode),
     Open(DataMode),
@@ -56,6 +58,7 @@ pub fn parse_args(args: impl IntoIterator<Item = OsString>) -> Result<CliAction,
             .ok_or_else(|| "参数必须是有效的 Unicode 文本".to_owned())?;
         match text {
             "--help" | "-h" => return Ok(CliAction::Help),
+            "--example-tools" => return Ok(CliAction::ExampleTools),
             "--demo" => demo = true,
             "--live" => live = true,
             "--background" => background = true,
@@ -110,6 +113,7 @@ pub fn execute_cli(action: CliAction) -> Result<(), String> {
             print!("{}", help_text());
             Ok(())
         }
+        CliAction::ExampleTools => toolbox::serve_example(),
         CliAction::CheckData(mode) => {
             let started = Instant::now();
             let summary = check_source(&mode)?;

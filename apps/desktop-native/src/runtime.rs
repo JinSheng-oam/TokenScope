@@ -9,6 +9,7 @@ mod analysis;
 #[cfg(windows)]
 mod desktop;
 mod history;
+mod instructions;
 mod jobs;
 mod live;
 mod navigation;
@@ -122,6 +123,7 @@ struct RuntimeState {
     account_save: jobs::Job<crate::local_accounts::Accounts>,
     quotas: quota::Quotas,
     history: history::Dialog,
+    instructions: instructions::InstructionsState,
     source_selection: Option<settings::SourceSelection>,
     mode_label: String,
     current_generation: u64,
@@ -246,6 +248,7 @@ fn create_window(
         account_save: None,
         quotas: Default::default(),
         history: Default::default(),
+        instructions: Default::default(),
         source_selection: None,
         mode_label,
         current_generation: 0,
@@ -279,6 +282,7 @@ fn create_window(
     navigation::install(&window, &state);
     analysis::install(&window, &state);
     history::install(&window, &state);
+    instructions::install(&window, &state);
     sharing::install(&window, &state);
     settings::install(&window, &state);
     prices::install(&window, &state);
@@ -933,6 +937,7 @@ impl RuntimeState {
         self.poll_account_save(window);
         self.poll_quotas(window);
         self.poll_history(window);
+        self.poll_instructions(window);
     }
 
     fn handle_event(&mut self, window: &AppWindow, event: ControllerEvent) {

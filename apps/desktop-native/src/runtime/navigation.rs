@@ -201,6 +201,12 @@ impl RuntimeState {
         if window.global::<crate::HistoryUi>().get_saving() {
             return;
         }
+        if window.global::<Navigation>().get_current().id == Page::Instructions
+            && page != Page::Instructions
+            && !self.guard_leave_instructions(window, page)
+        {
+            return;
+        }
         self.history.close(window);
         window.invoke_dismiss_popups();
         self.clear_chart_hover(window);
@@ -211,6 +217,9 @@ impl RuntimeState {
         }
         if page == Page::Pricing {
             self.enter_prices(window);
+        }
+        if page == Page::Instructions {
+            self.enter_instructions(window);
         }
         self.populate_page(window);
     }

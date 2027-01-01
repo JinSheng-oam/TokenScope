@@ -462,6 +462,64 @@ fn render_and_test() {
     preferences_ui.invoke_change("currency".into(), 1);
     prices.invoke_command("edit".into(), "custom/internal-coder-v2".into());
     frame(&window, "pricing-edit");
+
+    navigation.invoke_navigate(Page::Instructions);
+    let instr = window.global::<crate::InstructionsUi>();
+    let wait_instr = |state: &Rc<RefCell<RuntimeState>>, window: &AppWindow| {
+        let deadline = Instant::now() + Duration::from_secs(10);
+        while instr.get_busy() {
+            assert!(Instant::now() < deadline, "instructions worker timed out");
+            state.borrow_mut().poll_instructions(window);
+            std::thread::yield_now();
+        }
+    };
+    wait_instr(&state, &window);
+    assert!(instr.get_available() && instr.get_shared_loaded());
+    assert!(instr.get_shared_targets().row_count() >= 5);
+    assert_eq!(instr.get_shared_selected_count(), 2);
+    frame(&window, "instructions-shared");
+
+    // Edit draft -> verify unsaved guard blocks leaving page
+    let orig_draft = instr.get_shared_draft();
+    instr.set_shared_draft("# 修改测试\n".into());
+    instr.invoke_draft_edited("# 修改测试\n".into());
+    assert!(instr.get_shared_dirty());
+    navigation.invoke_navigate(Page::Overview);
+    assert_eq!(navigation.get_current().id, Page::Instructions);
+    assert_eq!(instr.get_confirm_kind(), "leave-page");
+    instr.invoke_command("confirm-cancel".into(), "".into());
+    assert!(instr.get_confirm_kind().is_empty());
+
+    // Save draft, preview, apply, restore
+    instr.invoke_shared_command("save".into(), "".into());
+    wait_instr(&state, &window);
+    assert!(!instr.get_shared_dirty());
+    instr.invoke_shared_command("preview".into(), "".into());
+    wait_instr(&state, &window);
+    assert_eq!(instr.get_shared_changes().row_count(), 2);
+    frame(&window, "instructions-preview");
+    instr.invoke_shared_command("apply".into(), "".into());
+    wait_instr(&state, &window);
+    assert!(instr.get_shared_has_initialized_selected());
+    instr.set_shared_draft(orig_draft.clone());
+    instr.invoke_draft_edited(orig_draft);
+    instr.invoke_shared_command("save".into(), "".into());
+    wait_instr(&state, &window);
+
+    // Switch to local instructions tab
+    instr.invoke_command("subtab".into(), "1".into());
+    wait_instr(&state, &window);
+    assert!(!instr.get_shared_tab());
+    assert!(instr.get_entries().row_count() >= 2);
+    frame(&window, "instructions-local");
+
+    // Switch provider to Claude Code
+    instr.invoke_command("provider".into(), "1".into());
+    wait_instr(&state, &window);
+    assert_eq!(instr.get_provider_index(), 1);
+    instr.invoke_command("provider".into(), "0".into());
+    wait_instr(&state, &window);
+
     window.hide().unwrap();
     fs::remove_file(path).unwrap();
     fs::remove_dir(temp).unwrap();

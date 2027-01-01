@@ -43,6 +43,7 @@ slint = { version = "=1.16.1", default-features = false, features = [
 ] }
 tokenscope-config = { path = "../../crates/tokenscope-config" }
 tokenscope-local-ipc = { path = "../../crates/local-ipc" }
+tokenscope-sync-client = { path = "../../crates/sync-client" }
 tokenscope-core-domain = { path = "../../crates/core-domain" }
 tokenscope-local-store = { path = "../../crates/local-store" }
 tokenscope-native-ui = { path = "ui" }

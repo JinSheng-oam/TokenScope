@@ -1,0 +1,868 @@
+import { ScrollView, TextEdit } from "std-widgets.slint";
+import { Theme } from "../theme.slint";
+import { AppButton, IconButton, MiniButton, TextField } from "../components/controls.slint";
+import { AppIcon } from "../components/icons.slint";
+import { BodyText, Choice, EmptyState, PageHeader, Panel, SearchBox, Tabs, Tag } from "../components/page.slint";
+import { Switch } from "../components/preferences.slint";
+import { Navigation, Page } from "../components/shell.slint";
+
+export struct InstructionEntry {
+    key: string,
+    name: string,
+    root: string,
+    path: string,
+    exists: bool,
+    editable: bool,
+    primary: bool,
+    linked: bool,
+}
+
+export struct SharedTargetRow {
+    key: string,
+    label: string,
+    path: string,
+    initialized: bool,
+    selected: bool,
+}
+
+export struct SharedChangeRow {
+    key: string,
+    path: string,
+    before: string,
+    after: string,
+    error: string,
+    has-token: bool,
+}
+
+export global InstructionsUi {
+    in-out property <bool> available: true;
+    in-out property <bool> demo: true;
+    in-out property <bool> shared-tab: true;
+    in-out property <bool> busy: false;
+    in-out property <string> notice;
+    in-out property <string> error;
+
+    // Inline confirmation bar for destructive or unsaved-change actions
+    in-out property <string> confirm-kind;
+    in-out property <string> confirm-title;
+    in-out property <string> confirm-message;
+    in-out property <string> confirm-button: "确认";
+
+    // Local instructions workspace state
+    in-out property <[string]> providers: ["Codex", "Claude Code", "Antigravity", "Pi Agent", "DeepSeek Harness"];
+    in-out property <int> provider-index: 0;
+    in-out property <[InstructionEntry]> entries;
+    in-out property <int> filtered-count: 0;
+    in-out property <[string]> roots;
+    in-out property <int> root-index: 0;
+    in-out property <string> search;
+    in-out property <string> selected-key;
+    in-out property <string> selected-name;
+    in-out property <string> selected-root;
+    in-out property <string> selected-path;
+    in-out property <bool> selected-exists;
+    in-out property <bool> selected-editable;
+    in-out property <bool> selected-primary;
+    in-out property <bool> selected-linked;
+    in-out property <string> main-name;
+    in-out property <bool> referenced;
+    in-out property <string> content;
+    in-out property <bool> dirty;
+    in-out property <bool> creating;
+    in-out property <string> new-name;
+    in-out property <bool> renaming;
+    in-out property <string> rename-name;
+
+    // Shared instructions state
+    in-out property <bool> shared-loaded;
+    in-out property <string> shared-draft;
+    in-out property <bool> shared-dirty;
+    in-out property <bool> shared-has-draft;
+    in-out property <int> shared-lines;
+    in-out property <int> shared-chars;
+    in-out property <bool> shared-enabled;
+    in-out property <bool> shared-auto-apply;
+    in-out property <[SharedTargetRow]> shared-targets;
+    in-out property <int> shared-selected-count;
+    in-out property <bool> shared-all-selected;
+    in-out property <bool> shared-has-initialized-selected;
+    in-out property <[SharedChangeRow]> shared-changes;
+    in-out property <bool> shared-has-applicable;
+    in-out property <bool> shared-has-conflict;
+    in-out property <string> shared-conflict;
+
+    callback command(string, string);
+    callback shared-command(string, string);
+    callback draft-edited(string);
+    callback content-edited(string);
+    callback search-edited(string);
+}
+
+component ConfirmBanner inherits Rectangle {
+    border-radius: 9px;
+    border-width: 1px;
+    border-color: InstructionsUi.confirm-kind == "delete" ? Theme.danger : Theme.warning;
+    background: InstructionsUi.confirm-kind == "delete" ? Theme.danger-soft : Theme.warning-soft;
+    HorizontalLayout {
+        padding: 12px;
+        spacing: 12px;
+        VerticalLayout {
+            horizontal-stretch: 1;
+            spacing: 2px;
+            BodyText {
+                text: InstructionsUi.confirm-title;
+                strong: true;
+                color: InstructionsUi.confirm-kind == "delete" ? Theme.danger : Theme.warning;
+            }
+            BodyText {
+                text: InstructionsUi.confirm-message;
+                wrap: word-wrap;
+            }
+        }
+        VerticalLayout {
+            alignment: center;
+            HorizontalLayout {
+                spacing: 8px;
+                AppButton {
+                    label: "取消";
+                    compact: true;
+                    clicked => { InstructionsUi.command("confirm-cancel", ""); }
+                }
+                AppButton {
+                    label: InstructionsUi.confirm-button;
+                    compact: true;
+                    accent: true;
+                    clicked => { InstructionsUi.command("confirm-accept", ""); }
+                }
+            }
+        }
+    }
+}
+
+component SharedWorkbench inherits VerticalLayout {
+    spacing: 12px;
+
+    HorizontalLayout {
+        height: 30px;
+        spacing: 10px;
+        BodyText { text: "主稿与分发"; font-size: 14px * Theme.scale; strong: true; }
+        VerticalLayout {
+            alignment: center;
+            Tag {
+                label: !InstructionsUi.shared-loaded
+                    ? (InstructionsUi.error != "" ? "加载失败" : "正在加载…")
+                    : InstructionsUi.shared-dirty ? "有未保存修改"
+                    : InstructionsUi.shared-has-draft ? "主稿已就绪" : "主稿为空";
+                tone: !InstructionsUi.shared-loaded ? 0
+                    : InstructionsUi.shared-dirty ? 2
+                    : InstructionsUi.shared-has-draft ? 1 : 0;
+            }
+        }
+        Rectangle { horizontal-stretch: 1; }
+        if !InstructionsUi.shared-loaded && InstructionsUi.error != "" : AppButton {
+            label: "重新加载";
+            compact: true;
+            enabled: !InstructionsUi.busy;
+            clicked => { InstructionsUi.shared-command("load", ""); }
+        }
+        if InstructionsUi.selected-exists : AppButton {
+            label: "从当前文件导入";
+            compact: true;
+            enabled: !InstructionsUi.busy && InstructionsUi.shared-loaded;
+            clicked => { InstructionsUi.shared-command("import-local", ""); }
+        }
+    }
+
+    HorizontalLayout {
+        spacing: 14px;
+        vertical-stretch: 1;
+        min-height: 280px;
+
+        // Left: Master draft editor
+        Panel {
+            horizontal-stretch: 3;
+            inset: 14px;
+            gap: 8px;
+            HorizontalLayout {
+                height: 22px * Theme.scale;
+                spacing: 8px;
+                BodyText { text: "主稿内容"; strong: true; horizontal-stretch: 1; }
+                if InstructionsUi.shared-loaded : BodyText {
+                    text: InstructionsUi.shared-lines + " 行 · " + InstructionsUi.shared-chars + " 字符";
+                    muted: true;
+                    font-size: 11px * Theme.scale;
+                }
+            }
+            TextEdit {
+                vertical-stretch: 1;
+                min-height: 210px;
+                font-size: 12.5px * Theme.scale;
+                wrap: word-wrap;
+                enabled: !InstructionsUi.busy && InstructionsUi.shared-loaded;
+                text <=> InstructionsUi.shared-draft;
+                edited => { InstructionsUi.draft-edited(self.text); }
+            }
+        }
+
+        // Right: Sync & local application targets
+        VerticalLayout {
+            horizontal-stretch: 2;
+            min-width: 280px;
+            max-width: 440px;
+            spacing: 12px;
+
+            Panel {
+                inset: 14px;
+                gap: 8px;
+                HorizontalLayout {
+                    height: 22px * Theme.scale;
+                    BodyText { text: "设备同步"; strong: true; horizontal-stretch: 1; }
+                    Tag {
+                        label: InstructionsUi.shared-enabled ? "WebDAV 已启用" : "仅本机";
+                        tone: InstructionsUi.shared-enabled ? 1 : 0;
+                    }
+                }
+                HorizontalLayout {
+                    spacing: 10px;
+                    VerticalLayout {
+                        horizontal-stretch: 1;
+                        spacing: 2px;
+                        BodyText { text: "启用统一指令 WebDAV 同步"; strong: true; }
+                        BodyText {
+                            text: InstructionsUi.demo
+                                ? "离线样例模式禁用远端同步。"
+                                : "启用后立即同步；保存主稿时也会同步。";
+                            muted: true;
+                            font-size: 11px * Theme.scale;
+                            wrap: word-wrap;
+                        }
+                    }
+                    VerticalLayout {
+                        alignment: center;
+                        Switch {
+                            label: "启用统一指令 WebDAV 同步";
+                            checked: InstructionsUi.shared-enabled;
+                            enabled: !InstructionsUi.busy && InstructionsUi.shared-loaded && !InstructionsUi.demo;
+                            toggled(on) => { InstructionsUi.shared-command("toggle-enabled", on ? "1" : "0"); }
+                        }
+                    }
+                }
+                Rectangle { height: 1px; background: Theme.border; }
+                HorizontalLayout {
+                    spacing: 10px;
+                    BodyText {
+                        horizontal-stretch: 1;
+                        text: "收到更新后自动应用到本机已启用的目标";
+                        muted: !InstructionsUi.shared-enabled;
+                        wrap: word-wrap;
+                    }
+                    VerticalLayout {
+                        alignment: center;
+                        Switch {
+                            label: "自动应用远端更新";
+                            checked: InstructionsUi.shared-auto-apply;
+                            enabled: !InstructionsUi.busy && InstructionsUi.shared-loaded && InstructionsUi.shared-enabled;
+                            toggled(on) => { InstructionsUi.shared-command("toggle-auto", on ? "1" : "0"); }
+                        }
+                    }
+                }
+            }
+
+            Panel {
+                vertical-stretch: 1;
+                inset: 14px;
+                gap: 8px;
+                HorizontalLayout {
+                    height: 24px * Theme.scale;
+                    spacing: 8px;
+                    BodyText { text: "本机应用目标"; strong: true; }
+                    VerticalLayout {
+                        alignment: center;
+                        Tag {
+                            label: InstructionsUi.shared-selected-count + " / " + InstructionsUi.shared-targets.length + " 已选";
+                            tone: 4;
+                        }
+                    }
+                    Rectangle { horizontal-stretch: 1; }
+                    MiniButton {
+                        label: InstructionsUi.shared-all-selected ? "取消全选" : "全选目标";
+                        enabled: !InstructionsUi.busy && InstructionsUi.shared-loaded;
+                        clicked => { InstructionsUi.shared-command("select-all", ""); }
+                    }
+                }
+                ScrollView {
+                    vertical-stretch: 1;
+                    min-height: 140px;
+                    viewport-width: self.width;
+                    viewport-height: target-list.preferred-height;
+                    horizontal-scrollbar-policy: always-off;
+                    target-list := VerticalLayout {
+                        spacing: 6px;
+                        for target in InstructionsUi.shared-targets : Rectangle {
+                            height: 52px;
+                            border-radius: 7px;
+                            border-width: 1px;
+                            border-color: target.selected ? Theme.accent : Theme.border;
+                            background: target.selected ? Theme.accent-soft : Theme.background;
+                            HorizontalLayout {
+                                padding-left: 10px;
+                                padding-right: 10px;
+                                spacing: 8px;
+                                VerticalLayout {
+                                    alignment: center;
+                                    Switch {
+                                        label: target.label;
+                                        checked: target.selected;
+                                        enabled: !InstructionsUi.busy && InstructionsUi.shared-loaded;
+                                        toggled(on) => { InstructionsUi.shared-command("toggle-target", target.key); }
+                                    }
+                                }
+                                VerticalLayout {
+                                    horizontal-stretch: 1;
+                                    alignment: center;
+                                    spacing: 2px;
+                                    HorizontalLayout {
+                                        spacing: 6px;
+                                        BodyText { text: target.label; strong: true; }
+                                        VerticalLayout {
+                                            alignment: center;
+                                            Tag {
+                                                label: target.initialized ? "已应用" : "未应用";
+                                                tone: target.initialized ? 1 : 0;
+                                            }
+                                        }
+                                        Rectangle { horizontal-stretch: 1; }
+                                    }
+                                    BodyText {
+                                        text: Theme.privacy ? "已隐藏路径" : target.path;
+                                        muted: true;
+                                        font-size: 10.5px * Theme.scale;
+                                    }
+                                }
+                                if target.initialized : VerticalLayout {
+                                    alignment: center;
+                                    MiniButton {
+                                        label: "恢复备份";
+                                        enabled: !InstructionsUi.busy;
+                                        clicked => { InstructionsUi.shared-command("restore-confirm", target.key); }
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    HorizontalLayout {
+        height: 36px;
+        spacing: 8px;
+        AppButton {
+            label: "保存主稿";
+            accent: true;
+            compact: true;
+            enabled: !InstructionsUi.busy && InstructionsUi.shared-loaded && (InstructionsUi.shared-dirty || !InstructionsUi.shared-has-draft);
+            clicked => { InstructionsUi.shared-command("save", ""); }
+        }
+        AppButton {
+            label: "预览并应用到本机";
+            compact: true;
+            enabled: !InstructionsUi.busy && !InstructionsUi.shared-dirty && InstructionsUi.shared-has-draft && InstructionsUi.shared-selected-count > 0;
+            clicked => { InstructionsUi.shared-command("preview", ""); }
+        }
+        if InstructionsUi.shared-has-initialized-selected : AppButton {
+            label: "一键应用到本机";
+            selected: true;
+            compact: true;
+            enabled: !InstructionsUi.busy && !InstructionsUi.shared-dirty;
+            clicked => { InstructionsUi.shared-command("quick-apply", ""); }
+        }
+        Rectangle { horizontal-stretch: 1; }
+        AppButton {
+            label: "同步到设备";
+            compact: true;
+            enabled: !InstructionsUi.busy && !InstructionsUi.shared-dirty && InstructionsUi.shared-enabled;
+            clicked => { InstructionsUi.shared-command("sync", ""); }
+        }
+    }
+
+    if InstructionsUi.shared-changes.length > 0 : Panel {
+        title: "应用预览";
+        inset: 14px;
+        gap: 10px;
+        HorizontalLayout {
+            height: 30px;
+            BodyText {
+                text: "请核对以下目标文件变更后确认应用：";
+                muted: true;
+                horizontal-stretch: 1;
+            }
+            AppButton {
+                label: "应用可写目标";
+                accent: true;
+                compact: true;
+                enabled: !InstructionsUi.busy && !InstructionsUi.shared-dirty && InstructionsUi.shared-has-applicable;
+                clicked => { InstructionsUi.shared-command("apply", ""); }
+            }
+        }
+        for change in InstructionsUi.shared-changes : Rectangle {
+            border-radius: 7px;
+            border-width: 1px;
+            border-color: change.error != "" ? Theme.danger : Theme.border;
+            background: Theme.background;
+            VerticalLayout {
+                padding: 10px;
+                spacing: 8px;
+                HorizontalLayout {
+                    spacing: 8px;
+                    BodyText {
+                        text: Theme.privacy ? change.key : change.path;
+                        strong: true;
+                        horizontal-stretch: 1;
+                    }
+                    if change.error != "" : Tag { label: "无法应用"; tone: 3; }
+                    if change.error == "" : Tag { label: "可写入"; tone: 1; }
+                }
+                if change.error != "" : BodyText {
+                    text: change.error;
+                    color: Theme.danger;
+                    wrap: word-wrap;
+                }
+                if change.error == "" : HorizontalLayout {
+                    spacing: 10px;
+                    VerticalLayout {
+                        horizontal-stretch: 1;
+                        spacing: 4px;
+                        BodyText { text: "当前文件"; muted: true; font-size: 11px * Theme.scale; }
+                        TextEdit {
+                            height: 110px;
+                            read-only: true;
+                            wrap: word-wrap;
+                            font-size: 11px * Theme.scale;
+                            text: change.before;
+                        }
+                    }
+                    VerticalLayout {
+                        horizontal-stretch: 1;
+                        spacing: 4px;
+                        BodyText { text: "应用后"; color: Theme.success; font-size: 11px * Theme.scale; }
+                        TextEdit {
+                            height: 110px;
+                            read-only: true;
+                            wrap: word-wrap;
+                            font-size: 11px * Theme.scale;
+                            text: change.after;
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    if InstructionsUi.shared-has-conflict : Panel {
+        title: "两台设备都修改了主稿";
+        inset: 14px;
+        gap: 8px;
+        HorizontalLayout {
+            spacing: 8px;
+            BodyText {
+                text: "可载入远端版本，或保存合并稿后发布。";
+                muted: true;
+                horizontal-stretch: 1;
+            }
+            AppButton {
+                label: "载入远端到编辑器";
+                compact: true;
+                enabled: !InstructionsUi.busy;
+                clicked => { InstructionsUi.shared-command("load-conflict", ""); }
+            }
+            AppButton {
+                label: "发布已保存的主稿";
+                accent: true;
+                compact: true;
+                enabled: !InstructionsUi.busy && !InstructionsUi.shared-dirty;
+                clicked => { InstructionsUi.shared-command("resolve-conflict", ""); }
+            }
+        }
+        TextEdit {
+            height: 140px;
+            read-only: true;
+            wrap: word-wrap;
+            font-size: 11.5px * Theme.scale;
+            text: InstructionsUi.shared-conflict;
+        }
+    }
+}
+
+component LocalWorkbench inherits VerticalLayout {
+    spacing: 12px;
+
+    HorizontalLayout {
+        height: 34px;
+        spacing: 10px;
+        Tabs {
+            width: min(620px, root.width - 140px);
+            labels: InstructionsUi.providers;
+            selected: InstructionsUi.provider-index;
+            choose(index) => { InstructionsUi.command("provider", "" + index); }
+        }
+        Rectangle { horizontal-stretch: 1; }
+        IconButton {
+            name: "refresh";
+            label: "刷新指令文件列表";
+            enabled: !InstructionsUi.busy;
+            clicked => { InstructionsUi.command("refresh", ""); }
+        }
+    }
+
+    HorizontalLayout {
+        spacing: 14px;
+        vertical-stretch: 1;
+        min-height: 340px;
+
+        // Left: instruction file list
+        Panel {
+            width: clamp(root.width * 0.28, 240px, 340px);
+            inset: 12px;
+            gap: 8px;
+            HorizontalLayout {
+                height: 28px;
+                spacing: 6px;
+                BodyText { text: "本地指令"; strong: true; }
+                VerticalLayout {
+                    alignment: center;
+                    Tag { label: InstructionsUi.filtered-count + " 项"; tone: 4; }
+                }
+                Rectangle { horizontal-stretch: 1; }
+                MiniButton {
+                    label: "＋ 新建指令";
+                    enabled: !InstructionsUi.busy;
+                    clicked => { InstructionsUi.command("new-begin", ""); }
+                }
+            }
+            SearchBox {
+                placeholder: "筛选文件名";
+                value <=> InstructionsUi.search;
+                search(value) => { InstructionsUi.search-edited(value); }
+            }
+            ScrollView {
+                vertical-stretch: 1;
+                viewport-width: self.width;
+                viewport-height: file-list.preferred-height;
+                horizontal-scrollbar-policy: always-off;
+                file-list := VerticalLayout {
+                    spacing: 4px;
+                    if InstructionsUi.entries.length == 0 : EmptyState {
+                        text: InstructionsUi.busy ? "正在加载…" : "当前工具下没有匹配的指令文件。";
+                    }
+                    for entry in InstructionsUi.entries : row := Rectangle {
+                        property <bool> active: entry.key == InstructionsUi.selected-key;
+                        height: 50px;
+                        border-radius: 7px;
+                        border-width: 1px;
+                        border-color: self.active ? Theme.accent : (hit.has-hover ? Theme.border-strong : transparent);
+                        background: self.active ? Theme.accent-soft : (hit.has-hover ? Theme.grid : transparent);
+                        HorizontalLayout {
+                            padding-left: 10px;
+                            padding-right: 10px;
+                            spacing: 6px;
+                            VerticalLayout {
+                                horizontal-stretch: 1;
+                                alignment: center;
+                                spacing: 2px;
+                                BodyText {
+                                    text: entry.name;
+                                    strong: row.active || entry.primary;
+                                    color: row.active ? Theme.accent : Theme.text;
+                                }
+                                HorizontalLayout {
+                                    spacing: 4px;
+                                    Tag { label: entry.primary ? "入口" : "辅助"; tone: entry.primary ? 4 : 0; }
+                                    if !entry.exists : Tag { label: "未创建"; tone: 2; }
+                                    if entry.linked : Tag { label: "链接"; tone: 0; }
+                                    if !entry.editable : Tag { label: "只读"; tone: 2; }
+                                    Rectangle { horizontal-stretch: 1; }
+                                }
+                            }
+                        }
+                        hit := TouchArea {
+                            mouse-cursor: pointer;
+                            clicked => { InstructionsUi.command("select", entry.key); }
+                        }
+                    }
+                }
+            }
+        }
+
+        // Right: create form or editor
+        Panel {
+            horizontal-stretch: 1;
+            inset: 14px;
+            gap: 10px;
+
+            if InstructionsUi.creating : VerticalLayout {
+                spacing: 12px;
+                BodyText { text: "新建辅助指令文件"; font-size: 14px * Theme.scale; strong: true; }
+                BodyText {
+                    text: "仅准备本地草稿，保存后才会实际写入 .md 文件。";
+                    muted: true;
+                }
+                HorizontalLayout {
+                    spacing: 10px;
+                    height: 36px;
+                    BodyText { text: "目标目录"; width: 64px; strong: true; }
+                    Choice {
+                        horizontal-stretch: 1;
+                        labels: InstructionsUi.roots;
+                        selected: InstructionsUi.root-index;
+                        choose(index) => { InstructionsUi.command("root", "" + index); }
+                    }
+                }
+                HorizontalLayout {
+                    spacing: 10px;
+                    height: 36px;
+                    BodyText { text: "文件名"; width: 64px; strong: true; }
+                    TextField {
+                        horizontal-stretch: 1;
+                        placeholder: "例如 review.md（自动补全 .md 后缀）";
+                        text <=> InstructionsUi.new-name;
+                        accepted => { InstructionsUi.command("new-create", ""); }
+                    }
+                }
+                HorizontalLayout {
+                    spacing: 8px;
+                    height: 34px;
+                    Rectangle { horizontal-stretch: 1; }
+                    AppButton {
+                        label: "取消";
+                        compact: true;
+                        clicked => { InstructionsUi.command("new-cancel", ""); }
+                    }
+                    AppButton {
+                        label: "创建草稿";
+                        accent: true;
+                        compact: true;
+                        enabled: !InstructionsUi.busy && InstructionsUi.new-name != "";
+                        clicked => { InstructionsUi.command("new-create", ""); }
+                    }
+                }
+                Rectangle { vertical-stretch: 1; }
+            }
+
+            if !InstructionsUi.creating && InstructionsUi.selected-key == "" : EmptyState {
+                vertical-stretch: 1;
+                text: "在左侧选择一个指令文件，或点击「新建指令」。";
+            }
+
+            if !InstructionsUi.creating && InstructionsUi.selected-key != "" : VerticalLayout {
+                spacing: 8px;
+                vertical-stretch: 1;
+
+                HorizontalLayout {
+                    height: 32px;
+                    spacing: 8px;
+                    BodyText {
+                        text: InstructionsUi.selected-name;
+                        font-size: 14px * Theme.scale;
+                        strong: true;
+                    }
+                    VerticalLayout {
+                        alignment: center;
+                        Tag {
+                            label: InstructionsUi.dirty ? "未保存" : (!InstructionsUi.selected-exists ? "未创建" : (InstructionsUi.selected-editable ? "可编辑" : "只读"));
+                            tone: InstructionsUi.dirty ? 2 : (InstructionsUi.selected-editable ? 1 : 0);
+                        }
+                    }
+                    Rectangle { horizontal-stretch: 1; }
+                    if InstructionsUi.selected-exists && InstructionsUi.selected-editable && !InstructionsUi.selected-primary && !InstructionsUi.selected-linked : MiniButton {
+                        label: "重命名";
+                        enabled: !InstructionsUi.busy;
+                        clicked => { InstructionsUi.command("rename-begin", ""); }
+                    }
+                    if InstructionsUi.selected-exists && InstructionsUi.selected-editable && !InstructionsUi.selected-primary && !InstructionsUi.selected-linked : MiniButton {
+                        label: "删除";
+                        enabled: !InstructionsUi.busy;
+                        clicked => { InstructionsUi.command("delete-confirm", ""); }
+                    }
+                    AppButton {
+                        label: "保存";
+                        accent: true;
+                        compact: true;
+                        enabled: !InstructionsUi.busy && InstructionsUi.selected-editable && (InstructionsUi.dirty || !InstructionsUi.selected-exists);
+                        clicked => { InstructionsUi.command("save", ""); }
+                    }
+                }
+
+                if InstructionsUi.renaming : HorizontalLayout {
+                    height: 34px;
+                    spacing: 8px;
+                    TextField {
+                        horizontal-stretch: 1;
+                        placeholder: "输入新的 .md 文件名";
+                        text <=> InstructionsUi.rename-name;
+                        accepted => { InstructionsUi.command("rename-save", ""); }
+                    }
+                    AppButton {
+                        label: "取消";
+                        compact: true;
+                        clicked => { InstructionsUi.command("rename-cancel", ""); }
+                    }
+                    AppButton {
+                        label: "确认重命名";
+                        accent: true;
+                        compact: true;
+                        enabled: !InstructionsUi.busy && InstructionsUi.rename-name != "";
+                        clicked => { InstructionsUi.command("rename-save", ""); }
+                    }
+                }
+
+                HorizontalLayout {
+                    height: 24px;
+                    spacing: 8px;
+                    BodyText {
+                        text: Theme.privacy ? "已隐藏路径" : InstructionsUi.selected-path;
+                        muted: true;
+                        font-size: 11px * Theme.scale;
+                        horizontal-stretch: 1;
+                    }
+                    if !Theme.privacy : IconButton {
+                        name: "copy";
+                        label: "复制文件路径";
+                        flat: true;
+                        width: 24px;
+                        height: 24px;
+                        clicked => { InstructionsUi.command("copy-path", ""); }
+                    }
+                }
+
+                if !InstructionsUi.selected-primary && InstructionsUi.main-name != "" : Rectangle {
+                    height: 38px;
+                    border-radius: 7px;
+                    border-width: 1px;
+                    border-color: InstructionsUi.referenced ? Theme.success : Theme.border;
+                    background: InstructionsUi.referenced ? Theme.success-soft : Theme.background;
+                    HorizontalLayout {
+                        padding-left: 10px;
+                        padding-right: 10px;
+                        spacing: 10px;
+                        BodyText {
+                            text: InstructionsUi.referenced
+                                ? "已在入口文件 " + InstructionsUi.main-name + " 中通过 @ 引用"
+                                : "尚未在入口文件 " + InstructionsUi.main-name + " 中引用";
+                            color: InstructionsUi.referenced ? Theme.success : Theme.text-muted;
+                            horizontal-stretch: 1;
+                        }
+                        MiniButton {
+                            label: InstructionsUi.referenced ? "移除引用" : "添加到入口";
+                            enabled: !InstructionsUi.busy && InstructionsUi.selected-exists && InstructionsUi.selected-editable;
+                            clicked => { InstructionsUi.command("toggle-ref", ""); }
+                        }
+                    }
+                }
+
+                TextEdit {
+                    vertical-stretch: 1;
+                    min-height: 220px;
+                    font-size: 12.5px * Theme.scale;
+                    wrap: word-wrap;
+                    enabled: !InstructionsUi.busy && InstructionsUi.selected-editable;
+                    text <=> InstructionsUi.content;
+                    edited => { InstructionsUi.content-edited(self.text); }
+                }
+            }
+        }
+    }
+}
+
+export component InstructionsPage inherits Rectangle {
+    property <length> body-width: clamp(root.width - 48px, 1px, 1392px);
+
+    scroll := ScrollView {
+        viewport-width: self.width;
+        viewport-height: max(self.visible-height, layout.preferred-height + 36px);
+        horizontal-scrollbar-policy: always-off;
+        vertical-scrollbar-policy: as-needed;
+
+        layout := VerticalLayout {
+            x: max(24px, (scroll.visible-width - root.body-width) / 2);
+            y: 18px;
+            width: root.body-width;
+            spacing: 14px;
+
+            PageHeader {
+                label: "指令文件";
+                VerticalLayout {
+                    alignment: center;
+                    Tabs {
+                        width: 228px;
+                        labels: ["统一主稿分发", "各工具本地指令"];
+                        selected: InstructionsUi.shared-tab ? 0 : 1;
+                        choose(index) => { InstructionsUi.command("subtab", "" + index); }
+                    }
+                }
+                Rectangle { width: 6px; }
+                VerticalLayout {
+                    alignment: center;
+                    HorizontalLayout {
+                        spacing: 5px;
+                        AppIcon { name: "shield"; width: 13px; height: 13px; tint: Theme.success; }
+                        BodyText {
+                            text: InstructionsUi.shared-tab ? "跨工具主稿分发" : "仅操作本机文件";
+                            muted: true;
+                            font-size: 11px * Theme.scale;
+                        }
+                    }
+                }
+            }
+
+            if !InstructionsUi.available : Panel {
+                EmptyState {
+                    text: "只读数据库模式不访问本机配置文件。请在「系统设置」中连接本机数据，或切换回离线样例体验。";
+                }
+                HorizontalLayout {
+                    alignment: center;
+                    AppButton {
+                        label: "前往系统设置";
+                        accent: true;
+                        compact: true;
+                        clicked => { Navigation.navigate(Page.settings); }
+                    }
+                }
+            }
+
+            if InstructionsUi.available && InstructionsUi.confirm-kind != "" : ConfirmBanner { }
+
+            if InstructionsUi.available && (InstructionsUi.error != "" || InstructionsUi.notice != "") : Rectangle {
+                height: max(36px, msg.preferred-height + 16px);
+                border-radius: 8px;
+                border-width: 1px;
+                border-color: InstructionsUi.error != "" ? Theme.danger : Theme.success;
+                background: InstructionsUi.error != "" ? Theme.danger-soft : Theme.success-soft;
+                msg := BodyText {
+                    x: 12px;
+                    width: parent.width - 52px;
+                    text: InstructionsUi.error != "" ? InstructionsUi.error : InstructionsUi.notice;
+                    color: InstructionsUi.error != "" ? Theme.danger : Theme.success;
+                    wrap: word-wrap;
+                }
+                IconButton {
+                    x: parent.width - 32px;
+                    y: (parent.height - self.height) / 2;
+                    width: 24px;
+                    height: 24px;
+                    flat: true;
+                    name: "close";
+                    label: "关闭提示";
+                    clicked => {
+                        InstructionsUi.error = "";
+                        InstructionsUi.notice = "";
+                    }
+                }
+            }
+
+            if InstructionsUi.available && InstructionsUi.shared-tab : SharedWorkbench { }
+            if InstructionsUi.available && !InstructionsUi.shared-tab : LocalWorkbench { }
+        }
+    }
+}

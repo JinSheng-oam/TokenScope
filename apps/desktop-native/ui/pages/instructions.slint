@@ -175,7 +175,6 @@ component SharedWorkbench inherits VerticalLayout {
 
     HorizontalLayout {
         spacing: 14px;
-        vertical-stretch: 1;
         min-height: 280px;
 
         // Left: Master draft editor
@@ -212,6 +211,7 @@ component SharedWorkbench inherits VerticalLayout {
             spacing: 12px;
 
             Panel {
+                vertical-stretch: 0;
                 inset: 14px;
                 gap: 8px;
                 HorizontalLayout {
@@ -223,9 +223,11 @@ component SharedWorkbench inherits VerticalLayout {
                     }
                 }
                 HorizontalLayout {
+                    height: 36px;
                     spacing: 10px;
                     VerticalLayout {
                         horizontal-stretch: 1;
+                        alignment: center;
                         spacing: 2px;
                         BodyText { text: "启用统一指令 WebDAV 同步"; strong: true; }
                         BodyText {
@@ -234,7 +236,6 @@ component SharedWorkbench inherits VerticalLayout {
                                 : "启用后立即同步；保存主稿时也会同步。";
                             muted: true;
                             font-size: 11px * Theme.scale;
-                            wrap: word-wrap;
                         }
                     }
                     VerticalLayout {
@@ -249,12 +250,12 @@ component SharedWorkbench inherits VerticalLayout {
                 }
                 Rectangle { height: 1px; background: Theme.border; }
                 HorizontalLayout {
+                    height: 26px;
                     spacing: 10px;
                     BodyText {
                         horizontal-stretch: 1;
                         text: "收到更新后自动应用到本机已启用的目标";
                         muted: !InstructionsUi.shared-enabled;
-                        wrap: word-wrap;
                     }
                     VerticalLayout {
                         alignment: center;
@@ -292,11 +293,12 @@ component SharedWorkbench inherits VerticalLayout {
                 }
                 ScrollView {
                     vertical-stretch: 1;
-                    min-height: 140px;
+                    min-height: 180px;
                     viewport-width: self.width;
                     viewport-height: target-list.preferred-height;
                     horizontal-scrollbar-policy: always-off;
                     target-list := VerticalLayout {
+                        padding-right: 12px;
                         spacing: 6px;
                         for target in InstructionsUi.shared-targets : Rectangle {
                             height: 52px;
@@ -517,9 +519,9 @@ component LocalWorkbench inherits VerticalLayout {
     }
 
     HorizontalLayout {
-        spacing: 14px;
+        spacing: 10px;
         vertical-stretch: 1;
-        min-height: 340px;
+        min-height: 280px;
 
         // Left: instruction file list
         Panel {

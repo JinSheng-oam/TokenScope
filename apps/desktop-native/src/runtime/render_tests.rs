@@ -25,6 +25,10 @@ fn frame(window: &AppWindow, name: &str) {
     let path = PathBuf::from(path);
     fs::create_dir_all(&path).unwrap();
     let buffer = window.window().take_snapshot().unwrap();
+    let mut rgba = buffer.as_bytes().to_vec();
+    for pixel in rgba.chunks_exact_mut(4) {
+        pixel[3] = 255;
+    }
     let file = fs::File::create(path.join(format!("{name}.png"))).unwrap();
     let mut encoder = png::Encoder::new(file, buffer.width(), buffer.height());
     encoder.set_color(png::ColorType::Rgba);
@@ -32,7 +36,7 @@ fn frame(window: &AppWindow, name: &str) {
     encoder
         .write_header()
         .unwrap()
-        .write_image_data(buffer.as_bytes())
+        .write_image_data(&rgba)
         .unwrap();
 }
 

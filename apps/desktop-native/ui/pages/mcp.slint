@@ -127,7 +127,7 @@ component McpCard inherits Rectangle {
             MiniButton { label: "全开"; enabled: !McpUi.busy; clicked => { McpUi.command("toggle-all-on", root.item.name); } }
             MiniButton { label: "全关"; enabled: !McpUi.busy; clicked => { McpUi.command("toggle-all-off", root.item.name); } }
             MiniButton { label: "编辑"; enabled: !McpUi.busy; clicked => { McpUi.command("edit", root.item.name); } }
-            MiniButton { label: "删除"; enabled: !McpUi.busy; clicked => { McpUi.command("delete-confirm", root.item.name); } }
+            MiniButton { label: "删除"; danger: true; enabled: !McpUi.busy; clicked => { McpUi.command("delete-confirm", root.item.name); } }
         }
         HorizontalLayout {
             height: 22px;
@@ -159,10 +159,6 @@ export component McpPage inherits Rectangle {
 
             PageHeader {
                 label: "MCP 配置";
-                if McpUi.loaded && !McpUi.raw-mode : VerticalLayout {
-                    alignment: center;
-                    Tag { label: McpUi.enabled-count + " / " + McpUi.total-count + " 已启用"; tone: 4; }
-                }
                 VerticalLayout {
                     alignment: center;
                     Tabs {
@@ -171,6 +167,10 @@ export component McpPage inherits Rectangle {
                         selected: McpUi.raw-mode ? 1 : 0;
                         choose(i) => { McpUi.command("mode", "" + i); }
                     }
+                }
+                if McpUi.loaded && !McpUi.raw-mode : VerticalLayout {
+                    alignment: center;
+                    Tag { label: McpUi.enabled-count + " / " + McpUi.total-count + " 已启用"; tone: 4; }
                 }
                 if !McpUi.raw-mode : AppButton { label: "＋ 新增"; compact: true; accent: true; enabled: McpUi.available && !McpUi.busy; clicked => { McpUi.command("new", ""); } }
                 if !McpUi.raw-mode : AppButton { label: "批量导入"; compact: true; enabled: McpUi.available && !McpUi.busy; clicked => { McpUi.command("panel", "import"); } }
@@ -312,8 +312,8 @@ export component McpPage inherits Rectangle {
                 HorizontalLayout {
                     height: 34px; spacing: 10px;
                     Tabs {
-                        width: min(560px, root.width - 220px);
-                        labels: ["Codex", "Claude Code", "Antigravity", "Pi Agent", "DeepSeek"];
+                        width: min(600px, root.width - 260px);
+                        labels: ["Codex", "Claude Code", "Antigravity", "Pi Agent", "DeepSeek Harness"];
                         selected: McpUi.raw-provider-index;
                         choose(i) => { McpUi.command("raw-provider", "" + i); }
                     }

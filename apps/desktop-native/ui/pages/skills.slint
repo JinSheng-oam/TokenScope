@@ -169,6 +169,7 @@ component SkillItemRow inherits Rectangle {
             HorizontalLayout {
                 spacing: 6px;
                 BodyText { text: root.item.name; strong: true; font-size: 13px * Theme.scale; }
+                VerticalLayout { alignment: center; Tag { label: root.item.enabled ? "已启用" : "未启用"; tone: root.item.enabled ? 1 : 0; } }
                 VerticalLayout { alignment: center; Tag { label: root.item.source-group; tone: root.item.builtin ? 0 : 4; } }
                 if root.item.update-status == "update_available" : VerticalLayout { alignment: center; Tag { label: "有更新"; tone: 2; } }
                 if root.item.has-diag : VerticalLayout { alignment: center; Tag { label: "提示"; tone: 2; } }
@@ -305,7 +306,12 @@ component SkillDetailDrawer inherits Rectangle {
                         clicked => { SkillsUi.command("sync-mode", dep.provider + ":" + (dep.sync-mode == "link" ? "copy" : "link")); }
                     }
                 }
-                BodyText { text: Theme.privacy ? "已隐藏" : dep.path; muted: true; font-size: 10.5px * Theme.scale; horizontal-stretch: 1; }
+                BodyText {
+                    text: Theme.privacy ? "已隐藏" : (dep.path != "" ? dep.path : "未部署");
+                    muted: true;
+                    font-size: 10.5px * Theme.scale;
+                    horizontal-stretch: 1;
+                }
                 if !dep.builtin : VerticalLayout {
                     alignment: center;
                     Switch {
@@ -566,7 +572,7 @@ export component SkillsPage inherits Rectangle {
                     SearchBox { horizontal-stretch: 1; value <=> SkillsUi.search; placeholder: "搜索技能名、简介或标签"; search(v) => { SkillsUi.search-edited(v); } }
                     Tabs { width: 170px; labels: ["全部", "已启用", "未启用"]; selected: SkillsUi.status-filter; choose(i) => { SkillsUi.command("status-filter", "" + i); } }
                     Choice { width: 106px; labels: ["全部来源", "Git", "本地", "内置"]; selected: SkillsUi.source-filter; choose(i) => { SkillsUi.command("source-filter", "" + i); } }
-                    Choice { width: 120px; labels: ["全部工具", "Codex", "Claude Code", "Antigravity", "Pi Agent", "DeepSeek"]; selected: SkillsUi.provider-filter; choose(i) => { SkillsUi.command("provider-filter", "" + i); } }
+                    Choice { width: 120px; labels: ["全部工具", "Codex", "Claude Code", "Antigravity", "Pi Agent", "DeepSeek Harness"]; selected: SkillsUi.provider-filter; choose(i) => { SkillsUi.command("provider-filter", "" + i); } }
                     MiniButton { label: SkillsUi.show-builtin ? "✓ 含内置" : "含内置"; selected: SkillsUi.show-builtin; clicked => { SkillsUi.command("toggle-builtin", ""); } }
                     Tabs { width: 88px; labels: ["卡片", "列表"]; selected: SkillsUi.list-view ? 1 : 0; choose(i) => { SkillsUi.command("view-mode", "" + i); } }
                 }

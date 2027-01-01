@@ -62,6 +62,7 @@ component Appearance inherits Panel {
             menu-width: 222px;
             choose(index) => { PreferencesUi.change("font",index); }
         }
+        Rectangle { width: 8px; }
         BodyText { text: "字号"; strong: true; width: 34px; }
         Choice {
             labels: ["90%","100%（默认）","110%","120%","130%"];

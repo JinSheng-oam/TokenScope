@@ -209,6 +209,7 @@ impl RuntimeState {
         }
         self.history.close(window);
         window.invoke_dismiss_popups();
+        window.set_toast_visible(false);
         self.clear_chart_hover(window);
         window.global::<Navigation>().set_current(entry(*item));
         self.reset_accounts(window);

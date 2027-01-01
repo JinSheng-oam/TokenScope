@@ -14,6 +14,7 @@ mod privacy;
 pub mod projection;
 mod report;
 pub mod runtime;
+mod share;
 pub mod trend;
 pub mod view_model;
 

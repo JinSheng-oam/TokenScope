@@ -116,7 +116,7 @@ export component Details inherits Rectangle {
 
 export component ExportMenu inherits Rectangle {
     width: 188px;
-    height: 154px;
+    height: 190px;
     background: Theme.surface-raised;
     border-color: Theme.border-strong;
     border-radius: 9px;
@@ -128,7 +128,8 @@ export component ExportMenu inherits Rectangle {
         padding: 5px;
         for item in [
             {label:"导出 CSV", icon:"grid", format:"csv"}, {label:"导出 JSON", icon:"database", format:"json"},
-            {label:"导出 Markdown", icon:"download", format:"md"}, {label:"复制 Markdown", icon:"copy", format:"copy"}
+            {label:"导出 Markdown", icon:"download", format:"md"}, {label:"复制 Markdown", icon:"copy", format:"copy"},
+            {label:"生成分享图", icon:"share", format:"share"}
         ] : Rectangle {
             height: 36px;
             border-radius: 5px;

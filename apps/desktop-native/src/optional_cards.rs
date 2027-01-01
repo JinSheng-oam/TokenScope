@@ -141,14 +141,14 @@ pub fn build_optional_cards(
     let mut tool_rows =
         resolve_scoped_breakdown(&snapshot.by_tool, &snapshot.remote_by_tool, scope)
             .map_err(|error| error.to_string())?;
-    let mut project_rows =
+    let project_rows =
         resolve_scoped_breakdown(&snapshot.by_project, &snapshot.remote_by_project, scope)
             .map_err(|error| error.to_string())?;
     let mut model_rows =
         resolve_scoped_breakdown(&snapshot.by_model, &snapshot.remote_by_model, scope)
             .map_err(|error| error.to_string())?;
     sort_breakdown_by_tokens(&mut tool_rows);
-    sort_breakdown_by_tokens(&mut project_rows);
+    let project_rows = crate::projection::group_projects(project_rows, true)?.rows;
     sort_breakdown_by_tokens(&mut model_rows);
 
     let quotas = unified_quotas(&snapshot.codex_quota, &snapshot.antigravity_quota, now_ms);
@@ -1554,7 +1554,7 @@ mod tests {
     }
 
     #[test]
-    fn ranking_cards_keep_distinct_keys_and_zero_denominators_safe() {
+    fn overview_groups_named_workspaces_without_changing_the_raw_breakdown() {
         let selection = RangeSelection::preset(RangePreset::All);
         let mut bundle = fixed_bundle(selection.clone());
         bundle.snapshot.by_project = vec![
@@ -1586,9 +1586,18 @@ mod tests {
             bundle.snapshot.generated_at_ms,
         )
         .unwrap();
-        assert_eq!(cards.projects.rows.len(), 2);
-        assert_eq!(cards.projects.rows[0].share, "60.0%");
+        assert_eq!(cards.projects.rows.len(), 1);
+        assert_eq!(cards.projects.rows[0].share, "100.0%");
+        assert_eq!(cards.projects.rows[0].tokens_full, "100");
+        assert_eq!(bundle.snapshot.by_project.len(), 2);
+        assert_eq!(bundle.snapshot.by_project[0].total_tokens, 60);
+        let raw = build_project_ranking(&bundle.snapshot.by_project);
+        assert_eq!(raw.rows.len(), 2);
+        assert_eq!(raw.rows[0].share, "60.0%");
+    }
 
+    #[test]
+    fn zero_denominators_never_imply_known_efficiency() {
         let empty_totals = UsageTotals::default();
         let efficiency = build_efficiency_card(&empty_totals, DisplayCurrency::USD);
         assert!(efficiency.rows.iter().all(|row| row.share == "—"));

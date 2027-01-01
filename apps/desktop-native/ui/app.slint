@@ -31,6 +31,8 @@ export { Analysis }
 import { Rankings } from "pages/rankings.slint";
 import { Sessions } from "pages/sessions.slint";
 import { Devices, Quotas } from "pages/status.slint";
+import { ShareDialog, Share } from "pages/share.slint";
+export { Share }
 import { PageBody, PageHeader, BodyText, EmptyState } from "components/page.slint";
 
 component PanelBase inherits Rectangle {
@@ -971,6 +973,11 @@ export component AppWindow inherits Window {
         TouchArea { clicked => { root.dismiss-popups(); } }
     }
 
+    if root.share-open : ShareDialog {
+        z: 40;
+        width: min(1140px, root.width - 40px);
+        height: min(880px, root.height - 44px);
+    }
     if root.export-open : ExportMenu {
         z: 40;
         x: root.width - self.width - max(24px, (root.width - root.sidebar-width - 1392px) / 2);

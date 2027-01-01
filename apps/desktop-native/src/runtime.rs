@@ -9,6 +9,7 @@ mod analysis;
 mod navigation;
 #[cfg(test)]
 mod render_tests;
+mod sharing;
 
 use chrono::{Duration as ChronoDuration, Local};
 use slint::winit_030::{winit, EventResult, WinitWindowAccessor};
@@ -101,6 +102,7 @@ enum ChartHover {
 struct RuntimeState {
     controller: Controller,
     analysis: analysis::AnalysisState,
+    studio: Option<sharing::Studio>,
     mode: DataMode,
     selection: RangeSelection,
     scope: DeviceScope,
@@ -201,6 +203,7 @@ fn create_window(
     let state = Rc::new(RefCell::new(RuntimeState {
         controller,
         analysis: analysis::AnalysisState::default(),
+        studio: None,
         mode,
         selection: initial_selection.clone(),
         scope: DeviceScope::All,
@@ -238,6 +241,7 @@ fn create_window(
     install_callbacks(&window, &state);
     navigation::install(&window, &state);
     analysis::install(&window, &state);
+    sharing::install(&window, &state);
     state.borrow_mut().populate_cards(&window);
     if let Some(warning) = load_outcome.warning {
         window.set_toast_text(warning.into());
@@ -940,6 +944,7 @@ impl RuntimeState {
             self.handle_event(window, event);
         }
         self.drain_analysis(window);
+        self.poll_share(window);
     }
 
     fn handle_event(&mut self, window: &AppWindow, event: ControllerEvent) {

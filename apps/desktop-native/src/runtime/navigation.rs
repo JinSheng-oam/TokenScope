@@ -156,7 +156,7 @@ impl RuntimeState {
             "layout" => self.begin_layout_editing(window),
             "export" if window.get_has_data() => window.set_export_open(true),
             "csv" | "json" | "md" | "copy" => self.export_report(window, action),
-            "share" if window.get_has_data() => window.set_share_open(true),
+            "share" if window.get_has_data() => self.open_share(window),
             "export" | "share" => self.show_toast(window, "请等待数据加载完成", 1),
             _ => {}
         }

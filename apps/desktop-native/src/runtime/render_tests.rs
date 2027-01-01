@@ -65,6 +65,17 @@ fn finish_load(state: &Rc<RefCell<RuntimeState>>, window: &AppWindow) {
     assert!(!window.get_error_visible(), "{}", window.get_error_text());
 }
 
+fn finish_share(state: &Rc<RefCell<RuntimeState>>, window: &AppWindow) {
+    let studio = window.global::<crate::Share>();
+    let started = Instant::now();
+    while studio.get_busy() {
+        assert!(started.elapsed() < Duration::from_secs(30), "分享图超时");
+        state.borrow_mut().poll_share(window);
+        std::thread::park_timeout(Duration::from_millis(15));
+    }
+    assert_eq!(studio.get_message(), "");
+}
+
 #[test]
 fn native_dashboard_interactions() {
     std::thread::Builder::new()
@@ -234,6 +245,38 @@ fn render_and_test() {
     analysis.invoke_change("sort".into(), 2);
     assert!(analysis.get_ascending());
     navigation.invoke_navigate(Page::Overview);
+    let studio = window.global::<crate::Share>();
+    navigation.invoke_action("share".into());
+    assert!(window.get_share_open());
+    finish_share(&state, &window);
+    assert_eq!(studio.get_pixel_width(), 1360);
+    assert_eq!(studio.get_picture().size().width, 560);
+    frame(&window, "share");
+    studio.invoke_change("layout".into(), 1);
+    studio.invoke_change("theme".into(), 1);
+    studio.invoke_change("range".into(), 1);
+    studio.invoke_change("trend".into(), 1);
+    studio.invoke_change("flag".into(), 7);
+    studio.invoke_change("flag".into(), 8);
+    finish_share(&state, &window);
+    assert_eq!(studio.get_pixel_width(), 2160);
+    assert_eq!(window.get_range_selected(), "all");
+    frame(&window, "share-wide");
+    studio.invoke_change("layout".into(), 2);
+    studio.invoke_change("theme".into(), 2);
+    studio.invoke_change("trend".into(), 2);
+    studio.invoke_change("scope".into(), 1);
+    finish_share(&state, &window);
+    assert_eq!(studio.get_pixel_width(), 1200);
+    studio.invoke_action("close".into());
+    assert!(!window.get_share_open());
+    assert_eq!(studio.get_picture().size().width, 0);
+    navigation.invoke_action("privacy".into());
+    navigation.invoke_action("share".into());
+    studio.invoke_change("flag".into(), 7);
+    assert_eq!(studio.get_flags().row_data(7), Some(true));
+    studio.invoke_action("close".into());
+    navigation.invoke_action("privacy".into());
     window.hide().unwrap();
     fs::remove_file(path).unwrap();
     fs::remove_dir(temp).unwrap();

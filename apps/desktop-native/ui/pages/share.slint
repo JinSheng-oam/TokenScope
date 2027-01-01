@@ -1,0 +1,246 @@
+import { ScrollView } from "std-widgets.slint";
+import { Theme } from "../theme.slint";
+import { BodyText, Tabs, Choice } from "../components/page.slint";
+import { IconButton, AppButton, TextField } from "../components/controls.slint";
+import { AppIcon } from "../components/icons.slint";
+
+export global Share {
+    in-out property <image> picture;
+    in-out property <int> pixel-width;
+    in-out property <int> pixel-height;
+    in-out property <string> message;
+    in-out property <bool> busy;
+    in-out property <string> title;
+    in-out property <string> author;
+    in-out property <string> start;
+    in-out property <string> end;
+    in-out property <int> range;
+    in-out property <int> scope;
+    in-out property <[string]> devices;
+    in-out property <int> layout;
+    in-out property <int> theme;
+    in-out property <int> trend;
+    in-out property <int> limit: 5;
+    in-out property <[bool]> flags;
+    in-out property <bool> can-copy;
+    callback change(string, int);
+    callback action(string);
+}
+
+component Caption inherits BodyText {
+    height: 20px;
+    strong: true;
+    font-size: 12px;
+}
+
+component Chip inherits Rectangle {
+    in property <string> label;
+    in property <bool> selected;
+    in property <bool> checkbox;
+    in property <bool> enabled: true;
+    callback clicked();
+    height: 28px;
+    min-width: 0px;
+    border-radius: 6px;
+    border-width: 1px;
+    border-color: root.selected ? Theme.card-border : Theme.border-strong;
+    background: root.selected ? Theme.accent-soft : hit.has-hover ? Theme.grid : Theme.surface;
+    opacity: root.enabled ? 1 : 0.65;
+    accessible-role: button;
+    accessible-label: root.label;
+    accessible-action-default => { if root.enabled { root.clicked(); } }
+    if root.checkbox : Rectangle {
+        x: 9px; width: 13px; height: 13px; border-radius: 3px;
+        border-color: root.selected ? Theme.accent : Theme.text-faint;
+        border-width: 1px; background: root.selected ? Theme.accent : transparent;
+        if root.selected : AppIcon { name: "check"; tint: Theme.accent-text; width: 11px; height: 11px; }
+    }
+    BodyText {
+        x: root.checkbox ? 28px : 2px;
+        width: parent.width - self.x - 2px;
+        text: root.label;
+        horizontal-alignment: root.checkbox ? left : center;
+        strong: root.selected && !root.checkbox;
+        color: root.selected && !root.checkbox ? Theme.accent : Theme.text;
+        font-size: 12px;
+    }
+    hit := TouchArea { enabled: root.enabled; mouse-cursor: pointer; clicked => { root.clicked(); } }
+}
+
+component ShareOptions inherits ScrollView {
+    viewport-width: self.width;
+    viewport-height: controls.preferred-height + 28px;
+    horizontal-scrollbar-policy: always-off;
+    controls := VerticalLayout {
+        x: 14px; y: 12px;
+        width: root.visible-width - 28px;
+        spacing: 9px;
+        VerticalLayout {
+            spacing: 5px;
+            Caption { text: "统计时间范围"; }
+            HorizontalLayout {
+                spacing: 6px;
+                for label[index] in ["今天","近 7 天","近 30 天","本账单周期"] : Chip {
+                    label: label; selected: Share.range == index;
+                    horizontal-stretch: index == 3 ? 3 : 2;
+                    clicked => { Share.change("range",index); }
+                }
+            }
+            HorizontalLayout {
+                spacing: 6px;
+                Chip { width: 76px; label: "全部历史"; selected: Share.range == 4; clicked => { Share.change("range",4); } }
+                Chip { width: 68px; label: "自定义"; selected: Share.range == 5; clicked => { Share.change("range",5); } }
+                Rectangle { horizontal-stretch: 1; }
+            }
+            if Share.range == 5 : HorizontalLayout {
+                spacing: 6px;
+                TextField { horizontal-stretch: 1; text <=> Share.start; placeholder: "开始日期"; edited(value) => { Share.action("edit"); } }
+                TextField { horizontal-stretch: 1; text <=> Share.end; placeholder: "结束日期"; edited(value) => { Share.action("edit"); } }
+            }
+        }
+        VerticalLayout {
+            spacing: 5px;
+            Caption { text: "统计设备范围"; }
+            if Share.devices.length <= 3 : HorizontalLayout {
+                spacing: 6px;
+                for label[index] in Share.devices : Chip {
+                    label: label; selected: Share.scope == index;
+                    horizontal-stretch: index == 2 ? 3 : 2;
+                    clicked => { Share.change("scope",index); }
+                }
+            }
+            if Share.devices.length > 3 : Choice { labels: Share.devices; selected: Share.scope; choose(index) => { Share.change("scope",index); } }
+        }
+        VerticalLayout {
+            spacing: 5px;
+            Caption { text: "排版样式"; }
+            Tabs { labels: ["标准长图","宽屏双栏","精简名片"]; selected: Share.layout; choose(index) => { Share.change("layout",index); } }
+        }
+        VerticalLayout {
+            spacing: 5px;
+            Caption { text: "海报视觉风格"; }
+            HorizontalLayout {
+                spacing: 6px;
+                for theme[index] in [
+                    {label:"曜石",bg:#0b0d14,accent:#8e99f3}, {label:"晨白",bg:#ffffff,accent:#4f5bd5},
+                    {label:"极光",bg:#07131e,accent:#34d399}, {label:"暖暮",bg:#15100d,accent:#f59e0b}
+                ] : Rectangle {
+                    height: 31px; horizontal-stretch: 1; border-radius: 6px; border-width: 1px;
+                    border-color: Share.theme == index ? Theme.accent : Theme.border-strong;
+                    background: Share.theme == index ? Theme.accent-soft : hit.has-hover ? Theme.grid : Theme.surface;
+                    Rectangle {
+                        x: 9px; width: 17px; height: 17px; border-radius: 5px; border-color: theme.accent; border-width: 1px; background: theme.bg;
+                        Rectangle { width: 7px; height: 7px; border-radius: 4px; background: theme.accent; }
+                    }
+                    BodyText { x: 30px; width: parent.width - 31px; text: theme.label; font-size: 12px; color: Share.theme==index ? Theme.accent : Theme.text; }
+                    hit := TouchArea { mouse-cursor: pointer; clicked => { Share.change("theme",index); } }
+                }
+            }
+        }
+        VerticalLayout {
+            spacing: 5px;
+            Caption { text: "趋势图样式"; }
+            Tabs { labels: ["热力图","每日曲线","隐藏"]; selected: Share.trend; choose(index) => { Share.change("trend",index); } }
+        }
+        VerticalLayout {
+            spacing: 5px;
+            HorizontalLayout {
+                height: 28px; spacing: 5px;
+                BodyText { text: "分析模块"; strong: true; horizontal-stretch: 1; font-size: 12px; }
+                for count in [3, 5] : Chip { width: 52px; label: "Top " + count; selected: Share.limit == count; clicked => { Share.change("limit",count); } }
+            }
+            for group[row-index] in [["核心用量总览","活跃与连续天数"],["趣味算力换算","主力模型榜"],["工具生态占比","热门项目榜"],["多设备分布",""]] : HorizontalLayout {
+                spacing: 6px;
+                for label[column-index] in group : Chip {
+                    property <int> position: row-index * 2 + column-index;
+                    horizontal-stretch: 1; visible: label != ""; enabled: label != "";
+                    label: label; checkbox: true; selected: Share.flags[self.position];
+                    clicked => { Share.change("flag",self.position); }
+                }
+            }
+        }
+        VerticalLayout {
+            spacing: 6px;
+            Caption { text: "隐私与署名"; }
+            HorizontalLayout {
+                spacing: 6px;
+                Chip { label: "脱敏项目 / 设备名"; checkbox: true; selected: Share.flags[7]; enabled: !Theme.privacy; horizontal-stretch: 1; clicked => { Share.change("flag",7); } }
+                Chip { label: "隐藏费用金额"; checkbox: true; selected: Share.flags[8]; horizontal-stretch: 1; clicked => { Share.change("flag",8); } }
+            }
+            HorizontalLayout {
+                spacing: 6px;
+                TextField { horizontal-stretch: 3; placeholder: "分享标题"; text <=> Share.title; edited(value) => { Share.action("edit"); } }
+                TextField { horizontal-stretch: 2; placeholder: "底部署名（可选）"; text <=> Share.author; edited(value) => { Share.action("edit"); } }
+            }
+        }
+    }
+}
+
+export component ShareDialog inherits Rectangle {
+    property <bool> fit;
+    background: Theme.surface;
+    border-width: 1px; border-radius: 14px; border-color: Theme.border-strong;
+    clip: true;
+    TouchArea { }
+    VerticalLayout {
+        HorizontalLayout {
+            height: 62px; padding: 16px; spacing: 10px;
+            Rectangle {
+                width: 30px; height: 30px; border-radius: 6px; background: Theme.accent-soft;
+                AppIcon { name: "share"; width: 16px; height: 16px; tint: Theme.accent; }
+            }
+            Rectangle {
+                horizontal-stretch: 1;
+                BodyText { x: 0px; y: -6px; width: parent.width; height: 25px; text: "生成分享图"; strong: true; font-size: 15px; }
+                BodyText { x: 0px; y: 19px; width: parent.width; height: 16px; text: "分析指定数据并排版为高清战报长图，一键复制或保存发送"; muted: true; font-size: 11px; }
+            }
+            IconButton { name: "close"; label: "关闭分享窗口"; clicked => { Share.action("close"); } }
+        }
+        Rectangle { height: 1px; background: Theme.border; }
+        HorizontalLayout {
+            vertical-stretch: 1;
+            Rectangle {
+                width: root.width < 900px ? 306px : 332px;
+                background: Theme.sidebar;
+                ShareOptions { }
+            }
+            Rectangle { width: 1px; background: Theme.border; }
+            VerticalLayout {
+                horizontal-stretch: 1;
+                Rectangle {
+                    vertical-stretch: 1; background: Theme.background;
+                    preview := ScrollView {
+                        property <float> ratio: max(1,Share.picture.height) / max(1,Share.picture.width);
+                        property <length> picture-width: min(Share.layout == 1 ? 774px : 560px, self.visible-width - 32px, root.fit ? (self.height - 36px) / self.ratio : self.width);
+                        viewport-width: self.width;
+                        viewport-height: max(self.height, self.picture-width * self.ratio + 36px);
+                        horizontal-scrollbar-policy: always-off;
+                        if Share.picture.width > 0 : Image {
+                            width: preview.picture-width; height: self.width * preview.ratio;
+                            x: (preview.visible-width - self.width) / 2;
+                            y: (preview.viewport-height - self.height) / 2;
+                            source: Share.picture;
+                            opacity: Share.busy ? 0.65 : 1;
+                        }
+                    }
+                    if Share.busy : BodyText { text: "正在绘制高清分享图…"; muted: true; horizontal-alignment: center; }
+                    if Share.message != "" : Rectangle {
+                        background: Theme.surface; height: 60px;
+                        BodyText { text: Share.message; color: Theme.danger; horizontal-alignment: center; wrap: word-wrap; }
+                    }
+                }
+                Rectangle { height: 1px; background: Theme.border; }
+                HorizontalLayout {
+                    height: 55px; padding-left: 16px; padding-right: 16px; padding-top: 10px; spacing: 8px;
+                    Tabs { width: 88px; labels: ["适宽","全览"]; selected: root.fit ? 1 : 0; choose(index) => { root.fit = index == 1; preview.viewport-y = 0px; } }
+                    BodyText {
+                        height: 34px; horizontal-stretch: 1; muted: true; font-size: 11px;
+                        text: Share.busy ? "绘制中…" : Share.picture.width > 0 ? Share.pixel-width + " × " + Share.pixel-height + " px · 高清 PNG" : "";
+                    }
+                    AppButton { label: "保存 PNG"; width: 98px; enabled: !Share.busy && Share.message == "" && Share.picture.width > 0; clicked => { Share.action("save"); } }
+                    if Share.can-copy : AppButton { label: "复制图片"; width: 94px; accent: true; enabled: !Share.busy && Share.message == "" && Share.picture.width > 0; clicked => { Share.action("copy"); } }
+                }
+            }
+        }
+    }
+}

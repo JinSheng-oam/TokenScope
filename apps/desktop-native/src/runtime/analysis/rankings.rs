@@ -12,65 +12,15 @@ use crate::format::{
 };
 use crate::privacy;
 use crate::projection::{
-    merge_breakdown, resolve_scoped_breakdown, resolve_scoped_totals, sort_models,
-    split_model_label, ModelSortBy,
+    group_projects as projects, resolve_scoped_breakdown, resolve_scoped_totals, sort_models,
+    split_model_label, unnamed_project as unnamed, ModelSortBy, ProjectGroups as Groups,
 };
 use crate::UsageLine;
-
-fn unnamed(row: &UsageBreakdown) -> bool {
-    matches!(row.label.trim(), "" | "项目名称未提供" | "no-project")
-        || (row.key.starts_with("prj_") && row.label == row.key)
-}
 
 fn sum_tokens(rows: &[UsageBreakdown]) -> Result<u64, String> {
     rows.iter()
         .try_fold(0u64, |sum, row| sum.checked_add(row.total_tokens))
         .ok_or_else(|| "分组用量超过可表示范围".to_owned())
-}
-
-#[derive(Default)]
-struct Groups {
-    rows: Vec<UsageBreakdown>,
-    workspaces: HashMap<String, Vec<UsageBreakdown>>,
-    unassigned: u64,
-}
-
-fn projects(rows: Vec<UsageBreakdown>, merge: bool) -> Result<Groups, String> {
-    let mut groups = Groups::default();
-    let mut names = HashMap::<String, usize>::new();
-    for row in rows {
-        if row.key == "no-project" || row.label == "未关联项目" {
-            groups.unassigned = groups
-                .unassigned
-                .checked_add(row.total_tokens)
-                .ok_or("未关联项目用量超出范围")?;
-            continue;
-        }
-        let index = if merge && !unnamed(&row) {
-            *names
-                .entry(row.label.trim().to_lowercase())
-                .or_insert(groups.rows.len())
-        } else {
-            groups.rows.len()
-        };
-        if let Some(group) = groups.rows.get_mut(index) {
-            merge_breakdown(group, &row).map_err(|error| error.to_string())?;
-        } else {
-            groups.rows.push(row.clone());
-        }
-        groups
-            .workspaces
-            .entry(groups.rows[index].key.clone())
-            .or_default()
-            .push(row);
-    }
-    groups.rows.sort_by(|left, right| {
-        right
-            .total_tokens
-            .cmp(&left.total_tokens)
-            .then_with(|| unnamed(left).cmp(&unnamed(right)))
-    });
-    Ok(groups)
 }
 
 fn precision(row: &UsageBreakdown) -> Vec<String> {

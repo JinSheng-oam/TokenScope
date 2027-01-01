@@ -35,6 +35,7 @@ pub struct DisplayPreferences {
     pub privacy: bool,
     pub collapsed: bool,
     pub heatmap_view: bool,
+    pub billing_day: u8,
 }
 
 impl Default for DisplayPreferences {
@@ -47,6 +48,7 @@ impl Default for DisplayPreferences {
             privacy: false,
             collapsed: false,
             heatmap_view: false,
+            billing_day: 1,
         }
     }
 }
@@ -67,6 +69,7 @@ impl Preferences {
     pub fn normalized(mut self) -> Self {
         self.version = PREFERENCES_VERSION;
         self.display.scale_percent = self.display.scale_percent.clamp(90, 116);
+        self.display.billing_day = self.display.billing_day.clamp(1, 31);
         if !matches!(self.display.theme.as_str(), "dark" | "light" | "system") {
             self.display.theme = "light".to_owned();
         }

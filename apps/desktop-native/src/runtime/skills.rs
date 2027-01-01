@@ -340,6 +340,9 @@ impl SkillsState {
             ui.set_manifest_json(self.manifest_json.as_str().into());
             ui.set_panel("manifest".into());
         }
+        if !view.manifest_preview.is_empty() {
+            ui.set_manifest_preview(view.manifest_preview.as_str().into());
+        }
         if let Some(content) = view.selected_content {
             let norm = normalize_lines(&content);
             self.detail_original = Some(content);
@@ -765,8 +768,27 @@ impl RuntimeState {
                     .dispatch(&ui, &self.mode, ops::Action::CheckUpdates { targets });
             }
             "export-manifest" => {
+                ui.set_manifest_preview(Default::default());
                 self.skills
                     .dispatch(&ui, &self.mode, ops::Action::ExportManifest);
+            }
+            "preview-manifest" => {
+                let raw_json = ui.get_manifest_json().to_string();
+                self.skills
+                    .dispatch(&ui, &self.mode, ops::Action::PreviewManifest { raw_json });
+            }
+            "ai-summary" => {
+                let Some(id) = self
+                    .skills
+                    .detail_key
+                    .as_deref()
+                    .and_then(|k| self.skills.items.iter().find(|i| i.key == k))
+                    .map(|i| i.primary_id.clone())
+                else {
+                    return;
+                };
+                self.skills
+                    .dispatch(&ui, &self.mode, ops::Action::GenerateSummary { id });
             }
             "copy-manifest" => {
                 if !self.skills.manifest_json.is_empty() {

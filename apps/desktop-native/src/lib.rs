@@ -4,6 +4,7 @@ use std::time::Instant;
 
 use tokenscope_config::agent_customizations;
 mod agent;
+mod ai_ops;
 #[cfg(windows)]
 mod alerts;
 pub mod controller;

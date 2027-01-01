@@ -86,6 +86,7 @@ export global SkillsUi {
     in-out property <[SkillCandidateRow]> candidates;
     in-out property <[SkillTrashRow]> trashed;
     in-out property <string> manifest-json;
+    in-out property <string> manifest-preview;
     in-out property <[string]> removal-paths;
     in-out property <string> removal-key;
 
@@ -235,6 +236,11 @@ component SkillDetailDrawer inherits Rectangle {
             spacing: 8px;
             BodyText { text: SkillsUi.detail-name; strong: true; font-size: 16px * Theme.scale; horizontal-stretch: 1; }
             if SkillsUi.detail-dirty : VerticalLayout { alignment: center; Tag { label: "未保存"; tone: 2; } }
+            if !SkillsUi.detail-builtin && !SkillsUi.demo : MiniButton {
+                label: "生成 AI 摘要";
+                enabled: !SkillsUi.busy;
+                clicked => { SkillsUi.command("ai-summary", ""); }
+            }
             if !SkillsUi.detail-builtin && SkillsUi.detail-editable : MiniButton {
                 label: "重命名";
                 enabled: !SkillsUi.busy;
@@ -539,11 +545,13 @@ export component SkillsPage inherits Rectangle {
                 inset: 14px;
                 gap: 8px;
                 HorizontalLayout {
-                    BodyText { text: "可复制清单用于在多设备间核对与迁移技能集合。"; muted: true; horizontal-stretch: 1; }
+                    BodyText { text: "可复制清单用于在多设备间核对与迁移技能集合，或粘贴清单预览差异。"; muted: true; horizontal-stretch: 1; }
+                    AppButton { label: "差异预览"; compact: true; enabled: !SkillsUi.busy && SkillsUi.manifest-json != ""; clicked => { SkillsUi.command("preview-manifest", ""); } }
                     AppButton { label: "复制 JSON"; compact: true; clicked => { SkillsUi.command("copy-manifest", ""); } }
                     AppButton { label: "关闭"; compact: true; clicked => { SkillsUi.command("panel", ""); } }
                 }
-                TextEdit { height: 200px; read-only: true; wrap: word-wrap; font-size: 11px * Theme.scale; text: SkillsUi.manifest-json; }
+                TextEdit { height: 180px; wrap: word-wrap; font-size: 11px * Theme.scale; text <=> SkillsUi.manifest-json; }
+                if SkillsUi.manifest-preview != "" : TextEdit { height: 110px; read-only: true; wrap: word-wrap; font-size: 11px * Theme.scale; text: SkillsUi.manifest-preview; }
             }
 
             if SkillsUi.available && SkillsUi.panel == "delete" : Panel {

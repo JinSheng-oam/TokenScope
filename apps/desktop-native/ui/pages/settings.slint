@@ -180,8 +180,26 @@ component RuntimePanel inherits Panel {
             }
         }
         PrefRow {
-            label: "项目版本更新"; note: SyncUi.update-status != "" ? SyncUi.update-status : "检查 GitHub 最新发行版。"; divider: false;
+            label: "项目版本更新"; note: SyncUi.update-status != "" ? SyncUi.update-status : "检查 GitHub 最新发行版。";
             AppButton { compact: true; label: "检查更新"; width: 92px; enabled: !SyncUi.busy; clicked => { SyncUi.command("check-update", ""); } }
+        }
+        PrefRow {
+            label: "AI 助手 API"; note: SyncUi.ai-status != "" ? SyncUi.ai-status : (SyncUi.ai-has-key ? "已保存密钥至系统凭据库（用于生成技能中文摘要）。" : "支持 OpenAI 兼容接口（密钥仅存入系统凭据库）。");
+            HorizontalLayout {
+                height: 32px; spacing: 6px;
+                TextField { width: 170px; text <=> SyncUi.ai-api-url; placeholder: "https://api.openai.com/v1"; }
+                TextField { width: 118px; text <=> SyncUi.ai-model; placeholder: "模型名"; }
+            }
+        }
+        PrefRow {
+            label: "AI API 密钥"; note: SyncUi.ai-has-key ? "留空保持现有密钥不变；可点击清除。" : "本地模型（如 Ollama）可留空。"; divider: false;
+            HorizontalLayout {
+                height: 32px; spacing: 6px;
+                TextField { width: 164px; password: true; text <=> SyncUi.ai-api-key; placeholder: "sk-..."; }
+                AppButton { compact: true; label: "拉取模型"; width: 78px; enabled: !SyncUi.busy && SyncUi.ai-api-url != ""; clicked => { SyncUi.command("ai-models", ""); } }
+                if SyncUi.ai-has-key : AppButton { compact: true; label: "清除"; width: 52px; enabled: !SyncUi.busy; clicked => { SyncUi.command("ai-clear-key", ""); } }
+                AppButton { compact: true; accent: true; label: "保存"; width: 56px; enabled: !SyncUi.busy; clicked => { SyncUi.command("ai-save", ""); } }
+            }
         }
         if PreferencesUi.feedback != "" : BodyText { height: 42px; text: PreferencesUi.feedback; wrap: word-wrap; color: Theme.warning; }
     }

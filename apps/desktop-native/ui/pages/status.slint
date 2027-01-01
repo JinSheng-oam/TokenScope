@@ -43,6 +43,13 @@ export global SyncUi {
     in-out property <string> proxy-url;
     in-out property <string> update-status;
 
+    // AI Assistant config (API key stored strictly in OS keyring)
+    in-out property <string> ai-api-url;
+    in-out property <string> ai-model;
+    in-out property <string> ai-api-key;
+    in-out property <bool> ai-has-key;
+    in-out property <string> ai-status;
+
     callback command(string, string);
 }
 

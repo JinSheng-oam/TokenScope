@@ -242,7 +242,13 @@ pub(crate) enum Action {
     UpdateSkill {
         id: CustomizationId,
     },
+    GenerateSummary {
+        id: CustomizationId,
+    },
     ExportManifest,
+    PreviewManifest {
+        raw_json: String,
+    },
 }
 
 #[derive(Clone, Debug, Default, Serialize, Deserialize)]
@@ -261,6 +267,7 @@ pub(crate) struct View {
     pub candidates: Vec<CandidateDto>,
     pub updates: Vec<UpdateItemDto>,
     pub manifest_json: String,
+    pub manifest_preview: String,
     pub notice: String,
 }
 
@@ -586,6 +593,14 @@ pub(crate) fn run(action: Action, demo: bool) -> Result<View, String> {
             let outcome = skill_sources::update(&id, proxy.as_ref())?;
             view.notice = format!("已更新「{}」：{}", id.name, outcome.detail);
         }
+        Action::GenerateSummary { id } => {
+            if demo {
+                return Err("离线样例模式不支持调用 AI 生成摘要".into());
+            }
+            let summary = crate::ai_ops::generate_skill_summary(&id)?;
+            view.selected_id = Some(id);
+            view.notice = format!("已使用 {} 生成技能中文摘要", summary.model);
+        }
         Action::ExportManifest => {
             let cache = if demo {
                 None
@@ -594,6 +609,23 @@ pub(crate) fn run(action: Action, demo: bool) -> Result<View, String> {
             };
             view.manifest_json = manifest::export_manifest(cache.as_deref())?;
             view.notice = "已生成技能清单 JSON".into();
+        }
+        Action::PreviewManifest { raw_json } => {
+            let preview = manifest::preview_import(&raw_json)?;
+            let mut lines = vec![format!(
+                "共 {} 项 · 已安装 {} · 缺少远端 {} · 仅本地缺失 {}",
+                preview.total, preview.installed, preview.missing_remote, preview.missing_local
+            )];
+            for item in preview.items.iter().take(30) {
+                let status = match item.status {
+                    "installed" => "已安装",
+                    "missing_remote" => "待从远端安装",
+                    _ => "缺失",
+                };
+                lines.push(format!("- [{}] {}", status, item.name));
+            }
+            view.manifest_preview = lines.join("\n");
+            view.notice = "清单差异预览完成".into();
         }
     }
     let (items, installed) = load_library(demo)?;

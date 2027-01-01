@@ -20,6 +20,8 @@ enum Reply {
     HubPaired(String),
     UpdateStatus(String),
     ProxySaved(String),
+    AiSaved(crate::ai_ops::AiConfig),
+    AiModels(Vec<String>),
 }
 
 #[derive(Default)]
@@ -98,6 +100,10 @@ pub(super) fn install(window: &AppWindow, state: &Rc<RefCell<RuntimeState>>) {
         UpdateProxyMode::Custom => 2,
     });
     ui.set_proxy_url(cfg.url.into());
+    let ai = crate::ai_ops::load_config();
+    ui.set_ai_api_url(ai.api_url.into());
+    ui.set_ai_model(ai.model.into());
+    ui.set_ai_has_key(ai.has_api_key);
 
     let weak = window.as_weak();
     let shared = Rc::clone(state);
@@ -179,6 +185,26 @@ impl RuntimeState {
             Ok(Reply::ProxySaved(msg)) => {
                 self.show_toast(window, &msg, 0);
             }
+            Ok(Reply::AiSaved(cfg)) => {
+                ui.set_ai_api_url(cfg.api_url.into());
+                ui.set_ai_model(cfg.model.into());
+                ui.set_ai_has_key(cfg.has_api_key);
+                ui.set_ai_api_key(Default::default());
+                ui.set_ai_status("已保存 AI 助手设置".into());
+                self.show_toast(window, "已保存 AI 助手设置", 0);
+            }
+            Ok(Reply::AiModels(models)) => {
+                let msg = if let Some(first) = models.first() {
+                    if ui.get_ai_model().trim().is_empty() {
+                        ui.set_ai_model(first.as_str().into());
+                    }
+                    format!("已读取 {} 个模型（首个：{first}）", models.len())
+                } else {
+                    "接口未返回可用模型".into()
+                };
+                ui.set_ai_status(msg.as_str().into());
+                self.show_toast(window, &msg, 0);
+            }
             Err(error) => {
                 ui.set_error(error.as_str().into());
                 self.show_toast(window, &error, 2);
@@ -202,6 +228,25 @@ impl RuntimeState {
                 ui.set_update_status("正在检查更新…".into());
                 self.sync.dispatch(&ui, || {
                     sync_ops::check_latest_release().map(Reply::UpdateStatus)
+                });
+                return;
+            }
+            "ai-save" | "ai-clear-key" => {
+                let api_url = ui.get_ai_api_url().to_string();
+                let model = ui.get_ai_model().to_string();
+                let api_key = ui.get_ai_api_key().to_string();
+                let clear_key = action == "ai-clear-key";
+                self.sync.dispatch(&ui, move || {
+                    crate::ai_ops::save_config(&api_url, &model, &api_key, clear_key)
+                        .map(Reply::AiSaved)
+                });
+                return;
+            }
+            "ai-models" => {
+                let api_url = ui.get_ai_api_url().to_string();
+                let api_key = ui.get_ai_api_key().to_string();
+                self.sync.dispatch(&ui, move || {
+                    crate::ai_ops::fetch_models(&api_url, &api_key).map(Reply::AiModels)
                 });
                 return;
             }

@@ -265,7 +265,7 @@ component SkillDetailDrawer inherits Rectangle {
     background: Theme.surface;
     border-width: 1px;
     border-color: Theme.border;
-    drop-shadow-color: #24000000;
+    drop-shadow-color: Theme.shadow-modal;
     drop-shadow-blur: 32px;
     TouchArea { }
     VerticalLayout {
@@ -776,7 +776,7 @@ export component SkillsPage inherits Rectangle {
         border-width: 1px;
         border-color: Theme.border-strong;
         background: Theme.surface-raised;
-        drop-shadow-color: #24000000;
+        drop-shadow-color: Theme.shadow-elevated;
         drop-shadow-blur: 18px;
         drop-shadow-offset-y: 5px;
         height: menu-items.preferred-height + 10px;

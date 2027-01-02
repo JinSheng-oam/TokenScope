@@ -62,7 +62,7 @@ export component Details inherits Rectangle {
     background: Theme.surface;
     border-width: 1px;
     border-color: Theme.border;
-    drop-shadow-color: #24000000;
+    drop-shadow-color: Theme.shadow-modal;
     drop-shadow-blur: 32px;
     TouchArea { }
     VerticalLayout {
@@ -138,7 +138,7 @@ export component ExportMenu inherits Rectangle {
     border-radius: 9px;
     border-width: 1px;
     drop-shadow-blur: 18px;
-    drop-shadow-color: #241c2b55;
+    drop-shadow-color: Theme.shadow-elevated;
     drop-shadow-offset-y: 5px;
     VerticalLayout {
         padding: 5px;

@@ -120,7 +120,7 @@ component HistoryCard inherits Rectangle {
 export component SessionHistoryDialog inherits Rectangle {
     border-width: 1px; border-color: Theme.border; border-radius: Theme.card-radius;
     background: Theme.surface;
-    drop-shadow-color: #24000000; drop-shadow-blur: 32px; drop-shadow-offset-y: 8px;
+    drop-shadow-color: Theme.shadow-modal; drop-shadow-blur: 32px; drop-shadow-offset-y: 8px;
     property <int> revision: HistoryUi.revision;
     changed revision => { viewport.viewport-y = HistoryUi.bottom ? min(0px,viewport.visible-height - viewport.viewport-height) : 0px; }
     TouchArea { }

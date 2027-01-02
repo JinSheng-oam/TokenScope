@@ -93,9 +93,9 @@ export component Panel inherits Rectangle {
     border-width: 1px;
     border-radius: Theme.card-radius;
     border-color: Theme.card-border;
-    drop-shadow-color: Theme.dark ? #15000000 : #0d243c82;
-    drop-shadow-blur: 8px;
-    drop-shadow-offset-y: 2px;
+    drop-shadow-color: Theme.shadow-card;
+    drop-shadow-blur: Theme.shadow-blur;
+    drop-shadow-offset-y: Theme.shadow-offset;
     VerticalLayout {
         padding: root.inset;
         spacing: root.gap;

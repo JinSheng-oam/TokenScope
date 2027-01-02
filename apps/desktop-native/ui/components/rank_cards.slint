@@ -33,9 +33,9 @@ export component RankDonutCard inherits Rectangle {
     border-width: 1px;
     border-color: Theme.card-border;
     border-radius: Theme.card-radius;
-    drop-shadow-color: Theme.dark ? #28000000 : #0d0f172a;
-    drop-shadow-blur: 14px;
-    drop-shadow-offset-y: 4px;
+    drop-shadow-color: Theme.shadow-card;
+    drop-shadow-blur: Theme.shadow-blur;
+    drop-shadow-offset-y: Theme.shadow-offset;
     clip: true;
 
     if root.loading : VerticalLayout {

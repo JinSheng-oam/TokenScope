@@ -141,6 +141,7 @@ struct Tray {
     taskbar_item: CheckMenuItem,
     floating_item: CheckMenuItem,
     unlock_item: MenuItem,
+    last_widget_menu: Cell<(bool, bool, bool)>,
     pending: Option<mpsc::Receiver<Result<[String; 3], String>>>,
     update_at: Instant,
     alerts: Arc<Mutex<crate::alerts::Alerts>>,
@@ -187,6 +188,7 @@ impl Tray {
             taskbar_item,
             floating_item,
             unlock_item,
+            last_widget_menu: Cell::new((false, false, false)),
             pending: None,
             update_at: Instant::now(),
             alerts: Default::default(),
@@ -195,10 +197,17 @@ impl Tray {
 
     fn sync_widgets(&self, host: &crate::widgets::WidgetHost) {
         let cfg = crate::widgets::current_config(host);
-        self.taskbar_item.set_checked(cfg.taskbar.enabled);
-        self.floating_item.set_checked(cfg.floating.enabled);
-        self.unlock_item
-            .set_enabled(cfg.floating.click_through || cfg.floating.locked);
+        let state = (
+            cfg.taskbar.enabled,
+            cfg.floating.enabled,
+            cfg.floating.click_through || cfg.floating.locked,
+        );
+        if self.last_widget_menu.replace(state) == state {
+            return;
+        }
+        self.taskbar_item.set_checked(state.0);
+        self.floating_item.set_checked(state.1);
+        self.unlock_item.set_enabled(state.2);
     }
 
     fn refresh(&mut self) {
@@ -409,11 +418,31 @@ impl Desktop {
     }
 }
 
-pub(super) fn run(mode: DataMode, background: bool) -> Result<(), String> {
-    slint::BackendSelector::new()
+fn select_windows_backend() -> Result<(), String> {
+    if std::env::var_os("SLINT_BACKEND").is_some_and(|value| !value.is_empty()) {
+        return slint::BackendSelector::new()
+            .select()
+            .map_err(|error| error.to_string());
+    }
+    // Slint 1.16.1 defaults Skia on Windows to its CPU software surface unless Direct3D is requested.
+    match slint::BackendSelector::new()
         .backend_name("winit".into())
+        .require_d3d()
         .select()
-        .map_err(|error| error.to_string())?;
+    {
+        Ok(()) => Ok(()),
+        Err(error) => {
+            eprintln!("TokenScope: Direct3D 后端不可用，回退默认 winit 渲染器：{error}");
+            slint::BackendSelector::new()
+                .backend_name("winit".into())
+                .select()
+                .map_err(|fallback| fallback.to_string())
+        }
+    }
+}
+
+pub(super) fn run(mode: DataMode, background: bool) -> Result<(), String> {
+    select_windows_backend()?;
     let (widget_tx, widget_rx) = mpsc::channel();
     let config_dir = crate::paths::config_dir().unwrap_or_else(|_| std::env::temp_dir());
     let app_dark = Arc::new(std::sync::atomic::AtomicBool::new(false));

@@ -293,12 +293,13 @@ component SharedWorkbench inherits VerticalLayout {
                     }
                 }
                 ScrollView {
-                    height: InstructionsUi.shared-changes.length > 0 ? 126px : 240px;
+                    height: InstructionsUi.shared-changes.length > 0 ? 114px : 230px;
                     viewport-width: self.width;
                     viewport-height: target-list.preferred-height;
                     horizontal-scrollbar-policy: always-off;
                     target-list := VerticalLayout {
-                        padding-right: 12px;
+                        width: parent.width - 14px;
+                        padding-right: 14px;
                         spacing: 6px;
                         for target in InstructionsUi.shared-targets : Rectangle {
                             height: 52px;

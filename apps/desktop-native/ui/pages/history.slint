@@ -173,7 +173,7 @@ export component SessionHistoryDialog inherits Rectangle {
             viewport-height: cards.preferred-height;
             horizontal-scrollbar-policy: always-off;
             cards := VerticalLayout {
-                width: viewport.visible-width; padding-right: 6px; spacing: 10px;
+                width: viewport.visible-width - 14px; padding-right: 12px; spacing: 10px;
                 if HistoryUi.lines.length == 0 && HistoryUi.operation != "usage" && HistoryUi.message == "" && HistoryUi.error == "" : EmptyState {
                     text: HistoryUi.busy ? "正在读取会话…" : "此页没有可显示的对话正文。";
                 }

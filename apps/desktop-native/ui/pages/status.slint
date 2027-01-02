@@ -139,9 +139,9 @@ export component Quotas inherits PageBody {
                     }
                     Rectangle {
                         height: 70px * Theme.scale;
-                        Rectangle { x: 10px; width: 1px; background: Theme.border; }
+                        Rectangle { x: 12px; width: 1px; background: Theme.border; }
                         Rectangle {
-                            x: 0px; y: 6px; width: 20px; height: 20px; border-radius: 10px;
+                            x: 0px; y: 4px; width: 24px; height: 24px; border-radius: 12px;
                             border-width: 1px;
                             border-color: Theme.surface;
                             background: item.provider == "codex" ? Theme.accent : Theme.aggregate;
@@ -156,7 +156,7 @@ export component Quotas inherits PageBody {
                             }
                         }
                         VerticalLayout {
-                            x: 28px; width: parent.width - 28px;
+                            x: 32px; width: parent.width - 32px;
                             spacing: 3px;
                             HorizontalLayout {
                                 height: 23px * Theme.scale; spacing: 6px;

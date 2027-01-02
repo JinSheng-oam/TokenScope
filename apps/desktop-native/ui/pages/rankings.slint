@@ -86,7 +86,7 @@ component MatrixLine inherits Rectangle {
                 muted: true; font-size: 11px * Theme.scale;
             }
         }
-        if root.projects && root.wide : BodyText { text: root.heading ? "所属设备 / 工具" : root.item.badges[0]; muted: true; width: 132px; }
+        if root.projects && root.wide : BodyText { text: root.heading ? "所属设备 / 工具" : root.item.badges[0]; muted: true; width: 176px; }
         BodyText {
             text: root.heading ? "Token 消耗量" : root.item.tokens;
             width: 124px * Theme.scale; horizontal-alignment: right; strong: !root.heading; muted: root.heading;

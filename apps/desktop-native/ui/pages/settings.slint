@@ -258,20 +258,20 @@ component RuntimePanel inherits Panel {
             HorizontalLayout {
                 height: 32px; spacing: 6px;
                 Tabs {
-                    width: 196px; labels: ["OpenAI API","Codex CLI"];
+                    width: 180px; labels: ["OpenAI API","Codex CLI"];
                     selected: SyncUi.ai-mode;
                     choose(i) => { SyncUi.ai-mode = i; }
                 }
                 if SyncUi.ai-models.length > 0 : Choice {
-                    width: 140px;
+                    width: 124px;
                     labels: SyncUi.ai-models;
                     selected: max(0, SyncUi.ai-model-index);
                     choose(i) => { SyncUi.command("ai-pick-model", "" + i); }
                 }
                 if SyncUi.ai-models.length == 0 : TextField {
-                    width: 132px; text <=> SyncUi.ai-model; placeholder: SyncUi.ai-mode == 1 ? "留空用默认" : "模型名";
+                    width: 112px; text <=> SyncUi.ai-model; placeholder: SyncUi.ai-mode == 1 ? "留空用默认" : "模型名";
                 }
-                AppButton { compact: true; label: "拉取模型"; width: 78px; enabled: !SyncUi.busy && (SyncUi.ai-mode == 1 || SyncUi.ai-api-url != ""); clicked => { SyncUi.command("ai-models", ""); } }
+                AppButton { compact: true; label: "拉取模型"; width: 88px; enabled: !SyncUi.busy && (SyncUi.ai-mode == 1 || SyncUi.ai-api-url != ""); clicked => { SyncUi.command("ai-models", ""); } }
                 AppButton { compact: true; accent: true; label: "保存"; width: 56px; enabled: !SyncUi.busy; clicked => { SyncUi.command("ai-save", ""); } }
             }
         }

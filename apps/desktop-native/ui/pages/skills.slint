@@ -728,7 +728,10 @@ export component SkillsPage inherits Rectangle {
                     Choice { width: 100px; labels: ["全部来源", "Git", "本地", "内置"]; selected: SkillsUi.source-filter; choose(i) => { SkillsUi.command("source-filter", "" + i); } }
                     Choice { width: 112px; labels: ["全部工具", "Codex", "Claude Code", "Antigravity", "Pi Agent", "DeepSeek Harness"]; selected: SkillsUi.provider-filter; choose(i) => { SkillsUi.command("provider-filter", "" + i); } }
                     Choice { width: 96px; labels: ["默认排序", "按名称", "按 Token", "已启用优先"]; selected: SkillsUi.sort-index; choose(i) => { SkillsUi.command("sort", "" + i); } }
-                    MiniButton { label: SkillsUi.show-builtin ? "✓ 含内置" : "含内置"; selected: SkillsUi.show-builtin; clicked => { SkillsUi.command("toggle-builtin", ""); } }
+                    VerticalLayout {
+                        alignment: center;
+                        MiniButton { height: 28px; label: SkillsUi.show-builtin ? "✓ 含内置" : "含内置"; selected: SkillsUi.show-builtin; clicked => { SkillsUi.command("toggle-builtin", ""); } }
+                    }
                     Tabs { width: 84px; labels: ["卡片", "列表"]; selected: SkillsUi.list-view ? 1 : 0; choose(i) => { SkillsUi.command("view-mode", "" + i); } }
                 }
             }

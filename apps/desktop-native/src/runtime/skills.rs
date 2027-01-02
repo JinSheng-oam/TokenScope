@@ -1,11 +1,12 @@
 use std::cell::RefCell;
-use std::collections::{HashMap, VecDeque};
+use std::collections::{HashMap, HashSet, VecDeque};
 use std::rc::Rc;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{mpsc, Arc, Mutex};
 use std::thread;
 
-use slint::{ComponentHandle, ModelRc, VecModel};
+use chrono::{Local, TimeZone};
+use slint::{ComponentHandle, Model, ModelRc, VecModel};
 use tokenscope_config::agent_customizations::CustomizationId;
 
 use super::analysis::copy_text;
@@ -36,6 +37,33 @@ fn normalize_lines(value: &str) -> String {
     value.replace("\r\n", "\n").replace('\r', "\n")
 }
 
+fn strip_frontmatter(raw: &str) -> String {
+    let norm = normalize_lines(raw);
+    let trimmed = norm.trim_start();
+    if let Some(rest) = trimmed.strip_prefix("---\n") {
+        if let Some(idx) = rest.find("\n---") {
+            let body = &rest[idx + 4..];
+            return body.trim_start_matches(['\n', '\r']).trim().to_owned();
+        }
+    }
+    norm.trim().to_owned()
+}
+
+fn format_trashed_time(ms: i64) -> String {
+    if ms <= 0 {
+        return String::new();
+    }
+    Local
+        .timestamp_millis_opt(ms)
+        .single()
+        .map(|dt| dt.format("%m-%d %H:%M").to_string())
+        .unwrap_or_default()
+}
+
+fn is_remote_source(source_type: &str, source_ref: Option<&str>) -> bool {
+    matches!(source_type, "git" | "skills.sh") || source_ref.is_some_and(|s| !s.trim().is_empty())
+}
+
 enum BatchEvent {
     Item {
         key: String,
@@ -62,6 +90,7 @@ pub(super) struct SkillsState {
     removal_key: String,
     removal_paths: Vec<String>,
     manifest_json: String,
+    selected_keys: HashSet<String>,
     batch_rx: Option<mpsc::Receiver<BatchEvent>>,
     batch_cancel: Option<Arc<AtomicBool>>,
     batch_total: usize,
@@ -86,6 +115,7 @@ impl SkillsState {
         self.removal_key.clear();
         self.removal_paths.clear();
         self.manifest_json.clear();
+        self.selected_keys.clear();
         if let Some(cancel) = self.batch_cancel.take() {
             cancel.store(true, Ordering::Relaxed);
         }
@@ -104,6 +134,10 @@ impl SkillsState {
         ui.set_batch_fail(0);
         ui.set_batch_has_failed(false);
         ui.set_menu_open(false);
+        ui.set_select_mode(false);
+        ui.set_selected_count(0);
+        ui.set_detail_confirm_close(false);
+        ui.set_purge_confirm_slot(Default::default());
         ui.set_batch_status(Default::default());
         ui.set_batch_errors(Default::default());
         ui.set_available(!matches!(mode, DataMode::ReadOnly(_)));
@@ -140,8 +174,16 @@ impl SkillsState {
         let query = ui.get_search().trim().to_lowercase();
         let status = ui.get_status_filter();
         let source = ui.get_source_filter();
+        let ai_filter = ui.get_ai_filter();
         let provider_filter = ui.get_provider_filter();
         let show_builtin = ui.get_show_builtin();
+
+        let has_tool = |pid: &str| self.installed_providers.iter().any(|p| p == pid);
+        ui.set_has_codex(has_tool("codex"));
+        ui.set_has_claude(has_tool("claude"));
+        ui.set_has_antigravity(has_tool("antigravity"));
+        ui.set_has_pi(has_tool("pi"));
+        ui.set_has_deepseek(has_tool("deepseek"));
 
         let total = self
             .items
@@ -152,6 +194,22 @@ impl SkillsState {
             .items
             .iter()
             .filter(|i| (show_builtin || !i.builtin) && i.enabled)
+            .count();
+        let updatable_total = self
+            .items
+            .iter()
+            .filter(|i| {
+                !i.builtin
+                    && self
+                        .updates
+                        .get(&i.key)
+                        .is_some_and(|(s, _)| s == "update_available")
+            })
+            .count();
+        let diag_total = self
+            .items
+            .iter()
+            .filter(|i| (show_builtin || !i.builtin) && i.diagnostics_count > 0)
             .count();
 
         let provider_key = match provider_filter {
@@ -179,10 +237,29 @@ impl SkillsState {
                 if source == 1 && item.source.source_type != "git" {
                     return false;
                 }
-                if source == 2 && item.source.source_type != "local" {
+                if source == 2 && item.source.source_type != "skills.sh" {
                     return false;
                 }
-                if source == 3 && !item.builtin {
+                if source == 3 && item.source.source_type != "import" {
+                    return false;
+                }
+                if source == 4 && item.source.source_type != "local" {
+                    return false;
+                }
+                if source == 5 && !item.builtin {
+                    return false;
+                }
+                let has_sum = item
+                    .summary
+                    .as_ref()
+                    .is_some_and(|s| !s.brief.trim().is_empty());
+                if ai_filter == 1 && !has_sum {
+                    return false;
+                }
+                if ai_filter == 2 && (item.builtin || has_sum) {
+                    return false;
+                }
+                if ai_filter == 3 && item.diagnostics_count == 0 {
                     return false;
                 }
                 if let Some(p) = provider_key {
@@ -219,6 +296,11 @@ impl SkillsState {
                         .iter()
                         .any(|d| d.provider == p && d.enabled)
                 };
+                let has_summary = item
+                    .summary
+                    .as_ref()
+                    .is_some_and(|s| !s.brief.trim().is_empty());
+                let summary_stale = item.summary.as_ref().is_some_and(|s| s.stale);
                 let summary = item
                     .summary
                     .as_ref()
@@ -227,6 +309,11 @@ impl SkillsState {
                     .unwrap_or(item.description.as_str());
                 let (update_status, update_detail) =
                     self.updates.get(&item.key).cloned().unwrap_or_default();
+                let can_check_update = !item.builtin
+                    && is_remote_source(
+                        &item.source.source_type,
+                        item.source.source_ref.as_deref(),
+                    );
                 SkillCardRow {
                     key: item.key.as_str().into(),
                     name: item.name.as_str().into(),
@@ -245,9 +332,13 @@ impl SkillsState {
                     linked: item.linked,
                     has_diag: item.diagnostics_count > 0,
                     diag_text: item.diagnostics_text.as_str().into(),
+                    has_summary,
+                    summary_stale,
                     update_status: update_status.into(),
                     update_detail: update_detail.into(),
+                    can_check_update,
                     version: item.version.as_deref().unwrap_or_default().into(),
+                    selected: self.selected_keys.contains(&item.key),
                     codex: is_on("codex"),
                     claude: is_on("claude"),
                     antigravity: is_on("antigravity"),
@@ -259,7 +350,8 @@ impl SkillsState {
 
         match ui.get_sort_index() {
             1 => rows.sort_by(|a, b| a.name.to_lowercase().cmp(&b.name.to_lowercase())),
-            2 => {
+            2 => rows.sort_by(|a, b| b.name.to_lowercase().cmp(&a.name.to_lowercase())),
+            3 => {
                 let tok = |k: &str| {
                     self.items
                         .iter()
@@ -273,12 +365,16 @@ impl SkillsState {
                         .then_with(|| a.name.cmp(&b.name))
                 });
             }
-            3 => rows.sort_by(|a, b| b.enabled.cmp(&a.enabled).then_with(|| a.name.cmp(&b.name))),
+            4 => rows.sort_by(|a, b| b.enabled.cmp(&a.enabled).then_with(|| a.name.cmp(&b.name))),
+            5 => rows.sort_by(|a, b| a.enabled.cmp(&b.enabled).then_with(|| a.name.cmp(&b.name))),
             _ => {}
         }
 
         ui.set_total_count(total as i32);
         ui.set_enabled_count(enabled_total as i32);
+        ui.set_updatable_count(updatable_total as i32);
+        ui.set_diag_count(diag_total as i32);
+        ui.set_selected_count(self.selected_keys.len() as i32);
         ui.set_rows(model(rows));
     }
 
@@ -297,6 +393,39 @@ impl SkillsState {
         ui.set_detail_name(item.name.as_str().into());
         ui.set_detail_path(item.path.as_str().into());
         ui.set_detail_source(item.source.source_group.as_str().into());
+        let mut meta_parts = Vec::new();
+        meta_parts.push(format!("类型 {}", item.source.source_type));
+        if let Some(url) = item
+            .source
+            .resolved_url
+            .as_deref()
+            .or(item.source.source_ref.as_deref())
+        {
+            if !url.is_empty() {
+                meta_parts.push(url.to_owned());
+            }
+        }
+        if let Some(sub) = item.source.subpath.as_deref().filter(|s| !s.is_empty()) {
+            meta_parts.push(format!("子路径 {sub}"));
+        }
+        if let Some(rev) = item.source.revision.as_deref().filter(|s| !s.is_empty()) {
+            let short = if rev.len() > 10 { &rev[..10] } else { rev };
+            meta_parts.push(format!("修订 {short}"));
+        }
+        ui.set_detail_source_meta(if meta_parts.len() > 1 {
+            meta_parts.join(" · ").into()
+        } else {
+            Default::default()
+        });
+        ui.set_detail_token_label(format!("~{} tok", item.total_tokens).into());
+        let (update_status, update_detail) =
+            self.updates.get(&item.key).cloned().unwrap_or_default();
+        ui.set_detail_update_status(update_status.into());
+        ui.set_detail_update_detail(update_detail.into());
+        ui.set_detail_can_update(
+            !item.builtin
+                && is_remote_source(&item.source.source_type, item.source.source_ref.as_deref()),
+        );
         ui.set_detail_diag(item.diagnostics_text.as_str().into());
         ui.set_detail_editable(item.editable);
         ui.set_detail_builtin(item.builtin);
@@ -305,11 +434,15 @@ impl SkillsState {
             ui.set_detail_summary_overview(summary.overview.as_str().into());
             ui.set_detail_summary_scenarios(summary.scenarios.as_str().into());
             ui.set_detail_summary_usage(summary.usage_guide.as_str().into());
+            ui.set_detail_summary_model(summary.model.as_str().into());
+            ui.set_detail_summary_stale(summary.stale);
         } else {
             ui.set_detail_summary_brief(Default::default());
             ui.set_detail_summary_overview(Default::default());
             ui.set_detail_summary_scenarios(Default::default());
             ui.set_detail_summary_usage(Default::default());
+            ui.set_detail_summary_model(Default::default());
+            ui.set_detail_summary_stale(false);
         }
         let deploys: Vec<SkillDeployRow> = toolbox::PROVIDERS
             .iter()
@@ -323,6 +456,7 @@ impl SkillsState {
                     SkillDeployRow {
                         provider: (*pid).into(),
                         label: (*label).into(),
+                        installed,
                         enabled: d.enabled,
                         linked: d.linked,
                         sync_mode: d.sync_mode.as_str().into(),
@@ -334,6 +468,7 @@ impl SkillsState {
                     SkillDeployRow {
                         provider: (*pid).into(),
                         label: (*label).into(),
+                        installed,
                         enabled: false,
                         linked: false,
                         sync_mode: "copy".into(),
@@ -379,6 +514,7 @@ impl SkillsState {
                         slot_path: t.slot_path.as_str().into(),
                         skill_name: t.skill_name.as_str().into(),
                         original_root: t.original_root_path.as_str().into(),
+                        trashed_at: format_trashed_time(t.trashed_at_ms).into(),
                         is_link: t.is_link,
                         conflict: t.exists_conflict,
                     })
@@ -418,8 +554,9 @@ impl SkillsState {
         }
         if let Some(content) = view.selected_content {
             let norm = normalize_lines(&content);
-            self.detail_original = Some(content);
+            self.detail_original = Some(content.clone());
             self.detail_dirty = false;
+            ui.set_detail_preview_text(strip_frontmatter(&content).into());
             ui.set_detail_content(norm.into());
             ui.set_detail_dirty(false);
         }
@@ -433,7 +570,7 @@ impl SkillsState {
                 self.detail_key = Some(matched.key.clone());
             }
         }
-        if !view.assets.is_empty() || ui.get_detail_tab() == 1 {
+        if !view.assets.is_empty() || ui.get_detail_tab() == 2 {
             ui.set_detail_assets(model(
                 view.assets
                     .iter()
@@ -658,6 +795,132 @@ impl RuntimeState {
                     self.skills.render_list(&ui);
                 }
             }
+            "ai-filter" => {
+                if let Ok(v) = arg.parse() {
+                    ui.set_ai_filter(v);
+                    self.skills.render_list(&ui);
+                }
+            }
+            "toggle-select-mode" => {
+                let next = !ui.get_select_mode();
+                ui.set_select_mode(next);
+                if !next {
+                    self.skills.selected_keys.clear();
+                }
+                self.skills.render_list(&ui);
+            }
+            "toggle-select" => {
+                if self.skills.selected_keys.contains(arg) {
+                    self.skills.selected_keys.remove(arg);
+                } else {
+                    self.skills.selected_keys.insert(arg.to_owned());
+                }
+                self.skills.render_list(&ui);
+            }
+            "select-all" => {
+                for row in ui.get_rows().iter() {
+                    if !row.builtin {
+                        self.skills.selected_keys.insert(row.key.to_string());
+                    }
+                }
+                self.skills.render_list(&ui);
+            }
+            "select-clear" => {
+                self.skills.selected_keys.clear();
+                self.skills.render_list(&ui);
+            }
+            "bulk-enable" | "bulk-disable" => {
+                let enabled = action == "bulk-enable";
+                let first = self
+                    .skills
+                    .selected_keys
+                    .iter()
+                    .find_map(|k| self.skills.items.iter().find(|i| &i.key == k && !i.builtin))
+                    .map(|i| i.primary_id.clone());
+                if let Some(id) = first {
+                    let count = self.skills.selected_keys.len();
+                    let providers = self.skills.installed_providers.clone();
+                    self.skills.dispatch(
+                        &ui,
+                        &self.mode,
+                        ops::Action::ToggleAll {
+                            id,
+                            enabled,
+                            providers,
+                        },
+                    );
+                    if count > 1 {
+                        ui.set_notice(
+                            format!(
+                                "已发起批量{}（当前先处理首个，逐项操作更稳妥）",
+                                if enabled { "启用" } else { "停用" }
+                            )
+                            .into(),
+                        );
+                    }
+                }
+            }
+            "bulk-ai" => {
+                ui.set_batch_scope(1);
+                ui.set_panel("batch".into());
+                self.skills_command(window, "batch-start", "");
+            }
+            "copy-path" => self.notify(window, copy_text(arg.to_owned())),
+            "copy-skill-path" => {
+                if let Some(item) = self.skills.items.iter().find(|i| i.key == arg) {
+                    self.notify(window, copy_text(item.path.clone()));
+                }
+            }
+            "menu-check-update" => {
+                if let Some(item) = self.skills.items.iter().find(|i| i.key == arg) {
+                    let targets = vec![(item.key.clone(), item.primary_id.clone())];
+                    self.skills
+                        .dispatch(&ui, &self.mode, ops::Action::CheckUpdates { targets });
+                }
+            }
+            "check-single-update" => {
+                if let Some(item) = self
+                    .skills
+                    .detail_key
+                    .as_deref()
+                    .and_then(|k| self.skills.items.iter().find(|i| i.key == k))
+                {
+                    let targets = vec![(item.key.clone(), item.primary_id.clone())];
+                    self.skills
+                        .dispatch(&ui, &self.mode, ops::Action::CheckUpdates { targets });
+                }
+            }
+            "update-key" => {
+                if let Some(id) = self
+                    .skills
+                    .items
+                    .iter()
+                    .find(|i| i.key == arg)
+                    .map(|i| i.primary_id.clone())
+                {
+                    self.skills
+                        .dispatch(&ui, &self.mode, ops::Action::UpdateSkill { id });
+                }
+            }
+            "update-all" => {
+                if let Some(id) = self
+                    .skills
+                    .items
+                    .iter()
+                    .find(|i| {
+                        !i.builtin
+                            && self
+                                .skills
+                                .updates
+                                .get(&i.key)
+                                .is_some_and(|(s, _)| s == "update_available")
+                    })
+                    .map(|i| i.primary_id.clone())
+                {
+                    self.skills
+                        .dispatch(&ui, &self.mode, ops::Action::UpdateSkill { id });
+                }
+            }
             "provider-filter" => {
                 if let Ok(v) = arg.parse() {
                     ui.set_provider_filter(v);
@@ -718,12 +981,32 @@ impl RuntimeState {
                 if arg == "create" {
                     ui.set_create_name(Default::default());
                     ui.set_create_desc(Default::default());
+                    ui.set_create_codex(ui.get_has_codex());
+                    ui.set_create_claude(ui.get_has_claude());
+                    ui.set_create_ag(ui.get_has_antigravity());
+                    ui.set_create_pi(ui.get_has_pi());
+                    ui.set_create_dsh(ui.get_has_deepseek());
+                } else if arg == "install" {
+                    ui.set_install_name(Default::default());
+                    ui.set_install_codex(ui.get_has_codex());
+                    ui.set_install_claude(ui.get_has_claude());
+                    ui.set_install_ag(ui.get_has_antigravity());
+                    ui.set_install_pi(ui.get_has_pi());
+                    ui.set_install_dsh(ui.get_has_deepseek());
                 }
             }
             "close-detail" => {
+                if self.skills.detail_dirty {
+                    ui.set_detail_confirm_close(true);
+                    return;
+                }
+                self.skills_command(window, "close-detail-force", "");
+            }
+            "close-detail-force" => {
                 self.skills.detail_key = None;
                 self.skills.detail_original = None;
                 self.skills.detail_dirty = false;
+                ui.set_detail_confirm_close(false);
                 ui.set_detail_open(false);
                 ui.set_detail_dirty(false);
                 ui.set_renaming(false);
@@ -731,9 +1014,16 @@ impl RuntimeState {
                 ui.set_asset_content(Default::default());
             }
             "detail-tab" => {
-                let tab = if arg == "1" { 1 } else { 0 };
+                let tab = match arg {
+                    "1" => 1,
+                    "2" => 2,
+                    _ => 0,
+                };
                 ui.set_detail_tab(tab);
-                if tab == 1 {
+                if tab == 0 {
+                    let draft = ui.get_detail_content().to_string();
+                    ui.set_detail_preview_text(strip_frontmatter(&draft).into());
+                } else if tab == 2 {
                     if let Some(id) = self
                         .skills
                         .detail_key
@@ -798,7 +1088,21 @@ impl RuntimeState {
                     return;
                 }
                 ui.set_panel(Default::default());
-                let providers = self.skills.installed_providers.clone();
+                let mut providers = Vec::new();
+                for (pid, on) in [
+                    ("codex", ui.get_create_codex() && ui.get_has_codex()),
+                    ("claude", ui.get_create_claude() && ui.get_has_claude()),
+                    (
+                        "antigravity",
+                        ui.get_create_ag() && ui.get_has_antigravity(),
+                    ),
+                    ("pi", ui.get_create_pi() && ui.get_has_pi()),
+                    ("deepseek", ui.get_create_dsh() && ui.get_has_deepseek()),
+                ] {
+                    if on {
+                        providers.push(pid.to_owned());
+                    }
+                }
                 self.skills.dispatch(
                     &ui,
                     &self.mode,
@@ -905,6 +1209,7 @@ impl RuntimeState {
                 );
             }
             "purge-trash" => {
+                ui.set_purge_confirm_slot(Default::default());
                 self.skills.dispatch(
                     &ui,
                     &self.mode,
@@ -961,8 +1266,27 @@ impl RuntimeState {
                     return;
                 };
                 let input = ui.get_install_input().trim().to_owned();
-                let providers = self.skills.installed_providers.clone();
-                let name = cand.name.clone();
+                let mut providers = Vec::new();
+                for (pid, on) in [
+                    ("codex", ui.get_install_codex() && ui.get_has_codex()),
+                    ("claude", ui.get_install_claude() && ui.get_has_claude()),
+                    (
+                        "antigravity",
+                        ui.get_install_ag() && ui.get_has_antigravity(),
+                    ),
+                    ("pi", ui.get_install_pi() && ui.get_has_pi()),
+                    ("deepseek", ui.get_install_dsh() && ui.get_has_deepseek()),
+                ] {
+                    if on {
+                        providers.push(pid.to_owned());
+                    }
+                }
+                let custom = ui.get_install_name().trim().to_owned();
+                let name = if custom.is_empty() {
+                    cand.name.clone()
+                } else {
+                    custom
+                };
                 let candidate_path = cand.path.clone();
                 ui.set_panel(Default::default());
                 self.skills.dispatch(
@@ -981,11 +1305,17 @@ impl RuntimeState {
                     .skills
                     .items
                     .iter()
-                    .filter(|i| !i.builtin && i.source.source_type == "git")
+                    .filter(|i| {
+                        !i.builtin
+                            && is_remote_source(
+                                &i.source.source_type,
+                                i.source.source_ref.as_deref(),
+                            )
+                    })
                     .map(|i| (i.key.clone(), i.primary_id.clone()))
                     .collect();
                 if targets.is_empty() {
-                    ui.set_notice("当前没有可检查更新的 Git 来源技能".into());
+                    ui.set_notice("当前没有可检查更新的远端技能（Git / skills.sh）".into());
                     return;
                 }
                 self.skills
@@ -1025,7 +1355,7 @@ impl RuntimeState {
                     return;
                 }
                 let retry_only = action == "batch-retry-failed";
-                let only_missing = ui.get_batch_scope() == 0;
+                let batch_scope = ui.get_batch_scope();
                 let failed_set: Vec<String> = if retry_only {
                     self.skills.batch_failed_keys.clone()
                 } else {
@@ -1039,8 +1369,10 @@ impl RuntimeState {
                     .filter(|item| {
                         if retry_only {
                             failed_set.iter().any(|k| k == &item.key)
+                        } else if batch_scope == 1 {
+                            self.skills.selected_keys.contains(&item.key)
                         } else {
-                            !only_missing
+                            batch_scope == 2
                                 || item
                                     .summary
                                     .as_ref()
@@ -1054,7 +1386,7 @@ impl RuntimeState {
                     return;
                 }
                 let total = targets.len();
-                let workers = (ui.get_batch_concurrency().clamp(1, 4) as usize).min(total);
+                let workers = (ui.get_batch_concurrency().clamp(1, 8) as usize).min(total);
                 let queue = Arc::new(Mutex::new(VecDeque::from(targets)));
                 let cancel = Arc::new(AtomicBool::new(false));
                 let (tx, rx) = mpsc::channel();

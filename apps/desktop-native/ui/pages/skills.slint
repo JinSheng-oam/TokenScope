@@ -2,6 +2,7 @@ import { ScrollView, TextEdit } from "std-widgets.slint";
 import { Theme } from "../theme.slint";
 import { AppButton, IconButton, MiniButton, TextField } from "../components/controls.slint";
 import { BodyText, Choice, EmptyState, Meter, PageHeader, Panel, SearchBox, Tabs, Tag } from "../components/page.slint";
+import { PageLoadingSkeleton } from "../components/loading.slint";
 import { Switch } from "../components/preferences.slint";
 import { Navigation, Page } from "../components/shell.slint";
 
@@ -18,9 +19,13 @@ export struct SkillCardRow {
     linked: bool,
     has-diag: bool,
     diag-text: string,
+    has-summary: bool,
+    summary-stale: bool,
     update-status: string,
     update-detail: string,
+    can-check-update: bool,
     version: string,
+    selected: bool,
     codex: bool,
     claude: bool,
     antigravity: bool,
@@ -31,6 +36,7 @@ export struct SkillCardRow {
 export struct SkillDeployRow {
     provider: string,
     label: string,
+    installed: bool,
     enabled: bool,
     linked: bool,
     sync-mode: string,
@@ -49,6 +55,7 @@ export struct SkillTrashRow {
     slot-path: string,
     skill-name: string,
     original-root: string,
+    trashed-at: string,
     is-link: bool,
     conflict: bool,
 }
@@ -72,33 +79,61 @@ export global SkillsUi {
     in-out property <string> notice;
     in-out property <string> error;
 
+    // Installed tool flags (prevents toggling uninstalled tools)
+    in-out property <bool> has-codex: true;
+    in-out property <bool> has-claude: true;
+    in-out property <bool> has-antigravity: true;
+    in-out property <bool> has-pi: true;
+    in-out property <bool> has-deepseek: true;
+
     // Filters & view
     in-out property <string> search;
     in-out property <int> status-filter: 0; // 0=all, 1=enabled, 2=disabled
-    in-out property <int> source-filter: 0; // 0=all, 1=git, 2=local, 3=builtin
+    in-out property <int> source-filter: 0; // 0=all, 1=git, 2=skills.sh, 3=import, 4=local, 5=builtin
+    in-out property <int> ai-filter: 0; // 0=all, 1=analyzed, 2=unanalyzed, 3=diag
     in-out property <int> provider-filter: 0; // 0=all, 1..5=providers
-    in-out property <int> sort-index: 0; // 0=default, 1=name, 2=tokens, 3=enabled
+    in-out property <int> sort-index: 0; // 0=default, 1=name-asc, 2=name-desc, 3=tokens, 4=enabled-first, 5=disabled-first
     in-out property <bool> show-builtin: false;
     in-out property <bool> list-view: false;
     in-out property <int> total-count: 0;
     in-out property <int> enabled-count: 0;
+    in-out property <int> updatable-count: 0;
+    in-out property <int> diag-count: 0;
     in-out property <[SkillCardRow]> rows;
+
+    // Bulk selection mode
+    in-out property <bool> select-mode: false;
+    in-out property <int> selected-count: 0;
 
     // Context menu
     in-out property <bool> menu-open;
     in-out property <string> menu-key;
     in-out property <string> menu-name;
+    in-out property <string> menu-path;
     in-out property <bool> menu-builtin;
+    in-out property <bool> menu-remote;
     in-out property <length> menu-x;
     in-out property <length> menu-y;
 
-    // Active sub-panel: "", "create", "install", "trash", "manifest", "delete"
+    // Active sub-panel: "", "create", "install", "trash", "presets", "batch", "manifest", "delete"
     in-out property <string> panel;
     in-out property <string> create-name;
     in-out property <string> create-desc;
+    in-out property <bool> create-codex: true;
+    in-out property <bool> create-claude: true;
+    in-out property <bool> create-ag: true;
+    in-out property <bool> create-pi: true;
+    in-out property <bool> create-dsh: true;
     in-out property <string> install-input;
+    in-out property <string> install-name;
+    in-out property <bool> install-codex: true;
+    in-out property <bool> install-claude: true;
+    in-out property <bool> install-ag: true;
+    in-out property <bool> install-pi: true;
+    in-out property <bool> install-dsh: true;
     in-out property <[SkillCandidateRow]> candidates;
     in-out property <[SkillTrashRow]> trashed;
+    in-out property <string> purge-confirm-slot;
     in-out property <string> manifest-json;
     in-out property <string> manifest-preview;
     in-out property <string> preset-name;
@@ -108,8 +143,8 @@ export global SkillsUi {
 
     // Batch AI analysis panel
     in-out property <bool> batch-running;
-    in-out property <int> batch-scope: 0; // 0=unanalyzed, 1=all non-builtin
-    in-out property <int> batch-concurrency: 2; // 1..4
+    in-out property <int> batch-scope: 0; // 0=unanalyzed, 1=selected, 2=all non-builtin
+    in-out property <int> batch-concurrency: 2; // 1..8
     in-out property <int> batch-total: 0;
     in-out property <int> batch-done: 0;
     in-out property <int> batch-ok: 0;
@@ -120,18 +155,27 @@ export global SkillsUi {
 
     // Detail drawer
     in-out property <bool> detail-open;
-    in-out property <int> detail-tab: 0; // 0=SKILL.md, 1=assets
+    in-out property <bool> detail-confirm-close;
+    in-out property <int> detail-tab: 0; // 0=preview, 1=edit, 2=assets
     in-out property <string> detail-key;
     in-out property <string> detail-name;
     in-out property <string> detail-path;
     in-out property <string> detail-source;
+    in-out property <string> detail-source-meta;
+    in-out property <string> detail-token-label;
+    in-out property <string> detail-update-status;
+    in-out property <string> detail-update-detail;
+    in-out property <bool> detail-can-update;
     in-out property <string> detail-summary-brief;
     in-out property <string> detail-summary-overview;
     in-out property <string> detail-summary-scenarios;
     in-out property <string> detail-summary-usage;
+    in-out property <string> detail-summary-model;
+    in-out property <bool> detail-summary-stale;
     in-out property <string> detail-diag;
     in-out property <bool> detail-editable;
     in-out property <bool> detail-builtin;
+    in-out property <string> detail-preview-text;
     in-out property <string> detail-content;
     in-out property <bool> detail-dirty;
     in-out property <bool> renaming;
@@ -156,9 +200,9 @@ component ProviderChip inherits Rectangle {
     width: txt.preferred-width + 12px;
     border-radius: 5px;
     border-width: 1px;
-    border-color: root.active ? Theme.accent : Theme.border;
+    border-color: root.active ? Theme.brand-border : Theme.border;
     background: root.active ? Theme.accent-soft : Theme.background;
-    opacity: root.enabled ? 1.0 : 0.45;
+    opacity: root.enabled ? 1.0 : 0.4;
     txt := BodyText {
         x: 6px;
         width: parent.width - 12px;
@@ -170,6 +214,35 @@ component ProviderChip inherits Rectangle {
     }
     TouchArea {
         enabled: root.enabled;
+        mouse-cursor: root.enabled ? pointer : default;
+        clicked => { root.clicked(); }
+    }
+}
+
+component MoreButton inherits Rectangle {
+    callback clicked();
+    width: 26px;
+    height: 24px;
+    border-radius: 6px;
+    border-width: 1px;
+    border-color: touch.has-hover ? Theme.brand-border : Theme.border;
+    background: touch.has-hover ? Theme.accent-soft : Theme.surface;
+    accessible-role: button;
+    accessible-label: "更多操作";
+    HorizontalLayout {
+        alignment: center;
+        spacing: 3px;
+        for dot in 3 : VerticalLayout {
+            alignment: center;
+            Rectangle {
+                width: 3px;
+                height: 3px;
+                border-radius: 1.5px;
+                background: touch.has-hover ? Theme.accent : Theme.text-muted;
+            }
+        }
+    }
+    touch := TouchArea {
         mouse-cursor: pointer;
         clicked => { root.clicked(); }
     }
@@ -178,31 +251,51 @@ component ProviderChip inherits Rectangle {
 component SkillItemRow inherits Rectangle {
     in property <SkillCardRow> item;
     in property <bool> compact;
-    callback context-requested(string, string, bool, length, length);
-    height: root.compact ? 62px : 114px;
-    border-radius: 10px;
+    callback context-requested(SkillCardRow, length, length);
+    height: root.compact ? 64px : 132px;
+    border-radius: 11px;
     border-width: 1px;
-    border-color: hit.has-hover ? Theme.accent : Theme.border;
-    background: Theme.surface;
+    border-color: root.item.selected ? Theme.accent : (hit.has-hover ? Theme.card-border-hover : (root.item.enabled ? Theme.card-border : Theme.border));
+    background: root.item.selected ? Theme.accent-soft : Theme.surface;
+    drop-shadow-color: Theme.shadow-card;
+    drop-shadow-blur: root.item.enabled ? 6px : 0px;
+    drop-shadow-offset-y: root.item.enabled ? 2px : 0px;
+    opacity: root.item.enabled || root.item.selected ? 1.0 : 0.84;
+
     hit := TouchArea {
         mouse-cursor: pointer;
-        clicked => { SkillsUi.command("open", root.item.key); }
+        clicked => {
+            if (SkillsUi.select-mode) {
+                SkillsUi.command("toggle-select", root.item.key);
+            } else {
+                SkillsUi.command("open", root.item.key);
+            }
+        }
         pointer-event(event) => {
             if (event.kind == PointerEventKind.down && event.button == PointerEventButton.right) {
                 root.context-requested(
-                    root.item.key,
-                    root.item.name,
-                    root.item.builtin,
+                    root.item,
                     self.absolute-position.x + self.mouse-x,
                     self.absolute-position.y + self.mouse-y
                 );
             }
         }
     }
+
     if root.compact : HorizontalLayout {
         padding-left: 14px;
-        padding-right: 14px;
+        padding-right: 12px;
         spacing: 10px;
+        if SkillsUi.select-mode : VerticalLayout {
+            alignment: center;
+            Rectangle {
+                width: 16px; height: 16px; border-radius: 4px;
+                border-width: 1.5px;
+                border-color: root.item.selected ? Theme.accent-strong : Theme.border-strong;
+                background: root.item.selected ? Theme.accent-strong : Theme.surface;
+                if root.item.selected : Text { text: "✓"; color: #ffffff; font-size: 11px; font-weight: 700; horizontal-alignment: center; vertical-alignment: center; }
+            }
+        }
         VerticalLayout {
             horizontal-stretch: 1;
             alignment: center;
@@ -210,10 +303,14 @@ component SkillItemRow inherits Rectangle {
             HorizontalLayout {
                 spacing: 6px;
                 BodyText { text: root.item.name; strong: true; font-size: 13px * Theme.scale; }
-                VerticalLayout { alignment: center; Tag { label: root.item.enabled ? "已启用" : "未启用"; tone: root.item.enabled ? 1 : 0; } }
                 VerticalLayout { alignment: center; Tag { label: root.item.source-group; tone: root.item.builtin ? 0 : 4; } }
-                if root.item.update-status == "update_available" : VerticalLayout { alignment: center; Tag { label: "有更新"; tone: 2; } }
-                if root.item.has-diag : VerticalLayout { alignment: center; Tag { label: "提示"; tone: 2; } }
+                if root.item.has-summary && !root.item.summary-stale : VerticalLayout { alignment: center; Tag { label: "AI"; tone: 1; } }
+                if root.item.summary-stale : VerticalLayout { alignment: center; Tag { label: "待更新摘要"; tone: 2; } }
+                if root.item.update-status == "update_available" : VerticalLayout {
+                    alignment: center;
+                    MiniButton { label: "可更新"; dense: true; accent: true; enabled: !SkillsUi.busy; clicked => { SkillsUi.command("update-key", root.item.key); } }
+                }
+                if root.item.has-diag : VerticalLayout { alignment: center; Tag { label: "提醒"; tone: 2; } }
                 Rectangle { horizontal-stretch: 1; }
             }
             BodyText { text: root.item.summary; muted: true; font-size: 11px * Theme.scale; }
@@ -221,23 +318,66 @@ component SkillItemRow inherits Rectangle {
         BodyText { text: root.item.token-label; muted: true; font-size: 11px * Theme.scale; width: 72px; horizontal-alignment: right; }
         HorizontalLayout {
             spacing: 4px;
-            VerticalLayout { alignment: center; ProviderChip { label: "Codex"; active: root.item.codex; enabled: !root.item.builtin && !SkillsUi.busy; clicked => { SkillsUi.toggle-provider(root.item.key, "codex", !root.item.codex); } } }
-            VerticalLayout { alignment: center; ProviderChip { label: "Claude"; active: root.item.claude; enabled: !root.item.builtin && !SkillsUi.busy; clicked => { SkillsUi.toggle-provider(root.item.key, "claude", !root.item.claude); } } }
-            VerticalLayout { alignment: center; ProviderChip { label: "AG"; active: root.item.antigravity; enabled: !root.item.builtin && !SkillsUi.busy; clicked => { SkillsUi.toggle-provider(root.item.key, "antigravity", !root.item.antigravity); } } }
-            VerticalLayout { alignment: center; ProviderChip { label: "Pi"; active: root.item.pi; enabled: !root.item.builtin && !SkillsUi.busy; clicked => { SkillsUi.toggle-provider(root.item.key, "pi", !root.item.pi); } } }
-            VerticalLayout { alignment: center; ProviderChip { label: "DSH"; active: root.item.deepseek; enabled: !root.item.builtin && !SkillsUi.busy; clicked => { SkillsUi.toggle-provider(root.item.key, "deepseek", !root.item.deepseek); } } }
+            VerticalLayout { alignment: center; ProviderChip { label: "Codex"; active: root.item.codex; enabled: !root.item.builtin && !SkillsUi.busy && SkillsUi.has-codex; clicked => { SkillsUi.toggle-provider(root.item.key, "codex", !root.item.codex); } } }
+            VerticalLayout { alignment: center; ProviderChip { label: "Claude"; active: root.item.claude; enabled: !root.item.builtin && !SkillsUi.busy && SkillsUi.has-claude; clicked => { SkillsUi.toggle-provider(root.item.key, "claude", !root.item.claude); } } }
+            VerticalLayout { alignment: center; ProviderChip { label: "AG"; active: root.item.antigravity; enabled: !root.item.builtin && !SkillsUi.busy && SkillsUi.has-antigravity; clicked => { SkillsUi.toggle-provider(root.item.key, "antigravity", !root.item.antigravity); } } }
+            VerticalLayout { alignment: center; ProviderChip { label: "Pi"; active: root.item.pi; enabled: !root.item.builtin && !SkillsUi.busy && SkillsUi.has-pi; clicked => { SkillsUi.toggle-provider(root.item.key, "pi", !root.item.pi); } } }
+            VerticalLayout { alignment: center; ProviderChip { label: "DSH"; active: root.item.deepseek; enabled: !root.item.builtin && !SkillsUi.busy && SkillsUi.has-deepseek; clicked => { SkillsUi.toggle-provider(root.item.key, "deepseek", !root.item.deepseek); } } }
+        }
+        if !root.item.builtin : VerticalLayout {
+            alignment: center;
+            Switch {
+                label: root.item.name;
+                checked: root.item.enabled;
+                enabled: !SkillsUi.busy;
+                toggled(on) => { SkillsUi.command(on ? "menu-enable-all" : "menu-disable-all", root.item.key); }
+            }
+        }
+        VerticalLayout {
+            alignment: center;
+            MoreButton {
+                clicked => {
+                    root.context-requested(root.item, self.absolute-position.x - 130px, self.absolute-position.y + self.height + 4px);
+                }
+            }
         }
     }
+
     if !root.compact : VerticalLayout {
-        padding: 14px;
+        padding: 13px;
         spacing: 7px;
         HorizontalLayout {
-            height: 22px;
+            height: 24px;
             spacing: 6px;
+            if SkillsUi.select-mode : VerticalLayout {
+                alignment: center;
+                Rectangle {
+                    width: 16px; height: 16px; border-radius: 4px;
+                    border-width: 1.5px;
+                    border-color: root.item.selected ? Theme.accent-strong : Theme.border-strong;
+                    background: root.item.selected ? Theme.accent-strong : Theme.surface;
+                    if root.item.selected : Text { text: "✓"; color: #ffffff; font-size: 11px; font-weight: 700; horizontal-alignment: center; vertical-alignment: center; }
+                }
+            }
             BodyText { text: root.item.name; strong: true; font-size: 13.5px * Theme.scale; horizontal-stretch: 1; }
-            if root.item.update-status == "update_available" : Tag { label: "有更新"; tone: 2; }
             if root.item.version != "" : Tag { label: "v" + root.item.version; tone: 0; }
-            Tag { label: root.item.enabled ? "已启用" : "未启用"; tone: root.item.enabled ? 1 : 0; }
+            if !root.item.builtin : VerticalLayout {
+                alignment: center;
+                Switch {
+                    label: root.item.name;
+                    checked: root.item.enabled;
+                    enabled: !SkillsUi.busy;
+                    toggled(on) => { SkillsUi.command(on ? "menu-enable-all" : "menu-disable-all", root.item.key); }
+                }
+            }
+            VerticalLayout {
+                alignment: center;
+                MoreButton {
+                    clicked => {
+                        root.context-requested(root.item, self.absolute-position.x - 134px, self.absolute-position.y + self.height + 4px);
+                    }
+                }
+            }
         }
         BodyText {
             vertical-stretch: 1;
@@ -250,13 +390,34 @@ component SkillItemRow inherits Rectangle {
             height: 22px;
             spacing: 5px;
             Tag { label: root.item.source-group; tone: root.item.builtin ? 0 : 4; }
-            if root.item.has-diag : Tag { label: "需留意"; tone: 2; }
-            BodyText { text: root.item.token-label; muted: true; font-size: 10.5px * Theme.scale; horizontal-stretch: 1; horizontal-alignment: right; }
-            ProviderChip { label: "Codex"; active: root.item.codex; enabled: !root.item.builtin && !SkillsUi.busy; clicked => { SkillsUi.toggle-provider(root.item.key, "codex", !root.item.codex); } }
-            ProviderChip { label: "Claude"; active: root.item.claude; enabled: !root.item.builtin && !SkillsUi.busy; clicked => { SkillsUi.toggle-provider(root.item.key, "claude", !root.item.claude); } }
-            ProviderChip { label: "AG"; active: root.item.antigravity; enabled: !root.item.builtin && !SkillsUi.busy; clicked => { SkillsUi.toggle-provider(root.item.key, "antigravity", !root.item.antigravity); } }
-            ProviderChip { label: "Pi"; active: root.item.pi; enabled: !root.item.builtin && !SkillsUi.busy; clicked => { SkillsUi.toggle-provider(root.item.key, "pi", !root.item.pi); } }
-            ProviderChip { label: "DSH"; active: root.item.deepseek; enabled: !root.item.builtin && !SkillsUi.busy; clicked => { SkillsUi.toggle-provider(root.item.key, "deepseek", !root.item.deepseek); } }
+            if root.item.has-summary && !root.item.summary-stale : Tag { label: "AI 摘要"; tone: 1; }
+            if root.item.summary-stale : Tag { label: "待重析"; tone: 2; }
+            if root.item.has-diag : Tag { label: "提醒"; tone: 2; }
+            if root.item.update-status == "update_available" : MiniButton {
+                label: "可更新";
+                dense: true;
+                accent: true;
+                enabled: !SkillsUi.busy;
+                clicked => { SkillsUi.command("update-key", root.item.key); }
+            }
+            Rectangle { horizontal-stretch: 1; }
+            if !root.item.builtin && !SkillsUi.demo : MiniButton {
+                label: "AI";
+                dense: true;
+                enabled: !SkillsUi.busy;
+                clicked => { SkillsUi.command("menu-ai", root.item.key); }
+            }
+            BodyText { text: root.item.token-label; muted: true; font-size: 10.5px * Theme.scale; horizontal-alignment: right; }
+        }
+        HorizontalLayout {
+            height: 20px;
+            spacing: 4px;
+            ProviderChip { label: "Codex"; active: root.item.codex; enabled: !root.item.builtin && !SkillsUi.busy && SkillsUi.has-codex; clicked => { SkillsUi.toggle-provider(root.item.key, "codex", !root.item.codex); } }
+            ProviderChip { label: "Claude"; active: root.item.claude; enabled: !root.item.builtin && !SkillsUi.busy && SkillsUi.has-claude; clicked => { SkillsUi.toggle-provider(root.item.key, "claude", !root.item.claude); } }
+            ProviderChip { label: "AG"; active: root.item.antigravity; enabled: !root.item.builtin && !SkillsUi.busy && SkillsUi.has-antigravity; clicked => { SkillsUi.toggle-provider(root.item.key, "antigravity", !root.item.antigravity); } }
+            ProviderChip { label: "Pi"; active: root.item.pi; enabled: !root.item.builtin && !SkillsUi.busy && SkillsUi.has-pi; clicked => { SkillsUi.toggle-provider(root.item.key, "pi", !root.item.pi); } }
+            ProviderChip { label: "DSH"; active: root.item.deepseek; enabled: !root.item.builtin && !SkillsUi.busy && SkillsUi.has-deepseek; clicked => { SkillsUi.toggle-provider(root.item.key, "deepseek", !root.item.deepseek); } }
+            Rectangle { horizontal-stretch: 1; }
         }
     }
 }
@@ -273,7 +434,7 @@ component SkillDetailDrawer inherits Rectangle {
         spacing: 10px;
         HorizontalLayout {
             height: 32px;
-            spacing: 8px;
+            spacing: 6px;
             BodyText { text: SkillsUi.detail-name; strong: true; font-size: 16px * Theme.scale; horizontal-stretch: 1; }
             if SkillsUi.detail-dirty : VerticalLayout { alignment: center; Tag { label: "未保存"; tone: 2; } }
             if !SkillsUi.detail-builtin && !SkillsUi.demo : MiniButton {
@@ -286,12 +447,30 @@ component SkillDetailDrawer inherits Rectangle {
                 enabled: !SkillsUi.busy;
                 clicked => { SkillsUi.command("rename-begin", ""); }
             }
+            if !Theme.privacy : MiniButton {
+                label: "复制路径";
+                clicked => { SkillsUi.command("copy-path", SkillsUi.detail-path); }
+            }
             if !SkillsUi.detail-builtin : MiniButton {
                 label: "移入回收站";
+                danger: true;
                 enabled: !SkillsUi.busy;
                 clicked => { SkillsUi.command("preview-remove", SkillsUi.detail-key); }
             }
             IconButton { name: "close"; label: "关闭详情"; flat: true; clicked => { SkillsUi.command("close-detail", ""); } }
+        }
+        if SkillsUi.detail-confirm-close : Rectangle {
+            height: 44px;
+            border-radius: 8px;
+            border-width: 1px;
+            border-color: Theme.warning;
+            background: Theme.warning-soft;
+            HorizontalLayout {
+                padding-left: 12px; padding-right: 12px; spacing: 8px;
+                BodyText { text: "SKILL.md 有未保存修改，确定放弃并关闭吗？"; color: Theme.warning; strong: true; horizontal-stretch: 1; }
+                VerticalLayout { alignment: center; MiniButton { label: "继续编辑"; clicked => { SkillsUi.detail-confirm-close = false; } } }
+                VerticalLayout { alignment: center; MiniButton { label: "放弃修改"; danger: true; clicked => { SkillsUi.command("close-detail-force", ""); } } }
+            }
         }
         if SkillsUi.renaming : HorizontalLayout {
             height: 34px;
@@ -309,7 +488,15 @@ component SkillDetailDrawer inherits Rectangle {
             height: 22px;
             spacing: 6px;
             Tag { label: SkillsUi.detail-source; tone: 4; }
+            if SkillsUi.detail-token-label != "" : Tag { label: SkillsUi.detail-token-label; tone: 0; }
             BodyText { text: Theme.privacy ? "已隐藏路径" : SkillsUi.detail-path; muted: true; font-size: 11px * Theme.scale; horizontal-stretch: 1; }
+        }
+        if SkillsUi.detail-source-meta != "" : BodyText {
+            text: SkillsUi.detail-source-meta;
+            muted: true;
+            font-family: Theme.mono-family;
+            font-size: 10.5px * Theme.scale;
+            wrap: word-wrap;
         }
         if SkillsUi.detail-diag != "" : Rectangle {
             height: max(28px, diag.preferred-height + 10px);
@@ -319,6 +506,7 @@ component SkillDetailDrawer inherits Rectangle {
         }
         if SkillsUi.detail-summary-brief != "" : Panel {
             title: "AI 摘要";
+            tag: SkillsUi.detail-summary-stale ? "摘要待更新" : SkillsUi.detail-summary-model;
             inset: 12px;
             gap: 4px;
             BodyText { text: SkillsUi.detail-summary-brief; strong: true; wrap: word-wrap; }
@@ -333,22 +521,43 @@ component SkillDetailDrawer inherits Rectangle {
             if !SkillsUi.detail-builtin : HorizontalLayout {
                 height: 26px;
                 spacing: 6px;
-                BodyText { text: "批量操作"; muted: true; horizontal-stretch: 1; font-size: 11px * Theme.scale; }
+                BodyText {
+                    text: SkillsUi.detail-update-detail != "" ? SkillsUi.detail-update-detail : "批量部署操作";
+                    muted: true;
+                    horizontal-stretch: 1;
+                    font-size: 11px * Theme.scale;
+                }
                 MiniButton { label: "全部启用"; enabled: !SkillsUi.busy; clicked => { SkillsUi.command("toggle-all", "1"); } }
                 MiniButton { label: "全部停用"; enabled: !SkillsUi.busy; clicked => { SkillsUi.command("toggle-all", "0"); } }
-                if !SkillsUi.demo : MiniButton { label: "更新此技能"; enabled: !SkillsUi.busy; clicked => { SkillsUi.command("update-skill", ""); } }
+                if !SkillsUi.demo && SkillsUi.detail-can-update : MiniButton {
+                    label: "检查更新";
+                    enabled: !SkillsUi.busy;
+                    clicked => { SkillsUi.command("check-single-update", ""); }
+                }
+                if !SkillsUi.demo && SkillsUi.detail-can-update && SkillsUi.detail-update-status == "update_available" : MiniButton {
+                    label: "立即更新";
+                    accent: true;
+                    enabled: !SkillsUi.busy;
+                    clicked => { SkillsUi.command("update-skill", ""); }
+                }
             }
             for dep in SkillsUi.detail-deployments : HorizontalLayout {
                 height: 28px;
                 spacing: 8px;
                 BodyText { text: dep.label; strong: true; width: 110px; }
-                VerticalLayout { alignment: center; Tag { label: dep.enabled ? "已启用" : "未启用"; tone: dep.enabled ? 1 : 0; } }
+                VerticalLayout {
+                    alignment: center;
+                    Tag {
+                        label: !dep.installed ? "未安装" : (dep.enabled ? (dep.linked ? "软链" : "已启用") : "未启用");
+                        tone: !dep.installed ? 0 : (dep.enabled ? 1 : 0);
+                    }
+                }
                 VerticalLayout {
                     alignment: center;
                     MiniButton {
                         label: dep.sync-mode == "link" ? "软链接" : "副本";
                         dense: true;
-                        enabled: !SkillsUi.busy && !dep.builtin && dep.enabled;
+                        enabled: !SkillsUi.busy && !dep.builtin && dep.enabled && dep.installed;
                         clicked => { SkillsUi.command("sync-mode", dep.provider + ":" + (dep.sync-mode == "link" ? "copy" : "link")); }
                     }
                 }
@@ -363,7 +572,7 @@ component SkillDetailDrawer inherits Rectangle {
                     Switch {
                         label: dep.label;
                         checked: dep.enabled;
-                        enabled: !SkillsUi.busy;
+                        enabled: !SkillsUi.busy && dep.installed;
                         toggled(on) => { SkillsUi.toggle-provider(SkillsUi.detail-key, dep.provider, on); }
                     }
                 }
@@ -373,13 +582,13 @@ component SkillDetailDrawer inherits Rectangle {
             height: 32px;
             spacing: 8px;
             Tabs {
-                width: 220px;
-                labels: ["SKILL.md", "附属资源 (" + SkillsUi.detail-assets.length + ")"];
+                width: 280px;
+                labels: ["预览", "编辑 SKILL.md", "附属资源 (" + SkillsUi.detail-assets.length + ")"];
                 selected: SkillsUi.detail-tab;
                 choose(index) => { SkillsUi.command("detail-tab", "" + index); }
             }
             Rectangle { horizontal-stretch: 1; }
-            if SkillsUi.detail-tab == 0 && SkillsUi.detail-editable : AppButton {
+            if SkillsUi.detail-tab == 1 && SkillsUi.detail-editable : AppButton {
                 label: "保存 SKILL.md";
                 accent: true;
                 compact: true;
@@ -387,7 +596,31 @@ component SkillDetailDrawer inherits Rectangle {
                 clicked => { SkillsUi.command("save", ""); }
             }
         }
-        if SkillsUi.detail-tab == 0 : TextEdit {
+        if SkillsUi.detail-tab == 0 : ScrollView {
+            vertical-stretch: 1;
+            min-height: 180px;
+            viewport-width: self.width;
+            viewport-height: preview-text.preferred-height + 24px;
+            horizontal-scrollbar-policy: always-off;
+            Rectangle {
+                border-radius: 8px;
+                border-width: 1px;
+                border-color: Theme.border;
+                background: Theme.background;
+                height: max(180px, preview-text.preferred-height + 24px);
+                preview-text := Text {
+                    x: 14px;
+                    y: 12px;
+                    width: parent.width - 28px;
+                    text: SkillsUi.detail-preview-text == "" ? "暂无可预览正文。" : SkillsUi.detail-preview-text;
+                    color: Theme.text;
+                    font-family: Theme.font-family;
+                    font-size: 12.5px * Theme.scale;
+                    wrap: word-wrap;
+                }
+            }
+        }
+        if SkillsUi.detail-tab == 1 : TextEdit {
             vertical-stretch: 1;
             min-height: 180px;
             wrap: word-wrap;
@@ -397,12 +630,12 @@ component SkillDetailDrawer inherits Rectangle {
             text <=> SkillsUi.detail-content;
             edited => { SkillsUi.content-edited(self.text); }
         }
-        if SkillsUi.detail-tab == 1 : HorizontalLayout {
+        if SkillsUi.detail-tab == 2 : HorizontalLayout {
             vertical-stretch: 1;
             spacing: 10px;
             min-height: 180px;
             ScrollView {
-                width: 210px;
+                width: 220px;
                 viewport-width: self.width;
                 viewport-height: asset-list.preferred-height;
                 horizontal-scrollbar-policy: always-off;
@@ -410,7 +643,7 @@ component SkillDetailDrawer inherits Rectangle {
                     spacing: 4px;
                     if SkillsUi.detail-assets.length == 0 : EmptyState { text: "无附属资源"; }
                     for asset in SkillsUi.detail-assets : Rectangle {
-                        height: 36px;
+                        height: 38px;
                         border-radius: 6px;
                         border-width: 1px;
                         border-color: asset.path == SkillsUi.asset-path ? Theme.accent : Theme.border;
@@ -420,11 +653,18 @@ component SkillDetailDrawer inherits Rectangle {
                             padding-right: 8px;
                             alignment: center;
                             BodyText { text: asset.path; strong: asset.path == SkillsUi.asset-path; font-size: 11px * Theme.scale; }
-                            BodyText { text: asset.size-label; muted: true; font-size: 10px * Theme.scale; }
+                            BodyText { text: asset.previewable ? asset.size-label : (asset.size-label + " · 不可预览"); muted: true; font-size: 10px * Theme.scale; }
                         }
                         TouchArea {
                             mouse-cursor: pointer;
-                            clicked => { SkillsUi.command("read-asset", asset.path); }
+                            clicked => {
+                                if (asset.previewable) {
+                                    SkillsUi.command("read-asset", asset.path);
+                                } else {
+                                    SkillsUi.asset-path = asset.path;
+                                    SkillsUi.asset-content = "该附属资源为二进制文件或超过 256 KiB 限制，暂不支持文本预览。";
+                                }
+                            }
                         }
                     }
                 }
@@ -445,7 +685,7 @@ export component SkillsPage inherits Rectangle {
     property <length> body-width: max(1px, root.width - 48px);
     property <int> card-cols: SkillsUi.list-view ? 1 : (root.body-width >= 1560px ? 4 : (root.body-width >= 1160px ? 3 : (root.body-width >= 760px ? 2 : 1)));
     property <length> grid-gap: 10px;
-    property <length> card-height: SkillsUi.list-view ? 62px : 114px;
+    property <length> card-height: SkillsUi.list-view ? 64px : 132px;
     property <length> card-width: (root.body-width - (root.card-cols - 1) * root.grid-gap) / root.card-cols;
     property <int> grid-rows: ceil(SkillsUi.rows.length / root.card-cols);
 
@@ -456,10 +696,10 @@ export component SkillsPage inherits Rectangle {
         vertical-scrollbar-policy: as-needed;
 
         layout := VerticalLayout {
-            x: max(24px, (scroll.visible-width - root.body-width) / 2);
+            x: 24px;
             y: 18px;
             width: root.body-width;
-            spacing: 14px;
+            spacing: 12px;
 
             PageHeader {
                 label: "技能库";
@@ -467,15 +707,58 @@ export component SkillsPage inherits Rectangle {
                     alignment: center;
                     Tag { label: SkillsUi.enabled-count + " / " + SkillsUi.total-count + " 已启用"; tone: 4; }
                 }
-                AppButton { label: "＋ 新建"; compact: true; enabled: SkillsUi.available && !SkillsUi.busy; clicked => { SkillsUi.command("panel", "create"); } }
-                AppButton { label: "导入"; compact: true; enabled: SkillsUi.available && !SkillsUi.busy; clicked => { SkillsUi.command("import-local", ""); } }
-                AppButton { label: "仓库"; compact: true; enabled: SkillsUi.available && !SkillsUi.demo && !SkillsUi.busy; clicked => { SkillsUi.command("panel", "install"); } }
-                AppButton { label: "更新"; compact: true; enabled: SkillsUi.available && !SkillsUi.demo && !SkillsUi.busy; clicked => { SkillsUi.command("check-updates", ""); } }
-                AppButton { label: "回收站"; compact: true; enabled: SkillsUi.available && !SkillsUi.busy; clicked => { SkillsUi.command("open-trash", ""); } }
-                AppButton { label: "预设"; compact: true; enabled: SkillsUi.available && !SkillsUi.busy; clicked => { SkillsUi.command("open-presets", ""); } }
-                AppButton { label: "批量 AI"; compact: true; enabled: SkillsUi.available && !SkillsUi.demo && !SkillsUi.busy; clicked => { SkillsUi.command("panel", SkillsUi.panel == "batch" ? "" : "batch"); } }
-                AppButton { label: "清单"; compact: true; enabled: SkillsUi.available && !SkillsUi.busy; clicked => { SkillsUi.command("export-manifest", ""); } }
+                if SkillsUi.diag-count > 0 : VerticalLayout {
+                    alignment: center;
+                    Tag { label: SkillsUi.diag-count + " 项提醒"; tone: 2; }
+                }
+                if !SkillsUi.demo : VerticalLayout {
+                    alignment: center;
+                    MiniButton { label: "AI 配置"; clicked => { Navigation.navigate(Page.settings); } }
+                }
                 IconButton { name: "refresh"; label: "刷新技能库"; enabled: SkillsUi.available && !SkillsUi.busy; clicked => { SkillsUi.command("refresh", ""); } }
+            }
+
+            // Action toolbar
+            if SkillsUi.available : HorizontalLayout {
+                height: 32px;
+                spacing: 6px;
+                AppButton { label: "＋ 新建"; compact: true; accent: true; enabled: !SkillsUi.busy; clicked => { SkillsUi.command("panel", "create"); } }
+                AppButton { label: "本地导入"; compact: true; enabled: !SkillsUi.busy; clicked => { SkillsUi.command("import-local", ""); } }
+                if !SkillsUi.demo : AppButton { label: "从仓库安装"; compact: true; enabled: !SkillsUi.busy; clicked => { SkillsUi.command("panel", "install"); } }
+                if !SkillsUi.demo : AppButton { label: "检查更新"; compact: true; enabled: !SkillsUi.busy; clicked => { SkillsUi.command("check-updates", ""); } }
+                if !SkillsUi.demo && SkillsUi.updatable-count > 0 : AppButton {
+                    label: "全部更新 (" + SkillsUi.updatable-count + ")";
+                    compact: true;
+                    accent: true;
+                    enabled: !SkillsUi.busy;
+                    clicked => { SkillsUi.command("update-all", ""); }
+                }
+                Rectangle { horizontal-stretch: 1; }
+                AppButton { label: SkillsUi.select-mode ? "退出多选" : "多选"; compact: true; selected: SkillsUi.select-mode; clicked => { SkillsUi.command("toggle-select-mode", ""); } }
+                AppButton { label: "回收站"; compact: true; enabled: !SkillsUi.busy; clicked => { SkillsUi.command("open-trash", ""); } }
+                AppButton { label: "预设"; compact: true; enabled: !SkillsUi.busy; clicked => { SkillsUi.command("open-presets", ""); } }
+                if !SkillsUi.demo : AppButton { label: "批量 AI"; compact: true; enabled: !SkillsUi.busy; clicked => { SkillsUi.command("panel", SkillsUi.panel == "batch" ? "" : "batch"); } }
+                AppButton { label: "清单"; compact: true; enabled: !SkillsUi.busy; clicked => { SkillsUi.command("export-manifest", ""); } }
+            }
+
+            // Bulk action bar
+            if SkillsUi.available && SkillsUi.select-mode : Rectangle {
+                height: 40px;
+                border-radius: 9px;
+                border-width: 1px;
+                border-color: Theme.brand-border;
+                background: Theme.accent-soft;
+                HorizontalLayout {
+                    padding-left: 12px; padding-right: 12px; spacing: 8px;
+                    BodyText { text: "已选 " + SkillsUi.selected-count + " 个技能"; color: Theme.accent; strong: true; }
+                    MiniButton { label: "全选当前"; clicked => { SkillsUi.command("select-all", ""); } }
+                    MiniButton { label: "清空"; clicked => { SkillsUi.command("select-clear", ""); } }
+                    Rectangle { horizontal-stretch: 1; }
+                    MiniButton { label: "批量启用"; enabled: !SkillsUi.busy && SkillsUi.selected-count > 0; clicked => { SkillsUi.command("bulk-enable", ""); } }
+                    MiniButton { label: "批量停用"; enabled: !SkillsUi.busy && SkillsUi.selected-count > 0; clicked => { SkillsUi.command("bulk-disable", ""); } }
+                    if !SkillsUi.demo : MiniButton { label: "批量 AI 分析"; enabled: !SkillsUi.busy && SkillsUi.selected-count > 0; clicked => { SkillsUi.command("bulk-ai", ""); } }
+                    MiniButton { label: "完成"; clicked => { SkillsUi.command("toggle-select-mode", ""); } }
+                }
             }
 
             if !SkillsUi.available : Panel {
@@ -514,7 +797,7 @@ export component SkillsPage inherits Rectangle {
                 HorizontalLayout {
                     spacing: 10px;
                     BodyText { text: "技能名"; width: 64px; strong: true; }
-                    TextField { horizontal-stretch: 1; placeholder: "例如 my-helper"; text <=> SkillsUi.create-name; }
+                    TextField { horizontal-stretch: 1; placeholder: "例如 my-helper（字母/数字/连字符/下划线）"; text <=> SkillsUi.create-name; }
                 }
                 HorizontalLayout {
                     spacing: 10px;
@@ -522,7 +805,13 @@ export component SkillsPage inherits Rectangle {
                     TextField { horizontal-stretch: 1; placeholder: "简短描述该技能的用途"; text <=> SkillsUi.create-desc; accepted => { SkillsUi.command("create-save", ""); } }
                 }
                 HorizontalLayout {
-                    spacing: 8px;
+                    spacing: 8px; height: 26px;
+                    BodyText { text: "安装到"; width: 64px; strong: true; }
+                    ProviderChip { label: "Codex"; active: SkillsUi.create-codex; enabled: SkillsUi.has-codex; clicked => { SkillsUi.create-codex = !SkillsUi.create-codex; } }
+                    ProviderChip { label: "Claude"; active: SkillsUi.create-claude; enabled: SkillsUi.has-claude; clicked => { SkillsUi.create-claude = !SkillsUi.create-claude; } }
+                    ProviderChip { label: "Antigravity"; active: SkillsUi.create-ag; enabled: SkillsUi.has-antigravity; clicked => { SkillsUi.create-ag = !SkillsUi.create-ag; } }
+                    ProviderChip { label: "Pi Agent"; active: SkillsUi.create-pi; enabled: SkillsUi.has-pi; clicked => { SkillsUi.create-pi = !SkillsUi.create-pi; } }
+                    ProviderChip { label: "DeepSeek"; active: SkillsUi.create-dsh; enabled: SkillsUi.has-deepseek; clicked => { SkillsUi.create-dsh = !SkillsUi.create-dsh; } }
                     Rectangle { horizontal-stretch: 1; }
                     AppButton { label: "取消"; compact: true; clicked => { SkillsUi.command("panel", ""); } }
                     AppButton { label: "创建并编辑"; accent: true; compact: true; enabled: !SkillsUi.busy && SkillsUi.create-name != ""; clicked => { SkillsUi.command("create-save", ""); } }
@@ -536,8 +825,19 @@ export component SkillsPage inherits Rectangle {
                 HorizontalLayout {
                     spacing: 8px;
                     TextField { horizontal-stretch: 1; placeholder: "输入 owner/repo 或 skills.sh / GitHub URL"; text <=> SkillsUi.install-input; accepted => { SkillsUi.command("inspect-source", ""); } }
+                    TextField { width: 170px; placeholder: "自定义名（可选）"; text <=> SkillsUi.install-name; }
                     AppButton { label: "解析仓库"; accent: true; compact: true; enabled: !SkillsUi.busy && SkillsUi.install-input != ""; clicked => { SkillsUi.command("inspect-source", ""); } }
                     AppButton { label: "关闭"; compact: true; clicked => { SkillsUi.command("panel", ""); } }
+                }
+                HorizontalLayout {
+                    spacing: 8px; height: 24px;
+                    BodyText { text: "安装目标"; width: 64px; muted: true; font-size: 11px * Theme.scale; }
+                    ProviderChip { label: "Codex"; active: SkillsUi.install-codex; enabled: SkillsUi.has-codex; clicked => { SkillsUi.install-codex = !SkillsUi.install-codex; } }
+                    ProviderChip { label: "Claude"; active: SkillsUi.install-claude; enabled: SkillsUi.has-claude; clicked => { SkillsUi.install-claude = !SkillsUi.install-claude; } }
+                    ProviderChip { label: "Antigravity"; active: SkillsUi.install-ag; enabled: SkillsUi.has-antigravity; clicked => { SkillsUi.install-ag = !SkillsUi.install-ag; } }
+                    ProviderChip { label: "Pi Agent"; active: SkillsUi.install-pi; enabled: SkillsUi.has-pi; clicked => { SkillsUi.install-pi = !SkillsUi.install-pi; } }
+                    ProviderChip { label: "DeepSeek"; active: SkillsUi.install-dsh; enabled: SkillsUi.has-deepseek; clicked => { SkillsUi.install-dsh = !SkillsUi.install-dsh; } }
+                    Rectangle { horizontal-stretch: 1; }
                 }
                 for cand in SkillsUi.candidates : Rectangle {
                     height: 52px;
@@ -570,7 +870,7 @@ export component SkillsPage inherits Rectangle {
                 }
                 if SkillsUi.trashed.length == 0 : EmptyState { text: "回收站为空。"; }
                 for item in SkillsUi.trashed : Rectangle {
-                    height: 48px;
+                    height: 50px;
                     border-radius: 7px;
                     border-width: 1px;
                     border-color: Theme.border;
@@ -579,12 +879,20 @@ export component SkillsPage inherits Rectangle {
                         padding-left: 12px; padding-right: 12px; spacing: 8px;
                         VerticalLayout {
                             horizontal-stretch: 1; alignment: center;
-                            BodyText { text: item.skill-name; strong: true; }
+                            HorizontalLayout {
+                                spacing: 6px;
+                                BodyText { text: item.skill-name; strong: true; }
+                                if item.is-link : VerticalLayout { alignment: center; Tag { label: "链接"; tone: 4; } }
+                                if item.trashed-at != "" : BodyText { text: item.trashed-at; muted: true; font-size: 10.5px * Theme.scale; }
+                                Rectangle { horizontal-stretch: 1; }
+                            }
                             BodyText { text: Theme.privacy ? "已隐藏路径" : item.original-root; muted: true; font-size: 10.5px * Theme.scale; }
                         }
                         if item.conflict : VerticalLayout { alignment: center; Tag { label: "目标已存在"; tone: 2; } }
                         VerticalLayout { alignment: center; MiniButton { label: "恢复"; enabled: !SkillsUi.busy && !item.conflict; clicked => { SkillsUi.command("restore-trash", item.slot-path); } } }
-                        VerticalLayout { alignment: center; MiniButton { label: "彻底清理"; enabled: !SkillsUi.busy; clicked => { SkillsUi.command("purge-trash", item.slot-path); } } }
+                        if SkillsUi.purge-confirm-slot != item.slot-path : VerticalLayout { alignment: center; MiniButton { label: "彻底清理"; danger: true; enabled: !SkillsUi.busy; clicked => { SkillsUi.purge-confirm-slot = item.slot-path; } } }
+                        if SkillsUi.purge-confirm-slot == item.slot-path : VerticalLayout { alignment: center; MiniButton { label: "取消"; clicked => { SkillsUi.purge-confirm-slot = ""; } } }
+                        if SkillsUi.purge-confirm-slot == item.slot-path : VerticalLayout { alignment: center; MiniButton { label: "确认清理"; danger: true; accent: true; enabled: !SkillsUi.busy; clicked => { SkillsUi.command("purge-trash", item.slot-path); } } }
                     }
                 }
             }
@@ -623,9 +931,9 @@ export component SkillsPage inherits Rectangle {
                 HorizontalLayout {
                     spacing: 8px;
                     Tabs {
-                        width: 170px;
+                        width: 224px;
                         opacity: SkillsUi.batch-running ? 0.55 : 1.0;
-                        labels: ["仅未分析", "全量"];
+                        labels: ["仅未分析", "已选 (" + SkillsUi.selected-count + ")", "全量"];
                         selected: SkillsUi.batch-scope;
                         choose(i) => { if !SkillsUi.batch-running { SkillsUi.batch-scope = i; } }
                     }
@@ -633,8 +941,8 @@ export component SkillsPage inherits Rectangle {
                     Choice {
                         width: 68px;
                         opacity: SkillsUi.batch-running ? 0.55 : 1.0;
-                        labels: ["1", "2", "3", "4"];
-                        selected: clamp(SkillsUi.batch-concurrency - 1, 0, 3);
+                        labels: ["1", "2", "3", "4", "5", "6", "7", "8"];
+                        selected: clamp(SkillsUi.batch-concurrency - 1, 0, 7);
                         choose(i) => { if !SkillsUi.batch-running { SkillsUi.batch-concurrency = i + 1; } }
                     }
                     Rectangle { horizontal-stretch: 1; }
@@ -693,7 +1001,7 @@ export component SkillsPage inherits Rectangle {
                 HorizontalLayout {
                     BodyText { text: "可复制清单用于在多设备间核对与迁移技能集合，或粘贴清单预览差异。"; muted: true; horizontal-stretch: 1; }
                     AppButton { label: "差异预览"; compact: true; enabled: !SkillsUi.busy && SkillsUi.manifest-json != ""; clicked => { SkillsUi.command("preview-manifest", ""); } }
-                    AppButton { label: "复制 JSON"; compact: true; clicked => { SkillsUi.command("copy-manifest", ""); } }
+                    AppButton { label: "复制 JSON"; compact: true; accent: true; clicked => { SkillsUi.command("copy-manifest", ""); } }
                     AppButton { label: "关闭"; compact: true; clicked => { SkillsUi.command("panel", ""); } }
                 }
                 TextEdit { height: 180px; wrap: word-wrap; font-family: Theme.mono-family; font-size: 11px * Theme.scale; text <=> SkillsUi.manifest-json; }
@@ -714,6 +1022,7 @@ export component SkillsPage inherits Rectangle {
                 }
             }
 
+            // Filter bar
             if SkillsUi.available : Rectangle {
                 height: 50px;
                 border-radius: 10px;
@@ -722,22 +1031,25 @@ export component SkillsPage inherits Rectangle {
                 background: Theme.sidebar;
                 HorizontalLayout {
                     padding: 8px;
-                    spacing: 8px;
+                    spacing: 7px;
                     SearchBox { horizontal-stretch: 1; value <=> SkillsUi.search; placeholder: "搜索技能名、简介或标签"; search(v) => { SkillsUi.search-edited(v); } }
-                    Tabs { width: 170px; labels: ["全部", "已启用", "未启用"]; selected: SkillsUi.status-filter; choose(i) => { SkillsUi.command("status-filter", "" + i); } }
-                    Choice { width: 100px; labels: ["全部来源", "Git", "本地", "内置"]; selected: SkillsUi.source-filter; choose(i) => { SkillsUi.command("source-filter", "" + i); } }
-                    Choice { width: 112px; labels: ["全部工具", "Codex", "Claude Code", "Antigravity", "Pi Agent", "DeepSeek Harness"]; selected: SkillsUi.provider-filter; choose(i) => { SkillsUi.command("provider-filter", "" + i); } }
-                    Choice { width: 96px; labels: ["默认排序", "按名称", "按 Token", "已启用优先"]; selected: SkillsUi.sort-index; choose(i) => { SkillsUi.command("sort", "" + i); } }
+                    Tabs { width: 162px; labels: ["全部", "已启用", "未启用"]; selected: SkillsUi.status-filter; choose(i) => { SkillsUi.command("status-filter", "" + i); } }
+                    Choice { width: 96px; labels: ["全部来源", "Git", "skills.sh", "导入", "本地", "内置"]; selected: SkillsUi.source-filter; choose(i) => { SkillsUi.command("source-filter", "" + i); } }
+                    Choice { width: 88px; labels: ["全部状态", "已分析", "未分析", "有提醒"]; selected: SkillsUi.ai-filter; choose(i) => { SkillsUi.command("ai-filter", "" + i); } }
+                    Choice { width: 104px; labels: ["全部工具", "Codex", "Claude Code", "Antigravity", "Pi Agent", "DeepSeek"]; selected: SkillsUi.provider-filter; choose(i) => { SkillsUi.command("provider-filter", "" + i); } }
+                    Choice { width: 100px; labels: ["默认排序", "名称 A→Z", "名称 Z→A", "按 Token", "已启用优先", "未启用优先"]; selected: SkillsUi.sort-index; choose(i) => { SkillsUi.command("sort", "" + i); } }
                     VerticalLayout {
                         alignment: center;
-                        MiniButton { height: 28px; label: SkillsUi.show-builtin ? "✓ 含内置" : "含内置"; selected: SkillsUi.show-builtin; clicked => { SkillsUi.command("toggle-builtin", ""); } }
+                        MiniButton { height: 28px; label: SkillsUi.show-builtin ? "✓ 内置" : "含内置"; selected: SkillsUi.show-builtin; clicked => { SkillsUi.command("toggle-builtin", ""); } }
                     }
-                    Tabs { width: 84px; labels: ["卡片", "列表"]; selected: SkillsUi.list-view ? 1 : 0; choose(i) => { SkillsUi.command("view-mode", "" + i); } }
+                    Tabs { width: 82px; labels: ["卡片", "列表"]; selected: SkillsUi.list-view ? 1 : 0; choose(i) => { SkillsUi.command("view-mode", "" + i); } }
                 }
             }
 
-            if SkillsUi.available && SkillsUi.rows.length == 0 : Panel {
-                EmptyState { text: SkillsUi.busy ? "正在读取技能库…" : "没有匹配的技能。"; }
+            if SkillsUi.available && !SkillsUi.loaded && SkillsUi.busy : PageLoadingSkeleton { min-height: 360px * Theme.scale; }
+
+            if SkillsUi.available && (SkillsUi.loaded || !SkillsUi.busy) && SkillsUi.rows.length == 0 : Panel {
+                EmptyState { text: "没有匹配的技能。可调整筛选条件，或点击「＋ 新建」/「本地导入」添加。"; }
             }
 
             if SkillsUi.available && SkillsUi.rows.length > 0 : Rectangle {
@@ -749,12 +1061,14 @@ export component SkillsPage inherits Rectangle {
                     width: root.card-width;
                     item: item;
                     compact: SkillsUi.list-view;
-                    context-requested(key, name, builtin, ax, ay) => {
-                        SkillsUi.menu-key = key;
-                        SkillsUi.menu-name = name;
-                        SkillsUi.menu-builtin = builtin;
+                    context-requested(card, ax, ay) => {
+                        SkillsUi.menu-key = card.key;
+                        SkillsUi.menu-name = card.name;
+                        SkillsUi.menu-path = "";
+                        SkillsUi.menu-builtin = card.builtin;
+                        SkillsUi.menu-remote = card.can-check-update;
                         SkillsUi.menu-x = clamp(ax - root.absolute-position.x, 8px, max(8px, root.width - 176px));
-                        SkillsUi.menu-y = clamp(ay - root.absolute-position.y, 8px, max(8px, root.height - 200px));
+                        SkillsUi.menu-y = clamp(ay - root.absolute-position.y, 8px, max(8px, root.height - 236px));
                         SkillsUi.menu-open = true;
                     }
                 }
@@ -771,7 +1085,7 @@ export component SkillsPage inherits Rectangle {
         x: SkillsUi.menu-x;
         y: SkillsUi.menu-y;
         z: 18;
-        width: 168px;
+        width: 172px;
         border-radius: 9px;
         border-width: 1px;
         border-color: Theme.border-strong;
@@ -786,6 +1100,8 @@ export component SkillsPage inherits Rectangle {
             Rectangle { height: 1px; background: Theme.border; }
             for act in [
                 { id: "open", label: "打开详情", allow: true, danger: false },
+                { id: "copy-skill-path", label: "复制路径", allow: !Theme.privacy, danger: false },
+                { id: "menu-check-update", label: "检查更新", allow: SkillsUi.menu-remote && !SkillsUi.demo, danger: false },
                 { id: "menu-enable-all", label: "全部工具启用", allow: !SkillsUi.menu-builtin, danger: false },
                 { id: "menu-disable-all", label: "全部工具停用", allow: !SkillsUi.menu-builtin, danger: false },
                 { id: "menu-ai", label: "生成 AI 摘要", allow: !SkillsUi.menu-builtin && !SkillsUi.demo, danger: false },
@@ -820,7 +1136,7 @@ export component SkillsPage inherits Rectangle {
     }
     if SkillsUi.detail-open : SkillDetailDrawer {
         z: 30;
-        width: min(760px, root.width - 36px);
+        width: min(820px, root.width - 36px);
         height: root.height;
         x: root.width - self.width;
         y: 0;

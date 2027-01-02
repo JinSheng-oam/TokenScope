@@ -415,6 +415,7 @@ component SharedWorkbench inherits VerticalLayout {
             }
         }
         for change in InstructionsUi.shared-changes : Rectangle {
+            property <bool> expanded: false;
             border-radius: 7px;
             border-width: 1px;
             border-color: change.error != "" ? Theme.danger : Theme.border;
@@ -431,13 +432,21 @@ component SharedWorkbench inherits VerticalLayout {
                     }
                     if change.error != "" : Tag { label: "无法应用"; tone: 3; }
                     if change.error == "" : Tag { label: "可写入"; tone: 1; }
+                    if change.error == "" : VerticalLayout {
+                        alignment: center;
+                        MiniButton {
+                            label: expanded ? "收起差异" : "查看差异";
+                            dense: true;
+                            clicked => { expanded = !expanded; }
+                        }
+                    }
                 }
                 if change.error != "" : BodyText {
                     text: change.error;
                     color: Theme.danger;
                     wrap: word-wrap;
                 }
-                if change.error == "" : HorizontalLayout {
+                if change.error == "" && expanded : HorizontalLayout {
                     spacing: 10px;
                     VerticalLayout {
                         horizontal-stretch: 1;
@@ -782,6 +791,29 @@ component LocalWorkbench inherits VerticalLayout {
                     text <=> InstructionsUi.content;
                     edited => { InstructionsUi.content-edited(self.text); }
                 }
+                HorizontalLayout {
+                    height: 26px;
+                    padding-bottom: 6px;
+                    spacing: 8px;
+                    VerticalLayout {
+                        alignment: center;
+                        Rectangle {
+                            width: 7px; height: 7px; border-radius: 3.5px;
+                            background: !InstructionsUi.selected-editable ? Theme.text-faint : (InstructionsUi.dirty ? Theme.warning : Theme.success);
+                        }
+                    }
+                    BodyText {
+                        text: !InstructionsUi.selected-editable ? "只读" : (InstructionsUi.dirty ? "有未保存修改" : (InstructionsUi.selected-exists ? "已保存" : "尚未创建"));
+                        muted: true;
+                        font-size: 10.5px * Theme.scale;
+                        horizontal-stretch: 1;
+                    }
+                    BodyText {
+                        text: "UTF-8 · 最大 1 MiB";
+                        muted: true;
+                        font-size: 10.5px * Theme.scale;
+                    }
+                }
             }
         }
     }
@@ -802,17 +834,8 @@ export component InstructionsPage inherits Rectangle {
             width: root.body-width;
             spacing: 14px;
 
-            HorizontalLayout {
-                height: 34px;
-                spacing: 12px;
-                Text {
-                    text: "指令文件";
-                    font-size: 19px;
-                    font-weight: 700;
-                    vertical-alignment: center;
-                    color: Theme.text;
-                    horizontal-stretch: 0;
-                }
+            PageHeader {
+                label: "指令文件";
                 VerticalLayout {
                     alignment: center;
                     Tabs {
@@ -822,7 +845,6 @@ export component InstructionsPage inherits Rectangle {
                         choose(index) => { InstructionsUi.command("subtab", "" + index); }
                     }
                 }
-                Rectangle { horizontal-stretch: 1; }
                 VerticalLayout {
                     alignment: center;
                     HorizontalLayout {

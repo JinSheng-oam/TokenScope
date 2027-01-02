@@ -16,6 +16,9 @@ fn model<T: Clone + 'static>(items: Vec<T>) -> ModelRc<T> {
 }
 
 fn provider_label(id: &str) -> &str {
+    if id == "claude-desktop" {
+        return "Claude Desktop";
+    }
     toolbox::PROVIDERS
         .iter()
         .find(|(key, _)| *key == id)
@@ -134,6 +137,13 @@ impl McpState {
     fn render_list(&self, ui: &McpUi<'_>) {
         let query = ui.get_search().trim().to_lowercase();
         let status = ui.get_status_filter();
+        let transport_filter = match ui.get_transport_filter() {
+            1 => Some("stdio"),
+            2 => Some("http"),
+            3 => Some("sse"),
+            _ => None,
+        };
+        let divergence_only = ui.get_divergence_only();
         let provider_key = match ui.get_provider_filter() {
             1 => Some("codex"),
             2 => Some("claude"),
@@ -155,6 +165,14 @@ impl McpState {
                     return false;
                 }
                 if status == 2 && item.enabled {
+                    return false;
+                }
+                if let Some(t) = transport_filter {
+                    if item.canonical.transport != t {
+                        return false;
+                    }
+                }
+                if divergence_only && !item.has_divergence {
                     return false;
                 }
                 if let Some(p) = provider_key {
@@ -222,6 +240,19 @@ impl McpState {
             })
             .collect();
 
+        let is_ready = |pid: &str| {
+            self.library
+                .providers
+                .iter()
+                .find(|p| p.provider == pid)
+                .map(|p| p.ready)
+                .unwrap_or(false)
+        };
+        ui.set_ready_codex(is_ready("codex"));
+        ui.set_ready_claude(is_ready("claude"));
+        ui.set_ready_ag(is_ready("antigravity"));
+        ui.set_ready_pi(is_ready("pi"));
+        ui.set_ready_dsh(is_ready("deepseek"));
         ui.set_total_count(total as i32);
         ui.set_enabled_count(enabled_total as i32);
         ui.set_rows(model(rows));
@@ -423,6 +454,27 @@ impl RuntimeState {
                     self.mcp.render_list(&ui);
                 }
             }
+            "transport-filter" => {
+                if let Ok(v) = arg.parse() {
+                    ui.set_transport_filter(v);
+                    self.mcp.render_list(&ui);
+                }
+            }
+            "toggle-divergence" => {
+                ui.set_divergence_only(!ui.get_divergence_only());
+                self.mcp.render_list(&ui);
+            }
+            "copy-server-json" => {
+                if let Some(item) = self.mcp.library.items.iter().find(|i| i.name == arg) {
+                    if let Ok(val) = serde_json::to_value(&item.canonical) {
+                        let root = serde_json::json!({ item.name.clone(): val });
+                        if let Ok(text) = serde_json::to_string_pretty(&root) {
+                            self.notify(window, super::analysis::copy_text(text));
+                            ui.set_notice("已复制单条脱敏配置 JSON（敏感变量已掩码）".into());
+                        }
+                    }
+                }
+            }
             "provider-filter" => {
                 if let Ok(v) = arg.parse() {
                     ui.set_provider_filter(v);
@@ -477,6 +529,7 @@ impl RuntimeState {
                 let root = serde_json::json!({ "mcpServers": servers });
                 if let Ok(text) = serde_json::to_string_pretty(&root) {
                     self.notify(window, super::analysis::copy_text(text));
+                    ui.set_notice("已复制脱敏后的 mcpServers JSON（敏感密钥未明文导出）".into());
                 }
             }
             "panel" => {

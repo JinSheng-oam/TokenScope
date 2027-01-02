@@ -24,6 +24,7 @@ pub(crate) enum Action {
         expected: Option<String>,
         content: String,
         enabled: bool,
+        target_main: Option<String>,
     },
     Rename {
         id: Id,
@@ -63,9 +64,11 @@ impl From<Entry> for Item {
 pub(crate) struct View {
     pub entries: Vec<Item>,
     pub roots: Vec<String>,
+    pub entry_presets: Vec<String>,
     pub selected: Option<Item>,
     pub content: Option<String>,
     pub main: Option<String>,
+    pub available_mains: Vec<String>,
     pub referenced: bool,
     pub notice: String,
 }
@@ -135,12 +138,19 @@ fn endings(raw: Option<&str>, content: &str) -> String {
     }
 }
 
-fn update_ref(entry: &Entry, requested: bool) -> Result<(), String> {
+fn update_ref(entry: &Entry, requested: bool, preferred_main: Option<&str>) -> Result<(), String> {
     if entry.instruction_entry || !entry.exists {
         return Err("只能引用已创建的辅助指令".into());
     }
     let entries = list(&entry.id.provider)?;
-    let main = primary(&entries, &entry.id).ok_or("当前目录没有入口文件")?;
+    let main = preferred_main
+        .and_then(|name| {
+            entries.iter().find(|item| {
+                item.instruction_entry && item.id.root == entry.id.root && item.id.name == name
+            })
+        })
+        .or_else(|| primary(&entries, &entry.id))
+        .ok_or("当前目录没有入口文件")?;
     let previous = files::read(&main.id)?;
     let body = previous.as_deref().unwrap_or_default();
     let matches = |line: &str| reference_line(line, &entry.path, &entry.id.name);
@@ -194,7 +204,11 @@ pub(crate) fn run(action: Action) -> Result<View, String> {
     let mut view = View::default();
     let mut prepare = None;
     let reference = match &action {
-        Action::Reference { enabled, .. } => Some(*enabled),
+        Action::Reference {
+            enabled,
+            target_main,
+            ..
+        } => Some((*enabled, target_main.clone())),
         _ => None,
     };
     let (provider, selected) = match action {
@@ -231,12 +245,12 @@ pub(crate) fn run(action: Action) -> Result<View, String> {
             if expected.as_deref() != Some(&body) {
                 files::save(&id, expected, body)?;
             }
-            if let Some(enabled) = reference {
+            if let Some((enabled, target_main)) = reference {
                 let item = list(&id.provider)?
                     .into_iter()
                     .find(|item| item.id.root == id.root && item.id.name == id.name)
                     .ok_or("无法读取辅助指令")?;
-                update_ref(&item, enabled)?;
+                update_ref(&item, enabled, target_main.as_deref())?;
                 view.notice = "已更新入口引用".into();
             } else {
                 view.notice = "已保存到工具的本地文件".into();
@@ -284,6 +298,12 @@ pub(crate) fn run(action: Action) -> Result<View, String> {
             view.content = files::read(&target.id)?;
         }
         if !target.instruction_entry {
+            let mains: Vec<_> = entries
+                .iter()
+                .filter(|item| item.instruction_entry && item.id.root == target.id.root)
+                .map(|item| item.id.name.clone())
+                .collect();
+            view.available_mains = mains;
             if let Some(main) = primary(&entries, &target.id) {
                 view.main = Some(main.id.name.clone());
                 view.referenced = files::read(&main.id)?.is_some_and(|raw| {
@@ -293,6 +313,11 @@ pub(crate) fn run(action: Action) -> Result<View, String> {
             }
         }
     }
+    view.entry_presets = entries
+        .iter()
+        .filter(|entry| entry.instruction_entry && !entry.exists)
+        .map(|entry| entry.id.name.clone())
+        .collect();
     view.roots = files::roots(&provider)?
         .iter()
         .filter(|root| root.kind == "instruction")

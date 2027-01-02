@@ -237,6 +237,12 @@ impl RuntimeState {
         {
             return;
         }
+        if window.global::<Navigation>().get_current().id == Page::Mcp
+            && page != Page::Mcp
+            && !self.guard_leave_mcp(window, page)
+        {
+            return;
+        }
         self.history.close(window);
         window.invoke_dismiss_popups();
         window.set_toast_visible(false);

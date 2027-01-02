@@ -35,7 +35,22 @@ pub(super) struct InstructionsState {
     shared_dirty: bool,
     replace_local_content: bool,
     replace_shared_draft: bool,
+    import_local_pending: bool,
+    last_poll: Option<std::time::Instant>,
     pending: Option<PendingAction>,
+}
+
+fn root_label(root_id: &str) -> &str {
+    match root_id {
+        "codex-instructions" => "Codex 全局目录",
+        "claude-instructions" => "Claude Code 全局目录",
+        "gemini-instructions" => "Antigravity 用户目录",
+        "gemini-config-instructions" => "Antigravity 配置目录",
+        "dsh-instructions" => "DeepSeek Harness 用户目录",
+        "dsh-shared-instructions" => "共享 Agent 目录",
+        "pi-instructions" => "Pi Agent 全局目录",
+        _ => root_id,
+    }
 }
 
 fn normalize_lines(value: &str) -> String {
@@ -159,7 +174,7 @@ impl InstructionsState {
             .map(|item| InstructionEntry {
                 key: entry_key(&item.id).into(),
                 name: item.id.name.as_str().into(),
-                root: item.id.root.as_str().into(),
+                root: root_label(&item.id.root).into(),
                 path: item.path.as_str().into(),
                 exists: item.exists,
                 editable: item.editable,
@@ -177,23 +192,49 @@ impl InstructionsState {
         if !self.local.notice.is_empty() {
             ui.set_notice(self.local.notice.as_str().into());
         }
-        let roots: Vec<_> = self.local.roots.iter().map(|s| s.as_str().into()).collect();
+        let roots: Vec<_> = self
+            .local
+            .roots
+            .iter()
+            .map(|s| root_label(s).into())
+            .collect();
         if self.root_index >= roots.len() {
             self.root_index = 0;
         }
         ui.set_roots(model(roots));
         ui.set_root_index(self.root_index as i32);
+        ui.set_entry_presets(model(
+            self.local
+                .entry_presets
+                .iter()
+                .map(|s| s.as_str().into())
+                .collect(),
+        ));
         self.render_local_entries(ui);
 
         if let Some(selected) = self.local.selected.clone() {
             ui.set_selected_key(entry_key(&selected.id).into());
             ui.set_selected_name(selected.id.name.as_str().into());
-            ui.set_selected_root(selected.id.root.as_str().into());
+            ui.set_selected_root(root_label(&selected.id.root).into());
             ui.set_selected_path(selected.path.as_str().into());
             ui.set_selected_exists(selected.exists);
             ui.set_selected_editable(selected.editable);
             ui.set_selected_primary(selected.primary);
             ui.set_selected_linked(selected.linked);
+            let mains: Vec<_> = self
+                .local
+                .available_mains
+                .iter()
+                .map(|s| s.as_str().into())
+                .collect();
+            let main_idx = self
+                .local
+                .main
+                .as_deref()
+                .and_then(|m| self.local.available_mains.iter().position(|x| x == m))
+                .unwrap_or(0);
+            ui.set_available_mains(model(mains));
+            ui.set_selected_main_index(main_idx as i32);
             ui.set_main_name(self.local.main.as_deref().unwrap_or_default().into());
             ui.set_referenced(self.local.referenced);
             if self.replace_local_content {
@@ -209,6 +250,8 @@ impl InstructionsState {
                             String::new()
                         }
                     });
+                ui.set_local_lines(count_lines(&text));
+                ui.set_local_chars(text.chars().count() as i32);
                 ui.set_content(text.into());
                 self.local_dirty = !selected.exists;
                 ui.set_dirty(self.local_dirty);
@@ -311,8 +354,10 @@ impl InstructionsState {
             .as_deref()
             .map(normalize_lines)
             .unwrap_or_default();
-        self.local_dirty = normalize_lines(text) != base
-            || self.local.selected.as_ref().is_some_and(|s| !s.exists);
+        let norm = normalize_lines(text);
+        self.local_dirty = norm != base || self.local.selected.as_ref().is_some_and(|s| !s.exists);
+        ui.set_local_lines(count_lines(&norm));
+        ui.set_local_chars(norm.chars().count() as i32);
         ui.set_dirty(self.local_dirty);
     }
 
@@ -442,20 +487,54 @@ impl RuntimeState {
     }
 
     pub(super) fn poll_instructions(&mut self, window: &AppWindow) {
-        let Some(result) = receive(&mut self.instructions.job) else {
-            return;
-        };
         let ui = window.global::<InstructionsUi>();
-        ui.set_busy(false);
-        match result {
-            Ok(Response::Instructions(view)) => self.instructions.render_local(&ui, view),
-            Ok(Response::Shared(view)) => self.instructions.render_shared(&ui, view),
-            Ok(_) => {}
-            Err(error) => {
-                self.instructions.replace_local_content = false;
-                self.instructions.replace_shared_draft = false;
-                ui.set_error(error.into());
+        if let Some(result) = receive(&mut self.instructions.job) {
+            ui.set_busy(false);
+            match result {
+                Ok(Response::Instructions(view)) => {
+                    let pending_import = self.instructions.import_local_pending;
+                    self.instructions.import_local_pending = false;
+                    self.instructions.render_local(&ui, view);
+                    if pending_import {
+                        if let Some(content) = self.instructions.local.content.as_deref() {
+                            let text = normalize_lines(content);
+                            ui.set_shared_draft(text.as_str().into());
+                            self.instructions.update_shared_dirty(&ui, &text);
+                            ui.set_notice("已从本机当前指令文件导入内容".into());
+                        } else {
+                            ui.set_error("当前工具尚未存在可导入的指令文件".into());
+                        }
+                    }
+                }
+                Ok(Response::Shared(view)) => {
+                    self.instructions.last_poll = Some(std::time::Instant::now());
+                    self.instructions.render_shared(&ui, view);
+                }
+                Ok(_) => {}
+                Err(error) => {
+                    self.instructions.import_local_pending = false;
+                    self.instructions.replace_local_content = false;
+                    self.instructions.replace_shared_draft = false;
+                    ui.set_error(error.into());
+                }
             }
+            return;
+        }
+        // Background poll for remote WebDAV master doc updates when enabled.
+        if !matches!(self.mode, DataMode::Demo | DataMode::ReadOnly(_))
+            && self.instructions.loaded_shared
+            && self.instructions.shared.enabled
+            && !self.instructions.shared_dirty
+            && self.instructions.job.is_none()
+            && self
+                .instructions
+                .last_poll
+                .is_none_or(|t| t.elapsed() >= std::time::Duration::from_secs(120))
+        {
+            self.instructions.last_poll = Some(std::time::Instant::now());
+            self.instructions.replace_shared_draft = true;
+            self.instructions
+                .dispatch(&ui, &self.mode, Request::Shared(shared_ops::Action::Poll));
         }
     }
 
@@ -643,6 +722,12 @@ impl RuntimeState {
                 let content = ui.get_content().to_string();
                 let expected = self.instructions.local.content.clone();
                 let enabled = !self.instructions.local.referenced;
+                let target_main = self
+                    .instructions
+                    .local
+                    .available_mains
+                    .get(ui.get_selected_main_index().max(0) as usize)
+                    .cloned();
                 self.instructions.replace_local_content = true;
                 self.instructions.dispatch(
                     &ui,
@@ -652,6 +737,7 @@ impl RuntimeState {
                         expected,
                         content,
                         enabled,
+                        target_main,
                     }),
                 );
             }
@@ -830,6 +916,18 @@ impl RuntimeState {
                     let text = normalize_lines(content);
                     ui.set_shared_draft(text.as_str().into());
                     self.instructions.update_shared_dirty(&ui, &text);
+                    ui.set_notice("已从本机当前指令文件导入内容".into());
+                } else {
+                    let provider = toolbox::PROVIDERS[self.instructions.provider_index]
+                        .0
+                        .to_owned();
+                    self.instructions.import_local_pending = true;
+                    self.instructions.replace_local_content = true;
+                    self.instructions.dispatch(
+                        &ui,
+                        &self.mode,
+                        Request::Instructions(local_ops::Action::List { provider }),
+                    );
                 }
             }
             "toggle-enabled" => {

@@ -300,6 +300,7 @@ mod tests {
             expected: original.content.clone(),
             content: "updated".into(),
             enabled: false,
+            target_main: None,
         });
         assert_eq!(next.content.as_deref(), Some("updated"));
         assert!(!next.referenced);

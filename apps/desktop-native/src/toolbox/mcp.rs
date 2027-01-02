@@ -122,6 +122,22 @@ pub(crate) enum Action {
         profile: Option<String>,
         save_to_central: bool,
     },
+    SaveProviderServer {
+        target_provider: String,
+        original_name: Option<String>,
+        entry: McpServerEntry,
+        profile: Option<String>,
+    },
+    BulkToggle {
+        targets: Vec<(String, McpServerEntry)>,
+        providers: Vec<String>,
+        profile: Option<String>,
+        enabled: bool,
+    },
+    BulkDelete {
+        names: Vec<String>,
+        profile: Option<String>,
+    },
     ImportBatch {
         raw_json: String,
         target_providers: Vec<String>,
@@ -226,6 +242,75 @@ pub(crate) fn run(action: Action) -> Result<View, String> {
             )?
             .into();
             view.notice = format!("已保存 MCP 服务器「{server_name}」");
+        }
+        Action::SaveProviderServer {
+            target_provider,
+            original_name,
+            entry,
+            profile,
+        } => {
+            let server_name = entry.name.clone();
+            view.library = core::save_provider_server(
+                &target_provider,
+                original_name.as_deref(),
+                entry,
+                profile.as_deref(),
+            )?
+            .into();
+            view.notice = format!("已单独更新 {target_provider} 中的「{server_name}」");
+        }
+        Action::BulkToggle {
+            targets,
+            providers,
+            profile,
+            enabled,
+        } => {
+            let mut ok = 0usize;
+            let mut errors = Vec::new();
+            for (name, source_entry) in targets {
+                match core::set_all_enabled(
+                    &name,
+                    source_entry,
+                    &providers,
+                    profile.as_deref(),
+                    enabled,
+                ) {
+                    Ok(_) => ok += 1,
+                    Err(err) => errors.push(format!("{name}: {err}")),
+                }
+            }
+            view.library = core::list_library(profile.as_deref())?.into();
+            view.notice = if errors.is_empty() {
+                format!(
+                    "已批量{} {ok} 个 MCP 服务器",
+                    if enabled { "启用" } else { "停用" }
+                )
+            } else {
+                format!("批量操作部分完成：成功 {ok} · 失败 {}", errors.len())
+            };
+        }
+        Action::BulkDelete { names, profile } => {
+            let mut ok = 0usize;
+            let mut errors = Vec::new();
+            let current = core::list_library(profile.as_deref())?;
+            for name in names {
+                let targets: Vec<String> = current
+                    .items
+                    .iter()
+                    .find(|i| i.name == name)
+                    .map(|i| i.deployments.iter().map(|d| d.provider.clone()).collect())
+                    .unwrap_or_default();
+                match core::delete_library_server(&name, &targets, profile.as_deref(), true) {
+                    Ok(_) => ok += 1,
+                    Err(err) => errors.push(format!("{name}: {err}")),
+                }
+            }
+            view.library = core::list_library(profile.as_deref())?.into();
+            view.notice = if errors.is_empty() {
+                format!("已批量删除 {ok} 个 MCP 服务器")
+            } else {
+                format!("批量删除部分完成：成功 {ok} · 失败 {}", errors.len())
+            };
         }
         Action::ImportBatch {
             raw_json,

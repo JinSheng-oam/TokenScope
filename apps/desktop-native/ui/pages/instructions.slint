@@ -3,6 +3,7 @@ import { Theme } from "../theme.slint";
 import { AppButton, IconButton, MiniButton, TextField } from "../components/controls.slint";
 import { AppIcon } from "../components/icons.slint";
 import { BodyText, Choice, EmptyState, PageHeader, Panel, SearchBox, Tabs, Tag } from "../components/page.slint";
+import { PageLoadingSkeleton } from "../components/loading.slint";
 import { Switch } from "../components/preferences.slint";
 import { Navigation, Page } from "../components/shell.slint";
 
@@ -55,6 +56,11 @@ export global InstructionsUi {
     in-out property <int> filtered-count: 0;
     in-out property <[string]> roots;
     in-out property <int> root-index: 0;
+    in-out property <[string]> entry-presets;
+    in-out property <[string]> available-mains;
+    in-out property <int> selected-main-index: 0;
+    in-out property <int> local-lines: 0;
+    in-out property <int> local-chars: 0;
     in-out property <string> search;
     in-out property <string> selected-key;
     in-out property <string> selected-name;
@@ -165,13 +171,15 @@ component SharedWorkbench inherits VerticalLayout {
             enabled: !InstructionsUi.busy;
             clicked => { InstructionsUi.shared-command("load", ""); }
         }
-        if InstructionsUi.selected-exists : AppButton {
+        AppButton {
             label: "从当前文件导入";
             compact: true;
             enabled: !InstructionsUi.busy && InstructionsUi.shared-loaded;
             clicked => { InstructionsUi.shared-command("import-local", ""); }
         }
     }
+
+    if !InstructionsUi.shared-loaded && InstructionsUi.busy : PageLoadingSkeleton { min-height: 260px * Theme.scale; }
 
     HorizontalLayout {
         spacing: 14px;
@@ -293,7 +301,7 @@ component SharedWorkbench inherits VerticalLayout {
                     }
                 }
                 ScrollView {
-                    height: InstructionsUi.shared-changes.length > 0 ? 114px : 240px;
+                    height: InstructionsUi.shared-changes.length > 0 ? 136px : 240px;
                     viewport-width: self.width;
                     viewport-height: target-list.preferred-height;
                     horizontal-scrollbar-policy: always-off;
@@ -602,7 +610,7 @@ component LocalWorkbench inherits VerticalLayout {
                                     if !entry.exists : Tag { label: "未创建"; tone: 2; }
                                     if entry.linked : Tag { label: "链接"; tone: 0; }
                                     if !entry.editable : Tag { label: "只读"; tone: 2; }
-                                    Rectangle { horizontal-stretch: 1; }
+                                    BodyText { text: entry.root + (entry.exists ? " · 已保存" : " · 未创建"); muted: true; font-size: 9.8px * Theme.scale; horizontal-stretch: 1; }
                                 }
                             }
                         }
@@ -638,6 +646,21 @@ component LocalWorkbench inherits VerticalLayout {
                         selected: InstructionsUi.root-index;
                         choose(index) => { InstructionsUi.command("root", "" + index); }
                     }
+                }
+                if InstructionsUi.entry-presets.length > 0 : HorizontalLayout {
+                    spacing: 10px;
+                    height: 34px;
+                    BodyText { text: "预设入口"; width: 64px; strong: true; }
+                    for preset in InstructionsUi.entry-presets : VerticalLayout {
+                        alignment: center;
+                        MiniButton {
+                            label: preset;
+                            dense: true;
+                            selected: InstructionsUi.new-name == preset;
+                            clicked => { InstructionsUi.new-name = preset; }
+                        }
+                    }
+                    Rectangle { horizontal-stretch: 1; }
                 }
                 HorizontalLayout {
                     spacing: 10px;
@@ -757,7 +780,7 @@ component LocalWorkbench inherits VerticalLayout {
                 }
 
                 if !InstructionsUi.selected-primary && InstructionsUi.main-name != "" : Rectangle {
-                    height: 38px;
+                    height: 40px;
                     border-radius: 7px;
                     border-width: 1px;
                     border-color: InstructionsUi.referenced ? Theme.success : Theme.border;
@@ -765,18 +788,29 @@ component LocalWorkbench inherits VerticalLayout {
                     HorizontalLayout {
                         padding-left: 10px;
                         padding-right: 10px;
-                        spacing: 10px;
+                        spacing: 8px;
+                        Tag { label: "@" + InstructionsUi.selected-name; tone: InstructionsUi.referenced ? 1 : 0; }
+                        if InstructionsUi.available-mains.length > 1 : Choice {
+                            width: 150px;
+                            labels: InstructionsUi.available-mains;
+                            selected: InstructionsUi.selected-main-index;
+                            choose(i) => { InstructionsUi.selected-main-index = i; }
+                        }
                         BodyText {
                             text: InstructionsUi.referenced
-                                ? "已在入口文件 " + InstructionsUi.main-name + " 中通过 @ 引用"
-                                : "尚未在入口文件 " + InstructionsUi.main-name + " 中引用";
+                                ? "已在入口 " + InstructionsUi.main-name + " 中引用"
+                                : "尚未在入口 " + InstructionsUi.main-name + " 中引用";
                             color: InstructionsUi.referenced ? Theme.success : Theme.text-muted;
                             horizontal-stretch: 1;
                         }
-                        MiniButton {
-                            label: InstructionsUi.referenced ? "移除引用" : "添加到入口";
-                            enabled: !InstructionsUi.busy && InstructionsUi.selected-exists && InstructionsUi.selected-editable;
-                            clicked => { InstructionsUi.command("toggle-ref", ""); }
+                        VerticalLayout {
+                            alignment: center;
+                            Switch {
+                                label: "引用到入口";
+                                checked: InstructionsUi.referenced;
+                                enabled: !InstructionsUi.busy && InstructionsUi.selected-exists && InstructionsUi.selected-editable;
+                                toggled(on) => { InstructionsUi.command("toggle-ref", ""); }
+                            }
                         }
                     }
                 }
@@ -809,7 +843,7 @@ component LocalWorkbench inherits VerticalLayout {
                         horizontal-stretch: 1;
                     }
                     BodyText {
-                        text: "UTF-8 · 最大 1 MiB";
+                        text: InstructionsUi.local-lines + " 行 · " + InstructionsUi.local-chars + " 字符 · UTF-8 · 最大 1 MiB";
                         muted: true;
                         font-size: 10.5px * Theme.scale;
                     }

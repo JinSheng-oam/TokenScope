@@ -407,11 +407,33 @@ impl AnalysisState {
                     ),
                 ),
             ];
+            if row.untimed_records > 0 {
+                items.push(fact(
+                    "时间未知记录",
+                    format_number(row.untimed_records),
+                    "无法定位到具体时间的记录",
+                ));
+            }
+            if let Some(observed) = row.activity_observed_at_ms {
+                items.push(fact(
+                    "最近检查",
+                    format_relative_time(Some(observed), context.now),
+                    "",
+                ));
+            }
             for model_row in &row.models {
+                let share = if row.total_tokens > 0 {
+                    format!(
+                        " · {:.1}%",
+                        (model_row.total_tokens as f64 / row.total_tokens as f64) * 100.0
+                    )
+                } else {
+                    String::new()
+                };
                 items.push(fact(
                     model_row.model_id.as_deref().unwrap_or("未知模型"),
                     format!("{} Token", format_number(model_row.total_tokens)),
-                    format!("{} 笔记录", format_number(model_row.record_count)),
+                    format!("{} 笔记录{share}", format_number(model_row.record_count)),
                 ));
             }
             self.details.push(Details {

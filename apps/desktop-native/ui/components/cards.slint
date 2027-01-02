@@ -800,6 +800,24 @@ export component TrendCard inherits Rectangle {
                         placeholder: "#10b981";
                         accepted => { root.heatmap-setting-requested("custom-color", root.heatmap-custom-color); }
                     }
+                    HorizontalLayout {
+                        spacing: 2px;
+                        padding-top: 8px;
+                        for sw in [
+                            root.trend.heatmap-level-0,
+                            root.trend.heatmap-level-1,
+                            root.trend.heatmap-level-2,
+                            root.trend.heatmap-level-3,
+                            root.trend.heatmap-level-4,
+                        ] : Rectangle {
+                            width: 11px;
+                            height: 11px;
+                            border-radius: 2px;
+                            border-width: 1px;
+                            border-color: Theme.border;
+                            background: sw;
+                        }
+                    }
                     AppButton { label: "重置"; compact: true; clicked => { root.heatmap-setting-requested("reset", ""); } }
                 }
 

@@ -7,7 +7,7 @@ use crate::format::{
 use crate::optional_cards::{format_countdown, quota_status, unified_quotas, UnifiedQuota};
 use crate::{QuotaLine, UsageLine};
 
-fn quota_line(item: &UnifiedQuota, now: i64) -> QuotaLine {
+fn quota_line(item: &UnifiedQuota, now: i64, group: String) -> QuotaLine {
     let (label, level) = quota_status(item.remaining_basis_points);
     let expired = item.reset_at_ms.is_some_and(|reset| reset <= now);
     let tone = if item.stale || expired { 0 } else { level };
@@ -25,6 +25,11 @@ fn quota_line(item: &UnifiedQuota, now: i64) -> QuotaLine {
         .and_then(|stamp| Local.timestamp_millis_opt(stamp).single())
         .map(|time| time.format("%m-%d %H:%M 重置").to_string())
         .unwrap_or_else(|| "未提供重置时间".to_owned());
+    let (badge, source) = if item.provider == "codex" {
+        ("CX", "CODEX APP-SERVER")
+    } else {
+        ("AG", "LOOPBACK RPC")
+    };
     QuotaLine {
         name: item.name.as_str().into(),
         period: item.period.as_str().into(),
@@ -40,6 +45,24 @@ fn quota_line(item: &UnifiedQuota, now: i64) -> QuotaLine {
             format_relative_time(Some(item.observed_at_ms), now)
         )
         .into(),
+        group: group.into(),
+        badge: badge.into(),
+        source: source.into(),
+    }
+}
+
+fn reset_bucket(stamp: Option<i64>, now: i64) -> String {
+    let Some(target) = stamp.and_then(|ms| Local.timestamp_millis_opt(ms).single()) else {
+        return "待定".to_owned();
+    };
+    let Some(today) = Local.timestamp_millis_opt(now).single() else {
+        return target.format("%m-%d").to_string();
+    };
+    let diff = (target.date_naive() - today.date_naive()).num_days();
+    match diff {
+        0 => "今天".to_owned(),
+        1 => "明天".to_owned(),
+        _ => target.format("%m-%d").to_string(),
     }
 }
 
@@ -63,7 +86,7 @@ pub(super) fn quotas(context: &Context<'_>, ui: &Analysis<'_>) {
             quota
                 .iter()
                 .filter(|item| item.provider == provider)
-                .map(|item| quota_line(item, context.now))
+                .map(|item| quota_line(item, context.now, String::new()))
                 .collect(),
         );
         if provider == "codex" {
@@ -74,10 +97,20 @@ pub(super) fn quotas(context: &Context<'_>, ui: &Analysis<'_>) {
     }
     quota.retain(|item| item.reset_at_ms.is_some_and(|reset| reset > context.now));
     quota.sort_by_key(|item| item.reset_at_ms);
+    let mut last_bucket = String::new();
     ui.set_resets(model(
         quota
             .iter()
-            .map(|item| quota_line(item, context.now))
+            .map(|item| {
+                let bucket = reset_bucket(item.reset_at_ms, context.now);
+                let heading = if bucket != last_bucket {
+                    last_bucket = bucket.clone();
+                    bucket
+                } else {
+                    String::new()
+                };
+                quota_line(item, context.now, heading)
+            })
             .collect(),
     ));
     let activity = &snapshot.antigravity_activity;

@@ -26,6 +26,22 @@ import { SupportCard } from "components/support_card.slint";
 
 import { ExportButton, Sidebar, Topbar, TopNavigation, Page, Navigation, NavItem } from "components/shell.slint";
 export { Navigation, Page, NavItem }
+
+export struct CalendarDay {
+    day: int,
+    date: string,
+    in-month: bool,
+    in-range: bool,
+    is-edge: bool,
+    is-today: bool,
+}
+
+export global CalendarUi {
+    in-out property <string> month-label;
+    in-out property <bool> picking-end;
+    in-out property <[CalendarDay]> days;
+    callback action(string, string);
+}
 import { Analysis, Details, ExportMenu } from "pages/analysis.slint";
 export { Analysis }
 import { SessionHistoryDialog, HistoryUi, ConversationLine } from "pages/history.slint";
@@ -625,6 +641,7 @@ export component AppWindow inherits Window {
                 select-range(range) => {
                     if (range == "custom") {
                         root.custom-panel-open = true;
+                        CalendarUi.action("open", "");
                     } else {
                         root.range-requested(range);
                     }
@@ -1116,28 +1133,108 @@ export component AppWindow inherits Window {
         x: clamp(root.sidebar-width + bar.range-right - self.width, 8px, root.width - self.width - 8px);
         y: bar.y + bar.height - 4px;
         z: 40;
-        width: 408px;
-        height: 214px;
+        width: 448px;
+        height: 416px;
 
         VerticalLayout {
-            padding: 16px;
-            spacing: 10px;
+            padding: 14px;
+            spacing: 8px;
 
-            Text {
-                text: "自定义日期范围";
-                color: Theme.text;
-                font-family: Theme.font-family;
-                font-size: 14px * Theme.scale;
-                font-weight: 650;
-            }
-            Text {
-                text: "起止日均包含，最多 93 个自然日";
-                color: Theme.text-muted;
-                font-family: Theme.font-family;
-                font-size: 11px * Theme.scale;
+            HorizontalLayout {
+                height: 28px;
+                spacing: 8px;
+                Text {
+                    text: "自定义日期范围";
+                    color: Theme.text;
+                    font-family: Theme.font-family;
+                    font-size: 13.5px * Theme.scale;
+                    font-weight: 650;
+                    vertical-alignment: center;
+                    horizontal-stretch: 1;
+                }
+                Text {
+                    text: CalendarUi.picking-end ? "请选择结束日" : "起止均包含 · 最多 93 天";
+                    color: CalendarUi.picking-end ? Theme.accent : Theme.text-muted;
+                    font-family: Theme.font-family;
+                    font-size: 10.5px * Theme.scale;
+                    vertical-alignment: center;
+                }
             }
             HorizontalLayout {
-                spacing: 10px;
+                height: 24px;
+                spacing: 4px;
+                for preset in [
+                    {id: "today", label: "今天"}, {id: "yesterday", label: "昨天"},
+                    {id: "7d", label: "7 天"}, {id: "14d", label: "14 天"},
+                    {id: "30d", label: "30 天"}, {id: "month", label: "本月"},
+                    {id: "prev-month", label: "上月"}
+                ] : MiniButton {
+                    label: preset.label;
+                    dense: true;
+                    clicked => { CalendarUi.action("preset", preset.id); }
+                }
+            }
+            HorizontalLayout {
+                height: 28px;
+                spacing: 8px;
+                MiniButton { label: "‹"; dense: true; clicked => { CalendarUi.action("prev", ""); } }
+                Text {
+                    text: CalendarUi.month-label;
+                    color: Theme.text;
+                    font-family: Theme.font-family;
+                    font-size: 12.5px * Theme.scale;
+                    font-weight: 650;
+                    horizontal-alignment: center;
+                    vertical-alignment: center;
+                    horizontal-stretch: 1;
+                }
+                MiniButton { label: "›"; dense: true; clicked => { CalendarUi.action("next", ""); } }
+            }
+            HorizontalLayout {
+                height: 20px;
+                for wd in ["一", "二", "三", "四", "五", "六", "日"] : Text {
+                    horizontal-stretch: 1;
+                    text: wd;
+                    color: Theme.text-faint;
+                    font-size: 10.5px * Theme.scale;
+                    font-weight: 600;
+                    horizontal-alignment: center;
+                    vertical-alignment: center;
+                }
+            }
+            Rectangle {
+                height: 6 * 30px;
+                for cell[idx] in CalendarUi.days : Rectangle {
+                    x: mod(idx, 7) * (parent.width / 7);
+                    y: floor(idx / 7) * 30px;
+                    width: parent.width / 7;
+                    height: 28px;
+                    border-radius: 6px;
+                    border-width: cell.is-today && !cell.is-edge ? 1px : 0px;
+                    border-color: Theme.accent;
+                    background: cell.is-edge
+                        ? Theme.accent
+                        : (cell.in-range ? Theme.accent-soft : (dt.has-hover ? Theme.surface-hover : transparent));
+                    Text {
+                        width: parent.width; height: parent.height;
+                        text: cell.day;
+                        font-family: Theme.mono-family;
+                        font-size: 11.5px * Theme.scale;
+                        font-weight: cell.is-edge || cell.is-today ? 700 : 400;
+                        color: cell.is-edge
+                            ? Theme.accent-text
+                            : (cell.in-month ? Theme.text : Theme.text-faint);
+                        horizontal-alignment: center;
+                        vertical-alignment: center;
+                    }
+                    dt := TouchArea {
+                        mouse-cursor: pointer;
+                        clicked => { CalendarUi.action("pick", cell.date); }
+                    }
+                }
+            }
+            HorizontalLayout {
+                spacing: 8px;
                 TextField {
                     text <=> root.custom-start;
                     placeholder: "YYYY-MM-DD";
@@ -1164,7 +1261,6 @@ export component AppWindow inherits Window {
                     }
                 }
             }
-            Rectangle { horizontal-stretch: 1; background: transparent; }
             HorizontalLayout {
                 spacing: 8px;
                 Rectangle { horizontal-stretch: 1; background: transparent; }

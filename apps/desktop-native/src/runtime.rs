@@ -6,6 +6,7 @@ use std::time::{Duration, Instant};
 
 mod accounts;
 mod analysis;
+mod calendar;
 #[cfg(windows)]
 mod desktop;
 mod history;
@@ -115,6 +116,7 @@ enum ChartHover {
 struct RuntimeState {
     controller: Controller,
     analysis: analysis::AnalysisState,
+    calendar: calendar::CalendarState,
     studio: Option<sharing::Studio>,
     mode: DataMode,
     selection: RangeSelection,
@@ -245,6 +247,7 @@ fn create_window(
     let state = Rc::new(RefCell::new(RuntimeState {
         controller,
         analysis: analysis::AnalysisState::default(),
+        calendar: calendar::CalendarState::default(),
         studio: None,
         mode,
         selection: initial_selection.clone(),
@@ -304,6 +307,7 @@ fn create_window(
     prices::install(&window, &state);
     accounts::install(&window, &state);
     widgets_ui::install(&window, &state);
+    calendar::install(&window, &state);
     state.borrow_mut().populate_cards(&window);
     if let Some(warning) = load_outcome.warning {
         window.set_toast_text(warning.into());

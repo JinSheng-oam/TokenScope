@@ -450,7 +450,7 @@ export component Topbar inherits Rectangle {
         }
         ranges := Rectangle {
             visible: Navigation.analytics;
-            width: !Navigation.analytics ? 0px : root.small ? 216px : 242px;
+            width: !Navigation.analytics ? 0px : root.small ? 216px : (root.range == "custom" ? 292px : 242px);
             height: 32px;
             border-radius: 6px;
             border-width: 1px;
@@ -465,8 +465,8 @@ export component Topbar inherits Rectangle {
                     {id: "custom", label: "自定义"}
                 ] : Rectangle {
                     property <bool> selected: root.range == entry.id || (entry.id == "custom" && root.custom-open);
-                    horizontal-stretch: 1;
-                    min-width: entry.id == "custom" ? 48px : 32px;
+                    horizontal-stretch: entry.id == "custom" && root.range == "custom" ? 2 : 1;
+                    min-width: entry.id == "custom" ? (root.range == "custom" ? 96px : 48px) : 32px;
                     border-radius: 4px;
                     border-width: 1px;
                     border-color: self.selected ? Theme.border : transparent;
@@ -475,12 +475,14 @@ export component Topbar inherits Rectangle {
                     accessible-label: entry.id == "custom" && self.selected ? root.range-label : entry.label;
                     accessible-action-default => { root.select-range(entry.id); }
                     Text {
-                        text: entry.label;
+                        text: entry.id == "custom" && root.range == "custom" && root.range-label != "" ? root.range-label : entry.label;
                         color: parent.selected ? Theme.accent : Theme.text;
-                        font-size: 12px;
+                        font-size: entry.id == "custom" && root.range == "custom" ? 11px : 12px;
                         font-weight: parent.selected ? 600 : 400;
                         horizontal-alignment: center;
                         vertical-alignment: center;
+                        overflow: elide;
+                        wrap: no-wrap;
                     }
                     range-touch := TouchArea {
                         mouse-cursor: pointer;

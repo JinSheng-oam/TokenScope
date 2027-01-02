@@ -34,7 +34,7 @@ Slint 1.16.1 的 crate 元数据提供三选一许可：
 - **系统设置与桌面能力**：主题/字体/字号/导航栏布局（左侧边栏 / 顶部横向胶囊）/组件风格/隐私脱敏、刷新速率、开机自启动与低内存模式、数据源切换（`--demo` / `--live` / `--db`）、后台采集器启停管理、网络代理与项目版本更新检查、AI 助手配置（OpenAI 兼容 API 与本地 Codex CLI 双模式、地址校验/拉取模型/Keyring 密钥）、Win32 任务栏监控条与桌面悬浮窗小组件（原生 GDI+、`WidgetHost` 去 Tauri 化，支持多指标/材质/主题/强调色/缩放/透明度/圆角/偏移/自定义标题/置顶/穿透/锁定/吸附/嵌入任务栏、托盘快捷开关与解锁、自动同步币种）、诊断与复制、高清分享图导出、关于与 `AboutSlint` 许可展示。
 - **离线样例隔离**：`--demo` 模式下工具箱操作在独立临时目录的子进程（`--example-tools`）中运行，不读写本机真实配置或凭据。
 
-当前仍待人工验收与后续补齐的项：真实桌面窗口下的交互与视觉检查（实机 WebDAV/Hub 联调、任务栏监控条与桌面悬浮窗实机显示/拖拽/材质、多 DPI 缩放、真实内存与 CPU 对照），以及独立原生安装包脚本（`stage-agent` / installer）与 `cli_bridge`。另注：Slint 1.16.1 传递依赖 `parley` / `icu_segmenter_data` 在启动时会在 stderr 输出 `ICU4X data error: No segmentation model for complex script: Chinese/Japanese`，不影响窗口启动与渲染。
+当前仍待人工验收的项：真实桌面窗口下的交互与视觉检查（实机 WebDAV/Hub 联调、任务栏监控条与桌面悬浮窗实机显示/拖拽/材质、多 DPI 缩放、真实内存与 CPU 对照），以及跨平台真机打包验证（`scripts/build-native-installer.ps1` 与 `.github/workflows/release-native.yml` 已提供，`cli_bridge` 已内置）。另注：Slint 1.16.1 传递依赖 `parley` / `icu_segmenter_data` 在启动时会在 stderr 输出 `ICU4X data error: No segmentation model for complex script: Chinese/Japanese`，不影响窗口启动与渲染。
 
 ## 数据模式与边界
 

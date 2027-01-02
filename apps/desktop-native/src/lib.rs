@@ -30,6 +30,7 @@ mod sync_ops;
 mod toolbox;
 pub mod trend;
 pub mod view_model;
+mod widgets;
 
 use data::{check_source, DataMode};
 

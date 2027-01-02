@@ -99,7 +99,7 @@ fn render_and_test() {
         Local::now().timestamp_nanos_opt().unwrap()
     ));
     let path = temp.join("preferences.json");
-    let (window, state) = create_window(DataMode::Demo, Some(path.clone())).unwrap();
+    let (window, state) = create_window(DataMode::Demo, Some(path.clone()), None).unwrap();
     window.show().unwrap();
     let navigation = window.global::<Navigation>();
     navigation.set_custom_frame(true);

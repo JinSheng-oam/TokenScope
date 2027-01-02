@@ -22,6 +22,7 @@ mod settings;
 mod sharing;
 mod skills;
 mod sync;
+mod widgets_ui;
 
 use chrono::{Duration as ChronoDuration, Local};
 use slint::winit_030::{winit, EventResult, WinitWindowAccessor};
@@ -130,6 +131,7 @@ struct RuntimeState {
     mcp: mcp::McpState,
     skills: skills::SkillsState,
     sync: sync::SyncState,
+    widget_host: Option<crate::widgets::WidgetHost>,
     source_selection: Option<settings::SourceSelection>,
     mode_label: String,
     current_generation: u64,
@@ -179,7 +181,7 @@ pub fn run_background(mode: DataMode) -> Result<(), String> {
 
 #[cfg(not(windows))]
 fn run_window(mode: DataMode) -> Result<(), String> {
-    let (window, state) = create_window(mode, preferences::default_path().ok())?;
+    let (window, state) = create_window(mode, preferences::default_path().ok(), None)?;
     install_focus_cancel_handler(&window, &state);
     let poll_timer = Timer::default();
     let weak_window = window.as_weak();
@@ -200,6 +202,7 @@ fn run_window(mode: DataMode) -> Result<(), String> {
 fn create_window(
     mode: DataMode,
     preferences_path: Option<PathBuf>,
+    widget_host: Option<crate::widgets::WidgetHost>,
 ) -> Result<(AppWindow, Rc<RefCell<RuntimeState>>), String> {
     let demo_mode = matches!(&mode, DataMode::Demo);
     let mode_label = mode.label().to_owned();
@@ -258,6 +261,7 @@ fn create_window(
         mcp: Default::default(),
         skills: Default::default(),
         sync: Default::default(),
+        widget_host,
         source_selection: None,
         mode_label,
         current_generation: 0,
@@ -299,6 +303,7 @@ fn create_window(
     settings::install(&window, &state);
     prices::install(&window, &state);
     accounts::install(&window, &state);
+    widgets_ui::install(&window, &state);
     state.borrow_mut().populate_cards(&window);
     if let Some(warning) = load_outcome.warning {
         window.set_toast_text(warning.into());
@@ -3159,6 +3164,7 @@ fn apply_theme(window: &AppWindow, settings: &UiSettings) {
     theme.set_skeleton(rgb(palette[22]));
     theme.set_skeleton_shine(rgb(palette[23]));
     theme.set_grid(rgb(palette[24]));
+    crate::widgets::notify_theme_changed();
 }
 
 #[cfg(test)]

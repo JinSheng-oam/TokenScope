@@ -227,13 +227,18 @@ struct Desktop {
     main: Option<(AppWindow, Rc<RefCell<RuntimeState>>)>,
     closed: Rc<Cell<bool>>,
     tray: Tray,
+    widget_host: crate::widgets::WidgetHost,
+    widget_rx: mpsc::Receiver<crate::widgets::WidgetHostCommand>,
 }
 
 impl Desktop {
     fn show(&mut self) -> Result<(), String> {
         if self.main.is_none() {
-            let (window, state) =
-                create_window(self.mode.clone(), preferences::default_path().ok())?;
+            let (window, state) = create_window(
+                self.mode.clone(),
+                preferences::default_path().ok(),
+                Some(self.widget_host.clone()),
+            )?;
             install_focus_cancel_handler(&window, &state);
             let closed = self.closed.clone();
             window.window().on_close_requested(move || {
@@ -263,9 +268,23 @@ impl Desktop {
         if let Some((window, state)) = &self.main {
             let mut state = state.borrow_mut();
             state.drain_events(window);
+            self.widget_host
+                .app_dark
+                .store(state.settings.dark, std::sync::atomic::Ordering::Relaxed);
+            let currency = state.settings.display_currency();
+            crate::widgets::sync_currency(
+                &self.widget_host,
+                match currency.code {
+                    crate::format::CurrencyCode::Usd => "USD",
+                    crate::format::CurrencyCode::Cny => "CNY",
+                },
+                state.settings.rate_millionths as f64 / 1_000_000.0,
+                currency.decimal_places,
+            );
             if self.mode != state.mode {
                 self.mode = state.mode.clone();
                 self.tray.refresh();
+                crate::widgets::notify_data_changed();
             }
         }
         if self.closed.replace(false)
@@ -292,10 +311,22 @@ impl Desktop {
                 open = true;
             }
         }
+        while let Ok(cmd) = self.widget_rx.try_recv() {
+            match cmd {
+                crate::widgets::WidgetHostCommand::OpenApp => open = true,
+                crate::widgets::WidgetHostCommand::Refresh => {
+                    self.tray.refresh();
+                    if let Some((window, state)) = &self.main {
+                        state.borrow_mut().refresh(window);
+                    }
+                }
+            }
+        }
         while let Ok(event) = MenuEvent::receiver().try_recv() {
             match event.id().as_ref() {
                 "open" => open = true,
                 "quit" => {
+                    crate::widgets::shutdown();
                     if let Some((window, _)) = self.main.take() {
                         let _ = window.hide();
                     }
@@ -325,11 +356,19 @@ pub(super) fn run(mode: DataMode, background: bool) -> Result<(), String> {
         .backend_name("winit".into())
         .select()
         .map_err(|error| error.to_string())?;
+    let (widget_tx, widget_rx) = mpsc::channel();
+    let config_dir = crate::paths::config_dir().unwrap_or_else(|_| std::env::temp_dir());
+    let app_dark = Arc::new(std::sync::atomic::AtomicBool::new(false));
+    let widget_host =
+        crate::widgets::WidgetHost::new(mode.clone(), config_dir, app_dark, widget_tx);
+    crate::widgets::init(widget_host.clone());
     let mut desktop = Desktop {
         mode,
         main: None,
         closed: Rc::new(Cell::new(false)),
         tray: Tray::new()?,
+        widget_host,
+        widget_rx,
     };
     if !background {
         desktop.show()?;
@@ -338,6 +377,7 @@ pub(super) fn run(mode: DataMode, background: bool) -> Result<(), String> {
     poll.start(TimerMode::Repeated, POLL_INTERVAL, move || desktop.tick());
     let result = slint::run_event_loop_until_quit().map_err(|error| error.to_string());
     poll.stop();
+    crate::widgets::shutdown();
     let _ = crate::agent::stop();
     result
 }

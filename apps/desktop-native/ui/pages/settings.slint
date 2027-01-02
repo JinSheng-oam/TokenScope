@@ -3,10 +3,63 @@ import { Theme } from "../theme.slint";
 import { Navigation, Page } from "../components/shell.slint";
 import { PageHeader, Panel, BodyText, Tag, Tabs, Choice, Fact, EmptyState } from "../components/page.slint";
 import { Switch, PrefRow, ThemeChoice, NavButton } from "../components/preferences.slint";
-import { AppButton, IconButton, TextField } from "../components/controls.slint";
+import { AppButton, IconButton, MiniButton, TextField } from "../components/controls.slint";
 import { AppIcon } from "../components/icons.slint";
 import { BudgetSection } from "finance.slint";
 import { SyncUi } from "status.slint";
+
+export global WidgetsUi {
+    in-out property <bool> supported: false;
+    in-out property <bool> available: false;
+    in-out property <int> tab: 0; // 0=taskbar, 1=floating
+    in-out property <int> refresh-index: 1; // 0=1s,1=3s,2=5s,3=10s,4=30s
+
+    in-out property <bool> tb-enabled;
+    in-out property <string> tb-status;
+    in-out property <int> tb-anchor: 0;
+    in-out property <int> tb-theme: 0;
+    in-out property <int> tb-accent: 0;
+    in-out property <int> tb-backdrop: 0;
+    in-out property <int> tb-action: 0;
+    in-out property <bool> tb-labels: true;
+    in-out property <bool> tb-dots: true;
+    in-out property <bool> tb-border: true;
+    in-out property <bool> tb-hide-fs: true;
+    in-out property <bool> tb-m0: true;
+    in-out property <bool> tb-m1: true;
+    in-out property <bool> tb-m2: true;
+    in-out property <bool> tb-m3: true;
+    in-out property <bool> tb-m4: false;
+    in-out property <bool> tb-m5: false;
+
+    in-out property <bool> fl-enabled;
+    in-out property <int> fl-layout: 1;
+    in-out property <int> fl-theme: 0;
+    in-out property <int> fl-accent: 0;
+    in-out property <int> fl-backdrop: 0;
+    in-out property <int> fl-action: 0;
+    in-out property <bool> fl-header: true;
+    in-out property <bool> fl-border: true;
+    in-out property <bool> fl-shadow: true;
+    in-out property <bool> fl-snap: true;
+    in-out property <bool> fl-hide-fs: false;
+    in-out property <bool> fl-topmost: true;
+    in-out property <bool> fl-pin: false;
+    in-out property <bool> fl-through: false;
+    in-out property <bool> fl-locked: false;
+    in-out property <bool> fl-m0: true;
+    in-out property <bool> fl-m1: true;
+    in-out property <bool> fl-m2: true;
+    in-out property <bool> fl-m3: false;
+    in-out property <bool> fl-m4: true;
+    in-out property <bool> fl-m5: true;
+    in-out property <bool> fl-m6: true;
+    in-out property <bool> fl-m7: true;
+    in-out property <bool> fl-m8: false;
+    in-out property <bool> fl-m9: true;
+
+    callback command(string, int);
+}
 
 export global PreferencesUi {
     in-out property <int> typeface;
@@ -210,6 +263,134 @@ component RuntimePanel inherits Panel {
     }
 }
 
+component WidgetsPanel inherits Panel {
+    title: "监控小组件";
+    tag: !WidgetsUi.supported ? "仅 Windows" : (WidgetsUi.tb-status != "" ? WidgetsUi.tb-status : (!WidgetsUi.available ? "离线预览" : "原生 GDI+"));
+    gap: 10px;
+    if !WidgetsUi.supported || !WidgetsUi.available : EmptyState {
+        text: !WidgetsUi.supported ? "任务栏监控条与桌面悬浮窗仅支持 Windows。" : "当前处于无宿主测试模式，启动桌面端窗口后可启用监控小组件。";
+    }
+    if WidgetsUi.supported && WidgetsUi.available : VerticalLayout {
+        spacing: 10px;
+        HorizontalLayout {
+            height: 32px; spacing: 8px;
+            Tabs {
+                width: 220px;
+                labels: ["任务栏监控条", "桌面悬浮窗"];
+                selected: WidgetsUi.tab;
+                choose(i) => { WidgetsUi.tab = i; }
+            }
+            Rectangle { horizontal-stretch: 1; }
+            BodyText { text: "刷新频率"; muted: true; font-size: 11px * Theme.scale; }
+            Choice {
+                width: 78px;
+                labels: ["1s", "3s", "5s", "10s", "30s"];
+                selected: WidgetsUi.refresh-index;
+                choose(i) => { WidgetsUi.command("refresh", i); }
+            }
+        }
+        if WidgetsUi.tab == 0 : VerticalLayout {
+            spacing: 4px;
+            PrefRow {
+                label: "启用任务栏监控条"; note: "在 Windows 任务栏旁常驻显示今日用量、费用、额度与速率。";
+                Switch { label: "任务栏监控条"; checked: WidgetsUi.tb-enabled; toggled(v) => { WidgetsUi.command("tb-enabled", v ? 1 : 0); } }
+            }
+            PrefRow {
+                label: "停靠与外观"; note: "位置锚点、主题、强调色、背景材质与点击动作。";
+                HorizontalLayout {
+                    height: 32px; spacing: 6px;
+                    Choice { width: 96px; labels: ["托盘左侧", "任务栏左", "自定义"]; selected: WidgetsUi.tb-anchor; choose(i) => { WidgetsUi.command("tb-anchor", i); } }
+                    Choice { width: 92px; labels: ["跟任务栏", "跟应用", "深色", "浅色"]; selected: WidgetsUi.tb-theme; choose(i) => { WidgetsUi.command("tb-theme", i); } }
+                    Choice { width: 70px; labels: ["蓝紫", "翡翠", "天蓝", "琥珀", "玫瑰"]; selected: WidgetsUi.tb-accent; choose(i) => { WidgetsUi.command("tb-accent", i); } }
+                    Choice { width: 76px; labels: ["无材质", "模糊", "亚克力", "云母", "Alt"]; selected: WidgetsUi.tb-backdrop; choose(i) => { WidgetsUi.command("tb-backdrop", i); } }
+                    Choice { width: 82px; labels: ["开主窗", "刷新", "切悬浮", "无"]; selected: WidgetsUi.tb-action; choose(i) => { WidgetsUi.command("tb-action", i); } }
+                }
+            }
+            PrefRow {
+                label: "显示指标"; note: "至少保留 1 项指标。";
+                HorizontalLayout {
+                    height: 26px; spacing: 5px;
+                    MiniButton { label: "Token"; dense: true; selected: WidgetsUi.tb-m0; clicked => { WidgetsUi.command("tb-metric", 0); } }
+                    MiniButton { label: "费用"; dense: true; selected: WidgetsUi.tb-m1; clicked => { WidgetsUi.command("tb-metric", 1); } }
+                    MiniButton { label: "最低额度"; dense: true; selected: WidgetsUi.tb-m2; clicked => { WidgetsUi.command("tb-metric", 2); } }
+                    MiniButton { label: "速率"; dense: true; selected: WidgetsUi.tb-m3; clicked => { WidgetsUi.command("tb-metric", 3); } }
+                    MiniButton { label: "预算"; dense: true; selected: WidgetsUi.tb-m4; clicked => { WidgetsUi.command("tb-metric", 4); } }
+                    MiniButton { label: "缓存率"; dense: true; selected: WidgetsUi.tb-m5; clicked => { WidgetsUi.command("tb-metric", 5); } }
+                }
+            }
+            PrefRow {
+                label: "样式细节"; note: "标签、状态圆点、边框与全屏自动隐藏。"; divider: false;
+                HorizontalLayout {
+                    height: 26px; spacing: 5px;
+                    MiniButton { label: "标签"; dense: true; selected: WidgetsUi.tb-labels; clicked => { WidgetsUi.command("tb-labels", WidgetsUi.tb-labels ? 0 : 1); } }
+                    MiniButton { label: "圆点"; dense: true; selected: WidgetsUi.tb-dots; clicked => { WidgetsUi.command("tb-dots", WidgetsUi.tb-dots ? 0 : 1); } }
+                    MiniButton { label: "边框"; dense: true; selected: WidgetsUi.tb-border; clicked => { WidgetsUi.command("tb-border", WidgetsUi.tb-border ? 0 : 1); } }
+                    MiniButton { label: "全屏隐藏"; dense: true; selected: WidgetsUi.tb-hide-fs; clicked => { WidgetsUi.command("tb-hide-fs", WidgetsUi.tb-hide-fs ? 0 : 1); } }
+                }
+            }
+        }
+        if WidgetsUi.tab == 1 : VerticalLayout {
+            spacing: 4px;
+            PrefRow {
+                label: "启用桌面悬浮窗"; note: "可自由拖动、滚轮/右下角缩放与吸附屏幕边缘。";
+                HorizontalLayout {
+                    height: 32px; spacing: 8px;
+                    AppButton { compact: true; label: "重置位置"; width: 82px; clicked => { WidgetsUi.command("reset-pos", 0); } }
+                    Switch { label: "桌面悬浮窗"; checked: WidgetsUi.fl-enabled; toggled(v) => { WidgetsUi.command("fl-enabled", v ? 1 : 0); } }
+                }
+            }
+            PrefRow {
+                label: "布局与外观"; note: "卡片形态、主题、强调色、背景材质与双击动作。";
+                HorizontalLayout {
+                    height: 32px; spacing: 6px;
+                    Choice { width: 82px; labels: ["紧凑", "标准", "极简"]; selected: WidgetsUi.fl-layout; choose(i) => { WidgetsUi.command("fl-layout", i); } }
+                    Choice { width: 82px; labels: ["跟应用", "深色", "浅色"]; selected: WidgetsUi.fl-theme; choose(i) => { WidgetsUi.command("fl-theme", i); } }
+                    Choice { width: 70px; labels: ["蓝紫", "翡翠", "天蓝", "琥珀", "玫瑰"]; selected: WidgetsUi.fl-accent; choose(i) => { WidgetsUi.command("fl-accent", i); } }
+                    Choice { width: 76px; labels: ["无材质", "模糊", "亚克力", "云母", "Alt"]; selected: WidgetsUi.fl-backdrop; choose(i) => { WidgetsUi.command("fl-backdrop", i); } }
+                    Choice { width: 82px; labels: ["开主窗", "刷新", "切任务栏", "无"]; selected: WidgetsUi.fl-action; choose(i) => { WidgetsUi.command("fl-action", i); } }
+                }
+            }
+            PrefRow {
+                label: "显示指标 (1/2)"; note: "核心用量、缓存、预算与额度。";
+                HorizontalLayout {
+                    height: 26px; spacing: 5px;
+                    MiniButton { label: "Token"; dense: true; selected: WidgetsUi.fl-m0; clicked => { WidgetsUi.command("fl-metric", 0); } }
+                    MiniButton { label: "费用"; dense: true; selected: WidgetsUi.fl-m1; clicked => { WidgetsUi.command("fl-metric", 1); } }
+                    MiniButton { label: "缓存率"; dense: true; selected: WidgetsUi.fl-m2; clicked => { WidgetsUi.command("fl-metric", 2); } }
+                    MiniButton { label: "省钱"; dense: true; selected: WidgetsUi.fl-m3; clicked => { WidgetsUi.command("fl-metric", 3); } }
+                    MiniButton { label: "预算"; dense: true; selected: WidgetsUi.fl-m4; clicked => { WidgetsUi.command("fl-metric", 4); } }
+                }
+            }
+            PrefRow {
+                label: "显示指标 (2/2)"; note: "分工具额度、速率、分布与 7 日趋势。";
+                HorizontalLayout {
+                    height: 26px; spacing: 5px;
+                    MiniButton { label: "Codex"; dense: true; selected: WidgetsUi.fl-m5; clicked => { WidgetsUi.command("fl-metric", 5); } }
+                    MiniButton { label: "AG"; dense: true; selected: WidgetsUi.fl-m6; clicked => { WidgetsUi.command("fl-metric", 6); } }
+                    MiniButton { label: "速率"; dense: true; selected: WidgetsUi.fl-m7; clicked => { WidgetsUi.command("fl-metric", 7); } }
+                    MiniButton { label: "分布"; dense: true; selected: WidgetsUi.fl-m8; clicked => { WidgetsUi.command("fl-metric", 8); } }
+                    MiniButton { label: "7日趋势"; dense: true; selected: WidgetsUi.fl-m9; clicked => { WidgetsUi.command("fl-metric", 9); } }
+                }
+            }
+            PrefRow {
+                label: "窗口行为"; note: "层级、锁定、鼠标穿透与吸附行为。"; divider: false;
+                HorizontalLayout {
+                    height: 26px; spacing: 5px;
+                    MiniButton { label: "标题栏"; dense: true; selected: WidgetsUi.fl-header; clicked => { WidgetsUi.command("fl-header", WidgetsUi.fl-header ? 0 : 1); } }
+                    MiniButton { label: "边框"; dense: true; selected: WidgetsUi.fl-border; clicked => { WidgetsUi.command("fl-border", WidgetsUi.fl-border ? 0 : 1); } }
+                    MiniButton { label: "阴影"; dense: true; selected: WidgetsUi.fl-shadow; clicked => { WidgetsUi.command("fl-shadow", WidgetsUi.fl-shadow ? 0 : 1); } }
+                    MiniButton { label: "置顶"; dense: true; selected: WidgetsUi.fl-topmost; clicked => { WidgetsUi.command("fl-topmost", WidgetsUi.fl-topmost ? 0 : 1); } }
+                    MiniButton { label: "固定桌面"; dense: true; selected: WidgetsUi.fl-pin; clicked => { WidgetsUi.command("fl-pin", WidgetsUi.fl-pin ? 0 : 1); } }
+                    MiniButton { label: "穿透"; dense: true; selected: WidgetsUi.fl-through; clicked => { WidgetsUi.command("fl-through", WidgetsUi.fl-through ? 0 : 1); } }
+                    MiniButton { label: "锁定"; dense: true; selected: WidgetsUi.fl-locked; clicked => { WidgetsUi.command("fl-locked", WidgetsUi.fl-locked ? 0 : 1); } }
+                    MiniButton { label: "吸附"; dense: true; selected: WidgetsUi.fl-snap; clicked => { WidgetsUi.command("fl-snap", WidgetsUi.fl-snap ? 0 : 1); } }
+                    MiniButton { label: "全屏隐藏"; dense: true; selected: WidgetsUi.fl-hide-fs; clicked => { WidgetsUi.command("fl-hide-fs", WidgetsUi.fl-hide-fs ? 0 : 1); } }
+                }
+            }
+        }
+    }
+}
+
 component CostSettings inherits Panel {
     in property <bool> cny;
     title: "预算与桌面通知";
@@ -307,7 +488,7 @@ export component SettingsPage inherits Rectangle {
     property <length> body-width: clamp(root.width - 48px, 1px, 1392px);
     property <bool> compact: root.width < 845px;
     property <int> section: -main.viewport-y + 20px >= about.y ? 5 : -main.viewport-y + 20px >= diagnostics.y ? 4
-        : -main.viewport-y + 20px >= costs.y ? 3 : -main.viewport-y + 20px >= runtime.y ? 1 : 0;
+        : -main.viewport-y + 20px >= costs.y ? 3 : -main.viewport-y + 20px >= widgets.y ? 2 : -main.viewport-y + 20px >= runtime.y ? 1 : 0;
     VerticalLayout {
         width: root.body-width;
         x: (root.width - self.width)/2;
@@ -322,6 +503,7 @@ export component SettingsPage inherits Rectangle {
                     for item in [
                         {label:"外观与显示",icon:"sun",section:0},
                         {label:"运行与更新",icon:"zap",section:1},
+                        {label:"监控小组件",icon:"dashboard",section:2},
                         {label:"预算与通知",icon:"bell",section:3},
                         {label:"状态与诊断",icon:"shield",section:4},
                         {label:"关于项目",icon:"info",section:5}
@@ -329,7 +511,7 @@ export component SettingsPage inherits Rectangle {
                         label: item.label; icon: item.icon; compact: root.compact; selected: root.section == item.section;
                         clicked => {
                             main.viewport-y = -min(max(0px, main.viewport-height - main.visible-height),
-                                item.section == 5 ? about.y : item.section == 4 ? diagnostics.y : item.section == 3 ? costs.y : item.section == 1 ? runtime.y : 0px);
+                                item.section == 5 ? about.y : item.section == 4 ? diagnostics.y : item.section == 3 ? costs.y : item.section == 2 ? widgets.y : item.section == 1 ? runtime.y : 0px);
                         }
                     }
                 }
@@ -345,6 +527,7 @@ export component SettingsPage inherits Rectangle {
                     width: main.visible-width - 2px;
                     Appearance { }
                     runtime := RuntimePanel { }
+                    widgets := WidgetsPanel { }
                     costs := CostSettings { cny: root.cny; }
                     diagnostics := Diagnostics { }
                     about := AboutPanel { }

@@ -145,21 +145,21 @@ component Appearance inherits Panel {
         PrefRow {
             label: "导航栏布局"; note: "左侧垂直栏或顶部横向胶囊。";
             Tabs {
-                width: 206px; labels: ["侧边栏","顶部横向"]; selected: Navigation.horizontal ? 1 : 0;
+                width: 156px; labels: ["侧边栏","顶部横向"]; selected: Navigation.horizontal ? 1 : 0;
                 choose(index) => { PreferencesUi.change("navigation",index); }
             }
         }
         PrefRow {
             label: "组件风格"; note: "经典简约或数据图表增强。";
             Tabs {
-                width: 206px; labels: ["经典简约","数据图表"]; selected: Theme.visual ? 1 : 0;
+                width: 156px; labels: ["经典简约","数据图表"]; selected: Theme.visual ? 1 : 0;
                 choose(index) => { PreferencesUi.change("visual",index); }
             }
         }
         PrefRow {
             label: "Token 速率口径"; note: "是否计入等待首字输出的时间。";
             Tabs {
-                width: 206px; labels: ["纯解码","含首字"]; selected: PreferencesUi.wait-inclusive ? 1 : 0;
+                width: 156px; labels: ["纯解码","含首字"]; selected: PreferencesUi.wait-inclusive ? 1 : 0;
                 choose(index) => { PreferencesUi.change("wait",index); }
             }
         }
@@ -185,16 +185,20 @@ component RuntimePanel inherits Panel {
     VerticalLayout {
         PrefRow {
             label: "数据更新速率";
-            Choice {
-                width: 170px;
-                labels: ["15 秒","30 秒","1 分钟","5 分钟","15 分钟","仅手动刷新"];
+            Tabs {
+                width: 398px;
+                labels: ["15 秒","30 秒","1 分钟","5 分钟","15 分钟","仅事件推送"];
                 selected: PreferencesUi.refresh-index;
                 choose(index) => { PreferencesUi.change("refresh",index); }
             }
         }
         if PreferencesUi.supports-autostart : PrefRow {
             label: "开机自启动"; note: "登录后在后台启动原生版。";
-            Switch { label: "开机自启动"; checked: PreferencesUi.autostart; toggled(on) => { PreferencesUi.change("autostart", on ? 1 : 0); } }
+            HorizontalLayout {
+                spacing: 8px;
+                BodyText { text: PreferencesUi.autostart ? "已开启" : "已关闭"; muted: true; font-size: 11px * Theme.scale; }
+                VerticalLayout { alignment: center; Switch { label: "开机自启动"; checked: PreferencesUi.autostart; toggled(on) => { PreferencesUi.change("autostart", on ? 1 : 0); } } }
+            }
         }
         if PreferencesUi.supports-autostart : PrefRow {
             label: "低内存模式"; note: "收到托盘时释放界面和缓存。";

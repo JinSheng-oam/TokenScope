@@ -51,13 +51,13 @@ component DragHandle inherits TouchArea {
 }
 
 component QuotaBadge inherits Rectangle {
-    height: 16px;
-    width: max(16px, amount.preferred-width + 8px);
-    border-radius: 8px;
-    background: Navigation.exhausted > 0 ? Theme.danger-soft : Theme.warning-soft;
+    height: 18px;
+    width: max(18px, amount.preferred-width + 8px);
+    border-radius: 9px;
+    background: Navigation.exhausted > 0 ? #ef4444 : #d97706;
     amount := Text {
         text: Navigation.badge;
-        color: Navigation.exhausted > 0 ? Theme.danger : Theme.warning;
+        color: #ffffff;
         font-size: 10px;
         font-weight: 700;
         horizontal-alignment: center;
@@ -135,8 +135,8 @@ export component ThemeSwitcher inherits Rectangle {
         height: root.compact ? 28px : 26px;
         border-radius: 4px;
         border-width: 1px;
-        border-color: Theme.mode == entry.mode ? Theme.border : transparent;
-        background: Theme.mode == entry.mode ? Theme.surface : (theme-touch.has-hover ? Theme.surface-hover : transparent);
+        border-color: Theme.mode == entry.mode ? (Theme.dark ? #363d4f : Theme.border) : transparent;
+        background: Theme.mode == entry.mode ? Theme.surface : (theme-touch.has-hover ? (Theme.dark ? #1c212c : #e7ebf2) : transparent);
         accessible-role: button;
         accessible-label: entry.label;
         accessible-action-default => { Navigation.theme-change(entry.mode); }
@@ -282,7 +282,7 @@ export component TopNavigation inherits Rectangle {
         }
         Rectangle { horizontal-stretch: 1; }
         ThemeSwitcher { width: 98px; }
-        IconButton { name: "settings"; label: "系统设置"; selected: Navigation.page == Page.settings; clicked => { Navigation.navigate(Page.settings); } }
+        IconButton { name: "settings"; label: "系统设置"; flat: true; selected: Navigation.page == Page.settings; clicked => { Navigation.navigate(Page.settings); } }
         if Navigation.custom-frame : WindowControls {}
     }
     Rectangle { y: parent.height - 1px; height: 1px; background: Theme.border; }
@@ -422,12 +422,12 @@ export component Topbar inherits Rectangle {
         }
         device := Rectangle {
             visible: Navigation.analytics;
-            width: !Navigation.analytics ? 0px : Navigation.horizontal ? 158px : root.small ? 120px : (root.tight ? 146px : 158px);
+            width: !Navigation.analytics ? 0px : Navigation.horizontal ? 158px : root.small ? 132px : (root.tight ? 148px : 158px);
             height: 30px;
             border-radius: 15px;
             border-width: 1px;
-            border-color: root.device-open || device-touch.has-hover ? Theme.accent : (Theme.dark ? Theme.border-strong : #bcc3ff);
-            background: Theme.accent-soft;
+            border-color: root.device-open || device-touch.has-hover ? Theme.accent : (Theme.dark ? Theme.border-strong : #d5dce6);
+            background: Theme.dark ? Theme.surface : #ffffff;
             accessible-role: button;
             accessible-label: root.device-label;
             accessible-action-default => { Navigation.action("device"); }
@@ -436,13 +436,13 @@ export component Topbar inherits Rectangle {
                 x: 30px;
                 width: parent.width - 53px;
                 text: root.device-label;
-                color: Theme.accent;
+                color: Theme.text;
                 font-size: 12px;
                 vertical-alignment: center;
                 overflow: elide;
                 wrap: no-wrap;
             }
-            AppIcon { x: parent.width - 22px; name: "chevronDown"; width: 11px; height: 11px; tint: Theme.accent; }
+            AppIcon { x: parent.width - 22px; name: "chevronDown"; width: 11px; height: 11px; tint: Theme.text-muted; }
             device-touch := TouchArea {
                 mouse-cursor: pointer;
                 clicked => { Navigation.action("device"); }
@@ -455,7 +455,7 @@ export component Topbar inherits Rectangle {
             border-radius: 6px;
             border-width: 1px;
             border-color: Theme.border;
-            background: Theme.grid;
+            background: Theme.dark ? #161a23 : #f1f3f8;
             HorizontalLayout {
                 padding: 3px;
                 spacing: 1px;
@@ -469,16 +469,16 @@ export component Topbar inherits Rectangle {
                     min-width: entry.id == "custom" ? (root.range == "custom" ? 96px : 48px) : 32px;
                     border-radius: 4px;
                     border-width: 1px;
-                    border-color: self.selected ? Theme.border : transparent;
-                    background: self.selected ? Theme.surface : (range-touch.has-hover ? Theme.surface-hover : transparent);
+                    border-color: self.selected ? (Theme.dark ? #363d4f : #e2e6ed) : transparent;
+                    background: self.selected ? (Theme.dark ? #232938 : #ffffff) : (range-touch.has-hover ? (Theme.dark ? #1d222e : #e5e9f2) : transparent);
                     accessible-role: button;
                     accessible-label: entry.id == "custom" && self.selected ? root.range-label : entry.label;
                     accessible-action-default => { root.select-range(entry.id); }
                     Text {
                         text: entry.id == "custom" && root.range == "custom" && root.range-label != "" ? root.range-label : entry.label;
-                        color: parent.selected ? Theme.accent : Theme.text;
+                        color: parent.selected ? (Theme.dark ? #f3f5f8 : Theme.accent) : Theme.text-muted;
                         font-size: entry.id == "custom" && root.range == "custom" ? 11px : 12px;
-                        font-weight: parent.selected ? 600 : 400;
+                        font-weight: parent.selected ? 600 : 450;
                         horizontal-alignment: center;
                         vertical-alignment: center;
                         overflow: elide;
@@ -501,7 +501,7 @@ export component Topbar inherits Rectangle {
             label: "生成分享图";
             clicked => { Navigation.action("share"); }
         }
-        IconButton {
+        if Navigation.analytics : IconButton {
             name: Theme.privacy ? "eyeOff" : "eye";
             label: Theme.privacy ? "关闭隐私脱敏" : "开启隐私脱敏";
             selected: Theme.privacy;
@@ -532,7 +532,7 @@ export component ExportButton inherits Rectangle {
     border-radius: 5px;
     border-width: 1px;
     border-color: Theme.border;
-    background: action.has-hover ? Theme.surface : Theme.grid;
+    background: action.has-hover ? (Theme.dark ? #212734 : #f8fafc) : Theme.surface;
     accessible-role: button;
     accessible-label: "导出";
     accessible-action-default => { root.clicked(); }

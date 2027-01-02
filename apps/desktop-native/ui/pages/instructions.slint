@@ -293,37 +293,41 @@ component SharedWorkbench inherits VerticalLayout {
                     }
                 }
                 ScrollView {
-                    height: InstructionsUi.shared-changes.length > 0 ? 114px : 230px;
+                    height: InstructionsUi.shared-changes.length > 0 ? 114px : 240px;
                     viewport-width: self.width;
                     viewport-height: target-list.preferred-height;
                     horizontal-scrollbar-policy: always-off;
                     target-list := VerticalLayout {
-                        width: parent.width - 14px;
-                        padding-right: 14px;
-                        spacing: 6px;
+                        width: parent.width - 10px;
+                        padding-right: 10px;
+                        spacing: 4px;
                         for target in InstructionsUi.shared-targets : Rectangle {
-                            height: 52px;
-                            border-radius: 7px;
-                            border-width: 1px;
-                            border-color: target.selected ? Theme.accent : Theme.border;
-                            background: target.selected ? Theme.accent-soft : Theme.background;
+                            height: 40px;
+                            border-radius: 6px;
+                            background: target-touch.has-hover ? Theme.surface-hover : transparent;
+                            target-touch := TouchArea {
+                                mouse-cursor: pointer;
+                                enabled: !InstructionsUi.busy && InstructionsUi.shared-loaded;
+                                clicked => { InstructionsUi.shared-command("toggle-target", target.key); }
+                            }
                             HorizontalLayout {
-                                padding-left: 10px;
-                                padding-right: 10px;
+                                padding-left: 6px;
+                                padding-right: 6px;
                                 spacing: 8px;
                                 VerticalLayout {
                                     alignment: center;
-                                    Switch {
-                                        label: target.label;
-                                        checked: target.selected;
-                                        enabled: !InstructionsUi.busy && InstructionsUi.shared-loaded;
-                                        toggled(on) => { InstructionsUi.shared-command("toggle-target", target.key); }
+                                    Rectangle {
+                                        width: 15px; height: 15px; border-radius: 4px;
+                                        border-width: 1px;
+                                        border-color: target.selected ? Theme.accent : Theme.border-strong;
+                                        background: target.selected ? Theme.accent : Theme.surface;
+                                        if target.selected : AppIcon { name: "check"; width: 11px; height: 11px; tint: Theme.accent-text; }
                                     }
                                 }
                                 VerticalLayout {
                                     horizontal-stretch: 1;
                                     alignment: center;
-                                    spacing: 2px;
+                                    spacing: 1px;
                                     HorizontalLayout {
                                         spacing: 6px;
                                         BodyText { text: target.label; strong: true; }
@@ -351,6 +355,7 @@ component SharedWorkbench inherits VerticalLayout {
                                     }
                                 }
                             }
+                            Rectangle { y: parent.height - 1px; height: 1px; background: Theme.border; }
                         }
                     }
                 }
@@ -797,8 +802,17 @@ export component InstructionsPage inherits Rectangle {
             width: root.body-width;
             spacing: 14px;
 
-            PageHeader {
-                label: "指令文件";
+            HorizontalLayout {
+                height: 34px;
+                spacing: 12px;
+                Text {
+                    text: "指令文件";
+                    font-size: 19px;
+                    font-weight: 700;
+                    vertical-alignment: center;
+                    color: Theme.text;
+                    horizontal-stretch: 0;
+                }
                 VerticalLayout {
                     alignment: center;
                     Tabs {
@@ -808,7 +822,7 @@ export component InstructionsPage inherits Rectangle {
                         choose(index) => { InstructionsUi.command("subtab", "" + index); }
                     }
                 }
-                Rectangle { width: 6px; }
+                Rectangle { horizontal-stretch: 1; }
                 VerticalLayout {
                     alignment: center;
                     HorizontalLayout {

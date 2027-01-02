@@ -115,14 +115,15 @@ component McpChip inherits Rectangle {
 component McpCard inherits Rectangle {
     in property <McpServerRow> item;
     in property <bool> compact: false;
-    height: root.compact ? 48px : 80px;
-    border-radius: 10px;
+    height: root.compact ? 48px : 132px;
+    border-radius: root.compact ? 8px : 12px;
     border-width: 1px;
     border-color: hit.has-hover ? Theme.accent : Theme.border;
     background: Theme.surface;
     hit := TouchArea { mouse-cursor: pointer; clicked => { McpUi.command("edit", root.item.name); } }
     if root.compact : HorizontalLayout {
         padding-left: 12px; padding-right: 12px; spacing: 8px;
+        VerticalLayout { alignment: center; Rectangle { width: 7px; height: 7px; border-radius: 3.5px; background: root.item.enabled ? Theme.success : Theme.text-faint; } }
         BodyText { text: root.item.name; strong: true; font-size: 13px * Theme.scale; }
         VerticalLayout { alignment: center; Tag { label: root.item.transport; tone: 4; } }
         if root.item.in-central : VerticalLayout { alignment: center; Tag { label: "统一库"; tone: 1; } }
@@ -137,30 +138,41 @@ component McpCard inherits Rectangle {
         VerticalLayout { alignment: center; MiniButton { label: "删"; dense: true; danger: true; enabled: !McpUi.busy; clicked => { McpUi.command("delete-confirm", root.item.name); } } }
     }
     if !root.compact : VerticalLayout {
-        padding: 14px;
+        padding: 13px;
         spacing: 8px;
         HorizontalLayout {
             height: 22px;
-            spacing: 7px;
-            BodyText { text: root.item.name; strong: true; font-size: 13.5px * Theme.scale; }
+            spacing: 6px;
+            VerticalLayout { alignment: center; Rectangle { width: 7px; height: 7px; border-radius: 3.5px; background: root.item.enabled ? Theme.success : Theme.text-faint; } }
+            BodyText { text: root.item.name; strong: true; font-size: 13.5px * Theme.scale; horizontal-stretch: 1; }
             Tag { label: root.item.transport; tone: 4; }
-            if root.item.in-central : Tag { label: "统一库"; tone: 1; }
-            if root.item.has-divergence : Tag { label: "配置有差异"; tone: 2; }
-            Rectangle { horizontal-stretch: 1; }
-            MiniButton { label: "全开"; enabled: !McpUi.busy; clicked => { McpUi.command("toggle-all-on", root.item.name); } }
-            MiniButton { label: "全关"; enabled: !McpUi.busy; clicked => { McpUi.command("toggle-all-off", root.item.name); } }
-            MiniButton { label: "编辑"; enabled: !McpUi.busy; clicked => { McpUi.command("edit", root.item.name); } }
-            MiniButton { label: "删除"; danger: true; enabled: !McpUi.busy; clicked => { McpUi.command("delete-confirm", root.item.name); } }
+            if root.item.has-divergence : Tag { label: "差异"; tone: 2; }
+        }
+        BodyText {
+            height: 19px;
+            text: Theme.privacy ? "已隐藏命令/地址" : root.item.endpoint;
+            muted: true;
+            font-family: Theme.mono-family;
+            font-size: 11px * Theme.scale;
         }
         HorizontalLayout {
-            height: 22px;
-            spacing: 6px;
-            BodyText { text: Theme.privacy ? "已隐藏命令/地址" : root.item.endpoint; muted: true; font-size: 11px * Theme.scale; horizontal-stretch: 1; }
-            McpChip { label: "Codex"; active: root.item.codex; enabled: !McpUi.busy; clicked => { McpUi.toggle-provider(root.item.name, "codex", !root.item.codex); } }
-            McpChip { label: "Claude"; active: root.item.claude; enabled: !McpUi.busy; clicked => { McpUi.toggle-provider(root.item.name, "claude", !root.item.claude); } }
+            height: 20px; spacing: 4px;
+            if root.item.in-central : Tag { label: "统一库"; tone: 1; }
+            McpChip { label: "CX"; active: root.item.codex; enabled: !McpUi.busy; clicked => { McpUi.toggle-provider(root.item.name, "codex", !root.item.codex); } }
+            McpChip { label: "CL"; active: root.item.claude; enabled: !McpUi.busy; clicked => { McpUi.toggle-provider(root.item.name, "claude", !root.item.claude); } }
             McpChip { label: "AG"; active: root.item.antigravity; enabled: !McpUi.busy; clicked => { McpUi.toggle-provider(root.item.name, "antigravity", !root.item.antigravity); } }
             McpChip { label: "Pi"; active: root.item.pi; enabled: !McpUi.busy; clicked => { McpUi.toggle-provider(root.item.name, "pi", !root.item.pi); } }
-            McpChip { label: "DSH"; active: root.item.deepseek; enabled: !McpUi.busy; clicked => { McpUi.toggle-provider(root.item.name, "deepseek", !root.item.deepseek); } }
+            McpChip { label: "DS"; active: root.item.deepseek; enabled: !McpUi.busy; clicked => { McpUi.toggle-provider(root.item.name, "deepseek", !root.item.deepseek); } }
+            Rectangle { horizontal-stretch: 1; }
+        }
+        Rectangle { height: 1px; background: Theme.border; }
+        HorizontalLayout {
+            height: 22px; spacing: 5px;
+            MiniButton { label: "全开"; dense: true; enabled: !McpUi.busy; clicked => { McpUi.command("toggle-all-on", root.item.name); } }
+            MiniButton { label: "全关"; dense: true; enabled: !McpUi.busy; clicked => { McpUi.command("toggle-all-off", root.item.name); } }
+            Rectangle { horizontal-stretch: 1; }
+            MiniButton { label: "编辑"; dense: true; enabled: !McpUi.busy; clicked => { McpUi.command("edit", root.item.name); } }
+            MiniButton { label: "删除"; dense: true; danger: true; enabled: !McpUi.busy; clicked => { McpUi.command("delete-confirm", root.item.name); } }
         }
     }
 }
@@ -350,9 +362,28 @@ export component McpPage inherits Rectangle {
                 EmptyState { text: McpUi.busy ? "正在读取 MCP 配置…" : "当前没有匹配的 MCP 服务器。点击「新增」或「批量导入」添加。"; }
             }
 
-            if McpUi.available && !McpUi.raw-mode && McpUi.rows.length > 0 : VerticalLayout {
+            if McpUi.available && !McpUi.raw-mode && McpUi.rows.length > 0 && McpUi.list-view : VerticalLayout {
                 spacing: 8px;
-                for item in McpUi.rows : McpCard { item: item; compact: McpUi.list-view; }
+                for item in McpUi.rows : McpCard { item: item; compact: true; }
+            }
+
+            if McpUi.available && !McpUi.raw-mode && McpUi.rows.length > 0 && !McpUi.list-view : mcp-grid := VerticalLayout {
+                spacing: 12px;
+                property <int> mcp-cols: root.body-width >= 960px ? 3 : (root.body-width >= 660px ? 2 : 1);
+                property <int> mcp-rows: ceil(McpUi.rows.length / self.mcp-cols);
+                for row-idx in self.mcp-rows : HorizontalLayout {
+                    spacing: 12px;
+                    for col-idx in mcp-grid.mcp-cols : mcell := Rectangle {
+                        horizontal-stretch: 1;
+                        property <int> idx: row-idx * mcp-grid.mcp-cols + col-idx;
+                        visible: mcell.idx < McpUi.rows.length;
+                        if mcell.idx < McpUi.rows.length : McpCard {
+                            width: parent.width;
+                            item: McpUi.rows[mcell.idx];
+                            compact: false;
+                        }
+                    }
+                }
             }
 
             if McpUi.available && McpUi.raw-mode : Panel {

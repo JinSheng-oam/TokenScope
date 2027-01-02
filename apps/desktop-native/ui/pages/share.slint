@@ -101,7 +101,7 @@ component ShareOptions inherits ScrollView {
         VerticalLayout {
             spacing: 5px;
             Caption { text: "统计设备范围"; }
-            if Share.devices.length <= 3 : HorizontalLayout {
+            if Share.devices.length <= 4 : HorizontalLayout {
                 spacing: 6px;
                 for label[index] in Share.devices : Chip {
                     label: label; selected: Share.scope == index;
@@ -109,7 +109,7 @@ component ShareOptions inherits ScrollView {
                     clicked => { Share.change("scope",index); }
                 }
             }
-            if Share.devices.length > 3 : Choice { labels: Share.devices; selected: Share.scope; choose(index) => { Share.change("scope",index); } }
+            if Share.devices.length > 4 : Choice { labels: Share.devices; selected: Share.scope; choose(index) => { Share.change("scope",index); } }
         }
         VerticalLayout {
             spacing: 5px;

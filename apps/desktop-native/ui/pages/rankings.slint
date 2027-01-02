@@ -8,12 +8,12 @@ import { Analysis, UsageLine } from "analysis.slint";
 component RankNumber inherits Rectangle {
     in property <int> number;
     width: 28px;
-    height: 25px;
-    border-radius: 6px;
-    background: root.number <= 3 ? Theme.accent-soft : Theme.grid;
+    height: 24px;
+    background: transparent;
     BodyText {
-        text: root.number;
-        color: root.number <= 3 ? Theme.accent : Theme.text-muted;
+        text: (root.number < 10 ? "0" : "") + root.number;
+        color: Theme.text-muted;
+        font-size: 12px * Theme.scale;
         strong: true;
         horizontal-alignment: center;
     }
@@ -41,7 +41,25 @@ component ModelEntry inherits Rectangle {
             IconButton { name: "copy"; label: "复制模型标识"; flat: true; clicked => { Analysis.command("copy", root.item.key); } }
             BodyText { text: root.item.subtitle; muted: true; horizontal-stretch: 1; }
             BodyText { text: root.item.tokens; strong: true; font-family: Theme.mono-family; horizontal-alignment: right; }
-            BodyText { text: root.item.amount; width: 110px; color: Theme.success; horizontal-alignment: right; }
+            VerticalLayout {
+                alignment: center;
+                Rectangle {
+                    height: 22px * Theme.scale;
+                    preferred-width: max(62px, cost-txt.preferred-width + 16px);
+                    border-radius: 11px;
+                    border-width: 1px;
+                    border-color: Theme.border;
+                    background: Theme.surface-hover;
+                    cost-txt := BodyText {
+                        x: 8px; width: parent.width - 16px;
+                        text: root.item.amount;
+                        color: Theme.success;
+                        font-size: 11.5px * Theme.scale;
+                        strong: true;
+                        horizontal-alignment: center;
+                    }
+                }
+            }
             BodyText { text: root.item.share; width: 64px; color: Theme.accent; strong: true; horizontal-alignment: right; }
         }
         Meter { fraction: root.item.fraction; height: 8px; }
@@ -68,7 +86,7 @@ component MatrixLine inherits Rectangle {
         padding-left: 8px;
         padding-right: 8px;
         spacing: 10px;
-        BodyText { width: 24px; text: root.heading ? "#" : root.item.position; muted: true; }
+        BodyText { width: 24px; text: root.heading ? "#" : (root.item.position < 10 ? "0" : "") + root.item.position; muted: true; }
         Rectangle {
             horizontal-stretch: 1;
             BodyText {
@@ -86,20 +104,29 @@ component MatrixLine inherits Rectangle {
                 muted: true; font-size: 11px * Theme.scale;
             }
         }
-        if root.projects && root.wide : BodyText { text: root.heading ? "所属设备 / 工具" : root.item.badges[0]; muted: true; width: 204px; }
+        if root.projects && root.wide : VerticalLayout {
+            width: 204px;
+            alignment: center;
+            if root.heading : BodyText { text: "所属设备 / 工具"; muted: true; }
+            if !root.heading : HorizontalLayout {
+                spacing: 4px;
+                Tag { label: root.item.badges[0]; tone: 0; }
+                Rectangle { horizontal-stretch: 1; }
+            }
+        }
         BodyText {
-            text: root.heading ? "Token 消耗量" : root.item.tokens;
+            text: root.heading ? (root.projects ? "Token 消耗量" : "Token 总量") : root.item.tokens;
             width: 124px * Theme.scale; horizontal-alignment: right; strong: !root.heading; muted: root.heading;
         }
-        BodyText { text: root.heading ? "记录数" : root.item.records; width: 80px * Theme.scale; horizontal-alignment: right; muted: true; }
+        BodyText { text: root.heading ? (root.projects ? "记录数" : "用量记录数") : root.item.records; width: 80px * Theme.scale; horizontal-alignment: right; muted: true; }
         if root.wide || !root.projects : BodyText {
-            text: root.heading ? (root.projects ? "单笔均值" : "预估费用") : (root.projects ? root.item.average : root.item.amount);
+            text: root.heading ? (root.projects ? "单笔均值" : "估算成本") : (root.projects ? root.item.average : root.item.amount);
             width: 102px * Theme.scale; horizontal-alignment: right; muted: root.heading;
         }
         Rectangle {
             width: root.wide ? 144px : 94px;
             if !root.heading : Meter { x: 0px; width: parent.width - 54px; fraction: root.item.fraction; }
-            BodyText { x: 0px; width: parent.width; text: root.heading ? "份额占比" : root.item.share; muted: root.heading; horizontal-alignment: right; }
+            BodyText { x: 0px; width: parent.width; text: root.heading ? (root.projects ? "份额占比" : "当前范围占比") : root.item.share; muted: root.heading; horizontal-alignment: right; }
         }
         if !root.heading : AppIcon { name: "chevronRight"; width: 12px; height: parent.height; }
         if root.heading : Rectangle { width: 12px; }
@@ -152,17 +179,39 @@ export component Rankings inherits PageBody {
         }
     }
     if root.models : Panel {
-        title: "模型响应调用量";
+        title: "模型响应与调用量";
         tag: "仅本机";
         if Analysis.activity.length == 0 : EmptyState { text: Analysis.pending ? "正在读取响应记录…" : Analysis.message; }
-        for entry in Analysis.activity : HorizontalLayout {
-            height: 34px * Theme.scale;
-            spacing: 12px;
-            BodyText { text: entry.name; strong: true; horizontal-stretch: 1; }
-            BodyText { text: entry.subtitle; muted: true; width: 118px; }
-            Rectangle { width: root.width < 875px ? 96px : 180px; Meter { fraction: entry.fraction; tint: Theme.aggregate; } }
-            BodyText { text: entry.tokens + " 次"; width: 94px; horizontal-alignment: right; strong: true; }
-            BodyText { text: entry.amount; muted: true; width: 92px; horizontal-alignment: right; }
+        if Analysis.activity.length > 0 : VerticalLayout {
+            Rectangle {
+                height: 32px * Theme.scale;
+                background: Theme.sidebar;
+                border-radius: 6px;
+                HorizontalLayout {
+                    padding-left: 12px; padding-right: 12px; spacing: 12px;
+                    BodyText { text: "来源工具"; muted: true; width: 120px; }
+                    BodyText { text: "模型名称"; muted: true; horizontal-stretch: 1; }
+                    BodyText { text: "调用量"; muted: true; width: 110px; horizontal-alignment: right; }
+                    BodyText { text: "统计范围"; muted: true; width: 110px; horizontal-alignment: right; }
+                }
+            }
+            for entry in Analysis.activity : Rectangle {
+                height: 40px * Theme.scale;
+                HorizontalLayout {
+                    padding-left: 12px; padding-right: 12px; spacing: 12px;
+                    VerticalLayout { alignment: center; width: 120px; Tag { label: entry.subtitle; tone: 0; } }
+                    BodyText { text: entry.name; strong: true; horizontal-stretch: 1; }
+                    BodyText { text: entry.tokens + " 次"; width: 110px; horizontal-alignment: right; strong: true; }
+                    VerticalLayout {
+                        alignment: center; width: 110px;
+                        HorizontalLayout {
+                            Rectangle { horizontal-stretch: 1; }
+                            Tag { label: entry.amount; tone: 4; }
+                        }
+                    }
+                }
+                Rectangle { y: parent.height - 1px; height: 1px; background: Theme.border; }
+            }
         }
         if Analysis.activity.length > 0 : Pager {
             info: Analysis.secondary;
@@ -173,15 +222,46 @@ export component Rankings inherits PageBody {
         }
     }
     if !root.models && !root.projects : Panel {
-        title: "本机采集状态";
-        tag: "数据源";
+        title: "本机采集器健康度与检查点";
+        tag: Analysis.extra.length + " 个数据源";
         if Analysis.extra.length == 0 : EmptyState { text: Analysis.message; }
-        for fact in Analysis.extra : HorizontalLayout {
-            height: 42px * Theme.scale;
-            spacing: 14px;
-            BodyText { text: fact.label; strong: true; width: 142px; }
-            BodyText { text: fact.note; horizontal-stretch: 1; muted: true; }
-            BodyText { text: fact.value; horizontal-alignment: right; }
+        health-grid := VerticalLayout {
+            spacing: 12px;
+            property <int> health-cols: root.width >= 900px ? 3 : (root.width >= 620px ? 2 : 1);
+            property <int> health-rows: Analysis.extra.length == 0 ? 0 : ceil(Analysis.extra.length / self.health-cols);
+            for row-idx in self.health-rows : HorizontalLayout {
+                spacing: 12px;
+                for col-idx in health-grid.health-cols : hcell := Rectangle {
+                    horizontal-stretch: 1;
+                    property <int> idx: row-idx * health-grid.health-cols + col-idx;
+                    visible: hcell.idx < Analysis.extra.length;
+                    height: 92px * Theme.scale;
+                    border-width: 1px;
+                    border-color: Theme.border;
+                    border-radius: 10px;
+                    background: Theme.surface-hover;
+                    if hcell.idx < Analysis.extra.length : VerticalLayout {
+                        padding: 12px;
+                        spacing: 6px;
+                        HorizontalLayout {
+                            height: 22px * Theme.scale;
+                            spacing: 7px;
+                            VerticalLayout {
+                                alignment: center;
+                                Rectangle { width: 8px; height: 8px; border-radius: 4px; background: Theme.success; }
+                            }
+                            BodyText { text: Analysis.extra[hcell.idx].label; strong: true; horizontal-stretch: 1; }
+                            Tag { label: Analysis.extra[hcell.idx].value; tone: 1; }
+                        }
+                        BodyText {
+                            text: Analysis.extra[hcell.idx].note;
+                            muted: true;
+                            font-size: 11px * Theme.scale;
+                            wrap: word-wrap;
+                        }
+                    }
+                }
+            }
         }
     }
 }

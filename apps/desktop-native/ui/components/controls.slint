@@ -17,7 +17,7 @@ export component IconButton inherits Rectangle {
     border-radius: 6px;
     border-width: 1px;
     border-color: keyboard.has-focus || root.selected ? Theme.accent : (root.flat ? transparent : Theme.border);
-    background: root.selected ? Theme.accent-soft : (action.has-hover && root.enabled ? (root.danger ? Theme.danger : Theme.grid) : (root.flat ? transparent : Theme.surface));
+    background: root.selected ? Theme.accent-soft : (action.has-hover && root.enabled ? (root.danger ? Theme.danger : (Theme.dark ? #212734 : #f1f4f9)) : (root.flat ? transparent : Theme.surface));
     opacity: root.enabled ? 1 : 0.48;
     accessible-role: button;
     accessible-label: root.label;
@@ -71,7 +71,7 @@ export component AppButton inherits Rectangle {
         ? Theme.grid
         : (root.accent
             ? Theme.accent
-            : (root.selected ? Theme.accent-soft : (root.subtle ? transparent : Theme.surface-raised)));
+            : (root.selected ? Theme.accent-soft : (root.subtle ? transparent : (touch.has-hover && root.enabled ? Theme.surface-hover : Theme.surface))));
     opacity: root.enabled ? 1 : (root.accent ? 0.85 : 0.62);
     accessible-role: button;
     accessible-label: root.label;

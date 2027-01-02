@@ -22,13 +22,12 @@ component SessionEntry inherits Rectangle {
         x: 22px; width: 44px; text: root.item.time; font-family: Theme.mono-family; font-size: 11px * Theme.scale; muted: true;
     }
     Rectangle {
-        x: 72px; width: parent.width - 72px; height: parent.height - 8px;
-        background: hit.has-hover ? Theme.surface-hover : Theme.surface;
-        border-color: hit.has-hover ? Theme.accent : Theme.card-border;
-        border-width: 1px; border-radius: 12px;
+        x: 68px; width: parent.width - 68px; height: parent.height - 2px;
+        background: hit.has-hover ? Theme.surface-hover : transparent;
+        border-radius: 8px;
         HorizontalLayout {
-            padding-left: 14px; padding-right: 12px;
-            spacing: 12px;
+            padding-left: 12px; padding-right: 10px;
+            spacing: 14px;
             VerticalLayout {
                 alignment: center; spacing: 4px; horizontal-stretch: 1;
                 HorizontalLayout {
@@ -39,29 +38,30 @@ component SessionEntry inherits Rectangle {
                     }
                     Tag { label: root.item.status; tone: root.item.tone; }
                 }
-                BodyText { text: root.item.info; height: 19px * Theme.scale; font-size: 11px * Theme.scale; muted: true; }
+                BodyText { text: root.item.info; height: 18px * Theme.scale; font-size: 11px * Theme.scale; muted: true; }
             }
             if root.wide : VerticalLayout {
-                width: 106px; alignment: center; spacing: 6px;
+                width: 134px; alignment: center; spacing: 6px;
                 HorizontalLayout {
-                    height: 18px * Theme.scale;
-                    BodyText { text: "缓存率"; muted: true; }
-                    BodyText { text: root.item.cache; horizontal-alignment: right; strong: true; color: Theme.success; }
+                    height: 17px * Theme.scale;
+                    BodyText { text: "缓存率"; muted: true; font-size: 11px * Theme.scale; }
+                    BodyText { text: root.item.cache; horizontal-alignment: right; strong: true; color: Theme.accent; font-size: 11px * Theme.scale; }
                 }
-                Meter { fraction: root.item.fraction; tint: Theme.success; }
+                Meter { fraction: root.item.fraction; tint: Theme.accent; height: 6px; }
             }
             VerticalLayout {
-                width: 143px * Theme.scale; alignment: center; spacing: 4px;
-                BodyText { text: root.item.tokens; height: 21px * Theme.scale; strong: true; font-size: 14px * Theme.scale; horizontal-alignment: right; }
-                BodyText { text: root.item.speed; height: 18px * Theme.scale; muted: true; font-size: 11px * Theme.scale; horizontal-alignment: right; }
+                width: 132px * Theme.scale; alignment: center; spacing: 3px;
+                BodyText { text: root.item.tokens; height: 21px * Theme.scale; strong: true; font-size: 13.5px * Theme.scale; horizontal-alignment: right; }
+                BodyText { text: root.item.speed; height: 17px * Theme.scale; muted: true; font-size: 11px * Theme.scale; horizontal-alignment: right; }
             }
             VerticalLayout {
-                width: 94px * Theme.scale; alignment: center; spacing: 4px;
-                BodyText { text: root.item.responses; height: 21px * Theme.scale; horizontal-alignment: right; strong: true; }
-                BodyText { text: root.item.records; height: 18px * Theme.scale; muted: true; font-size: 11px * Theme.scale; horizontal-alignment: right; }
+                width: 82px * Theme.scale; alignment: center; spacing: 3px;
+                BodyText { text: root.item.responses; height: 21px * Theme.scale; horizontal-alignment: right; strong: true; font-size: 13.5px * Theme.scale; }
+                BodyText { text: root.item.records; height: 17px * Theme.scale; muted: true; font-size: 11px * Theme.scale; horizontal-alignment: right; }
             }
-            Rectangle { width: 16px; AppIcon { name: "chevronRight"; width: 14px; height: 14px; } }
+            Rectangle { width: 14px; AppIcon { name: "chevronRight"; width: 14px; height: 14px; tint: Theme.text-faint; } }
         }
+        Rectangle { y: parent.height - 1px; height: 1px; background: Theme.border; }
     }
     hit := TouchArea { mouse-cursor: pointer; clicked => { Navigation.inspect(Page.sessions, root.item.key); } }
 }
@@ -83,24 +83,27 @@ export component Sessions inherits PageBody {
                 placeholder: Theme.privacy ? "搜索模型或工具" : "搜索名称、会话 ID、模型或项目";
                 search(text) => { Analysis.search(text); }
             }
+            BodyText { text: "工具"; muted: true; font-size: 11.5px * Theme.scale; }
             Choice {
-                width: root.width < 860px ? 108px : 130px;
+                width: root.width < 880px ? 98px : 118px;
                 menu-width: 172px;
                 labels: Analysis.tools; selected: Analysis.tool-index;
                 choose(index) => { Analysis.change("tool", index); }
             }
+            BodyText { text: "模型"; muted: true; font-size: 11.5px * Theme.scale; }
             Choice {
-                width: root.width < 860px ? 122px : 160px; menu-width: 272px;
+                width: root.width < 880px ? 112px : 148px; menu-width: 272px;
                 labels: Analysis.models; selected: Analysis.model-index;
                 choose(index) => { Analysis.change("model", index); }
             }
+            BodyText { text: "项目"; muted: true; font-size: 11.5px * Theme.scale; }
             Choice {
-                width: root.width < 860px ? 120px : 160px; menu-width: 208px;
+                width: root.width < 880px ? 110px : 148px; menu-width: 208px;
                 labels: Analysis.projects; selected: Analysis.project-index;
                 choose(index) => { Analysis.change("project", index); }
             }
             MiniButton {
-                width: 54px; label: "清空";
+                width: 72px; label: "清除筛选";
                 enabled: Analysis.query != "" || Analysis.tool-index + Analysis.model-index + Analysis.project-index != 0;
                 clicked => { Analysis.change("clear", 0); }
             }
@@ -108,13 +111,12 @@ export component Sessions inherits PageBody {
     }
     HorizontalLayout {
         height: 30px; spacing: 6px;
-        BodyText { text: Analysis.pending ? "正在读取…" : "共 " + Analysis.paging.total + " 个会话"; horizontal-stretch: 1; strong: true; }
-        if root.width > 820px : BodyText { text: "本页排序"; muted: true; }
+        if root.width > 820px : BodyText { text: "本页排序："; muted: true; }
         for item[index] in ["最近事件", "当前状态", "Token", "响应次数", "记录数"] : Rectangle {
-            width: (index == 2 ? 77px : 87px) * Theme.scale;
+            width: (index == 2 ? 72px : 82px) * Theme.scale;
             border-radius: 6px;
             border-width: 1px;
-            border-color: Analysis.sort == index ? Theme.card-border : Theme.border;
+            border-color: Analysis.sort == index ? Theme.accent : Theme.border;
             background: Analysis.sort == index ? Theme.accent-soft : hit.has-hover ? Theme.grid : Theme.surface;
             BodyText {
                 text: item + (Analysis.sort == index ? (Analysis.ascending ? " ↑" : " ↓") : "");
@@ -124,6 +126,8 @@ export component Sessions inherits PageBody {
             }
             hit := TouchArea { mouse-cursor: pointer; clicked => { Analysis.change("sort", index); } }
         }
+        Rectangle { horizontal-stretch: 1; }
+        BodyText { text: Analysis.pending ? "正在读取…" : "共 " + Analysis.paging.total + " 个会话"; muted: true; }
     }
     if Analysis.sessions.length == 0 : Panel {
         EmptyState { text: Analysis.pending ? "正在读取会话…" : Analysis.empty; }

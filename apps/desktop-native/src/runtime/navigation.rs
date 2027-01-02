@@ -112,6 +112,29 @@ pub(super) fn install(window: &AppWindow, state: &Rc<RefCell<RuntimeState>>) {
     });
 }
 
+#[cfg(windows)]
+pub(super) fn apply_native_window_chrome(window: &AppWindow, dark: bool) {
+    use slint::winit_030::winit::platform::windows::{Color, CornerPreference, WindowExtWindows};
+    window.window().with_winit_window(|native| {
+        let maximized = native.is_maximized();
+        native.set_undecorated_shadow(true);
+        native.set_corner_preference(if maximized {
+            CornerPreference::DoNotRound
+        } else {
+            CornerPreference::Round
+        });
+        let border = if dark {
+            Color::from_rgb(0x2B, 0x30, 0x3B)
+        } else {
+            Color::from_rgb(0xD5, 0xDC, 0xE6)
+        };
+        native.set_border_color(Some(border));
+    });
+}
+
+#[cfg(not(windows))]
+pub(super) fn apply_native_window_chrome(_window: &AppWindow, _dark: bool) {}
+
 impl RuntimeState {
     pub(super) fn select_theme(&mut self, window: &AppWindow, mode: &str) {
         if !matches!(mode, "dark" | "light" | "system") {
@@ -137,6 +160,7 @@ impl RuntimeState {
         };
         window.global::<Theme>().set_mode(mode.into());
         apply_theme(window, &self.settings);
+        apply_native_window_chrome(window, self.settings.dark);
         self.refresh_trend_presentation(window);
     }
 

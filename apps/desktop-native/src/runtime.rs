@@ -831,6 +831,8 @@ fn install_focus_cancel_handler(window: &AppWindow, state: &Rc<RefCell<RuntimeSt
                     window
                         .global::<crate::Navigation>()
                         .set_maximized(host.is_maximized());
+                    let dark = state.borrow().settings.dark;
+                    navigation::apply_native_window_chrome(&window, dark);
                 }
                 _ => {}
             }
@@ -2764,12 +2766,6 @@ fn donut_sector_path(
 const MODEL_DONUT_LIMIT: usize = 5;
 const MODEL_PALETTE: [u32; 5] = [0x5b7cfa, 0x7c6af7, 0xb06ce8, 0xe87c9a, 0xf29a72];
 
-fn approximate_text_width(text: &str) -> i32 {
-    text.chars()
-        .map(|character| if character.is_ascii() { 7 } else { 12 })
-        .sum()
-}
-
 fn tool_badge(tool: &str) -> (&'static str, u32, u32, u32) {
     let key = tool.to_ascii_lowercase();
     if key.contains("codex") {
@@ -3019,18 +3015,7 @@ fn populate_window(
             } else {
                 row.tokens_full.as_str()
             };
-            let display_value =
-                if full.chars().count() > 12 && approximate_text_width(&row.label) > 80 {
-                    if row.tokens_m_compact.is_empty() {
-                        row.tokens_compact.as_str()
-                    } else {
-                        row.tokens_m_compact.as_str()
-                    }
-                } else if full.chars().count() > 14 {
-                    row.tokens_compact.as_str()
-                } else {
-                    full
-                };
+            let display_value = full;
             ModelRowData {
                 key: row.key.as_str().into(),
                 name: row.label.as_str().into(),
@@ -3130,8 +3115,8 @@ fn apply_theme(window: &AppWindow, settings: &UiSettings) {
 
     let palette = if settings.dark {
         [
-            0x0b0d11, 0x101319, 0x151921, 0x212734, 0x1b202b, 0x242833, 0x303542, 0xf3f5f8,
-            0xa2abb8, 0x7c8795, 0x8e99f3, 0x5e6ad2, 0x222842, 0x0b0d11, 0x34d399, 0x14342d,
+            0x0b0d11, 0x101319, 0x151921, 0x1d222e, 0x1b202b, 0x232732, 0x2d3240, 0xf3f5f8,
+            0xa2abb8, 0x7c8795, 0x8e99f3, 0x5e6ad2, 0x20263c, 0x0b0d11, 0x34d399, 0x14342d,
             0x256b57, 0xa78bfa, 0xf5b851, 0x3d2e17, 0xf87171, 0x3b1f22, 0x242a36, 0x2d3443,
             0x252a35,
         ]

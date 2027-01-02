@@ -230,7 +230,7 @@ export component McpPage inherits Rectangle {
                 title: "批量导入 JSON MCP 配置";
                 inset: 14px; gap: 10px;
                 BodyText { text: "支持粘贴标准 mcpServers JSON 对象或数组："; muted: true; }
-                TextEdit { height: 150px; wrap: word-wrap; font-size: 11.5px * Theme.scale; text <=> McpUi.import-json; }
+                TextEdit { height: 150px; wrap: word-wrap; font-family: Theme.mono-family; font-size: 11.5px * Theme.scale; text <=> McpUi.import-json; }
                 HorizontalLayout {
                     spacing: 10px; height: 32px;
                     Switch { label: "覆盖同名项"; checked: McpUi.import-overwrite; toggled(v) => { McpUi.import-overwrite = v; } }
@@ -272,12 +272,12 @@ export component McpPage inherits Rectangle {
                     VerticalLayout {
                         horizontal-stretch: 1; spacing: 4px;
                         BodyText { text: "环境变量（每行 KEY=VALUE，留空保留已脱敏值）"; muted: true; font-size: 11px * Theme.scale; }
-                        TextEdit { height: 76px; wrap: word-wrap; font-size: 11px * Theme.scale; text <=> McpUi.edit-env; }
+                        TextEdit { height: 76px; wrap: word-wrap; font-family: Theme.mono-family; font-size: 11px * Theme.scale; text <=> McpUi.edit-env; }
                     }
                     if McpUi.edit-transport != 0 : VerticalLayout {
                         horizontal-stretch: 1; spacing: 4px;
                         BodyText { text: "请求头（每行 KEY=VALUE）"; muted: true; font-size: 11px * Theme.scale; }
-                        TextEdit { height: 76px; wrap: word-wrap; font-size: 11px * Theme.scale; text <=> McpUi.edit-headers; }
+                        TextEdit { height: 76px; wrap: word-wrap; font-family: Theme.mono-family; font-size: 11px * Theme.scale; text <=> McpUi.edit-headers; }
                     }
                 }
                 HorizontalLayout {
@@ -340,6 +340,7 @@ export component McpPage inherits Rectangle {
                 TextEdit {
                     min-height: 380px;
                     wrap: word-wrap;
+                    font-family: Theme.mono-family;
                     font-size: 12px * Theme.scale;
                     text <=> McpUi.raw-draft;
                     edited => { McpUi.raw-edited(self.text); }

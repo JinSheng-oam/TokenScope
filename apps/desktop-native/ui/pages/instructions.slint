@@ -195,6 +195,7 @@ component SharedWorkbench inherits VerticalLayout {
                 vertical-stretch: 1;
                 min-height: InstructionsUi.shared-changes.length > 0 ? 120px : 190px;
                 max-height: InstructionsUi.shared-changes.length > 0 ? 150px : 440px;
+                font-family: Theme.mono-family;
                 font-size: 12.5px * Theme.scale;
                 wrap: word-wrap;
                 enabled: !InstructionsUi.busy && InstructionsUi.shared-loaded;
@@ -440,6 +441,7 @@ component SharedWorkbench inherits VerticalLayout {
                             height: 110px;
                             read-only: true;
                             wrap: word-wrap;
+                            font-family: Theme.mono-family;
                             font-size: 11px * Theme.scale;
                             text: change.before;
                         }
@@ -452,6 +454,7 @@ component SharedWorkbench inherits VerticalLayout {
                             height: 110px;
                             read-only: true;
                             wrap: word-wrap;
+                            font-family: Theme.mono-family;
                             font-size: 11px * Theme.scale;
                             text: change.after;
                         }
@@ -490,6 +493,7 @@ component SharedWorkbench inherits VerticalLayout {
             height: 140px;
             read-only: true;
             wrap: word-wrap;
+            font-family: Theme.mono-family;
             font-size: 11.5px * Theme.scale;
             text: InstructionsUi.shared-conflict;
         }
@@ -765,6 +769,7 @@ component LocalWorkbench inherits VerticalLayout {
                 TextEdit {
                     vertical-stretch: 1;
                     min-height: 220px;
+                    font-family: Theme.mono-family;
                     font-size: 12.5px * Theme.scale;
                     wrap: word-wrap;
                     enabled: !InstructionsUi.busy && InstructionsUi.selected-editable;

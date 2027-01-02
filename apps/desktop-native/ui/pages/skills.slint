@@ -1,7 +1,7 @@
 import { ScrollView, TextEdit } from "std-widgets.slint";
 import { Theme } from "../theme.slint";
 import { AppButton, IconButton, MiniButton, TextField } from "../components/controls.slint";
-import { BodyText, Choice, EmptyState, PageHeader, Panel, SearchBox, Tabs, Tag } from "../components/page.slint";
+import { BodyText, Choice, EmptyState, Meter, PageHeader, Panel, SearchBox, Tabs, Tag } from "../components/page.slint";
 import { Switch } from "../components/preferences.slint";
 import { Navigation, Page } from "../components/shell.slint";
 
@@ -96,6 +96,17 @@ export global SkillsUi {
     in-out property <[SkillPresetRow]> presets;
     in-out property <[string]> removal-paths;
     in-out property <string> removal-key;
+
+    // Batch AI analysis panel
+    in-out property <bool> batch-running;
+    in-out property <int> batch-scope: 0; // 0=unanalyzed, 1=all non-builtin
+    in-out property <int> batch-concurrency: 2; // 1..4
+    in-out property <int> batch-total: 0;
+    in-out property <int> batch-done: 0;
+    in-out property <int> batch-ok: 0;
+    in-out property <int> batch-fail: 0;
+    in-out property <string> batch-status;
+    in-out property <string> batch-errors;
 
     // Detail drawer
     in-out property <bool> detail-open;
@@ -358,6 +369,7 @@ component SkillDetailDrawer inherits Rectangle {
             vertical-stretch: 1;
             min-height: 180px;
             wrap: word-wrap;
+            font-family: Theme.mono-family;
             font-size: 12px * Theme.scale;
             read-only: !SkillsUi.detail-editable;
             text <=> SkillsUi.detail-content;
@@ -399,6 +411,7 @@ component SkillDetailDrawer inherits Rectangle {
                 horizontal-stretch: 1;
                 read-only: true;
                 wrap: word-wrap;
+                font-family: Theme.mono-family;
                 font-size: 11.5px * Theme.scale;
                 text: SkillsUi.asset-content == "" ? "选择左侧文本资源以预览内容。" : SkillsUi.asset-content;
             }
@@ -433,6 +446,7 @@ export component SkillsPage inherits Rectangle {
                 AppButton { label: "检查更新"; compact: true; enabled: SkillsUi.available && !SkillsUi.demo && !SkillsUi.busy; clicked => { SkillsUi.command("check-updates", ""); } }
                 AppButton { label: "回收站"; compact: true; enabled: SkillsUi.available && !SkillsUi.busy; clicked => { SkillsUi.command("open-trash", ""); } }
                 AppButton { label: "预设"; compact: true; enabled: SkillsUi.available && !SkillsUi.busy; clicked => { SkillsUi.command("open-presets", ""); } }
+                AppButton { label: "批量 AI"; compact: true; enabled: SkillsUi.available && !SkillsUi.demo && !SkillsUi.busy; clicked => { SkillsUi.command("panel", SkillsUi.panel == "batch" ? "" : "batch"); } }
                 AppButton { label: "清单"; compact: true; enabled: SkillsUi.available && !SkillsUi.busy; clicked => { SkillsUi.command("export-manifest", ""); } }
                 IconButton { name: "refresh"; label: "刷新技能库"; enabled: SkillsUi.available && !SkillsUi.busy; clicked => { SkillsUi.command("refresh", ""); } }
             }
@@ -575,6 +589,70 @@ export component SkillsPage inherits Rectangle {
                 }
             }
 
+            if SkillsUi.available && SkillsUi.panel == "batch" : Panel {
+                title: "批量 AI 分析";
+                inset: 14px;
+                gap: 8px;
+                HorizontalLayout {
+                    spacing: 8px;
+                    Tabs {
+                        width: 170px;
+                        opacity: SkillsUi.batch-running ? 0.55 : 1.0;
+                        labels: ["仅未分析", "全量"];
+                        selected: SkillsUi.batch-scope;
+                        choose(i) => { if !SkillsUi.batch-running { SkillsUi.batch-scope = i; } }
+                    }
+                    BodyText { text: "并发"; muted: true; font-size: 11px * Theme.scale; }
+                    Choice {
+                        width: 68px;
+                        opacity: SkillsUi.batch-running ? 0.55 : 1.0;
+                        labels: ["1", "2", "3", "4"];
+                        selected: clamp(SkillsUi.batch-concurrency - 1, 0, 3);
+                        choose(i) => { if !SkillsUi.batch-running { SkillsUi.batch-concurrency = i + 1; } }
+                    }
+                    Rectangle { horizontal-stretch: 1; }
+                    if !SkillsUi.batch-running : AppButton {
+                        label: "开始分析";
+                        accent: true;
+                        compact: true;
+                        enabled: !SkillsUi.busy;
+                        clicked => { SkillsUi.command("batch-start", ""); }
+                    }
+                    if SkillsUi.batch-running : AppButton {
+                        label: "停止分析";
+                        danger: true;
+                        compact: true;
+                        clicked => { SkillsUi.command("batch-stop", ""); }
+                    }
+                    if !SkillsUi.batch-running : AppButton {
+                        label: "关闭";
+                        compact: true;
+                        clicked => { SkillsUi.command("panel", ""); }
+                    }
+                }
+                if SkillsUi.batch-total > 0 : VerticalLayout {
+                    spacing: 5px;
+                    Meter {
+                        height: 7px;
+                        fraction: SkillsUi.batch-done / max(1, SkillsUi.batch-total);
+                        tint: SkillsUi.batch-fail > 0 && !SkillsUi.batch-running ? Theme.warning : Theme.accent;
+                    }
+                    BodyText {
+                        text: SkillsUi.batch-status != "" ? SkillsUi.batch-status : (SkillsUi.batch-done + " / " + SkillsUi.batch-total + " · 成功 " + SkillsUi.batch-ok + " · 失败 " + SkillsUi.batch-fail);
+                        muted: true;
+                        font-size: 11px * Theme.scale;
+                    }
+                }
+                if SkillsUi.batch-errors != "" : TextEdit {
+                    height: 92px;
+                    read-only: true;
+                    wrap: word-wrap;
+                    font-family: Theme.mono-family;
+                    font-size: 11px * Theme.scale;
+                    text: SkillsUi.batch-errors;
+                }
+            }
+
             if SkillsUi.available && SkillsUi.panel == "manifest" : Panel {
                 title: "技能清单 JSON";
                 inset: 14px;
@@ -585,8 +663,8 @@ export component SkillsPage inherits Rectangle {
                     AppButton { label: "复制 JSON"; compact: true; clicked => { SkillsUi.command("copy-manifest", ""); } }
                     AppButton { label: "关闭"; compact: true; clicked => { SkillsUi.command("panel", ""); } }
                 }
-                TextEdit { height: 180px; wrap: word-wrap; font-size: 11px * Theme.scale; text <=> SkillsUi.manifest-json; }
-                if SkillsUi.manifest-preview != "" : TextEdit { height: 110px; read-only: true; wrap: word-wrap; font-size: 11px * Theme.scale; text: SkillsUi.manifest-preview; }
+                TextEdit { height: 180px; wrap: word-wrap; font-family: Theme.mono-family; font-size: 11px * Theme.scale; text <=> SkillsUi.manifest-json; }
+                if SkillsUi.manifest-preview != "" : TextEdit { height: 110px; read-only: true; wrap: word-wrap; font-family: Theme.mono-family; font-size: 11px * Theme.scale; text: SkillsUi.manifest-preview; }
             }
 
             if SkillsUi.available && SkillsUi.panel == "delete" : Panel {

@@ -1,8 +1,12 @@
 use std::cell::RefCell;
-use std::collections::HashMap;
+use std::collections::{HashMap, VecDeque};
 use std::rc::Rc;
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::{mpsc, Arc, Mutex};
+use std::thread;
 
 use slint::{ComponentHandle, ModelRc, VecModel};
+use tokenscope_config::agent_customizations::CustomizationId;
 
 use super::analysis::copy_text;
 use super::jobs::{receive, spawn, Job};
@@ -32,6 +36,17 @@ fn normalize_lines(value: &str) -> String {
     value.replace("\r\n", "\n").replace('\r', "\n")
 }
 
+enum BatchEvent {
+    Item {
+        key: String,
+        name: String,
+        result: Result<ops::SummaryDto, String>,
+    },
+    Done {
+        cancelled: bool,
+    },
+}
+
 #[derive(Default)]
 pub(super) struct SkillsState {
     workspace: toolbox::Workspace,
@@ -47,6 +62,13 @@ pub(super) struct SkillsState {
     removal_key: String,
     removal_paths: Vec<String>,
     manifest_json: String,
+    batch_rx: Option<mpsc::Receiver<BatchEvent>>,
+    batch_cancel: Option<Arc<AtomicBool>>,
+    batch_total: usize,
+    batch_done: usize,
+    batch_ok: usize,
+    batch_fail: usize,
+    batch_errors: Vec<String>,
 }
 
 impl SkillsState {
@@ -63,7 +85,23 @@ impl SkillsState {
         self.removal_key.clear();
         self.removal_paths.clear();
         self.manifest_json.clear();
+        if let Some(cancel) = self.batch_cancel.take() {
+            cancel.store(true, Ordering::Relaxed);
+        }
+        self.batch_rx = None;
+        self.batch_total = 0;
+        self.batch_done = 0;
+        self.batch_ok = 0;
+        self.batch_fail = 0;
+        self.batch_errors.clear();
         let ui = window.global::<SkillsUi>();
+        ui.set_batch_running(false);
+        ui.set_batch_total(0);
+        ui.set_batch_done(0);
+        ui.set_batch_ok(0);
+        ui.set_batch_fail(0);
+        ui.set_batch_status(Default::default());
+        ui.set_batch_errors(Default::default());
         ui.set_available(!matches!(mode, DataMode::ReadOnly(_)));
         ui.set_demo(matches!(mode, DataMode::Demo));
         ui.set_busy(false);
@@ -458,15 +496,91 @@ impl RuntimeState {
     }
 
     pub(super) fn poll_skills(&mut self, window: &AppWindow) {
-        let Some(result) = receive(&mut self.skills.job) else {
-            return;
-        };
         let ui = window.global::<SkillsUi>();
-        ui.set_busy(false);
-        match result {
-            Ok(Response::Skills(view)) => self.skills.apply_response(&ui, *view),
-            Ok(_) => {}
-            Err(error) => ui.set_error(error.into()),
+        if let Some(result) = receive(&mut self.skills.job) {
+            ui.set_busy(false);
+            match result {
+                Ok(Response::Skills(view)) => self.skills.apply_response(&ui, *view),
+                Ok(_) => {}
+                Err(error) => ui.set_error(error.into()),
+            }
+        }
+        let mut drained = Vec::new();
+        if let Some(rx) = &self.skills.batch_rx {
+            while let Ok(ev) = rx.try_recv() {
+                drained.push(ev);
+            }
+        }
+        if drained.is_empty() {
+            return;
+        }
+        let mut changed = false;
+        let mut finished = None;
+        for ev in drained {
+            match ev {
+                BatchEvent::Item { key, name, result } => {
+                    self.skills.batch_done += 1;
+                    match result {
+                        Ok(summary) => {
+                            self.skills.batch_ok += 1;
+                            if let Some(item) = self.skills.items.iter_mut().find(|i| i.key == key)
+                            {
+                                item.summary = Some(summary);
+                                changed = true;
+                            }
+                        }
+                        Err(err) => {
+                            self.skills.batch_fail += 1;
+                            self.skills.batch_errors.push(format!("{name}: {err}"));
+                        }
+                    }
+                    ui.set_batch_done(self.skills.batch_done as i32);
+                    ui.set_batch_ok(self.skills.batch_ok as i32);
+                    ui.set_batch_fail(self.skills.batch_fail as i32);
+                    ui.set_batch_errors(self.skills.batch_errors.join("\n").into());
+                    ui.set_batch_status(
+                        format!(
+                            "分析中 {} / {}（成功 {} · 失败 {}）",
+                            self.skills.batch_done,
+                            self.skills.batch_total,
+                            self.skills.batch_ok,
+                            self.skills.batch_fail
+                        )
+                        .into(),
+                    );
+                }
+                BatchEvent::Done { cancelled } => finished = Some(cancelled),
+            }
+        }
+        if changed {
+            self.skills.render_list(&ui);
+            if self.skills.detail_key.is_some() {
+                self.skills.render_detail(&ui);
+            }
+        }
+        if let Some(cancelled) = finished {
+            self.skills.batch_rx = None;
+            self.skills.batch_cancel = None;
+            ui.set_batch_running(false);
+            let status = if cancelled {
+                format!(
+                    "已停止：{} / {}（成功 {} · 失败 {}）",
+                    self.skills.batch_done,
+                    self.skills.batch_total,
+                    self.skills.batch_ok,
+                    self.skills.batch_fail
+                )
+            } else {
+                format!(
+                    "分析完成：{} / {}（成功 {} · 失败 {}）",
+                    self.skills.batch_done,
+                    self.skills.batch_total,
+                    self.skills.batch_ok,
+                    self.skills.batch_fail
+                )
+            };
+            ui.set_batch_status(status.as_str().into());
+            self.show_toast(window, &status, i32::from(self.skills.batch_fail > 0));
         }
     }
 
@@ -832,6 +946,91 @@ impl RuntimeState {
                 };
                 self.skills
                     .dispatch(&ui, &self.mode, ops::Action::GenerateSummary { id });
+            }
+            "batch-stop" => {
+                if let Some(cancel) = &self.skills.batch_cancel {
+                    cancel.store(true, Ordering::Relaxed);
+                }
+                ui.set_batch_status("正在停止…".into());
+            }
+            "batch-start" => {
+                if self.skills.batch_rx.is_some() || matches!(self.mode, DataMode::Demo) {
+                    return;
+                }
+                let only_missing = ui.get_batch_scope() == 0;
+                let targets: Vec<(String, CustomizationId, String)> = self
+                    .skills
+                    .items
+                    .iter()
+                    .filter(|item| !item.builtin && item.exists)
+                    .filter(|item| {
+                        !only_missing
+                            || item
+                                .summary
+                                .as_ref()
+                                .is_none_or(|s| s.brief.trim().is_empty() || s.stale)
+                    })
+                    .map(|item| (item.key.clone(), item.primary_id.clone(), item.name.clone()))
+                    .collect();
+                if targets.is_empty() {
+                    ui.set_batch_status("没有需要分析的技能。".into());
+                    return;
+                }
+                let total = targets.len();
+                let workers = (ui.get_batch_concurrency().clamp(1, 4) as usize).min(total);
+                let queue = Arc::new(Mutex::new(VecDeque::from(targets)));
+                let cancel = Arc::new(AtomicBool::new(false));
+                let (tx, rx) = mpsc::channel();
+                self.skills.batch_rx = Some(rx);
+                self.skills.batch_cancel = Some(Arc::clone(&cancel));
+                self.skills.batch_total = total;
+                self.skills.batch_done = 0;
+                self.skills.batch_ok = 0;
+                self.skills.batch_fail = 0;
+                self.skills.batch_errors.clear();
+                ui.set_batch_running(true);
+                ui.set_batch_total(total as i32);
+                ui.set_batch_done(0);
+                ui.set_batch_ok(0);
+                ui.set_batch_fail(0);
+                ui.set_batch_errors(Default::default());
+                ui.set_batch_status(format!("分析中 0 / {total}（并发 {workers}）").into());
+                thread::spawn(move || {
+                    let mut handles = Vec::with_capacity(workers);
+                    for _ in 0..workers {
+                        let q = Arc::clone(&queue);
+                        let stop = Arc::clone(&cancel);
+                        let out = tx.clone();
+                        handles.push(thread::spawn(move || loop {
+                            if stop.load(Ordering::Relaxed) {
+                                break;
+                            }
+                            let next = q.lock().ok().and_then(|mut guard| guard.pop_front());
+                            let Some((key, id, name)) = next else {
+                                break;
+                            };
+                            let result = crate::ai_ops::generate_skill_summary(&id).map(|s| {
+                                ops::SummaryDto {
+                                    brief: s.brief,
+                                    overview: s.overview,
+                                    scenarios: s.scenarios,
+                                    usage_guide: s.usage_guide,
+                                    model: s.model,
+                                    stale: s.stale,
+                                }
+                            });
+                            if out.send(BatchEvent::Item { key, name, result }).is_err() {
+                                break;
+                            }
+                        }));
+                    }
+                    for h in handles {
+                        let _ = h.join();
+                    }
+                    let _ = tx.send(BatchEvent::Done {
+                        cancelled: cancel.load(Ordering::Relaxed),
+                    });
+                });
             }
             "copy-manifest" => {
                 if !self.skills.manifest_json.is_empty() {

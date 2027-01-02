@@ -74,6 +74,7 @@ component HistoryCard inherits Rectangle {
             editor := TextEdit {
                 height: 160px;
                 wrap: word-wrap;
+                font-family: Theme.mono-family;
                 text <=> HistoryUi.draft;
                 enabled: !HistoryUi.busy;
             }

@@ -32,6 +32,24 @@ fn original_icons() -> HashMap<&'static str, String> {
             );
         }
     }
+    let badges = include_str!("../../desktop/src/lib/providerBadges.ts");
+    for (name, id, color) in [
+        ("provider-claude", "'claude'", "#d97757"),
+        ("provider-codex", "'codex'", "#10a37f"),
+        ("provider-antigravity", "'antigravity'", "#4f5bd5"),
+        ("provider-pi", "'pi'", "#475569"),
+        ("provider-deepseek", "'deepseek'", "#2563eb"),
+        ("provider-claude-desktop", "'claude-desktop'", "#b85d40"),
+    ] {
+        if let Some((_, rest)) = badges.split_once(&format!("id: {id},")) {
+            if let Some((_, svg_rest)) = rest.split_once("icon: `<svg") {
+                if let Some((body, _)) = svg_rest.split_once("</svg>") {
+                    let svg = format!("<svg{body}</svg>").replace("currentColor", color);
+                    icons.insert(name, svg);
+                }
+            }
+        }
+    }
     icons
 }
 

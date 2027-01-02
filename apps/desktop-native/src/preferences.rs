@@ -17,6 +17,82 @@ static TEMP_COUNTER: AtomicU64 = AtomicU64::new(0);
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(default)]
+pub struct SkillPreferences {
+    #[serde(skip_serializing_if = "std::collections::BTreeMap::is_empty")]
+    pub management: std::collections::BTreeMap<String, bool>,
+    #[serde(skip_serializing_if = "std::collections::BTreeMap::is_empty")]
+    pub sync_modes: std::collections::BTreeMap<String, String>,
+    pub view_mode: String,
+    pub sort_mode: u8,
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub collapsed_groups: Vec<String>,
+    pub last_checked_at_ms: Option<i64>,
+    #[serde(skip_serializing_if = "std::collections::BTreeMap::is_empty")]
+    pub last_updated: std::collections::BTreeMap<String, i64>,
+}
+
+impl Default for SkillPreferences {
+    fn default() -> Self {
+        Self {
+            management: Default::default(),
+            sync_modes: Default::default(),
+            view_mode: "grid".to_owned(),
+            sort_mode: 0,
+            collapsed_groups: Vec::new(),
+            last_checked_at_ms: None,
+            last_updated: Default::default(),
+        }
+    }
+}
+
+impl SkillPreferences {
+    fn is_default(&self) -> bool {
+        *self == Self::default()
+    }
+
+    fn normalized(mut self) -> Self {
+        if !matches!(self.view_mode.as_str(), "grid" | "list" | "grouped") {
+            self.view_mode = "grid".to_owned();
+        }
+        self.sort_mode = self.sort_mode.min(6);
+        self.sync_modes
+            .retain(|_, v| matches!(v.as_str(), "link" | "copy"));
+        self.management.retain(|k, _| k.starts_with("skill:"));
+        self.collapsed_groups.sort();
+        self.collapsed_groups.dedup();
+        self
+    }
+
+    pub fn sync_mode_for(&self, provider: &str) -> &str {
+        self.sync_modes
+            .get(provider)
+            .map(String::as_str)
+            .filter(|v| matches!(*v, "link" | "copy"))
+            .unwrap_or("link")
+    }
+}
+
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct McpPreferences {
+    #[serde(skip_serializing_if = "std::collections::BTreeMap::is_empty")]
+    pub management: std::collections::BTreeMap<String, bool>,
+    pub list_view: bool,
+}
+
+impl McpPreferences {
+    fn is_default(&self) -> bool {
+        *self == Self::default()
+    }
+
+    fn normalized(mut self) -> Self {
+        self.management.retain(|k, _| k.starts_with("mcp:"));
+        self
+    }
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(default)]
 pub struct Preferences {
     #[serde(skip_serializing_if = "std::collections::BTreeMap::is_empty")]
     pub(crate) pricing:
@@ -28,6 +104,10 @@ pub struct Preferences {
     pub tooltip_fields: Vec<TooltipField>,
     pub heatmap: HeatmapConfig,
     pub layout: LayoutPreferences,
+    #[serde(skip_serializing_if = "SkillPreferences::is_default")]
+    pub skills: SkillPreferences,
+    #[serde(skip_serializing_if = "McpPreferences::is_default")]
+    pub mcp: McpPreferences,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -94,6 +174,8 @@ impl Default for Preferences {
             tooltip_fields: crate::trend::DEFAULT_TOOLTIP_FIELDS.to_vec(),
             heatmap: HeatmapConfig::default(),
             layout: LayoutPreferences::default(),
+            skills: SkillPreferences::default(),
+            mcp: McpPreferences::default(),
         }
     }
 }
@@ -133,6 +215,8 @@ impl Preferences {
         self.tooltip_fields = normalize_tooltip_fields(self.tooltip_fields);
         self.heatmap = normalize_heatmap_config(self.heatmap);
         self.layout = self.layout.normalized();
+        self.skills = self.skills.normalized();
+        self.mcp = self.mcp.normalized();
         self
     }
 }
@@ -336,6 +420,8 @@ mod tests {
                 layout.set_card_rows(crate::layout::CardId::Models, 8);
                 layout
             },
+            skills: SkillPreferences::default(),
+            mcp: McpPreferences::default(),
         };
         save_to_path(&path, &preferences).unwrap();
         let outcome = load_from_path(&path);

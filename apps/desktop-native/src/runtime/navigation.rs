@@ -231,6 +231,12 @@ impl RuntimeState {
         {
             return;
         }
+        if window.global::<Navigation>().get_current().id == Page::Skills
+            && page != Page::Skills
+            && !self.guard_leave_skills(window, page)
+        {
+            return;
+        }
         self.history.close(window);
         window.invoke_dismiss_popups();
         window.set_toast_visible(false);

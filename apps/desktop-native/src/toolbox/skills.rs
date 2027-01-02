@@ -71,7 +71,15 @@ pub(crate) struct SummaryDto {
     pub scenarios: String,
     pub usage_guide: String,
     pub model: String,
+    pub updated_at_ms: i64,
     pub stale: bool,
+}
+
+#[derive(Clone, Debug, Serialize, Deserialize)]
+pub(crate) struct DiagnosticDto {
+    pub code: String,
+    pub severity: String,
+    pub message: String,
 }
 
 #[derive(Clone, Debug, Serialize, Deserialize)]
@@ -89,22 +97,47 @@ pub(crate) struct SkillDto {
     pub summary: Option<SummaryDto>,
     pub source: SourceDto,
     pub deployments: Vec<DeploymentDto>,
+    pub frontmatter_tokens: usize,
+    pub body_tokens: usize,
     pub total_tokens: usize,
     pub diagnostics_count: usize,
+    pub diag_severity: String,
     pub diagnostics_text: String,
+    pub diagnostics: Vec<DiagnosticDto>,
     pub version: Option<String>,
+    pub model: Option<String>,
+    pub license: Option<String>,
+    pub allowed_tools: Vec<String>,
     pub tags: Vec<String>,
 }
 
 impl From<SkillLibraryItem> for SkillDto {
     fn from(item: SkillLibraryItem) -> Self {
         let diagnostics_count = item.diagnostics.len();
+        let has_error = item.diagnostics.iter().any(|d| d.severity == "error");
+        let diag_severity = if has_error {
+            "error"
+        } else if diagnostics_count > 0 {
+            "warning"
+        } else {
+            ""
+        }
+        .to_owned();
         let diagnostics_text = item
             .diagnostics
             .iter()
             .map(|d| d.message.as_str())
             .collect::<Vec<_>>()
             .join("；");
+        let diagnostics = item
+            .diagnostics
+            .iter()
+            .map(|d| DiagnosticDto {
+                code: d.code.to_owned(),
+                severity: d.severity.to_owned(),
+                message: d.message.clone(),
+            })
+            .collect();
         Self {
             key: item.key,
             name: item.name,
@@ -122,14 +155,22 @@ impl From<SkillLibraryItem> for SkillDto {
                 scenarios: s.scenarios,
                 usage_guide: s.usage_guide,
                 model: s.model,
+                updated_at_ms: s.updated_at_ms,
                 stale: s.stale,
             }),
             source: item.source.into(),
             deployments: item.deployments.into_iter().map(Into::into).collect(),
+            frontmatter_tokens: item.token_estimate.frontmatter_tokens,
+            body_tokens: item.token_estimate.body_tokens,
             total_tokens: item.token_estimate.total_tokens,
             diagnostics_count,
+            diag_severity,
             diagnostics_text,
+            diagnostics,
             version: item.frontmatter_meta.version,
+            model: item.frontmatter_meta.model,
+            license: item.frontmatter_meta.license,
+            allowed_tools: item.frontmatter_meta.allowed_tools,
             tags: item.frontmatter_meta.tags,
         }
     }
@@ -164,6 +205,25 @@ pub(crate) struct UpdateItemDto {
     pub key: String,
     pub status: String,
     pub detail: String,
+    pub updated_at_ms: Option<i64>,
+}
+
+#[derive(Clone, Debug, Serialize, Deserialize)]
+pub(crate) struct DetectedSourceDto {
+    pub key: String,
+    pub id: CustomizationId,
+    pub detected_source: Option<String>,
+    pub detected_via: Option<String>,
+    pub error: Option<String>,
+}
+
+#[derive(Clone, Debug, Serialize, Deserialize)]
+pub(crate) struct ManifestItemDto {
+    pub name: String,
+    pub status: String,
+    pub url: Option<String>,
+    pub subpath: Option<String>,
+    pub enabled_providers: Vec<String>,
 }
 
 #[derive(Clone, Debug, Serialize, Deserialize)]
@@ -180,7 +240,9 @@ pub(crate) enum Action {
     Create {
         name: String,
         description: String,
+        body: String,
         providers: Vec<String>,
+        sync_modes: HashMap<String, String>,
     },
     Rename {
         id: CustomizationId,
@@ -196,6 +258,12 @@ pub(crate) enum Action {
         id: CustomizationId,
         enabled: bool,
         providers: Vec<String>,
+        sync_modes: HashMap<String, String>,
+    },
+    BulkToggle {
+        targets: Vec<(CustomizationId, bool)>,
+        providers: Vec<String>,
+        sync_modes: HashMap<String, String>,
     },
     ChangeSyncMode {
         provider: String,
@@ -235,12 +303,28 @@ pub(crate) enum Action {
         candidate_path: String,
         name: String,
         providers: Vec<String>,
+        sync_modes: HashMap<String, String>,
+    },
+    DetectSource {
+        id: CustomizationId,
+    },
+    DetectSourcesBatch {
+        targets: Vec<(String, CustomizationId)>,
+    },
+    AdoptSource {
+        id: CustomizationId,
+        source_input: String,
+        candidate_path: Option<String>,
     },
     CheckUpdates {
         targets: Vec<(String, CustomizationId)>,
     },
     UpdateSkill {
+        key: String,
         id: CustomizationId,
+    },
+    BulkUpdate {
+        targets: Vec<(String, CustomizationId)>,
     },
     GenerateSummary {
         id: CustomizationId,
@@ -258,6 +342,7 @@ pub(crate) enum Action {
     },
     ApplyPreset {
         name: String,
+        sync_modes: HashMap<String, String>,
     },
 }
 
@@ -265,6 +350,7 @@ pub(crate) enum Action {
 pub(crate) struct PresetDto {
     pub name: String,
     pub count: usize,
+    pub estimated_tokens: usize,
 }
 
 #[derive(Clone, Debug, Default, Serialize, Deserialize)]
@@ -282,9 +368,13 @@ pub(crate) struct View {
     pub inspect_input: String,
     pub candidates: Vec<CandidateDto>,
     pub updates: Vec<UpdateItemDto>,
+    pub detected_single: Option<String>,
+    pub detected_sources: Vec<DetectedSourceDto>,
     pub manifest_json: String,
     pub manifest_preview: String,
+    pub manifest_items: Vec<ManifestItemDto>,
     pub presets: Vec<PresetDto>,
+    pub checked_at_ms: Option<i64>,
     pub notice: String,
 }
 
@@ -307,15 +397,16 @@ fn load_library(demo: bool) -> Result<(Vec<SkillDto>, Vec<String>), String> {
 fn create_skill_in_library(
     name: &str,
     description: &str,
+    custom_body: &str,
     providers: &[String],
-) -> Result<CustomizationId, String> {
+    sync_modes: &HashMap<String, String>,
+) -> Result<(CustomizationId, Option<String>), String> {
     let clean = name.trim();
-    if clean.is_empty()
-        || clean.len() > 64
-        || clean.contains(['/', '\\', ':', '.'])
-        || clean.chars().any(char::is_control)
-    {
-        return Err("技能名仅支持字母、数字、连字符与下划线（最长 64 字符）".into());
+    if !files::valid_skill_name(clean) {
+        return Err(
+            "技能名需为合法名称（字母、数字、连字符/下划线，最长 64 字符，不可包含路径分隔符）"
+                .into(),
+        );
     }
     let home = files::home()?;
     let tokenscope_home =
@@ -330,26 +421,34 @@ fn create_skill_in_library(
     } else {
         description.trim()
     };
-    let body = format!(
-        "---\nname: {clean}\ndescription: {desc}\n---\n\n# {clean}\n\n{desc}\n\n## 使用步骤\n\n1. 确认目标范围。\n2. 执行检查并汇总结果。\n"
-    );
+    let body_content = if custom_body.trim().is_empty() {
+        format!(
+            "# {clean}\n\n{desc}\n\n## 使用步骤\n\n1. 确认目标范围。\n2. 执行检查并汇总结果。\n"
+        )
+    } else {
+        custom_body.trim_end().to_owned() + "\n"
+    };
+    let content = format!("---\nname: {clean}\ndescription: {desc}\n---\n\n{body_content}");
     let skill_md = dir.join("SKILL.md");
-    fs::write(&skill_md, body).map_err(|e| format!("写入 SKILL.md 失败：{e}"))?;
+    fs::write(&skill_md, content).map_err(|e| format!("写入 SKILL.md 失败：{e}"))?;
     let primary_id = CustomizationId {
         provider: "library".into(),
         root: "tokenscope-skills".into(),
         name: clean.into(),
     };
+    let mut deploy_warning = None;
     if !providers.is_empty() {
-        let _ = library::set_skill_all_enabled(
+        if let Err(err) = library::set_skill_all_enabled(
             &primary_id,
             true,
-            "copy",
+            "link",
             providers.to_vec(),
-            &HashMap::new(),
-        );
+            sync_modes,
+        ) {
+            deploy_warning = Some(format!("已创建技能，但同步到部分工具失败：{err}"));
+        }
     }
-    Ok(primary_id)
+    Ok((primary_id, deploy_warning))
 }
 
 fn valid_dir_name(path: &Path) -> Result<String, String> {
@@ -396,12 +495,15 @@ pub(crate) fn run(action: Action, demo: bool) -> Result<View, String> {
         Action::Create {
             name,
             description,
+            body,
             providers,
+            sync_modes,
         } => {
-            let id = create_skill_in_library(&name, &description, &providers)?;
+            let (id, warning) =
+                create_skill_in_library(&name, &description, &body, &providers, &sync_modes)?;
             view.selected_content = files::read(&id)?;
             view.selected_id = Some(id);
-            view.notice = format!("已创建技能「{}」", name.trim());
+            view.notice = warning.unwrap_or_else(|| format!("已创建技能「{}」", name.trim()));
         }
         Action::Rename { id, name } => {
             let entry = files::rename_item(&id, name.trim())?;
@@ -426,13 +528,44 @@ pub(crate) fn run(action: Action, demo: bool) -> Result<View, String> {
             id,
             enabled,
             providers,
+            sync_modes,
         } => {
-            library::set_skill_all_enabled(&id, enabled, "copy", providers, &HashMap::new())?;
+            library::set_skill_all_enabled(&id, enabled, "link", providers, &sync_modes)?;
             view.notice = if enabled {
                 "已为全部目标工具启用".into()
             } else {
                 "已为全部目标工具停用".into()
             };
+        }
+        Action::BulkToggle {
+            targets,
+            providers,
+            sync_modes,
+        } => {
+            let mut ok = 0usize;
+            let mut errors = Vec::new();
+            for (id, enabled) in targets {
+                let name = id.name.clone();
+                match library::set_skill_all_enabled(
+                    &id,
+                    enabled,
+                    "link",
+                    providers.clone(),
+                    &sync_modes,
+                ) {
+                    Ok(_) => ok += 1,
+                    Err(err) => errors.push(format!("{name}: {err}")),
+                }
+            }
+            if errors.is_empty() {
+                view.notice = format!("批量操作完成：共处理 {ok} 个技能");
+            } else {
+                view.notice = format!(
+                    "批量操作部分完成：成功 {ok} · 失败 {}（{}）",
+                    errors.len(),
+                    errors.into_iter().take(2).collect::<Vec<_>>().join("；")
+                );
+            }
         }
         Action::ChangeSyncMode {
             provider,
@@ -551,6 +684,7 @@ pub(crate) fn run(action: Action, demo: bool) -> Result<View, String> {
             candidate_path,
             name,
             providers,
+            sync_modes,
         } => {
             if demo {
                 return Err("离线样例模式不支持联网安装技能".into());
@@ -567,10 +701,54 @@ pub(crate) fn run(action: Action, demo: bool) -> Result<View, String> {
                 &inspected.revision,
                 &candidate_path,
                 Some(&providers),
-                None,
+                Some(&sync_modes),
                 proxy.as_ref(),
             )?;
             view.notice = format!("已安装技能「{name}」");
+        }
+        Action::DetectSource { id } => {
+            let detected = skill_sources::detect_source(&id, proxy.as_ref())?;
+            view.detected_single = detected.clone();
+            view.selected_id = Some(id);
+            view.notice = match detected {
+                Some(url) => format!("检测到来源：{url}"),
+                None => "未自动检测到远端来源，请手动输入仓库地址".into(),
+            };
+        }
+        Action::DetectSourcesBatch { targets } => {
+            let ids: Vec<_> = targets.iter().map(|(_, id)| id.clone()).collect();
+            let results = skill_sources::detect_sources_batch(&ids, proxy.as_ref());
+            let mut found = 0usize;
+            for ((key, _), res) in targets.into_iter().zip(results) {
+                if res.detected_source.is_some() {
+                    found += 1;
+                }
+                view.detected_sources.push(DetectedSourceDto {
+                    key,
+                    id: res.id,
+                    detected_source: res.detected_source,
+                    detected_via: res.detected_via,
+                    error: res.error,
+                });
+            }
+            view.notice = format!("来源扫描完成：发现 {found} 个可绑定来源");
+        }
+        Action::AdoptSource {
+            id,
+            source_input,
+            candidate_path,
+        } => {
+            if demo {
+                return Err("离线样例模式不支持绑定远端来源".into());
+            }
+            let info = skill_sources::adopt_source(
+                &id,
+                source_input.trim(),
+                candidate_path.as_deref(),
+                proxy.as_ref(),
+            )?;
+            view.selected_id = Some(id);
+            view.notice = format!("已绑定来源：{}", info.detail);
         }
         Action::CheckUpdates { targets } => {
             if demo {
@@ -591,24 +769,83 @@ pub(crate) fn run(action: Action, demo: bool) -> Result<View, String> {
                             key,
                             status: info.status,
                             detail: info.detail,
+                            updated_at_ms: None,
                         });
                     }
                     Err(err) => updates.push(UpdateItemDto {
                         key,
                         status: "error".into(),
                         detail: err,
+                        updated_at_ms: None,
                     }),
                 }
             }
+            view.checked_at_ms = Some(chrono::Utc::now().timestamp_millis());
             view.notice = format!("更新检查完成：发现 {available} 个可更新技能");
             view.updates = updates;
         }
-        Action::UpdateSkill { id } => {
+        Action::UpdateSkill { key, id } => {
             if demo {
                 return Err("离线样例模式不支持联网更新技能".into());
             }
-            let outcome = skill_sources::update(&id, proxy.as_ref())?;
-            view.notice = format!("已更新「{}」：{}", id.name, outcome.detail);
+            match skill_sources::update(&id, proxy.as_ref()) {
+                Ok(outcome) => {
+                    let ts = outcome
+                        .updated_at_ms
+                        .map(|ms| ms as i64)
+                        .unwrap_or_else(|| chrono::Utc::now().timestamp_millis());
+                    view.updates.push(UpdateItemDto {
+                        key,
+                        status: "up_to_date".into(),
+                        detail: outcome.detail.clone(),
+                        updated_at_ms: Some(ts),
+                    });
+                    view.notice = format!("已更新「{}」：{}", id.name, outcome.detail);
+                }
+                Err(err) => {
+                    view.updates.push(UpdateItemDto {
+                        key,
+                        status: "error".into(),
+                        detail: err.clone(),
+                        updated_at_ms: None,
+                    });
+                    return Err(format!("更新「{}」失败：{err}", id.name));
+                }
+            }
+        }
+        Action::BulkUpdate { targets } => {
+            if demo {
+                return Err("离线样例模式不支持联网更新技能".into());
+            }
+            let mut ok = 0usize;
+            let mut fail = 0usize;
+            for (key, id) in targets {
+                match skill_sources::update(&id, proxy.as_ref()) {
+                    Ok(outcome) => {
+                        ok += 1;
+                        let ts = outcome
+                            .updated_at_ms
+                            .map(|ms| ms as i64)
+                            .unwrap_or_else(|| chrono::Utc::now().timestamp_millis());
+                        view.updates.push(UpdateItemDto {
+                            key,
+                            status: "up_to_date".into(),
+                            detail: outcome.detail,
+                            updated_at_ms: Some(ts),
+                        });
+                    }
+                    Err(err) => {
+                        fail += 1;
+                        view.updates.push(UpdateItemDto {
+                            key,
+                            status: "error".into(),
+                            detail: err,
+                            updated_at_ms: None,
+                        });
+                    }
+                }
+            }
+            view.notice = format!("批量更新完成：成功 {ok} · 失败 {fail}");
         }
         Action::GenerateSummary { id } => {
             if demo {
@@ -633,11 +870,22 @@ pub(crate) fn run(action: Action, demo: bool) -> Result<View, String> {
                 "共 {} 项 · 已安装 {} · 缺少远端 {} · 仅本地缺失 {}",
                 preview.total, preview.installed, preview.missing_remote, preview.missing_local
             )];
+            view.manifest_items = preview
+                .items
+                .iter()
+                .map(|item| ManifestItemDto {
+                    name: item.name.clone(),
+                    status: item.status.to_owned(),
+                    url: item.url.clone(),
+                    subpath: item.subpath.clone(),
+                    enabled_providers: item.enabled_providers.clone(),
+                })
+                .collect();
             for item in preview.items.iter().take(30) {
                 let status = match item.status {
                     "installed" => "已安装",
                     "missing_remote" => "待从远端安装",
-                    _ => "缺失",
+                    _ => "需本地导入",
                 };
                 lines.push(format!("- [{}] {}", status, item.name));
             }
@@ -645,13 +893,8 @@ pub(crate) fn run(action: Action, demo: bool) -> Result<View, String> {
             view.notice = "清单差异预览完成".into();
         }
         Action::ListPresets => {
-            view.presets = read_presets(demo)?
-                .into_iter()
-                .map(|p| PresetDto {
-                    name: p.name,
-                    count: p.enabled_matrix.len(),
-                })
-                .collect();
+            let (items, _) = load_library(demo)?;
+            view.presets = preset_dtos(&read_presets(demo)?, &items);
         }
         Action::SavePreset { name } => {
             let clean = name.trim().to_owned();
@@ -660,15 +903,15 @@ pub(crate) fn run(action: Action, demo: bool) -> Result<View, String> {
             }
             let (items, _) = load_library(demo)?;
             let mut matrix = std::collections::BTreeMap::new();
-            for item in items.into_iter().filter(|i| !i.builtin) {
+            for item in items.iter().filter(|i| !i.builtin) {
                 let enabled: Vec<String> = item
                     .deployments
-                    .into_iter()
+                    .iter()
                     .filter(|d| d.enabled)
-                    .map(|d| d.provider)
+                    .map(|d| d.provider.clone())
                     .collect();
                 if !enabled.is_empty() {
-                    matrix.insert(item.key, enabled);
+                    matrix.insert(item.key.clone(), enabled);
                 }
             }
             let preset = manifest::SkillPreset {
@@ -683,36 +926,25 @@ pub(crate) fn run(action: Action, demo: bool) -> Result<View, String> {
                 list.push(preset);
             }
             write_presets(demo, &list)?;
-            view.presets = list
-                .into_iter()
-                .map(|p| PresetDto {
-                    name: p.name,
-                    count: p.enabled_matrix.len(),
-                })
-                .collect();
+            view.presets = preset_dtos(&list, &items);
             view.notice = format!("已保存场景预设「{clean}」");
         }
         Action::DeletePreset { name } => {
             let mut list = read_presets(demo)?;
             list.retain(|p| p.name != name);
             write_presets(demo, &list)?;
-            view.presets = list
-                .into_iter()
-                .map(|p| PresetDto {
-                    name: p.name,
-                    count: p.enabled_matrix.len(),
-                })
-                .collect();
+            let (items, _) = load_library(demo)?;
+            view.presets = preset_dtos(&list, &items);
             view.notice = format!("已删除场景预设「{name}」");
         }
-        Action::ApplyPreset { name } => {
+        Action::ApplyPreset { name, sync_modes } => {
             let list = read_presets(demo)?;
             let Some(preset) = list.iter().find(|p| p.name == name) else {
                 return Err("未找到指定预设".into());
             };
             let (items, installed) = load_library(demo)?;
             let mut updated = 0usize;
-            for item in items.into_iter().filter(|i| !i.builtin) {
+            for item in items.iter().filter(|i| !i.builtin) {
                 let target_providers = preset
                     .enabled_matrix
                     .get(&item.key)
@@ -725,23 +957,21 @@ pub(crate) fn run(action: Action, demo: bool) -> Result<View, String> {
                         .iter()
                         .any(|d| &d.provider == provider && d.enabled);
                     if want != currently {
-                        let _ = library::set_skill_provider_enabled(
+                        let mode = sync_modes
+                            .get(provider)
+                            .map(String::as_str)
+                            .unwrap_or("link");
+                        library::set_skill_provider_enabled(
                             &item.primary_id,
                             provider,
                             want,
-                            "copy",
-                        );
+                            mode,
+                        )?;
                         updated += 1;
                     }
                 }
             }
-            view.presets = list
-                .into_iter()
-                .map(|p| PresetDto {
-                    name: p.name,
-                    count: p.enabled_matrix.len(),
-                })
-                .collect();
+            view.presets = preset_dtos(&list, &items);
             view.notice = format!("已应用预设「{name}」（变更 {updated} 处部署）");
         }
     }
@@ -749,6 +979,25 @@ pub(crate) fn run(action: Action, demo: bool) -> Result<View, String> {
     view.items = items;
     view.installed_providers = installed;
     Ok(view)
+}
+
+fn preset_dtos(presets: &[manifest::SkillPreset], items: &[SkillDto]) -> Vec<PresetDto> {
+    presets
+        .iter()
+        .map(|p| {
+            let estimated_tokens = p
+                .enabled_matrix
+                .keys()
+                .filter_map(|key| items.iter().find(|i| &i.key == key))
+                .map(|i| i.frontmatter_tokens)
+                .sum();
+            PresetDto {
+                name: p.name.clone(),
+                count: p.enabled_matrix.len(),
+                estimated_tokens,
+            }
+        })
+        .collect()
 }
 
 fn presets_path(demo: bool) -> Result<std::path::PathBuf, String> {

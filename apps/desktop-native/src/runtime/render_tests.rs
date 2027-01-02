@@ -556,12 +556,20 @@ fn render_and_test() {
 
     skills.invoke_command("view-mode".into(), "1".into());
     frame(&window, "skills-list");
+    skills.invoke_command("view-mode".into(), "2".into());
+    frame(&window, "skills-grouped");
+    skills.invoke_command("open-tools".into(), "0".into());
+    assert_eq!(skills.get_panel(), "tools");
+    assert_eq!(skills.get_tools_tab(), 0);
+    frame(&window, "skills-tools");
     skills.invoke_command("open-trash".into(), "".into());
     wait_skills(&state, &window);
-    assert_eq!(skills.get_panel(), "trash");
+    assert_eq!(skills.get_panel(), "tools");
+    assert_eq!(skills.get_tools_tab(), 2);
     skills.invoke_command("open-presets".into(), "".into());
     wait_skills(&state, &window);
-    assert_eq!(skills.get_panel(), "presets");
+    assert_eq!(skills.get_panel(), "tools");
+    assert_eq!(skills.get_tools_tab(), 3);
     skills.set_preset_name("日常开发".into());
     skills.invoke_command("save-preset".into(), "".into());
     wait_skills(&state, &window);
@@ -569,6 +577,7 @@ fn render_and_test() {
     skills.invoke_command("delete-preset".into(), "日常开发".into());
     wait_skills(&state, &window);
     assert_eq!(skills.get_presets().row_count(), 0);
+    skills.invoke_command("view-mode".into(), "0".into());
     skills.invoke_command("panel".into(), "".into());
 
     navigation.invoke_navigate(Page::Mcp);

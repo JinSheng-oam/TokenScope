@@ -1478,8 +1478,8 @@ unsafe fn shell_tray_has_xaml_bridge(shell_tray: Hwnd) -> bool {
 
 unsafe fn create_taskbar_window(shell_tray: Hwnd, _use_gdi: bool) -> Result<Hwnd, u32> {
     let h_instance = GetModuleHandleW(ptr::null());
-    let tb_cls = wide("TokenScopeTaskbarWidget");
-    let tb_title = wide("TokenScope Taskbar");
+    let tb_cls = wide("TokenScopeNativeTaskbarWidget");
+    let tb_title = wide("TokenScope Native Taskbar");
     let (style, ex_style, parent) = if shell_tray != 0 {
         // Always include WS_EX_LAYERED on embedded WS_CHILD windows so LWA_ALPHA
         // promotes them above Win11's DesktopWindowContentBridge.
@@ -2394,7 +2394,7 @@ unsafe fn register_classes(h_instance: Hinstance) {
         let hand = LoadCursorW(0, 32649 as *const u16); // IDC_HAND
         let size_all = LoadCursorW(0, 32646 as *const u16); // IDC_SIZEALL
 
-        let ctrl_cls = wide("TokenScopeWidgetCtrl");
+        let ctrl_cls = wide("TokenScopeNativeWidgetCtrl");
         let wc_ctrl = WndClassExW {
             cb_size: std::mem::size_of::<WndClassExW>() as u32,
             style: 0,
@@ -2411,7 +2411,7 @@ unsafe fn register_classes(h_instance: Hinstance) {
         };
         RegisterClassExW(&wc_ctrl);
 
-        let tb_cls = wide("TokenScopeTaskbarWidget");
+        let tb_cls = wide("TokenScopeNativeTaskbarWidget");
         let wc_tb = WndClassExW {
             cb_size: std::mem::size_of::<WndClassExW>() as u32,
             style: CS_DBLCLKS,
@@ -2428,7 +2428,7 @@ unsafe fn register_classes(h_instance: Hinstance) {
         };
         RegisterClassExW(&wc_tb);
 
-        let fl_cls = wide("TokenScopeFloatingWidget");
+        let fl_cls = wide("TokenScopeNativeFloatingWidget");
         let wc_fl = WndClassExW {
             cb_size: std::mem::size_of::<WndClassExW>() as u32,
             style: CS_DBLCLKS,
@@ -2465,8 +2465,8 @@ fn run_widget_thread(app: WidgetHost, initial: WidgetsConfig) {
         register_classes(h_instance);
         let _ = taskbar_created_msg();
 
-        let ctrl_cls = wide("TokenScopeWidgetCtrl");
-        let ctrl_title = wide("TokenScopeWidgetCtrl");
+        let ctrl_cls = wide("TokenScopeNativeWidgetCtrl");
+        let ctrl_title = wide("TokenScopeNativeWidgetCtrl");
         let ctrl_hwnd = CreateWindowExW(
             0,
             ctrl_cls.as_ptr(),
@@ -2489,8 +2489,8 @@ fn run_widget_thread(app: WidgetHost, initial: WidgetsConfig) {
 
         let taskbar_hwnd = create_taskbar_window(0, false).unwrap_or(0);
 
-        let fl_cls = wide("TokenScopeFloatingWidget");
-        let fl_title = wide("TokenScope Monitor");
+        let fl_cls = wide("TokenScopeNativeFloatingWidget");
+        let fl_title = wide("TokenScope Native Monitor");
         let floating_hwnd = CreateWindowExW(
             WS_EX_LAYERED | WS_EX_TOOLWINDOW | WS_EX_TOPMOST | WS_EX_NOACTIVATE,
             fl_cls.as_ptr(),

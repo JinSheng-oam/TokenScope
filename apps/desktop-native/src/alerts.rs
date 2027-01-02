@@ -110,12 +110,40 @@ struct Mark {
     exceeded: bool,
 }
 
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+struct QuotaMark {
+    level: u8, // 0=unknown, 1=exhausted, 2=warning, 3=healthy
+    reset: Option<i64>,
+    remaining: Option<u16>,
+    observed: i64,
+}
+
 #[derive(Default)]
 pub(super) struct Alerts {
     path: Option<PathBuf>,
     budgets: BTreeMap<String, Mark>,
     quotas: HashMap<(&'static str, String, String, String), Quota>,
     dirty: bool,
+    quotas_dirty: bool,
+    retry_after: Option<std::time::Instant>,
+}
+
+fn level_to_u8(lvl: Level) -> u8 {
+    match lvl {
+        Level::Unknown => 0,
+        Level::Exhausted => 1,
+        Level::Warning => 2,
+        Level::Healthy => 3,
+    }
+}
+
+fn u8_to_level(v: u8) -> Level {
+    match v {
+        1 => Level::Exhausted,
+        2 => Level::Warning,
+        3 => Level::Healthy,
+        _ => Level::Unknown,
+    }
 }
 
 impl Alerts {
@@ -187,6 +215,7 @@ impl Alerts {
                 }
             }
             self.quotas.insert(key, item);
+            self.quotas_dirty = true;
         }
     }
 
@@ -200,6 +229,12 @@ impl Alerts {
         if matches!(mode, DataMode::Demo) {
             return Ok(());
         }
+        if self
+            .retry_after
+            .is_some_and(|at| std::time::Instant::now() < at)
+        {
+            return Ok(());
+        }
         let scope = finance::scope(mode);
         let Some(config) = extra
             .local_accounts
@@ -211,8 +246,10 @@ impl Alerts {
         };
         config.validate()?;
         let path = preferences::default_path()?.with_file_name(format!("alerts-{scope}.json"));
+        let quota_path =
+            preferences::default_path()?.with_file_name(format!("alerts-{scope}-quotas.json"));
         if self.path.as_ref() != Some(&path) {
-            *self = Self::load(&path)?;
+            *self = Self::load(&path, &quota_path)?;
         }
         let mut failed = false;
         let mut notify = |title: &str, body: &str| {
@@ -232,25 +269,86 @@ impl Alerts {
             preferences::save_json(&path, &self.budgets)?;
             self.dirty = false;
         }
+        if self.quotas_dirty {
+            let serialized: BTreeMap<String, QuotaMark> = self
+                .quotas
+                .iter()
+                .map(|((p, s, pool, win), q)| {
+                    (
+                        format!("{p}\t{s}\t{pool}\t{win}"),
+                        QuotaMark {
+                            level: level_to_u8(q.level),
+                            reset: q.reset,
+                            remaining: q.remaining,
+                            observed: q.observed,
+                        },
+                    )
+                })
+                .collect();
+            preferences::save_json(&quota_path, &serialized)?;
+            self.quotas_dirty = false;
+        }
         if failed {
-            Err("桌面通知发送失败".into())
+            self.retry_after = Some(std::time::Instant::now() + std::time::Duration::from_secs(60));
+            Err("桌面通知发送失败，60 秒后重试".into())
         } else {
+            self.retry_after = None;
             Ok(())
         }
     }
 
-    fn load(path: &Path) -> Result<Self, String> {
+    fn load(path: &Path, quota_path: &Path) -> Result<Self, String> {
         let budgets = match std::fs::read(path) {
             Ok(bytes) => serde_json::from_slice(&bytes).map_err(|_| "通知状态文件无效")?,
             Err(error) if error.kind() == std::io::ErrorKind::NotFound => BTreeMap::new(),
             Err(_) => return Err("无法读取通知状态".into()),
         };
+        let mut quotas_map = HashMap::new();
+        if let Ok(bytes) = std::fs::read(quota_path) {
+            if let Ok(raw) = serde_json::from_slice::<BTreeMap<String, QuotaMark>>(&bytes) {
+                for (k, m) in raw {
+                    let parts: Vec<&str> = k.splitn(4, '\t').collect();
+                    if parts.len() == 4 {
+                        let provider: &'static str = match parts[0] {
+                            "Codex" => "Codex",
+                            "Antigravity" => "Antigravity",
+                            _ => continue,
+                        };
+                        quotas_map.insert(
+                            (
+                                provider,
+                                parts[1].to_owned(),
+                                parts[2].to_owned(),
+                                parts[3].to_owned(),
+                            ),
+                            Quota {
+                                provider,
+                                key: (
+                                    parts[1].to_owned(),
+                                    parts[2].to_owned(),
+                                    parts[3].to_owned(),
+                                ),
+                                level: u8_to_level(m.level),
+                                reset: m.reset,
+                                remaining: m.remaining,
+                                observed: m.observed,
+                            },
+                        );
+                    }
+                }
+            }
+        }
         Ok(Self {
             path: Some(path.into()),
             budgets,
+            quotas: quotas_map,
             ..Default::default()
         })
     }
+}
+
+pub(super) fn send_test_notification() -> Result<(), String> {
+    send_notification("TokenScope 测试通知", "桌面通知功能已就绪。")
 }
 
 #[cfg(windows)]

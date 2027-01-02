@@ -135,6 +135,9 @@ struct RuntimeState {
     sync: sync::SyncState,
     widget_host: Option<crate::widgets::WidgetHost>,
     source_selection: Option<settings::SourceSelection>,
+    diagnostics_job: jobs::Job<tokenscope_local_ipc::DiagnosticReport>,
+    db_watch_last_rev: Option<u64>,
+    db_watch_next: Option<Instant>,
     mode_label: String,
     current_generation: u64,
     last_probe_request: Option<Instant>,
@@ -266,6 +269,9 @@ fn create_window(
         sync: Default::default(),
         widget_host,
         source_selection: None,
+        diagnostics_job: None,
+        db_watch_last_rev: None,
+        db_watch_next: None,
         mode_label,
         current_generation: 0,
         last_probe_request: None,
@@ -970,6 +976,37 @@ impl RuntimeState {
         self.poll_mcp(window);
         self.poll_skills(window);
         self.poll_sync(window);
+        self.poll_db_watch(window);
+    }
+
+    fn poll_db_watch(&mut self, window: &AppWindow) {
+        let (DataMode::Live(path) | DataMode::ReadOnly(path)) = &self.mode else {
+            return;
+        };
+        if !window.window().is_visible() {
+            return;
+        }
+        if self.db_watch_next.is_some_and(|at| Instant::now() < at) {
+            return;
+        }
+        self.db_watch_next = Some(Instant::now() + Duration::from_millis(1200));
+        if self.current.is_none() || window.get_loading() || window.get_refreshing() {
+            return;
+        }
+        let Ok(store) = tokenscope_local_store::LocalStore::open_readonly(path) else {
+            return;
+        };
+        let Ok((rev, _)) = store.dashboard_revisions() else {
+            return;
+        };
+        if let Some(prev) = self.db_watch_last_rev {
+            if rev != prev {
+                self.db_watch_last_rev = Some(rev);
+                self.request_probe();
+            }
+        } else {
+            self.db_watch_last_rev = Some(rev);
+        }
     }
 
     fn handle_event(&mut self, window: &AppWindow, event: ControllerEvent) {

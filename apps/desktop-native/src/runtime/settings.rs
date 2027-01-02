@@ -177,8 +177,30 @@ pub(super) fn install(window: &AppWindow, state: &Rc<RefCell<RuntimeState>>) {
             "agent" if ui.get_agent_confirm() => state.agent_action(&window, true),
             "demo" => state.switch_source(&window, DataMode::Demo),
             "diagnose" => {
-                state.refresh(&window);
-                ui.set_busy(true);
+                if let DataMode::Live(db) | DataMode::ReadOnly(db) = state.mode.clone() {
+                    if state.diagnostics_job.is_none() {
+                        ui.set_busy(true);
+                        match spawn(move || Ok(crate::diagnostics::collect_for_db(&db))) {
+                            Ok(job) => state.diagnostics_job = Some(job),
+                            Err(err) => {
+                                ui.set_busy(false);
+                                state.show_toast(&window, &err, 2);
+                            }
+                        }
+                    }
+                } else {
+                    state.refresh(&window);
+                    ui.set_busy(true);
+                }
+            }
+            "test-notification" => {
+                #[cfg(windows)]
+                match crate::alerts::send_test_notification() {
+                    Ok(()) => state.show_toast(&window, "已发送测试通知", 0),
+                    Err(err) => state.show_toast(&window, &err, 2),
+                }
+                #[cfg(not(windows))]
+                state.show_toast(&window, "当前平台暂未接入系统通知", 1);
             }
             "copy-diagnostics" => {
                 let mut lines = vec![format!("TokenScope 原生诊断（{}）", ui.get_mode())];
@@ -494,6 +516,47 @@ impl RuntimeState {
     }
 
     pub(super) fn poll_settings(&mut self, window: &AppWindow) {
+        if let Some(result) = receive(&mut self.diagnostics_job) {
+            let ui = window.global::<PreferencesUi>();
+            ui.set_busy(false);
+            if let Ok(report) = result {
+                let mut rows: Vec<_> = report
+                    .checks
+                    .iter()
+                    .map(|c| {
+                        let prefix = match c.severity {
+                            tokenscope_local_ipc::DiagnosticSeverity::Error => "[错误] ",
+                            tokenscope_local_ipc::DiagnosticSeverity::Warning => "[警告] ",
+                            tokenscope_local_ipc::DiagnosticSeverity::Info => "[提示] ",
+                            tokenscope_local_ipc::DiagnosticSeverity::Ok => "[正常] ",
+                        };
+                        fact(
+                            format!("{prefix}{}", c.title),
+                            c.detail.as_str(),
+                            c.action.as_deref().unwrap_or_default(),
+                        )
+                    })
+                    .collect();
+                if let Some(existing) = ui.get_diagnostics().row_data(0) {
+                    if existing.label.starts_with("数据库大小") {
+                        rows.insert(0, existing);
+                    }
+                }
+                ui.set_diagnostics(model(rows));
+                ui.set_clock(Local::now().format("诊断于 %H:%M:%S").to_string().into());
+                let level = match report.overall {
+                    tokenscope_local_ipc::DiagnosticSeverity::Error => 2,
+                    tokenscope_local_ipc::DiagnosticSeverity::Warning => 1,
+                    tokenscope_local_ipc::DiagnosticSeverity::Info
+                    | tokenscope_local_ipc::DiagnosticSeverity::Ok => 0,
+                };
+                self.show_toast(
+                    window,
+                    &format!("诊断完成：共 {} 项检查", report.checks.len()),
+                    level,
+                );
+            }
+        }
         let Some(result) = receive(&mut self.source_selection) else {
             return;
         };

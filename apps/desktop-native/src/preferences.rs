@@ -292,11 +292,30 @@ pub fn load_from_path(path: &Path) -> LoadOutcome {
                 }
             }
         },
-        Err(error) if error.kind() == std::io::ErrorKind::NotFound => LoadOutcome {
-            preferences: Preferences::default(),
-            warning: None,
-            preserved_copy: None,
-        },
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => {
+            let mut migrated = Preferences::default();
+            if let Ok(legacy_dir) = crate::paths::config_dir() {
+                if let Ok(raw) = fs::read_to_string(legacy_dir.join("theme-preference.txt")) {
+                    let t = raw.trim().to_ascii_lowercase();
+                    if matches!(t.as_str(), "dark" | "light" | "system") {
+                        migrated.display.theme = t;
+                    }
+                }
+                if let Ok(raw) = fs::read_to_string(legacy_dir.join("low-memory-mode.txt")) {
+                    let v = raw.trim().to_ascii_lowercase();
+                    if v == "true" || v == "1" {
+                        migrated.display.low_memory = true;
+                    } else if v == "false" || v == "0" {
+                        migrated.display.low_memory = false;
+                    }
+                }
+            }
+            LoadOutcome {
+                preferences: migrated.normalized(),
+                warning: None,
+                preserved_copy: None,
+            }
+        }
         Err(error) => LoadOutcome {
             preferences: Preferences::default(),
             warning: Some(format!("无法读取偏好文件，已使用默认值：{error}")),

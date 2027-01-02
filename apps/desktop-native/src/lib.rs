@@ -7,8 +7,10 @@ mod agent;
 mod ai_ops;
 #[cfg(windows)]
 mod alerts;
+mod cli_bridge;
 pub mod controller;
 pub mod data;
+mod diagnostics;
 mod finance;
 mod fixture;
 pub mod format;

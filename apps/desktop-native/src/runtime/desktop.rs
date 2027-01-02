@@ -269,6 +269,40 @@ struct Desktop {
     widget_rx: mpsc::Receiver<crate::widgets::WidgetHostCommand>,
 }
 
+fn restore_window_geometry_if_needed(window: &AppWindow) {
+    window.window().with_winit_window(|host| {
+        let Some(monitor) = host.current_monitor().or_else(|| host.primary_monitor()) else {
+            return;
+        };
+        let mon_pos = monitor.position();
+        let mon_size = monitor.size();
+        let pos = host.outer_position().ok();
+        let size = host.outer_size();
+        let tiny = size.width < 400 || size.height < 300;
+        let off_screen = pos.is_some_and(|p| {
+            p.x < -10_000
+                || p.y < -10_000
+                || p.x + (size.width as i32) < mon_pos.x + 80
+                || p.y + 40 < mon_pos.y
+                || p.x > mon_pos.x + (mon_size.width as i32) - 80
+                || p.y > mon_pos.y + (mon_size.height as i32) - 80
+        });
+        if tiny {
+            let _ = host.request_inner_size(slint::winit_030::winit::dpi::LogicalSize::new(
+                1200.0_f64, 800.0_f64,
+            ));
+        }
+        if off_screen || tiny {
+            let cx = mon_pos.x + ((mon_size.width.saturating_sub(1200)) / 2) as i32;
+            let cy = mon_pos.y + ((mon_size.height.saturating_sub(800)) / 2) as i32;
+            host.set_outer_position(slint::winit_030::winit::dpi::PhysicalPosition::new(
+                cx.max(mon_pos.x),
+                cy.max(mon_pos.y),
+            ));
+        }
+    });
+}
+
 impl Desktop {
     fn show(&mut self) -> Result<(), String> {
         if self.main.is_none() {
@@ -290,6 +324,7 @@ impl Desktop {
                 window.show().map_err(|error| error.to_string())?;
             }
             window.window().set_minimized(false);
+            restore_window_geometry_if_needed(window);
             window
                 .window()
                 .with_winit_window(|host| host.focus_window());
@@ -306,9 +341,13 @@ impl Desktop {
         if let Some((window, state)) = &self.main {
             let mut state = state.borrow_mut();
             state.drain_events(window);
-            self.widget_host
+            let prev_dark = self
+                .widget_host
                 .app_dark
-                .store(state.settings.dark, std::sync::atomic::Ordering::Relaxed);
+                .swap(state.settings.dark, std::sync::atomic::Ordering::Relaxed);
+            if prev_dark != state.settings.dark {
+                crate::widgets::notify_theme_changed();
+            }
             let currency = state.settings.display_currency();
             crate::widgets::sync_currency(
                 &self.widget_host,
@@ -318,6 +357,10 @@ impl Desktop {
                 },
                 state.settings.rate_millionths as f64 / 1_000_000.0,
                 currency.decimal_places,
+            );
+            crate::widgets::sync_speed_mode(
+                &self.widget_host,
+                state.preferences.display.wait_inclusive,
             );
             if self.mode != state.mode {
                 self.mode = state.mode.clone();
@@ -375,7 +418,9 @@ impl Desktop {
                 "refresh" => {
                     self.tray.refresh();
                     if let Some((window, state)) = &self.main {
-                        state.borrow_mut().refresh(window);
+                        let mut st = state.borrow_mut();
+                        st.refresh(window);
+                        st.refresh_quota(window);
                     }
                 }
                 "taskbar" => {
@@ -443,8 +488,31 @@ fn select_windows_backend() -> Result<(), String> {
 
 pub(super) fn run(mode: DataMode, background: bool) -> Result<(), String> {
     select_windows_backend()?;
+    crate::cli_bridge::publish_bundled_cli();
+    if let DataMode::Live(db) = &mode {
+        if std::env::var_os("TOKENSCOPE_NATIVE_NO_AUTO_AGENT").is_none() {
+            let db_path = db.clone();
+            let _ = std::thread::Builder::new()
+                .name("tokenscope-agent-boot".into())
+                .spawn(move || {
+                    if matches!(
+                        crate::agent::status(&db_path),
+                        Ok(crate::agent::State::Stopped)
+                    ) {
+                        if let Err(err) = crate::agent::start(&db_path) {
+                            eprintln!("TokenScope native auto-start agent warning: {err}");
+                        }
+                    }
+                });
+        }
+    }
     let (widget_tx, widget_rx) = mpsc::channel();
-    let config_dir = crate::paths::config_dir().unwrap_or_else(|_| std::env::temp_dir());
+    // Isolate native widget configuration so running alongside Tauri never collides.
+    let config_dir = preferences::default_path()
+        .ok()
+        .and_then(|p| p.parent().map(Path::to_path_buf))
+        .or_else(|| crate::paths::config_dir().ok())
+        .unwrap_or_else(std::env::temp_dir);
     let app_dark = Arc::new(std::sync::atomic::AtomicBool::new(false));
     let widget_host =
         crate::widgets::WidgetHost::new(mode.clone(), config_dir, app_dark, widget_tx);

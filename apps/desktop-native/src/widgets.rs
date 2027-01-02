@@ -608,6 +608,20 @@ pub(crate) fn sync_currency(host: &WidgetHost, code: &str, exchange_rate: f64, d
     }
 }
 
+pub(crate) fn sync_speed_mode(host: &WidgetHost, include_ttft: bool) {
+    let current = current_config(host);
+    if current.include_ttft == include_ttft {
+        return;
+    }
+    let mut next = current;
+    next.include_ttft = include_ttft;
+    if next.any_enabled() {
+        let _ = persist_and_apply(host, next);
+    } else if let Ok(mut guard) = config_cache().lock() {
+        *guard = Some(next);
+    }
+}
+
 pub(crate) fn notify_theme_changed() {
     platform::notify_theme_changed();
 }

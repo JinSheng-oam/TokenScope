@@ -95,9 +95,104 @@ pub(crate) fn clear_sync_hub_url(app: &Path) -> Result<(), String> {
 }
 
 pub(crate) fn database() -> Result<PathBuf, String> {
-    dirs::data_local_dir()
+    let target = dirs::data_local_dir()
         .map(|root| root.join(IDENTIFIER).join("tokenscope.db"))
-        .ok_or("无法确定本机用量目录".into())
+        .ok_or("无法确定本机用量目录")?;
+    if let Some(parent) = target.parent() {
+        let _ = fs::create_dir_all(parent);
+    }
+    let _ = migrate_legacy_database(&target);
+    Ok(target)
+}
+
+/// One-time safe migration from legacy Roaming directory to LocalAppData.
+fn migrate_legacy_database(target: &Path) -> Result<(), String> {
+    if target.exists() {
+        return Ok(());
+    }
+    let Ok(legacy_dir) = config_dir() else {
+        return Ok(());
+    };
+    let legacy = legacy_dir.join("tokenscope.db");
+    if !legacy.is_file() {
+        return Ok(());
+    }
+    stop_legacy_agent(&legacy)?;
+    let target_dir = target.parent().ok_or("无效数据库路径")?;
+    let suffixes = ["", "-wal", "-shm", ".device-id"];
+    let mut staged = Vec::new();
+    for suffix in suffixes {
+        let source = legacy_dir.join(format!("tokenscope.db{suffix}"));
+        if !source.exists() {
+            continue;
+        }
+        let final_path = target_dir.join(format!("tokenscope.db{suffix}"));
+        let mut temporary = final_path.as_os_str().to_os_string();
+        temporary.push(".migrating");
+        let temporary = PathBuf::from(temporary);
+        let _ = fs::remove_file(&temporary);
+        if let Err(error) = fs::copy(&source, &temporary) {
+            for (tmp, _) in staged {
+                let _ = fs::remove_file(tmp);
+            }
+            let _ = fs::remove_file(&temporary);
+            return Err(format!("迁移数据库失败：{error}"));
+        }
+        staged.push((temporary, final_path));
+    }
+    let mut installed = Vec::new();
+    for (temporary, final_path) in staged {
+        if let Err(error) = fs::rename(&temporary, &final_path) {
+            for path in &installed {
+                let _ = fs::remove_file(path);
+            }
+            let _ = fs::remove_file(&temporary);
+            return Err(format!("安装迁移后的数据库失败：{error}"));
+        }
+        installed.push(final_path);
+    }
+    for suffix in suffixes {
+        let _ = fs::remove_file(legacy_dir.join(format!("tokenscope.db{suffix}")));
+    }
+    Ok(())
+}
+
+fn stop_legacy_agent(legacy_db: &Path) -> Result<(), String> {
+    if !agent_is_running(legacy_db).unwrap_or(false) {
+        return Ok(());
+    }
+    let marker = sibling(legacy_db, ".shutdown");
+    fs::write(&marker, b"").map_err(|e| format!("无法通知旧版采集器停止：{e}"))?;
+    for _ in 0..100 {
+        std::thread::sleep(std::time::Duration::from_millis(100));
+        if !agent_is_running(legacy_db).unwrap_or(true) {
+            let _ = fs::remove_file(&marker);
+            return Ok(());
+        }
+    }
+    let _ = fs::remove_file(&marker);
+    Err("旧版 TokenScope 采集器仍在运行，数据库迁移已中止".into())
+}
+
+pub(crate) fn read_pipe_bounded(
+    mut reader: impl io::Read,
+    max_bytes: usize,
+) -> Result<Vec<u8>, String> {
+    let mut buf = Vec::new();
+    let mut chunk = [0u8; 8192];
+    loop {
+        let read = reader
+            .read(&mut chunk)
+            .map_err(|error| format!("读取子进程输出失败：{error}"))?;
+        if read == 0 {
+            break;
+        }
+        if buf.len().saturating_add(read) > max_bytes {
+            return Err("子进程输出超出大小上限".into());
+        }
+        buf.extend_from_slice(&chunk[..read]);
+    }
+    Ok(buf)
 }
 
 pub(crate) fn config_dir() -> Result<PathBuf, String> {
@@ -139,6 +234,12 @@ pub(crate) fn agent_is_running(db: &Path) -> Result<bool, String> {
 }
 
 pub(crate) fn agent_binary() -> Option<PathBuf> {
+    if let Some(override_path) = std::env::var_os("TOKENSCOPE_AGENT_PATH") {
+        let path = PathBuf::from(override_path);
+        if path.is_file() {
+            return path.canonicalize().ok().or(Some(path));
+        }
+    }
     let filename = if cfg!(windows) {
         "tokenscope-agent.exe"
     } else {

@@ -106,6 +106,12 @@ fn render_and_test() {
     host.set_size(PhysicalSize::new(1200, 800));
     finish_load(&state, &window);
     frame(&window, "overview");
+    state.borrow_mut().begin_layout_editing(&window);
+    frame(&window, "overview-edit-curve");
+    state.borrow_mut().set_trend_view_mode(&window, "heatmap");
+    frame(&window, "overview-edit-heatmap");
+    state.borrow_mut().set_trend_view_mode(&window, "curve");
+    state.borrow_mut().cancel_layout_edit(&window);
     assert_eq!(navigation.get_current().id, Page::Overview);
     assert_eq!(window.get_cards().row_count(), 5);
     let theme = window.global::<Theme>();

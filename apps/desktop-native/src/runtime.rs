@@ -1595,6 +1595,7 @@ impl RuntimeState {
             &self.settings,
             self.view.as_ref().map(|view| &view.optional_cards),
             self.layout_editing,
+            self.trend_view_mode == "heatmap",
         )
     }
 
@@ -1607,6 +1608,7 @@ impl RuntimeState {
             &self.settings,
             optional,
             self.layout_editing,
+            self.trend_view_mode == "heatmap",
         );
         let padding = if self.settings.visual { 18.0 } else { 15.0 };
         self.trend_content_width = arranged
@@ -1914,6 +1916,9 @@ impl RuntimeState {
         self.clear_chart_hover(window);
         if mode == "curve" {
             self.populate_trend(window);
+        }
+        if self.layout_editing {
+            self.populate_cards(window);
         }
     }
 
@@ -2408,6 +2413,7 @@ fn arrange_layout(
     settings: &UiSettings,
     optional: Option<&OptionalCardsView>,
     editing: bool,
+    trend_heatmap: bool,
 ) -> ArrangedLayout {
     let scale = settings.font_scale.clamp(0.75, 2.0);
     let visual = settings.visual;
@@ -2416,9 +2422,36 @@ fn arrange_layout(
         grid_width,
         layout.gap as f32,
         |card, rows, width| {
-            arrange_card_height(card.id, rows, width, scale, visual, editing, optional)
+            arrange_card_height(
+                card.id,
+                rows,
+                width,
+                scale,
+                visual,
+                editing,
+                trend_heatmap,
+                optional,
+            )
         },
     )
+}
+
+fn card_editor_inset(editing: bool, id: CardId, width: f32, scale: f32) -> f32 {
+    if !editing {
+        return 0.0;
+    }
+    let meta = id.meta();
+    let compact = width < 820.0 * scale;
+    let bar_height = if !compact {
+        38.0
+    } else if meta.can_resize && meta.can_set_rows {
+        90.0
+    } else if meta.can_resize || meta.can_set_rows {
+        62.0
+    } else {
+        38.0
+    };
+    bar_height + 6.0
 }
 
 fn responsive_tooltip_width(available_width: f32) -> f32 {
@@ -2431,6 +2464,7 @@ fn responsive_tooltip_width(available_width: f32) -> f32 {
         .clamp(96.0, TOOLTIP_WIDTH)
 }
 
+#[allow(clippy::too_many_arguments)]
 fn arrange_card_height(
     id: CardId,
     effective_rows: i32,
@@ -2438,10 +2472,11 @@ fn arrange_card_height(
     scale: f32,
     visual: bool,
     editing: bool,
+    trend_heatmap: bool,
     optional: Option<&OptionalCardsView>,
 ) -> f32 {
     let padding = if visual { 18.0 } else { 15.0 };
-    match id {
+    let body_height = match id {
         CardId::Metrics => {
             let narrow_threshold = 828.0 * scale;
             let base = if width < narrow_threshold {
@@ -2451,7 +2486,18 @@ fn arrange_card_height(
             };
             base * scale
         }
-        CardId::Trend => (250.0 + if editing { 188.0 } else { 0.0 }) * scale.max(1.0),
+        CardId::Trend => {
+            let extra = if editing {
+                if trend_heatmap {
+                    212.0
+                } else {
+                    108.0
+                }
+            } else {
+                0.0
+            };
+            (250.0 + extra) * scale.max(1.0)
+        }
         CardId::Models | CardId::Projects => {
             (250.0 + (effective_rows.max(5) - 5) as f32 * 40.0) * scale
         }
@@ -2460,7 +2506,8 @@ fn arrange_card_height(
         CardId::Unknown => 160.0,
         _ => support_card_height(id, effective_rows, scale, padding, optional),
     }
-    .max(96.0)
+    .max(96.0);
+    body_height + card_editor_inset(editing, id, width, scale)
 }
 
 fn support_card_height(
@@ -3207,25 +3254,41 @@ mod tests {
 
     #[test]
     fn layout_heights_reserve_rows_and_follow_font_scale() {
-        let one_row = arrange_card_height(CardId::Models, 1, 300.0, 1.0, true, false, None);
-        let five_rows = arrange_card_height(CardId::Models, 5, 300.0, 1.0, true, false, None);
-        let ten_rows = arrange_card_height(CardId::Models, 10, 300.0, 1.0, true, false, None);
-        let scaled_rows = arrange_card_height(CardId::Models, 5, 300.0, 1.16, true, false, None);
+        let one_row = arrange_card_height(CardId::Models, 1, 300.0, 1.0, true, false, false, None);
+        let five_rows =
+            arrange_card_height(CardId::Models, 5, 300.0, 1.0, true, false, false, None);
+        let ten_rows =
+            arrange_card_height(CardId::Models, 10, 300.0, 1.0, true, false, false, None);
+        let scaled_rows =
+            arrange_card_height(CardId::Models, 5, 300.0, 1.16, true, false, false, None);
         assert_eq!(one_row, 250.0);
         assert_eq!(five_rows, 250.0);
         assert!(ten_rows - five_rows >= 5.0 * 29.0);
         assert!(scaled_rows > five_rows);
 
+        let editing_models =
+            arrange_card_height(CardId::Models, 5, 450.0, 1.0, true, true, false, None);
+        assert_eq!(editing_models, five_rows + 96.0);
+
         let compact_metrics =
-            arrange_card_height(CardId::Metrics, 5, 700.0, 1.0, true, false, None);
-        let wide_metrics = arrange_card_height(CardId::Metrics, 5, 900.0, 1.0, true, false, None);
+            arrange_card_height(CardId::Metrics, 5, 700.0, 1.0, true, false, false, None);
+        let wide_metrics =
+            arrange_card_height(CardId::Metrics, 5, 900.0, 1.0, true, false, false, None);
         assert_eq!(compact_metrics, 240.0);
         assert_eq!(wide_metrics, 118.0);
+        let wide_metrics_edit =
+            arrange_card_height(CardId::Metrics, 5, 900.0, 1.0, true, true, false, None);
+        assert_eq!(wide_metrics_edit, wide_metrics + 44.0);
 
-        let normal_trend = arrange_card_height(CardId::Trend, 5, 600.0, 1.0, true, false, None);
-        let editing_trend = arrange_card_height(CardId::Trend, 5, 600.0, 1.0, true, true, None);
+        let normal_trend =
+            arrange_card_height(CardId::Trend, 5, 600.0, 1.0, true, false, false, None);
+        let curve_editing_trend =
+            arrange_card_height(CardId::Trend, 5, 600.0, 1.0, true, true, false, None);
+        let heatmap_editing_trend =
+            arrange_card_height(CardId::Trend, 5, 600.0, 1.0, true, true, true, None);
         assert_eq!(normal_trend, 250.0);
-        assert!(editing_trend >= normal_trend + 180.0);
+        assert_eq!(curve_editing_trend, 250.0 + 108.0 + 68.0);
+        assert_eq!(heatmap_editing_trend, 250.0 + 212.0 + 68.0);
     }
 
     #[test]

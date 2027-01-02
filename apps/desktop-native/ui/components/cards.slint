@@ -12,7 +12,7 @@ import {
     TooltipFieldOptionData,
     TooltipRowData,
 } from "../models.slint";
-import { AppButton, StatusPill, TextField } from "controls.slint";
+import { AppButton, MiniButton, StatusPill, TextField } from "controls.slint";
 import { AppIcon } from "icons.slint";
 
 component SkeletonBlock inherits Rectangle {
@@ -724,120 +724,185 @@ export component TrendCard inherits Rectangle {
             border-radius: 10px;
 
             VerticalLayout {
-                padding: 9px;
-                spacing: 7px;
+                padding: 8px;
+                spacing: 6px;
 
-                HorizontalLayout {
-                    spacing: 5px;
-                    Text {
-                        text: "热力图范围";
-                        color: Theme.text-muted;
-                        font-family: Theme.font-family;
-                        font-size: 10.8px * Theme.scale;
-                        vertical-alignment: center;
-                    }
-                    AppButton { label: "全部"; compact: true; selected: root.heatmap-range == "all"; clicked => { root.heatmap-setting-requested("range", "all"); } }
-                    AppButton { label: "12 周"; compact: true; selected: root.heatmap-range == "12w"; clicked => { root.heatmap-setting-requested("range", "12w"); } }
-                    AppButton { label: "26 周"; compact: true; selected: root.heatmap-range == "26w"; clicked => { root.heatmap-setting-requested("range", "26w"); } }
-                    AppButton { label: "52 周"; compact: true; selected: root.heatmap-range == "52w"; clicked => { root.heatmap-setting-requested("range", "52w"); } }
-                    AppButton { label: "自定义"; compact: true; selected: root.heatmap-range == "custom"; clicked => { root.heatmap-setting-requested("range", "custom"); } }
-                    if root.heatmap-range == "custom" : TextField {
-                        width: 70px;
-                        text <=> root.heatmap-custom-days;
-                        placeholder: "7–730";
-                        accepted => { root.heatmap-setting-requested("custom-days", root.heatmap-custom-days); }
-                    }
-                }
+                if root.view-mode == "heatmap" : VerticalLayout {
+                    spacing: 6px;
 
-                HorizontalLayout {
-                    spacing: 5px;
-                    Text {
-                        text: "每日阈值";
-                        color: Theme.text-muted;
-                        font-family: Theme.font-family;
-                        font-size: 10.8px * Theme.scale;
-                        vertical-alignment: center;
-                    }
-                    AppButton { label: "智能 P90"; compact: true; selected: root.heatmap-threshold-mode == "auto"; clicked => { root.heatmap-setting-requested("threshold-mode", "auto"); } }
-                    AppButton { label: "手动 (M)"; compact: true; selected: root.heatmap-threshold-mode == "custom"; clicked => { root.heatmap-setting-requested("threshold-mode", "custom"); } }
-                    if root.heatmap-threshold-mode == "custom" : TextField {
-                        width: 52px;
-                        text <=> root.heatmap-threshold-2;
-                        placeholder: "5";
-                        accepted => { root.heatmap-setting-requested("threshold-2", root.heatmap-threshold-2); }
-                    }
-                    if root.heatmap-threshold-mode == "custom" : TextField {
-                        width: 52px;
-                        text <=> root.heatmap-threshold-3;
-                        placeholder: "20";
-                        accepted => { root.heatmap-setting-requested("threshold-3", root.heatmap-threshold-3); }
-                    }
-                    if root.heatmap-threshold-mode == "custom" : TextField {
-                        width: 52px;
-                        text <=> root.heatmap-threshold-4;
-                        placeholder: "60";
-                        accepted => { root.heatmap-setting-requested("threshold-4", root.heatmap-threshold-4); }
-                    }
-                }
-
-                HorizontalLayout {
-                    spacing: 5px;
-                    Text {
-                        text: "配色";
-                        color: Theme.text-muted;
-                        font-family: Theme.font-family;
-                        font-size: 10.8px * Theme.scale;
-                        vertical-alignment: center;
-                    }
-                    AppButton { label: "翠绿"; compact: true; selected: root.heatmap-color-scheme == "emerald"; clicked => { root.heatmap-setting-requested("color-scheme", "emerald"); } }
-                    AppButton { label: "靛蓝"; compact: true; selected: root.heatmap-color-scheme == "indigo"; clicked => { root.heatmap-setting-requested("color-scheme", "indigo"); } }
-                    AppButton { label: "琥珀"; compact: true; selected: root.heatmap-color-scheme == "amber"; clicked => { root.heatmap-setting-requested("color-scheme", "amber"); } }
-                    AppButton { label: "玫瑰"; compact: true; selected: root.heatmap-color-scheme == "rose"; clicked => { root.heatmap-setting-requested("color-scheme", "rose"); } }
-                    AppButton { label: "青空"; compact: true; selected: root.heatmap-color-scheme == "cyan"; clicked => { root.heatmap-setting-requested("color-scheme", "cyan"); } }
-                    TextField {
-                        width: 86px;
-                        text <=> root.heatmap-custom-color;
-                        placeholder: "#10b981";
-                        accepted => { root.heatmap-setting-requested("custom-color", root.heatmap-custom-color); }
-                    }
                     HorizontalLayout {
-                        spacing: 2px;
-                        padding-top: 8px;
-                        for sw in [
-                            root.trend.heatmap-level-0,
-                            root.trend.heatmap-level-1,
-                            root.trend.heatmap-level-2,
-                            root.trend.heatmap-level-3,
-                            root.trend.heatmap-level-4,
-                        ] : Rectangle {
-                            width: 11px;
-                            height: 11px;
-                            border-radius: 2px;
-                            border-width: 1px;
-                            border-color: Theme.border;
-                            background: sw;
+                        height: 28px;
+                        spacing: 5px;
+                        Text {
+                            text: "热力图范围";
+                            color: Theme.text-muted;
+                            font-family: Theme.font-family;
+                            font-size: 11px * Theme.scale;
+                            vertical-alignment: center;
                         }
+                        MiniButton { label: "全部"; selected: root.heatmap-range == "all"; clicked => { root.heatmap-setting-requested("range", "all"); } }
+                        MiniButton { label: "12 周"; selected: root.heatmap-range == "12w"; clicked => { root.heatmap-setting-requested("range", "12w"); } }
+                        MiniButton { label: "26 周"; selected: root.heatmap-range == "26w"; clicked => { root.heatmap-setting-requested("range", "26w"); } }
+                        MiniButton { label: "52 周"; selected: root.heatmap-range == "52w"; clicked => { root.heatmap-setting-requested("range", "52w"); } }
+                        MiniButton { label: "自定义"; selected: root.heatmap-range == "custom"; clicked => { root.heatmap-setting-requested("range", "custom"); } }
+                        if root.heatmap-range == "custom" : TextField {
+                            width: 68px;
+                            height: 26px;
+                            text <=> root.heatmap-custom-days;
+                            placeholder: "7–730";
+                            accepted => { root.heatmap-setting-requested("custom-days", root.heatmap-custom-days); }
+                        }
+                        Rectangle { horizontal-stretch: 1; background: transparent; }
                     }
-                    AppButton { label: "重置"; compact: true; clicked => { root.heatmap-setting-requested("reset", ""); } }
+
+                    HorizontalLayout {
+                        height: 28px;
+                        spacing: 5px;
+                        Text {
+                            text: "每日阈值";
+                            color: Theme.text-muted;
+                            font-family: Theme.font-family;
+                            font-size: 11px * Theme.scale;
+                            vertical-alignment: center;
+                        }
+                        MiniButton { label: "智能 P90"; selected: root.heatmap-threshold-mode == "auto"; clicked => { root.heatmap-setting-requested("threshold-mode", "auto"); } }
+                        MiniButton { label: "手动 (M)"; selected: root.heatmap-threshold-mode == "custom"; clicked => { root.heatmap-setting-requested("threshold-mode", "custom"); } }
+                        if root.heatmap-threshold-mode == "custom" : TextField {
+                            width: 48px;
+                            height: 26px;
+                            text <=> root.heatmap-threshold-2;
+                            placeholder: "5";
+                            accepted => { root.heatmap-setting-requested("threshold-2", root.heatmap-threshold-2); }
+                        }
+                        if root.heatmap-threshold-mode == "custom" : TextField {
+                            width: 48px;
+                            height: 26px;
+                            text <=> root.heatmap-threshold-3;
+                            placeholder: "20";
+                            accepted => { root.heatmap-setting-requested("threshold-3", root.heatmap-threshold-3); }
+                        }
+                        if root.heatmap-threshold-mode == "custom" : TextField {
+                            width: 48px;
+                            height: 26px;
+                            text <=> root.heatmap-threshold-4;
+                            placeholder: "60";
+                            accepted => { root.heatmap-setting-requested("threshold-4", root.heatmap-threshold-4); }
+                        }
+                        Rectangle { horizontal-stretch: 1; background: transparent; }
+                    }
+
+                    HorizontalLayout {
+                        height: 28px;
+                        spacing: 5px;
+                        Text {
+                            text: "配色";
+                            color: Theme.text-muted;
+                            font-family: Theme.font-family;
+                            font-size: 11px * Theme.scale;
+                            vertical-alignment: center;
+                        }
+                        MiniButton { label: "翠绿"; selected: root.heatmap-color-scheme == "emerald"; clicked => { root.heatmap-setting-requested("color-scheme", "emerald"); } }
+                        MiniButton { label: "靛蓝"; selected: root.heatmap-color-scheme == "indigo"; clicked => { root.heatmap-setting-requested("color-scheme", "indigo"); } }
+                        MiniButton { label: "琥珀"; selected: root.heatmap-color-scheme == "amber"; clicked => { root.heatmap-setting-requested("color-scheme", "amber"); } }
+                        MiniButton { label: "玫瑰"; selected: root.heatmap-color-scheme == "rose"; clicked => { root.heatmap-setting-requested("color-scheme", "rose"); } }
+                        MiniButton { label: "青空"; selected: root.heatmap-color-scheme == "cyan"; clicked => { root.heatmap-setting-requested("color-scheme", "cyan"); } }
+                        TextField {
+                            width: 78px;
+                            height: 26px;
+                            text <=> root.heatmap-custom-color;
+                            placeholder: "#10b981";
+                            accepted => { root.heatmap-setting-requested("custom-color", root.heatmap-custom-color); }
+                        }
+                        HorizontalLayout {
+                            spacing: 2px;
+                            padding-top: 8px;
+                            for sw in [
+                                root.trend.heatmap-level-0,
+                                root.trend.heatmap-level-1,
+                                root.trend.heatmap-level-2,
+                                root.trend.heatmap-level-3,
+                                root.trend.heatmap-level-4,
+                            ] : Rectangle {
+                                width: 10px;
+                                height: 10px;
+                                border-radius: 2px;
+                                border-width: 1px;
+                                border-color: Theme.border;
+                                background: sw;
+                            }
+                        }
+                        MiniButton { label: "重置"; clicked => { root.heatmap-setting-requested("reset", ""); } }
+                        Rectangle { horizontal-stretch: 1; background: transparent; }
+                    }
                 }
 
-                HorizontalLayout {
-                    height: 28px;
+                VerticalLayout {
                     spacing: 5px;
                     Text {
+                        height: 16px;
                         text: "悬浮数据";
                         color: Theme.text-muted;
                         font-family: Theme.font-family;
-                        font-size: 10.8px * Theme.scale;
+                        font-size: 11px * Theme.scale;
                         vertical-alignment: center;
                     }
-                    for option[index] in root.tooltip-field-options : AppButton {
-                        label: option.label;
-                        compact: true;
-                        selected: option.enabled;
-                        enabled: !option.disabled;
-                        horizontal-stretch: 1;
-                        clicked => { root.tooltip-field-toggled(option.id, !option.enabled); }
+                    HorizontalLayout {
+                        height: 24px;
+                        spacing: 5px;
+                        if root.tooltip-field-options.length > 0 : MiniButton {
+                            label: root.tooltip-field-options[0].label;
+                            selected: root.tooltip-field-options[0].enabled;
+                            enabled: !root.tooltip-field-options[0].disabled;
+                            clicked => { root.tooltip-field-toggled(root.tooltip-field-options[0].id, !root.tooltip-field-options[0].enabled); }
+                        }
+                        if root.tooltip-field-options.length > 1 : MiniButton {
+                            label: root.tooltip-field-options[1].label;
+                            selected: root.tooltip-field-options[1].enabled;
+                            enabled: !root.tooltip-field-options[1].disabled;
+                            clicked => { root.tooltip-field-toggled(root.tooltip-field-options[1].id, !root.tooltip-field-options[1].enabled); }
+                        }
+                        if root.tooltip-field-options.length > 2 : MiniButton {
+                            label: root.tooltip-field-options[2].label;
+                            selected: root.tooltip-field-options[2].enabled;
+                            enabled: !root.tooltip-field-options[2].disabled;
+                            clicked => { root.tooltip-field-toggled(root.tooltip-field-options[2].id, !root.tooltip-field-options[2].enabled); }
+                        }
+                        if root.tooltip-field-options.length > 3 : MiniButton {
+                            label: root.tooltip-field-options[3].label;
+                            selected: root.tooltip-field-options[3].enabled;
+                            enabled: !root.tooltip-field-options[3].disabled;
+                            clicked => { root.tooltip-field-toggled(root.tooltip-field-options[3].id, !root.tooltip-field-options[3].enabled); }
+                        }
+                        Rectangle { horizontal-stretch: 1; background: transparent; }
+                    }
+                    HorizontalLayout {
+                        height: 24px;
+                        spacing: 5px;
+                        if root.tooltip-field-options.length > 4 : MiniButton {
+                            label: root.tooltip-field-options[4].label;
+                            selected: root.tooltip-field-options[4].enabled;
+                            enabled: !root.tooltip-field-options[4].disabled;
+                            clicked => { root.tooltip-field-toggled(root.tooltip-field-options[4].id, !root.tooltip-field-options[4].enabled); }
+                        }
+                        if root.tooltip-field-options.length > 5 : MiniButton {
+                            label: root.tooltip-field-options[5].label;
+                            selected: root.tooltip-field-options[5].enabled;
+                            enabled: !root.tooltip-field-options[5].disabled;
+                            clicked => { root.tooltip-field-toggled(root.tooltip-field-options[5].id, !root.tooltip-field-options[5].enabled); }
+                        }
+                        if root.tooltip-field-options.length > 6 : MiniButton {
+                            label: root.tooltip-field-options[6].label;
+                            selected: root.tooltip-field-options[6].enabled;
+                            enabled: !root.tooltip-field-options[6].disabled;
+                            clicked => { root.tooltip-field-toggled(root.tooltip-field-options[6].id, !root.tooltip-field-options[6].enabled); }
+                        }
+                        if root.tooltip-field-options.length > 7 : MiniButton {
+                            label: root.tooltip-field-options[7].label;
+                            selected: root.tooltip-field-options[7].enabled;
+                            enabled: !root.tooltip-field-options[7].disabled;
+                            clicked => { root.tooltip-field-toggled(root.tooltip-field-options[7].id, !root.tooltip-field-options[7].enabled); }
+                        }
+                        Rectangle { horizontal-stretch: 1; background: transparent; }
                     }
                 }
             }

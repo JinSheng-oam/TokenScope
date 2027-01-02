@@ -66,11 +66,11 @@ export component AppButton inherits Rectangle {
     border-width: 1px;
     border-color: !root.enabled
         ? Theme.border
-        : (root.selected || root.accent ? Theme.accent : (root.danger ? Theme.danger : Theme.border));
+        : (root.accent ? Theme.accent-strong : (root.selected ? Theme.brand-border : (root.danger ? Theme.danger : Theme.border)));
     background: !root.enabled && root.accent
         ? Theme.grid
         : (root.accent
-            ? Theme.accent
+            ? Theme.accent-strong
             : (root.selected ? Theme.accent-soft : (root.subtle ? transparent : (touch.has-hover && root.enabled ? Theme.surface-hover : Theme.surface))));
     opacity: root.enabled ? 1 : (root.accent ? 0.85 : 0.62);
     accessible-role: button;
@@ -80,7 +80,7 @@ export component AppButton inherits Rectangle {
         text: root.label;
         color: !root.enabled && root.accent
             ? Theme.text-muted
-            : (root.accent ? Theme.accent-text : (root.selected ? Theme.accent : (root.danger ? Theme.danger : Theme.text)));
+            : (root.accent ? #ffffff : (root.selected ? Theme.accent : (root.danger ? Theme.danger : Theme.text)));
         font-family: Theme.font-family;
         font-size: 13px * Theme.scale;
         font-weight: root.selected || root.accent ? 600 : 500;

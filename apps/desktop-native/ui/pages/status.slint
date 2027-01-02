@@ -165,7 +165,7 @@ export component Quotas inherits PageBody {
             Rectangle { vertical-stretch: 1; }
         }
         VerticalLayout {
-            width: clamp((root.width - 62px) * 0.36, 240px, 485px);
+            width: max(240px, (root.width - 62px) * 0.34);
             Panel {
                 title: "重置顺序";
                 tag: Analysis.resets.length + " 项";
@@ -239,7 +239,7 @@ export component Devices inherits PageBody {
         if Analysis.rows.length == 0 : EmptyState { text: Analysis.empty; }
         device-grid := VerticalLayout {
             spacing: 12px;
-            property <int> device-cols: root.width >= 940px ? 3 : (root.width >= 660px ? 2 : 1);
+            property <int> device-cols: root.width >= 1320px ? 4 : (root.width >= 940px ? 3 : (root.width >= 660px ? 2 : 1));
             property <int> device-rows: Analysis.rows.length == 0 ? 0 : ceil(Analysis.rows.length / self.device-cols);
             for row-idx in self.device-rows : HorizontalLayout {
                 spacing: 12px;

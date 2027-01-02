@@ -67,14 +67,16 @@ export component SessionsCard inherits Rectangle {
                 width: max(76px, all-label.preferred-width + 16px);
                 height: 22px;
                 border-radius: 11px;
-                background: all-touch.has-hover ? Theme.border : Theme.grid;
+                border-width: 1px;
+                border-color: all-touch.has-hover ? Theme.brand-border : transparent;
+                background: all-touch.has-hover ? Theme.accent-soft : Theme.grid;
 
                 all-label := Text {
                     x: 8px;
                     width: parent.width - 16px;
                     height: parent.height;
                     text: "查看全部 →";
-                    color: Theme.text-muted;
+                    color: all-touch.has-hover ? Theme.accent : Theme.text-muted;
                     font-family: Theme.font-family;
                     font-size: 11px * Theme.scale;
                     font-weight: 600;
@@ -113,9 +115,9 @@ export component SessionsCard inherits Rectangle {
             for row[index] in root.rows : Rectangle {
                 visible: index < root.row-limit;
                 x: 0;
-                y: index * 41.8px * Theme.scale;
+                y: index * 38.4px * Theme.scale;
                 width: parent.width;
-                height: 41.8px * Theme.scale;
+                height: 38.4px * Theme.scale;
                 background: row-touch.has-hover ? Theme.surface-hover : transparent;
 
                 Rectangle {

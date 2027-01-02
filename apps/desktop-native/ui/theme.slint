@@ -14,8 +14,12 @@ export global Theme {
     in-out property <color> surface-raised: #ffffff;
     in-out property <color> surface-hover: #fafbfd;
     in-out property <color> border: #e1e5ec;
-    in-out property <color> border-strong: #d5dce6;
-    out property <color> card-border: dark ? #262b38 : (visual ? #dce1ea : border);
+    in-out property <color> border-strong: #c6cedb;
+    in-out property <color> brand-border: rgba(79, 91, 213, 0.26);
+    in-out property <color> text-secondary: #334155;
+    out property <color> card-border: dark ? #34394e : (visual ? #cbd0e9 : border);
+    out property <color> card-border-hover: dark ? #4a5275 : (visual ? #a3add9 : border-strong);
+    out property <color> card-bg-end: dark ? #191d2b : #f7f8fe;
     in-out property <color> text: #0f172a;
     in-out property <color> text-muted: #526071;
     in-out property <color> text-faint: #7c8795;
@@ -27,6 +31,10 @@ export global Theme {
     in-out property <color> success-soft: #e8f5ef;
     in-out property <color> success-border: #b7dfce;
     in-out property <color> aggregate: #6d28d9;
+    in-out property <color> aggregate-soft: rgba(109, 40, 217, 0.10);
+    in-out property <color> aggregate-border: rgba(109, 40, 217, 0.24);
+    in-out property <color> quota: #0369a1;
+    in-out property <color> quota-soft: #e0f2fe;
     in-out property <color> warning: #b45309;
     in-out property <color> warning-soft: #fff4e5;
     in-out property <color> danger: #b91c1c;
@@ -41,9 +49,11 @@ export global Theme {
     out property <length> card-radius: visual ? 16px : 10px;
     out property <length> control-radius: visual ? 10px : 7px;
     out property <length> card-padding: visual ? 14px : 12px;
-    out property <length> shadow-blur: visual ? 10px : 0px;
-    out property <length> shadow-offset: visual ? 2px : 0px;
-    out property <color> shadow-card: dark ? rgba(0, 0, 0, 0.36) : rgba(15, 23, 42, 0.06);
-    out property <color> shadow-elevated: dark ? rgba(0, 0, 0, 0.55) : rgba(15, 23, 42, 0.10);
+    out property <length> shadow-blur: visual ? 14px : 0px;
+    out property <length> shadow-offset: visual ? 3px : 0px;
+    out property <color> shadow-card: visual
+        ? (dark ? rgba(79, 70, 229, 0.18) : rgba(79, 70, 229, 0.10))
+        : (dark ? rgba(0, 0, 0, 0.36) : rgba(15, 23, 42, 0.06));
+    out property <color> shadow-elevated: dark ? rgba(0, 0, 0, 0.55) : rgba(15, 23, 42, 0.11);
     out property <color> shadow-modal: dark ? rgba(0, 0, 0, 0.62) : rgba(15, 23, 42, 0.16);
 }

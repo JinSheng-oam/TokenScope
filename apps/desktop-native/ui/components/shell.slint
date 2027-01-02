@@ -72,8 +72,11 @@ component NavRow inherits Rectangle {
     height: root.compact ? 29px : 34px;
     border-radius: 6px;
     border-width: 1px;
-    border-color: keyboard.has-focus ? Theme.accent : (root.selected ? Theme.border : transparent);
+    border-color: keyboard.has-focus ? Theme.accent : (root.selected ? Theme.brand-border : transparent);
     background: root.selected ? Theme.surface : (nav-touch.has-hover ? Theme.grid : transparent);
+    drop-shadow-color: root.selected ? Theme.shadow-card : transparent;
+    drop-shadow-blur: root.selected ? 6px : 0px;
+    drop-shadow-offset-y: root.selected ? 1px : 0px;
     accessible-role: button;
     accessible-label: root.item.label;
     accessible-action-default => { Navigation.navigate(root.item.id); }
@@ -189,9 +192,9 @@ component Pill inherits Rectangle {
     height: 26px;
     horizontal-stretch: 1;
     min-width: 0px;
-    border-color: keyboard.has-focus ? Theme.accent : root.active ? Theme.border : transparent;
+    border-color: keyboard.has-focus ? Theme.accent : root.active ? Theme.accent-strong : transparent;
     border-width: 1px;
-    background: root.active ? Theme.surface : action.has-hover ? Theme.surface-hover : transparent;
+    background: root.active ? Theme.accent-strong : action.has-hover ? Theme.surface-hover : transparent;
     accessible-role: button;
     accessible-label: root.label;
     accessible-action-default => { root.clicked(); }
@@ -200,12 +203,11 @@ component Pill inherits Rectangle {
         spacing: 5px;
         padding-left: 4px; padding-right: 4px;
         alignment: center;
-        if root.active && !root.compact : VerticalLayout { alignment: center; Rectangle { background: Theme.accent; width: 5px; height: 5px; border-radius: 3px; } }
-        if root.compact : VerticalLayout { alignment: center; AppIcon { name: root.icon; width: 15px; height: 15px; tint: root.active ? Theme.accent : Theme.text-muted; } }
+        if root.compact : VerticalLayout { alignment: center; AppIcon { name: root.icon; width: 15px; height: 15px; tint: root.active ? #ffffff : Theme.text-muted; } }
         if !root.compact : Text {
             min-width: 0px;
             text: root.label;
-            color: root.active ? Theme.accent : Theme.text-muted;
+            color: root.active ? #ffffff : Theme.text-muted;
             vertical-alignment: center;
             horizontal-alignment: center;
             font-size: 12.5px * Theme.scale;
@@ -214,7 +216,7 @@ component Pill inherits Rectangle {
             wrap: no-wrap;
         }
         if root.quota && Navigation.badge > 0 : VerticalLayout { alignment: center; QuotaBadge { } }
-        if root.toolbox : VerticalLayout { alignment: center; AppIcon { name: "chevronDown"; width: 11px; height: 11px; tint: Theme.text-muted; } }
+        if root.toolbox : VerticalLayout { alignment: center; AppIcon { name: "chevronDown"; width: 11px; height: 11px; tint: root.active ? #ffffff : Theme.text-muted; } }
     }
     keyboard := FocusScope {
         focus-on-click: false;
@@ -469,14 +471,14 @@ export component Topbar inherits Rectangle {
                     min-width: entry.id == "custom" ? (root.range == "custom" ? 96px : 48px) : 32px;
                     border-radius: 4px;
                     border-width: 1px;
-                    border-color: self.selected ? (Theme.dark ? #363d4f : #e2e6ed) : transparent;
+                    border-color: self.selected ? Theme.brand-border : transparent;
                     background: self.selected ? (Theme.dark ? #232938 : #ffffff) : (range-touch.has-hover ? (Theme.dark ? #1d222e : #e5e9f2) : transparent);
                     accessible-role: button;
                     accessible-label: entry.id == "custom" && self.selected ? root.range-label : entry.label;
                     accessible-action-default => { root.select-range(entry.id); }
                     Text {
                         text: entry.id == "custom" && root.range == "custom" && root.range-label != "" ? root.range-label : entry.label;
-                        color: parent.selected ? (Theme.dark ? #f3f5f8 : Theme.accent) : Theme.text-muted;
+                        color: parent.selected ? Theme.accent : Theme.text-muted;
                         font-size: entry.id == "custom" && root.range == "custom" ? 11px : 12px;
                         font-weight: parent.selected ? 600 : 450;
                         horizontal-alignment: center;

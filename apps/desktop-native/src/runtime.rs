@@ -2486,9 +2486,9 @@ fn arrange_card_height(
         CardId::Metrics => {
             let narrow_threshold = 828.0 * scale;
             let base = if width < narrow_threshold {
-                240.0
+                206.0
             } else {
-                118.0
+                98.0
             };
             base * scale
         }
@@ -2502,13 +2502,13 @@ fn arrange_card_height(
             } else {
                 0.0
             };
-            (250.0 + extra) * scale.max(1.0)
+            (236.0 + extra) * scale.max(1.0)
         }
         CardId::Models | CardId::Projects => {
-            (250.0 + (effective_rows.max(5) - 5) as f32 * 40.0) * scale
+            (236.0 + (effective_rows.max(5) - 5) as f32 * 36.0) * scale
         }
-        CardId::Sessions => (274.0 + (effective_rows.max(5) - 5) as f32 * 42.0) * scale,
-        CardId::Sources => (274.0 + (effective_rows.max(5) - 5) as f32 * 38.0) * scale,
+        CardId::Sessions => (252.0 + (effective_rows.max(5) - 5) as f32 * 38.4) * scale,
+        CardId::Sources => (252.0 + (effective_rows.max(5) - 5) as f32 * 36.0) * scale,
         CardId::Unknown => 160.0,
         _ => support_card_height(id, effective_rows, scale, padding, optional),
     }
@@ -3168,19 +3168,41 @@ fn apply_theme(window: &AppWindow, settings: &UiSettings) {
 
     let palette = if settings.dark {
         [
-            0x0b0d11, 0x101319, 0x151921, 0x1d222e, 0x1b202b, 0x232732, 0x2d3240, 0xf3f5f8,
-            0xa2abb8, 0x7c8795, 0x8e99f3, 0x5e6ad2, 0x20263c, 0x0b0d11, 0x34d399, 0x14342d,
+            0x0b0d11, 0x101319, 0x151921, 0x212734, 0x1b202b, 0x232732, 0x2d3240, 0xf3f5f8,
+            0xa2abb8, 0x7c8795, 0x8e99f3, 0x5e6ad2, 0x20263c, 0xffffff, 0x34d399, 0x14342d,
             0x256b57, 0xa78bfa, 0xf5b851, 0x3d2e17, 0xf87171, 0x3b1f22, 0x242a36, 0x2d3443,
             0x252a35,
         ]
     } else {
         [
-            0xf6f7f9, 0xeff1f5, 0xffffff, 0xffffff, 0xfafbfd, 0xe1e5ec, 0xd5dce6, 0x0f172a,
-            0x526071, 0x7c8795, 0x4f5bd5, 0x404bc2, 0xeef0fc, 0xffffff, 0x047857, 0xe8f5ef,
+            0xf6f7f9, 0xeff1f5, 0xffffff, 0xffffff, 0xfafbfd, 0xe1e5ec, 0xc6cedb, 0x0f172a,
+            0x526071, 0x7c8795, 0x4f5bd5, 0x424ec0, 0xeef0fc, 0xffffff, 0x047857, 0xe8f5ef,
             0xb7dfce, 0x6d28d9, 0xb45309, 0xfff4e5, 0xb91c1c, 0xfdecec, 0xe7ebf0, 0xf1f4f8,
             0xe8ecf2,
         ]
     };
+    theme.set_brand_border(if settings.dark {
+        slint::Color::from_argb_u8(82, 117, 129, 245)
+    } else {
+        slint::Color::from_argb_u8(66, 79, 91, 213)
+    });
+    theme.set_text_secondary(rgb(if settings.dark { 0xa2abb8 } else { 0x334155 }));
+    theme.set_aggregate_soft(if settings.dark {
+        slint::Color::from_argb_u8(36, 139, 92, 246)
+    } else {
+        slint::Color::from_argb_u8(26, 109, 40, 217)
+    });
+    theme.set_aggregate_border(if settings.dark {
+        slint::Color::from_argb_u8(64, 139, 92, 246)
+    } else {
+        slint::Color::from_argb_u8(61, 109, 40, 217)
+    });
+    theme.set_quota(rgb(if settings.dark { 0x38bdf8 } else { 0x0369a1 }));
+    theme.set_quota_soft(if settings.dark {
+        slint::Color::from_argb_u8(36, 14, 165, 233)
+    } else {
+        rgb(0xe0f2fe)
+    });
     theme.set_background(rgb(palette[0]));
     theme.set_sidebar(rgb(palette[1]));
     theme.set_surface(rgb(palette[2]));
@@ -3267,8 +3289,8 @@ mod tests {
             arrange_card_height(CardId::Models, 10, 300.0, 1.0, true, false, false, None);
         let scaled_rows =
             arrange_card_height(CardId::Models, 5, 300.0, 1.16, true, false, false, None);
-        assert_eq!(one_row, 250.0);
-        assert_eq!(five_rows, 250.0);
+        assert_eq!(one_row, 236.0);
+        assert_eq!(five_rows, 236.0);
         assert!(ten_rows - five_rows >= 5.0 * 29.0);
         assert!(scaled_rows > five_rows);
 
@@ -3280,8 +3302,8 @@ mod tests {
             arrange_card_height(CardId::Metrics, 5, 700.0, 1.0, true, false, false, None);
         let wide_metrics =
             arrange_card_height(CardId::Metrics, 5, 900.0, 1.0, true, false, false, None);
-        assert_eq!(compact_metrics, 240.0);
-        assert_eq!(wide_metrics, 118.0);
+        assert_eq!(compact_metrics, 206.0);
+        assert_eq!(wide_metrics, 98.0);
         let wide_metrics_edit =
             arrange_card_height(CardId::Metrics, 5, 900.0, 1.0, true, true, false, None);
         assert_eq!(wide_metrics_edit, wide_metrics + 44.0);
@@ -3292,9 +3314,9 @@ mod tests {
             arrange_card_height(CardId::Trend, 5, 600.0, 1.0, true, true, false, None);
         let heatmap_editing_trend =
             arrange_card_height(CardId::Trend, 5, 600.0, 1.0, true, true, true, None);
-        assert_eq!(normal_trend, 250.0);
-        assert_eq!(curve_editing_trend, 250.0 + 108.0 + 68.0);
-        assert_eq!(heatmap_editing_trend, 250.0 + 212.0 + 68.0);
+        assert_eq!(normal_trend, 236.0);
+        assert_eq!(curve_editing_trend, 236.0 + 108.0 + 68.0);
+        assert_eq!(heatmap_editing_trend, 236.0 + 212.0 + 68.0);
     }
 
     #[test]

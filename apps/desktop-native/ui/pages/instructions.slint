@@ -788,7 +788,7 @@ component LocalWorkbench inherits VerticalLayout {
 }
 
 export component InstructionsPage inherits Rectangle {
-    property <length> body-width: clamp(root.width - 48px, 1px, 1392px);
+    property <length> body-width: max(1px, root.width - 48px);
 
     scroll := ScrollView {
         viewport-width: self.width;

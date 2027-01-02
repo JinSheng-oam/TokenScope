@@ -9,7 +9,7 @@ import { Analysis, SessionLine } from "analysis.slint";
 component SessionEntry inherits Rectangle {
     in property <SessionLine> item;
     property <bool> wide: self.width > 778px * Theme.scale;
-    height: 78px * Theme.scale;
+    height: 58px * Theme.scale;
     accessible-role: button;
     accessible-label: root.item.name;
     accessible-action-default => { Navigation.inspect(Page.sessions, root.item.key); }
@@ -74,7 +74,7 @@ export component Sessions inherits PageBody {
         ExportButton { clicked => { Navigation.action("export"); } }
     }
     Panel {
-        inset: 12px;
+        inset: 10px;
         HorizontalLayout {
             height: 32px;
             spacing: 8px;
@@ -144,7 +144,7 @@ export component Sessions inherits PageBody {
             animate opacity { duration: 150ms; easing: ease-out; }
             for entry in Analysis.sessions : VerticalLayout {
                 if entry.date != "" : HorizontalLayout {
-                    height: 32px;
+                    height: 26px;
                     Tag { label: entry.date; tone: 4; }
                     Rectangle { horizontal-stretch: 1; }
                 }

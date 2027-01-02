@@ -671,7 +671,7 @@ component AboutPanel inherits Panel {
 
 export component SettingsPage inherits Rectangle {
     in property <bool> cny;
-    property <length> body-width: clamp(root.width - 48px, 1px, 1392px);
+    property <length> body-width: clamp(root.width - 48px, 1px, 1140px);
     property <bool> compact: root.width < 845px;
     property <int> section: -main.viewport-y + 20px >= about.y ? 5 : -main.viewport-y + 20px >= diagnostics.y ? 4
         : -main.viewport-y + 20px >= costs.y ? 3 : -main.viewport-y + 20px >= widgets.y ? 2 : -main.viewport-y + 20px >= runtime.y ? 1 : 0;

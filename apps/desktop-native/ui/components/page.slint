@@ -20,12 +20,12 @@ export struct Fact {
 
 export component PageBody inherits ScrollView {
     viewport-width: self.width;
-    viewport-height: body.preferred-height + 54px;
+    viewport-height: max(self.visible-height, body.preferred-height + 32px);
     horizontal-scrollbar-policy: always-off;
     vertical-scrollbar-policy: as-needed;
     body := VerticalLayout {
-        width: clamp(root.visible-width - 48px, 1px, 1392px);
-        x: max(24px, (root.visible-width - self.width) / 2);
+        width: max(1px, root.visible-width - 48px);
+        x: 24px;
         y: 18px;
         spacing: 14px;
         @children

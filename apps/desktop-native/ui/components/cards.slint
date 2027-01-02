@@ -139,9 +139,11 @@ component KpiCard inherits Rectangle {
         ? root.metrics.input-bar
         : (root.kind == 2 ? root.metrics.reasoning-bar : root.metrics.cache-bar);
 
-    background: Theme.surface;
+    background: Theme.visual
+        ? @linear-gradient(180deg, root.kind == 0 ? Theme.accent-soft : Theme.surface 0%, Theme.card-bg-end 100%)
+        : Theme.surface;
     border-width: 1px;
-    border-color: Theme.card-border;
+    border-color: root.kind == 0 && Theme.visual ? Theme.brand-border : Theme.card-border;
     border-radius: Theme.card-radius;
     drop-shadow-color: Theme.shadow-card;
     drop-shadow-blur: Theme.shadow-blur;
@@ -151,9 +153,9 @@ component KpiCard inherits Rectangle {
     VerticalLayout {
         padding-left: 15px;
         padding-right: 15px;
-        padding-top: 13px * Theme.scale;
-        padding-bottom: 9px * Theme.scale;
-        spacing: 5px * Theme.scale;
+        padding-top: 10px * Theme.scale;
+        padding-bottom: 8px * Theme.scale;
+        spacing: 3px * Theme.scale;
 
         HorizontalLayout {
             height: 22px * Theme.scale;
@@ -944,7 +946,7 @@ export component TrendCard inherits Rectangle {
         }
 
         if !root.loading && root.view-mode == "curve" && root.trend.curve-has-points : Rectangle {
-            height: 185px * max(1, Theme.scale);
+            height: 152px * max(1, Theme.scale);
             clip: false;
             background: transparent;
 
@@ -952,7 +954,7 @@ export component TrendCard inherits Rectangle {
                 x: 0;
                 y: 0;
                 width: parent.width;
-                height: 160px * max(1, Theme.scale);
+                height: 132px * max(1, Theme.scale);
                 clip: true;
                 background: transparent;
                 init => {
@@ -1015,8 +1017,12 @@ export component TrendCard inherits Rectangle {
                     viewbox-width: max(1, root.stage-width / 1px);
                     viewbox-height: max(1, root.stage-height / 1px);
                     commands: root.trend.curve-fill-path;
-                    fill: Theme.accent;
-                    opacity: 0.045;
+                    fill: @linear-gradient(
+                        180deg,
+                        Theme.dark ? rgba(142, 153, 243, 0.28) : rgba(79, 91, 213, 0.24) 0%,
+                        Theme.dark ? rgba(142, 153, 243, 0.08) : rgba(79, 91, 213, 0.06) 65%,
+                        transparent 100%
+                    );
                 }
                 if root.trend.curve-path != "" : Path {
                     x: 0;
@@ -1044,6 +1050,14 @@ export component TrendCard inherits Rectangle {
                         border-width: 1.5px;
                         border-color: Theme.accent;
                     }
+                }
+                if root.trend.show-peak-dot : Rectangle {
+                    x: root.plot-left + (root.plot-right - root.plot-left) * root.trend.peak-x - 9px;
+                    y: root.plot-top + (root.plot-bottom - root.plot-top) * root.trend.peak-y - 9px;
+                    width: 18px;
+                    height: 18px;
+                    border-radius: 9px;
+                    background: Theme.dark ? rgba(142, 153, 243, 0.22) : rgba(79, 91, 213, 0.16);
                 }
                 if root.trend.show-peak-dot : Rectangle {
                     x: root.plot-left + (root.plot-right - root.plot-left) * root.trend.peak-x - 3.5px;

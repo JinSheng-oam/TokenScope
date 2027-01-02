@@ -178,7 +178,7 @@ component McpCard inherits Rectangle {
 }
 
 export component McpPage inherits Rectangle {
-    property <length> body-width: clamp(root.width - 48px, 1px, 1392px);
+    property <length> body-width: max(1px, root.width - 48px);
 
     scroll := ScrollView {
         viewport-width: self.width;
@@ -369,7 +369,7 @@ export component McpPage inherits Rectangle {
 
             if McpUi.available && !McpUi.raw-mode && McpUi.rows.length > 0 && !McpUi.list-view : mcp-grid := VerticalLayout {
                 spacing: 12px;
-                property <int> mcp-cols: root.body-width >= 960px ? 3 : (root.body-width >= 660px ? 2 : 1);
+                property <int> mcp-cols: root.body-width >= 1360px ? 4 : (root.body-width >= 960px ? 3 : (root.body-width >= 660px ? 2 : 1));
                 property <int> mcp-rows: ceil(McpUi.rows.length / self.mcp-cols);
                 for row-idx in self.mcp-rows : HorizontalLayout {
                     spacing: 12px;

@@ -442,8 +442,8 @@ component SkillDetailDrawer inherits Rectangle {
 }
 
 export component SkillsPage inherits Rectangle {
-    property <length> body-width: clamp(root.width - 48px, 1px, 1392px);
-    property <int> card-cols: !SkillsUi.list-view && root.body-width >= 940px ? 2 : 1;
+    property <length> body-width: max(1px, root.width - 48px);
+    property <int> card-cols: SkillsUi.list-view ? 1 : (root.body-width >= 1560px ? 4 : (root.body-width >= 1160px ? 3 : (root.body-width >= 760px ? 2 : 1)));
     property <length> grid-gap: 10px;
     property <length> card-height: SkillsUi.list-view ? 62px : 114px;
     property <length> card-width: (root.body-width - (root.card-cols - 1) * root.grid-gap) / root.card-cols;

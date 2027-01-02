@@ -275,7 +275,7 @@ export component PricingPage inherits PageBody {
         BillingControls { cny: root.cny; compact: root.compact; }
         if Pricing.error != "" : BodyText { text: Pricing.error; color: Theme.warning; height: 34px; wrap: word-wrap; }
         if Pricing.editing : PriceEditor { }
-        CatalogTable { height: clamp(root.height - 482px,230px,552px); }
+        CatalogTable { height: max(230px, root.height - 540px); }
         Rectangle { height: 1px; background: Theme.border; }
         if Pricing.paging.total > 0 : Pager {
             info: Pricing.paging;

@@ -21,8 +21,8 @@ export component RankDonutCard inherits Rectangle {
     callback detail-cleared();
 
     property <int> visible-count: min(root.row-limit, root.rows.length);
-    property <length> item-height: 27px * Theme.scale;
-    property <length> item-gap: 8px * Theme.scale;
+    property <length> item-height: 24px * Theme.scale;
+    property <length> item-gap: 6px * Theme.scale;
     property <length> list-height: max(0px, root.visible-count * root.item-height + max(0, root.visible-count - 1) * root.item-gap);
     property <bool> tight: root.width < 340px;
     property <length> donut-box: root.tight ? 62px : 80px;
@@ -82,14 +82,16 @@ export component RankDonutCard inherits Rectangle {
                 width: max(76px, action-text.preferred-width + 16px);
                 height: 21px;
                 border-radius: 11px;
-                background: action.has-hover ? Theme.border : Theme.grid;
+                border-width: 1px;
+                border-color: action.has-hover ? Theme.brand-border : transparent;
+                background: action.has-hover ? Theme.accent-soft : Theme.grid;
 
                 action-text := Text {
                     x: 8px;
                     width: parent.width - 16px;
                     height: parent.height;
                     text: root.action-label;
-                    color: Theme.text-muted;
+                    color: action.has-hover ? Theme.accent : Theme.text-muted;
                     font-family: Theme.font-family;
                     font-size: 11px * Theme.scale;
                     font-weight: 600;

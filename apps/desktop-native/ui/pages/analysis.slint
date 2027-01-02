@@ -379,13 +379,13 @@ export component Details inherits Rectangle {
                     HorizontalLayout {
                         spacing: 8px;
                         SessionMetricTile {
-                            horizontal-stretch: 1;
+                            width: (parent.width - 8px) / 2;
                             label: "响应次数";
                             value: Analysis.session-detail.responses;
                             note: Analysis.session-detail.responses-note;
                         }
                         SessionMetricTile {
-                            horizontal-stretch: 1;
+                            width: (parent.width - 8px) / 2;
                             label: "用量记录";
                             value: Analysis.session-detail.usage-records;
                         }
@@ -393,12 +393,12 @@ export component Details inherits Rectangle {
                     HorizontalLayout {
                         spacing: 8px;
                         SessionMetricTile {
-                            horizontal-stretch: 1;
+                            width: (parent.width - 8px) / 2;
                             label: "缓存率";
                             value: Analysis.session-detail.cache-rate;
                         }
                         Rectangle {
-                            horizontal-stretch: 1;
+                            width: (parent.width - 8px) / 2;
                             min-height: 66px * Theme.scale;
                             border-radius: 10px;
                             border-width: 1px;
@@ -470,7 +470,7 @@ export component Details inherits Rectangle {
                             Text {
                                 text: item.tokens;
                                 color: Theme.text;
-                                font-family: Theme.mono-family;
+                                font-family: Theme.font-family;
                                 font-size: 12px * Theme.scale;
                                 font-weight: 600;
                                 horizontal-alignment: right;
@@ -478,7 +478,7 @@ export component Details inherits Rectangle {
                             Text {
                                 text: item.share-text;
                                 color: Theme.text-faint;
-                                font-family: Theme.mono-family;
+                                font-family: Theme.font-family;
                                 font-size: 11px * Theme.scale;
                                 min-width: 38px;
                                 horizontal-alignment: right;

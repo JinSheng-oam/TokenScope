@@ -469,8 +469,11 @@ fn fraction_f32(ratio: Option<f64>) -> f32 {
 }
 
 fn short_device_id(id: &str) -> String {
+    if id.chars().count() <= 8 {
+        return id.to_owned();
+    }
     let suffix = id.chars().rev().take(6).collect::<String>();
-    suffix.chars().rev().collect()
+    format!("…{}", suffix.chars().rev().collect::<String>())
 }
 
 fn build_device_options(

@@ -387,6 +387,9 @@ fn relative_bar(value: u64, top: u64) -> f32 {
 }
 
 fn short_key(key: &str) -> String {
+    if key.chars().count() <= 8 {
+        return key.to_owned();
+    }
     let suffix = key.chars().rev().take(8).collect::<String>();
     format!("…{}", suffix.chars().rev().collect::<String>())
 }

@@ -16,11 +16,11 @@ if (-not (Get-Command cargo -ErrorAction SilentlyContinue)) {
     throw "未找到 cargo，请先安装 Rust 1.90.0 工具链并加入 PATH。"
 }
 
-$appArgs = if ($args.Count -gt 0) { $args } else { @("--demo") }
+[string[]]$appArgs = if ($args.Count -gt 0) { [string[]]$args } else { @("--demo") }
 Write-Host "[TokenScope] 正在启动原生总览开发版..." -ForegroundColor Cyan
 Push-Location $PSScriptRoot
 try {
-    & cargo run --locked --manifest-path $manifest -- @appArgs
+    & cargo run --locked --manifest-path $manifest -- $appArgs
     exit $LASTEXITCODE
 } finally {
     Pop-Location

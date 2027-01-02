@@ -193,6 +193,13 @@ fn apply_config_to_ui(ui: &WidgetsUi<'_>, cfg: &WidgetsConfig) {
     ui.set_tb_dots(cfg.taskbar.show_dots);
     ui.set_tb_border(cfg.taskbar.show_border);
     ui.set_tb_hide_fs(cfg.taskbar.auto_hide_fullscreen);
+    ui.set_tb_embed(cfg.taskbar.embed_in_taskbar);
+    ui.set_tb_embed_gdi(cfg.taskbar.embed_gdi_child);
+    ui.set_tb_offset_x(cfg.taskbar.offset_x);
+    ui.set_tb_offset_y(cfg.taskbar.offset_y);
+    ui.set_tb_scale(cfg.taskbar.scale);
+    ui.set_tb_opacity(cfg.taskbar.opacity);
+    ui.set_tb_radius(cfg.taskbar.corner_radius as i32);
     let tb_mask = cfg
         .taskbar
         .metrics
@@ -207,6 +214,7 @@ fn apply_config_to_ui(ui: &WidgetsUi<'_>, cfg: &WidgetsConfig) {
     ui.set_tb_m5((tb_mask & (1 << 5)) != 0);
 
     ui.set_fl_enabled(cfg.floating.enabled);
+    ui.set_fl_title(cfg.floating.title.clone().into());
     ui.set_fl_layout(match cfg.floating.layout {
         FloatingLayout::Compact => 0,
         FloatingLayout::Standard => 1,
@@ -216,6 +224,9 @@ fn apply_config_to_ui(ui: &WidgetsUi<'_>, cfg: &WidgetsConfig) {
     ui.set_fl_accent(accent_to_idx(cfg.floating.accent));
     ui.set_fl_backdrop(backdrop_to_idx(cfg.floating.backdrop));
     ui.set_fl_action(action_to_idx(cfg.floating.click_action));
+    ui.set_fl_scale(cfg.floating.scale);
+    ui.set_fl_opacity(cfg.floating.opacity);
+    ui.set_fl_radius(cfg.floating.corner_radius as i32);
     ui.set_fl_header(cfg.floating.show_header);
     ui.set_fl_border(cfg.floating.show_border);
     ui.set_fl_shadow(cfg.floating.show_shadow);
@@ -267,7 +278,68 @@ pub(super) fn install(window: &AppWindow, state: &Rc<RefCell<RuntimeState>>) {
                 ui.set_tb_status(mode_label(mode, err.as_deref()).into());
                 if key.as_str() == "reset-pos" {
                     st.show_toast(&window, "已重置悬浮窗位置与穿透状态", 0);
+                } else if key.as_str() == "tb-embed" {
+                    st.show_toast(
+                        &window,
+                        if val != 0 {
+                            "已开启嵌入模式（Win11 将自动保持安全悬浮）"
+                        } else {
+                            "已切换回安全悬浮模式"
+                        },
+                        0,
+                    );
                 }
+            }
+            Err(err) => st.show_toast(&window, &err, 2),
+        }
+    });
+
+    let weak_num = window.as_weak();
+    let shared_num = Rc::clone(state);
+    ui.on_set_number(move |key, val| {
+        let Some(window) = weak_num.upgrade() else {
+            return;
+        };
+        let st = shared_num.borrow();
+        let Some(host) = st.widget_host.clone() else {
+            return;
+        };
+        match widgets::update_config_in_place(&host, |cfg| match key.as_str() {
+            "tb-offset-x" => cfg.taskbar.offset_x = val.round() as i32,
+            "tb-offset-y" => cfg.taskbar.offset_y = val.round() as i32,
+            "tb-scale" => cfg.taskbar.scale = val,
+            "tb-opacity" => cfg.taskbar.opacity = val,
+            "tb-radius" => cfg.taskbar.corner_radius = val.round().clamp(0.0, 20.0) as u8,
+            "fl-scale" => cfg.floating.scale = val,
+            "fl-opacity" => cfg.floating.opacity = val,
+            "fl-radius" => cfg.floating.corner_radius = val.round().clamp(0.0, 24.0) as u8,
+            _ => {}
+        }) {
+            Ok(cfg) => {
+                let ui = window.global::<WidgetsUi>();
+                apply_config_to_ui(&ui, &cfg);
+            }
+            Err(err) => st.show_toast(&window, &err, 2),
+        }
+    });
+
+    let weak_title = window.as_weak();
+    let shared_title = Rc::clone(state);
+    ui.on_set_title(move |title| {
+        let Some(window) = weak_title.upgrade() else {
+            return;
+        };
+        let st = shared_title.borrow();
+        let Some(host) = st.widget_host.clone() else {
+            return;
+        };
+        match widgets::update_config_in_place(&host, |cfg| {
+            cfg.floating.title = title.to_string();
+        }) {
+            Ok(cfg) => {
+                let ui = window.global::<WidgetsUi>();
+                apply_config_to_ui(&ui, &cfg);
+                st.show_toast(&window, "已更新悬浮窗标题", 0);
             }
             Err(err) => st.show_toast(&window, &err, 2),
         }
@@ -320,6 +392,14 @@ fn apply_command(cfg: &mut WidgetsConfig, key: &str, val: i32) {
         "tb-dots" => cfg.taskbar.show_dots = val != 0,
         "tb-border" => cfg.taskbar.show_border = val != 0,
         "tb-hide-fs" => cfg.taskbar.auto_hide_fullscreen = val != 0,
+        "tb-embed" => {
+            let next_embed = val != 0;
+            cfg.taskbar.embed_in_taskbar = next_embed;
+            if !next_embed {
+                cfg.taskbar.embed_gdi_child = false;
+            }
+        }
+        "tb-embed-gdi" => cfg.taskbar.embed_gdi_child = val != 0,
         "tb-metric" => {
             if let Some(m) = taskbar_metric_from_index(val) {
                 toggle_metric(&mut cfg.taskbar.metrics, m);

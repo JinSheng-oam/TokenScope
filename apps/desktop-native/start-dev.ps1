@@ -5,10 +5,16 @@ $ErrorActionPreference = "Stop"
 $manifest = Join-Path $PSScriptRoot "Cargo.toml"
 
 if (-not (Get-Command cargo -ErrorAction SilentlyContinue)) {
-    if (Test-Path "D:\Rust\cargo\bin\cargo.exe") {
-        $env:PATH = "D:\Rust\cargo\bin;$env:PATH"
-    } elseif (Test-Path "$env:USERPROFILE\.cargo\bin\cargo.exe") {
-        $env:PATH = "$env:USERPROFILE\.cargo\bin;$env:PATH"
+    $candidates = @()
+    if ($env:CARGO_HOME) { $candidates += (Join-Path $env:CARGO_HOME "bin\cargo.exe") }
+    $candidates += "D:\DevTools\Rust\cargo\bin\cargo.exe"
+    $candidates += "D:\Rust\cargo\bin\cargo.exe"
+    $candidates += (Join-Path $env:USERPROFILE ".cargo\bin\cargo.exe")
+    foreach ($candidate in $candidates) {
+        if (Test-Path -LiteralPath $candidate) {
+            $env:PATH = "$(Split-Path -Parent $candidate);$env:PATH"
+            break
+        }
     }
 }
 

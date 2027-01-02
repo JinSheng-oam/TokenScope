@@ -3,7 +3,7 @@ import { Theme } from "../theme.slint";
 import { Navigation, Page } from "../components/shell.slint";
 import { PageHeader, Panel, BodyText, Tag, Tabs, Choice, Fact, EmptyState } from "../components/page.slint";
 import { Switch, PrefRow, ThemeChoice, NavButton } from "../components/preferences.slint";
-import { AppButton, IconButton, MiniButton, TextField } from "../components/controls.slint";
+import { AppButton, IconButton, MiniButton, TextField, ValueSlider } from "../components/controls.slint";
 import { AppIcon } from "../components/icons.slint";
 import { BudgetSection } from "finance.slint";
 import { SyncUi } from "status.slint";
@@ -25,6 +25,13 @@ export global WidgetsUi {
     in-out property <bool> tb-dots: true;
     in-out property <bool> tb-border: true;
     in-out property <bool> tb-hide-fs: true;
+    in-out property <bool> tb-embed: false;
+    in-out property <bool> tb-embed-gdi: false;
+    in-out property <int> tb-offset-x: 0;
+    in-out property <int> tb-offset-y: 0;
+    in-out property <float> tb-scale: 1.0;
+    in-out property <float> tb-opacity: 0.96;
+    in-out property <int> tb-radius: 9;
     in-out property <bool> tb-m0: true;
     in-out property <bool> tb-m1: true;
     in-out property <bool> tb-m2: true;
@@ -33,11 +40,15 @@ export global WidgetsUi {
     in-out property <bool> tb-m5: false;
 
     in-out property <bool> fl-enabled;
+    in-out property <string> fl-title;
     in-out property <int> fl-layout: 1;
     in-out property <int> fl-theme: 0;
     in-out property <int> fl-accent: 0;
     in-out property <int> fl-backdrop: 0;
     in-out property <int> fl-action: 0;
+    in-out property <float> fl-scale: 1.0;
+    in-out property <float> fl-opacity: 0.94;
+    in-out property <int> fl-radius: 14;
     in-out property <bool> fl-header: true;
     in-out property <bool> fl-border: true;
     in-out property <bool> fl-shadow: true;
@@ -59,6 +70,8 @@ export global WidgetsUi {
     in-out property <bool> fl-m9: true;
 
     callback command(string, int);
+    callback set-number(string, float);
+    callback set-title(string);
 }
 
 export global PreferencesUi {
@@ -281,6 +294,11 @@ component WidgetsPanel inherits Panel {
                 choose(i) => { WidgetsUi.tab = i; }
             }
             Rectangle { horizontal-stretch: 1; }
+            if WidgetsUi.fl-through : MiniButton {
+                label: "穿透中 · 解除";
+                danger: true;
+                clicked => { WidgetsUi.command("fl-through", 0); }
+            }
             BodyText { text: "刷新频率"; muted: true; font-size: 11px * Theme.scale; }
             Choice {
                 width: 78px;
@@ -318,14 +336,93 @@ component WidgetsPanel inherits Panel {
                     MiniButton { label: "缓存率"; dense: true; selected: WidgetsUi.tb-m5; clicked => { WidgetsUi.command("tb-metric", 5); } }
                 }
             }
+            if WidgetsUi.tb-anchor == 2 : PrefRow {
+                label: "水平偏移"; note: "自定义锚点时相对托盘左侧的水平像素偏移。";
+                ValueSlider {
+                    width: 240px;
+                    minimum: -800; maximum: 0; step: 4;
+                    value: WidgetsUi.tb-offset-x;
+                    label: "任务栏水平偏移";
+                    display: WidgetsUi.tb-offset-x + "px";
+                    changed(v) => { WidgetsUi.set-number("tb-offset-x", v); }
+                }
+            }
             PrefRow {
-                label: "样式细节"; note: "标签、状态圆点、边框与全屏自动隐藏。"; divider: false;
+                label: "垂直偏移与圆角"; note: "微调任务栏垂直居中位置与圆角大小。";
+                HorizontalLayout {
+                    height: 24px; spacing: 14px;
+                    HorizontalLayout {
+                        spacing: 6px;
+                        BodyText { text: "偏移"; muted: true; font-size: 11px * Theme.scale; }
+                        ValueSlider {
+                            width: 128px;
+                            minimum: -24; maximum: 24; step: 1;
+                            value: WidgetsUi.tb-offset-y;
+                            label: "任务栏垂直偏移";
+                            display: WidgetsUi.tb-offset-y + "px";
+                            changed(v) => { WidgetsUi.set-number("tb-offset-y", v); }
+                        }
+                    }
+                    if WidgetsUi.tb-backdrop == 0 : HorizontalLayout {
+                        spacing: 6px;
+                        BodyText { text: "圆角"; muted: true; font-size: 11px * Theme.scale; }
+                        ValueSlider {
+                            width: 128px;
+                            minimum: 0; maximum: 20; step: 1;
+                            value: WidgetsUi.tb-radius;
+                            label: "任务栏圆角";
+                            display: WidgetsUi.tb-radius + "px";
+                            changed(v) => { WidgetsUi.set-number("tb-radius", v); }
+                        }
+                    }
+                    if WidgetsUi.tb-backdrop != 0 : HorizontalLayout {
+                        spacing: 4px;
+                        MiniButton { label: "直角"; dense: true; selected: WidgetsUi.tb-radius == 0; clicked => { WidgetsUi.set-number("tb-radius", 0); } }
+                        MiniButton { label: "小圆角"; dense: true; selected: WidgetsUi.tb-radius > 0 && WidgetsUi.tb-radius <= 5; clicked => { WidgetsUi.set-number("tb-radius", 4); } }
+                        MiniButton { label: "标准"; dense: true; selected: WidgetsUi.tb-radius > 5; clicked => { WidgetsUi.set-number("tb-radius", 8); } }
+                    }
+                }
+            }
+            PrefRow {
+                label: "缩放与不透明度"; note: "调整任务栏监控条尺寸与背景透明度。";
+                HorizontalLayout {
+                    height: 24px; spacing: 14px;
+                    HorizontalLayout {
+                        spacing: 6px;
+                        BodyText { text: "缩放"; muted: true; font-size: 11px * Theme.scale; }
+                        ValueSlider {
+                            width: 128px;
+                            minimum: 0.8; maximum: 1.3; step: 0.05;
+                            value: WidgetsUi.tb-scale;
+                            label: "任务栏缩放";
+                            display: round(WidgetsUi.tb-scale * 100) + "%";
+                            changed(v) => { WidgetsUi.set-number("tb-scale", v); }
+                        }
+                    }
+                    HorizontalLayout {
+                        spacing: 6px;
+                        BodyText { text: "透明"; muted: true; font-size: 11px * Theme.scale; }
+                        ValueSlider {
+                            width: 128px;
+                            minimum: 0.4; maximum: 1.0; step: 0.02;
+                            value: WidgetsUi.tb-opacity;
+                            label: "任务栏不透明度";
+                            display: round(WidgetsUi.tb-opacity * 100) + "%";
+                            changed(v) => { WidgetsUi.set-number("tb-opacity", v); }
+                        }
+                    }
+                }
+            }
+            PrefRow {
+                label: "样式细节"; note: "标签、状态圆点、边框、全屏隐藏与 Win10 任务栏嵌入。"; divider: false;
                 HorizontalLayout {
                     height: 26px; spacing: 5px;
                     MiniButton { label: "标签"; dense: true; selected: WidgetsUi.tb-labels; clicked => { WidgetsUi.command("tb-labels", WidgetsUi.tb-labels ? 0 : 1); } }
                     MiniButton { label: "圆点"; dense: true; selected: WidgetsUi.tb-dots; clicked => { WidgetsUi.command("tb-dots", WidgetsUi.tb-dots ? 0 : 1); } }
                     MiniButton { label: "边框"; dense: true; selected: WidgetsUi.tb-border; clicked => { WidgetsUi.command("tb-border", WidgetsUi.tb-border ? 0 : 1); } }
                     MiniButton { label: "全屏隐藏"; dense: true; selected: WidgetsUi.tb-hide-fs; clicked => { WidgetsUi.command("tb-hide-fs", WidgetsUi.tb-hide-fs ? 0 : 1); } }
+                    MiniButton { label: "嵌入任务栏"; dense: true; selected: WidgetsUi.tb-embed; clicked => { WidgetsUi.command("tb-embed", WidgetsUi.tb-embed ? 0 : 1); } }
+                    if WidgetsUi.tb-embed : MiniButton { label: "GDI 子窗"; dense: true; selected: WidgetsUi.tb-embed-gdi; clicked => { WidgetsUi.command("tb-embed-gdi", WidgetsUi.tb-embed-gdi ? 0 : 1); } }
                 }
             }
         }
@@ -348,6 +445,62 @@ component WidgetsPanel inherits Panel {
                     Choice { width: 70px; labels: ["蓝紫", "翡翠", "天蓝", "琥珀", "玫瑰"]; selected: WidgetsUi.fl-accent; choose(i) => { WidgetsUi.command("fl-accent", i); } }
                     Choice { width: 76px; labels: ["无材质", "模糊", "亚克力", "云母", "Alt"]; selected: WidgetsUi.fl-backdrop; choose(i) => { WidgetsUi.command("fl-backdrop", i); } }
                     Choice { width: 82px; labels: ["开主窗", "刷新", "切任务栏", "无"]; selected: WidgetsUi.fl-action; choose(i) => { WidgetsUi.command("fl-action", i); } }
+                }
+            }
+            PrefRow {
+                label: "自定义标题"; note: "留空显示 TokenScope（最多 24 个字符）。";
+                HorizontalLayout {
+                    height: 32px; spacing: 6px;
+                    TextField { width: 180px; text <=> WidgetsUi.fl-title; placeholder: "TokenScope"; accepted => { WidgetsUi.set-title(WidgetsUi.fl-title); } }
+                    AppButton { compact: true; label: "应用"; width: 58px; clicked => { WidgetsUi.set-title(WidgetsUi.fl-title); } }
+                }
+            }
+            PrefRow {
+                label: "缩放、透明与圆角"; note: "滚轮也可直接缩放悬浮窗。";
+                HorizontalLayout {
+                    height: 24px; spacing: 10px;
+                    HorizontalLayout {
+                        spacing: 4px;
+                        BodyText { text: "缩放"; muted: true; font-size: 10.5px * Theme.scale; }
+                        ValueSlider {
+                            width: 100px;
+                            minimum: 0.75; maximum: 1.6; step: 0.05;
+                            value: WidgetsUi.fl-scale;
+                            label: "悬浮窗缩放";
+                            display: round(WidgetsUi.fl-scale * 100) + "%";
+                            changed(v) => { WidgetsUi.set-number("fl-scale", v); }
+                        }
+                    }
+                    HorizontalLayout {
+                        spacing: 4px;
+                        BodyText { text: "透明"; muted: true; font-size: 10.5px * Theme.scale; }
+                        ValueSlider {
+                            width: 100px;
+                            minimum: 0.4; maximum: 1.0; step: 0.02;
+                            value: WidgetsUi.fl-opacity;
+                            label: "悬浮窗不透明度";
+                            display: round(WidgetsUi.fl-opacity * 100) + "%";
+                            changed(v) => { WidgetsUi.set-number("fl-opacity", v); }
+                        }
+                    }
+                    if WidgetsUi.fl-backdrop == 0 : HorizontalLayout {
+                        spacing: 4px;
+                        BodyText { text: "圆角"; muted: true; font-size: 10.5px * Theme.scale; }
+                        ValueSlider {
+                            width: 96px;
+                            minimum: 0; maximum: 24; step: 1;
+                            value: WidgetsUi.fl-radius;
+                            label: "悬浮窗圆角";
+                            display: WidgetsUi.fl-radius + "px";
+                            changed(v) => { WidgetsUi.set-number("fl-radius", v); }
+                        }
+                    }
+                    if WidgetsUi.fl-backdrop != 0 : HorizontalLayout {
+                        spacing: 4px;
+                        MiniButton { label: "直角"; dense: true; selected: WidgetsUi.fl-radius == 0; clicked => { WidgetsUi.set-number("fl-radius", 0); } }
+                        MiniButton { label: "小圆角"; dense: true; selected: WidgetsUi.fl-radius > 0 && WidgetsUi.fl-radius <= 5; clicked => { WidgetsUi.set-number("fl-radius", 4); } }
+                        MiniButton { label: "标准"; dense: true; selected: WidgetsUi.fl-radius > 5; clicked => { WidgetsUi.set-number("fl-radius", 8); } }
+                    }
                 }
             }
             PrefRow {

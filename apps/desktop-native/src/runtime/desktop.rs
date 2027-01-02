@@ -7,7 +7,7 @@ use std::time::{Duration, Instant};
 
 use slint::winit_030::WinitWindowAccessor;
 use slint::{CloseRequestResponse, ComponentHandle, Timer, TimerMode};
-use tray_icon::menu::{Menu, MenuEvent, MenuItem, PredefinedMenuItem};
+use tray_icon::menu::{CheckMenuItem, Menu, MenuEvent, MenuItem, PredefinedMenuItem};
 use tray_icon::{Icon, MouseButton, MouseButtonState, TrayIcon, TrayIconBuilder, TrayIconEvent};
 use winreg::enums::{HKEY_CURRENT_USER, KEY_SET_VALUE};
 use winreg::RegKey;
@@ -138,6 +138,9 @@ fn summary(
 struct Tray {
     icon: TrayIcon,
     fields: [MenuItem; 3],
+    taskbar_item: CheckMenuItem,
+    floating_item: CheckMenuItem,
+    unlock_item: MenuItem,
     pending: Option<mpsc::Receiver<Result<[String; 3], String>>>,
     update_at: Instant,
     alerts: Arc<Mutex<crate::alerts::Alerts>>,
@@ -149,11 +152,26 @@ impl Tray {
             .map(|label| MenuItem::new(label, false, None));
         let first = PredefinedMenuItem::separator();
         let second = PredefinedMenuItem::separator();
+        let third = PredefinedMenuItem::separator();
+        let taskbar_item = CheckMenuItem::with_id("taskbar", "任务栏监控条", true, false, None);
+        let floating_item = CheckMenuItem::with_id("floating", "桌面悬浮小面板", true, false, None);
+        let unlock_item = MenuItem::with_id("unlock", "解除悬浮窗穿透/锁定", false, None);
         let open = MenuItem::with_id("open", "打开 TokenScope", true, None);
         let refresh = MenuItem::with_id("refresh", "立即刷新额度", true, None);
         let quit = MenuItem::with_id("quit", "退出 TokenScope", true, None);
         let menu = Menu::with_items(&[
-            &fields[0], &fields[1], &fields[2], &first, &refresh, &open, &second, &quit,
+            &fields[0],
+            &fields[1],
+            &fields[2],
+            &first,
+            &taskbar_item,
+            &floating_item,
+            &unlock_item,
+            &second,
+            &refresh,
+            &open,
+            &third,
+            &quit,
         ])
         .map_err(|error| error.to_string())?;
         let icon = TrayIconBuilder::new()
@@ -166,10 +184,21 @@ impl Tray {
         Ok(Self {
             icon,
             fields,
+            taskbar_item,
+            floating_item,
+            unlock_item,
             pending: None,
             update_at: Instant::now(),
             alerts: Default::default(),
         })
+    }
+
+    fn sync_widgets(&self, host: &crate::widgets::WidgetHost) {
+        let cfg = crate::widgets::current_config(host);
+        self.taskbar_item.set_checked(cfg.taskbar.enabled);
+        self.floating_item.set_checked(cfg.floating.enabled);
+        self.unlock_item
+            .set_enabled(cfg.floating.click_through || cfg.floating.locked);
     }
 
     fn refresh(&mut self) {
@@ -296,6 +325,7 @@ impl Desktop {
             self.main = None;
         }
         self.tray.poll(&self.mode);
+        self.tray.sync_widgets(&self.widget_host);
         let mut open = false;
         while let Ok(event) = TrayIconEvent::receiver().try_recv() {
             if event.id() == self.tray.icon.id()
@@ -337,6 +367,34 @@ impl Desktop {
                     self.tray.refresh();
                     if let Some((window, state)) = &self.main {
                         state.borrow_mut().refresh(window);
+                    }
+                }
+                "taskbar" => {
+                    let _ = crate::widgets::update_config_in_place(&self.widget_host, |cfg| {
+                        cfg.taskbar.enabled = !cfg.taskbar.enabled;
+                    });
+                    self.tray.sync_widgets(&self.widget_host);
+                    if let Some((window, state)) = &self.main {
+                        super::widgets_ui::sync_ui(window, &state.borrow());
+                    }
+                }
+                "floating" => {
+                    let _ = crate::widgets::update_config_in_place(&self.widget_host, |cfg| {
+                        cfg.floating.enabled = !cfg.floating.enabled;
+                    });
+                    self.tray.sync_widgets(&self.widget_host);
+                    if let Some((window, state)) = &self.main {
+                        super::widgets_ui::sync_ui(window, &state.borrow());
+                    }
+                }
+                "unlock" => {
+                    let _ = crate::widgets::update_config_in_place(&self.widget_host, |cfg| {
+                        cfg.floating.click_through = false;
+                        cfg.floating.locked = false;
+                    });
+                    self.tray.sync_widgets(&self.widget_host);
+                    if let Some((window, state)) = &self.main {
+                        super::widgets_ui::sync_ui(window, &state.borrow());
                     }
                 }
                 _ => {}

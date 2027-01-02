@@ -14,12 +14,11 @@ import {
 } from "../models.slint";
 import { AppButton, MiniButton, StatusPill, TextField } from "controls.slint";
 import { AppIcon } from "icons.slint";
+import { CardShimmerOverlay, ShimmerBar, ShimmerCard } from "loading.slint";
 
-component SkeletonBlock inherits Rectangle {
+component SkeletonBlock inherits ShimmerBar {
     in property <length> block-height: 12px;
-    height: root.block-height;
-    border-radius: 6px;
-    background: Theme.skeleton;
+    bar-height: root.block-height;
 }
 
 component CardHeader inherits HorizontalLayout {
@@ -420,6 +419,7 @@ export component MetricsCard inherits Rectangle {
     in property <string> generated-label;
     in property <string> mode-label;
     in property <bool> loading;
+    in property <bool> refreshing;
     in property <bool> compact;
 
     background: transparent;
@@ -427,36 +427,54 @@ export component MetricsCard inherits Rectangle {
 
     if root.loading && root.compact : GridLayout {
         spacing: 12px;
-        Rectangle { col: 0; row: 0; height: 113px * Theme.scale; border-radius: Theme.card-radius; background: Theme.skeleton; }
-        Rectangle { col: 1; row: 0; height: 113px * Theme.scale; border-radius: Theme.card-radius; background: Theme.skeleton; }
-        Rectangle { col: 0; row: 1; height: 113px * Theme.scale; border-radius: Theme.card-radius; background: Theme.skeleton; }
-        Rectangle { col: 1; row: 1; height: 113px * Theme.scale; border-radius: Theme.card-radius; background: Theme.skeleton; }
+        ShimmerCard { col: 0; row: 0; height: 113px * Theme.scale; phase: 0ms; }
+        ShimmerCard { col: 1; row: 0; height: 113px * Theme.scale; phase: 75ms; }
+        ShimmerCard { col: 0; row: 1; height: 113px * Theme.scale; phase: 150ms; }
+        ShimmerCard { col: 1; row: 1; height: 113px * Theme.scale; phase: 225ms; }
     }
 
     if root.loading && !root.compact : HorizontalLayout {
         spacing: 12px;
-        for item in 4 : Rectangle {
+        for item[idx] in 4 : ShimmerCard {
             horizontal-stretch: 1;
             height: parent.height;
-            border-radius: Theme.card-radius;
-            background: Theme.skeleton;
+            phase: idx * 75ms;
         }
     }
 
     if !root.loading && root.compact : GridLayout {
         spacing: 12px;
-        KpiCard { col: 0; row: 0; height: 113px * Theme.scale; kind: 0; metrics: root.metrics; }
-        KpiCard { col: 1; row: 0; height: 113px * Theme.scale; kind: 1; metrics: root.metrics; }
-        KpiCard { col: 0; row: 1; height: 113px * Theme.scale; kind: 2; metrics: root.metrics; }
-        KpiCard { col: 1; row: 1; height: 113px * Theme.scale; kind: 3; metrics: root.metrics; }
+        Rectangle {
+            col: 0; row: 0; height: 113px * Theme.scale; background: transparent;
+            KpiCard { width: parent.width; height: parent.height; kind: 0; metrics: root.metrics; }
+            if root.refreshing : CardShimmerOverlay { width: parent.width; height: parent.height; phase: 0ms; }
+        }
+        Rectangle {
+            col: 1; row: 0; height: 113px * Theme.scale; background: transparent;
+            KpiCard { width: parent.width; height: parent.height; kind: 1; metrics: root.metrics; }
+            if root.refreshing : CardShimmerOverlay { width: parent.width; height: parent.height; phase: 70ms; }
+        }
+        Rectangle {
+            col: 0; row: 1; height: 113px * Theme.scale; background: transparent;
+            KpiCard { width: parent.width; height: parent.height; kind: 2; metrics: root.metrics; }
+            if root.refreshing : CardShimmerOverlay { width: parent.width; height: parent.height; phase: 140ms; }
+        }
+        Rectangle {
+            col: 1; row: 1; height: 113px * Theme.scale; background: transparent;
+            KpiCard { width: parent.width; height: parent.height; kind: 3; metrics: root.metrics; }
+            if root.refreshing : CardShimmerOverlay { width: parent.width; height: parent.height; phase: 210ms; }
+        }
     }
 
     if !root.loading && !root.compact : HorizontalLayout {
         spacing: 12px;
-        KpiCard { width: (root.width - 36px) / 4; height: parent.height; kind: 0; metrics: root.metrics; }
-        KpiCard { width: (root.width - 36px) / 4; height: parent.height; kind: 1; metrics: root.metrics; }
-        KpiCard { width: (root.width - 36px) / 4; height: parent.height; kind: 2; metrics: root.metrics; }
-        KpiCard { width: (root.width - 36px) / 4; height: parent.height; kind: 3; metrics: root.metrics; }
+        for kind-idx in [0, 1, 2, 3] : Rectangle {
+            width: (root.width - 36px) / 4;
+            height: parent.height;
+            background: transparent;
+            KpiCard { width: parent.width; height: parent.height; kind: kind-idx; metrics: root.metrics; }
+            if root.refreshing : CardShimmerOverlay { width: parent.width; height: parent.height; phase: kind-idx * 70ms; }
+        }
     }
 }
 

@@ -361,6 +361,7 @@ impl AnalysisState {
                 identifier,
                 items,
                 filter,
+                session: None,
             });
         }
         ui.set_paging(info);

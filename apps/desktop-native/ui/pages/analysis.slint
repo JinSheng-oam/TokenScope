@@ -21,6 +21,45 @@ export struct QuotaLine {
     status: string, observed: string, provider: string, group: string, badge: string, source: string,
 }
 
+export struct PrecisionPill {
+    label: string,
+    kind: int,
+}
+
+export struct SessionModelDetail {
+    name: string,
+    tokens: string,
+    share-text: string,
+    fraction: float,
+    records: string,
+}
+
+export struct SessionDetailData {
+    active: bool,
+    title: string,
+    projects: string,
+    tool: string,
+    short-id: string,
+    full-id: string,
+    status: string,
+    status-tone: int,
+    range-label: string,
+    model-count-label: string,
+    total-tokens: string,
+    input-uncached: string,
+    cache-read: string,
+    cache-write: string,
+    responses: string,
+    responses-note: string,
+    usage-records: string,
+    cache-rate: string,
+    precisions: [PrecisionPill],
+    models: [SessionModelDetail],
+    last-event: string,
+    last-observed: string,
+    untimed-records: string,
+}
+
 export global Analysis {
     in-out property <bool> quota-busy;
     in-out property <string> codex-error;
@@ -53,19 +92,522 @@ export global Analysis {
     in-out property <string> detail-key;
     in-out property <[Fact]> detail-items;
     in-out property <string> detail-action;
+    in-out property <SessionDetailData> session-detail;
     callback change(string, int);
     callback search(string);
     callback command(string, string);
 }
 
+component SessionPrecisionBadge inherits Rectangle {
+    in property <PrecisionPill> pill;
+    height: 20px;
+    width: max(38px, badge-text.preferred-width + 14px);
+    border-radius: 10px;
+    border-width: 1px;
+    border-color: root.pill.kind == 0
+        ? Theme.success-border
+        : (root.pill.kind == 1
+            ? (Theme.dark ? rgba(167, 139, 250, 0.38) : rgba(109, 40, 217, 0.24))
+            : (root.pill.kind == 2
+                ? (Theme.dark ? rgba(251, 191, 36, 0.38) : rgba(180, 83, 9, 0.24))
+                : Theme.border));
+    background: root.pill.kind == 0
+        ? Theme.success-soft
+        : (root.pill.kind == 1
+            ? (Theme.dark ? rgba(109, 40, 217, 0.20) : rgba(109, 40, 217, 0.09))
+            : (root.pill.kind == 2 ? Theme.warning-soft : Theme.grid));
+    badge-text := Text {
+        text: root.pill.label;
+        color: root.pill.kind == 0
+            ? Theme.success
+            : (root.pill.kind == 1
+                ? Theme.aggregate
+                : (root.pill.kind == 2 ? Theme.warning : Theme.text-muted));
+        font-family: Theme.font-family;
+        font-size: 10.5px * Theme.scale;
+        font-weight: 600;
+        horizontal-alignment: center;
+        vertical-alignment: center;
+        x: 7px;
+        width: parent.width - 14px;
+        height: parent.height;
+    }
+}
+
+component SessionMetricTile inherits Rectangle {
+    in property <string> label;
+    in property <string> value;
+    in property <string> note;
+    min-height: 66px * Theme.scale;
+    border-radius: 10px;
+    border-width: 1px;
+    border-color: Theme.border;
+    background: Theme.dark ? rgba(255, 255, 255, 0.03) : Theme.surface-hover;
+    VerticalLayout {
+        padding-left: 12px;
+        padding-right: 12px;
+        padding-top: 10px;
+        padding-bottom: 10px;
+        spacing: 4px;
+        Text {
+            text: root.label;
+            color: Theme.text-muted;
+            font-family: Theme.font-family;
+            font-size: 11px * Theme.scale;
+            overflow: elide;
+        }
+        Text {
+            text: root.value;
+            color: Theme.text;
+            font-family: Theme.font-family;
+            font-size: 15.5px * Theme.scale;
+            font-weight: 700;
+            overflow: elide;
+        }
+        if root.note != "" : Text {
+            text: root.note;
+            color: Theme.text-faint;
+            font-family: Theme.font-family;
+            font-size: 10.5px * Theme.scale;
+            overflow: elide;
+        }
+    }
+}
+
 export component Details inherits Rectangle {
+    property <bool> is-session: Analysis.session-detail.active && Navigation.current.id == Page.sessions;
     background: Theme.surface;
     border-width: 1px;
     border-color: Theme.border;
     drop-shadow-color: Theme.shadow-modal;
     drop-shadow-blur: 32px;
     TouchArea { }
-    VerticalLayout {
+
+    if root.is-session : VerticalLayout {
+        spacing: 0px;
+
+        // Header
+        Rectangle {
+            background: Theme.surface;
+            border-width: 0px;
+            VerticalLayout {
+                padding-left: 20px;
+                padding-right: 16px;
+                padding-top: 18px;
+                padding-bottom: 14px;
+                spacing: 10px;
+
+                HorizontalLayout {
+                    spacing: 10px;
+                    VerticalLayout {
+                        horizontal-stretch: 1;
+                        spacing: 8px;
+                        Text {
+                            text: Analysis.session-detail.title;
+                            color: Theme.text;
+                            font-family: Theme.font-family;
+                            font-size: 16.5px * Theme.scale;
+                            font-weight: 700;
+                            wrap: word-wrap;
+                            max-height: 54px * Theme.scale;
+                            overflow: elide;
+                        }
+                        HorizontalLayout {
+                            spacing: 8px;
+                            height: 22px;
+                            if Analysis.session-detail.status != "" : VerticalLayout {
+                                alignment: center;
+                                Tag { label: Analysis.session-detail.status; tone: Analysis.session-detail.status-tone; }
+                            }
+                            if Analysis.session-detail.projects != "" : HorizontalLayout {
+                                spacing: 4px;
+                                max-width: 140px;
+                                VerticalLayout { alignment: center; AppIcon { name: "projects"; width: 12px; height: 12px; tint: Theme.text-muted; } }
+                                Text {
+                                    text: Analysis.session-detail.projects;
+                                    color: Theme.text-muted;
+                                    font-family: Theme.font-family;
+                                    font-size: 11px * Theme.scale;
+                                    vertical-alignment: center;
+                                    overflow: elide;
+                                    wrap: no-wrap;
+                                }
+                            }
+                            HorizontalLayout {
+                                spacing: 4px;
+                                VerticalLayout { alignment: center; AppIcon { name: "tools"; width: 12px; height: 12px; tint: Theme.text-muted; } }
+                                Text {
+                                    text: Analysis.session-detail.tool;
+                                    color: Theme.text-muted;
+                                    font-family: Theme.font-family;
+                                    font-size: 11px * Theme.scale;
+                                    vertical-alignment: center;
+                                    wrap: no-wrap;
+                                }
+                            }
+                            if Analysis.session-detail.short-id != "" : Rectangle {
+                                height: 22px;
+                                width: max(56px, id-row.preferred-width + 14px);
+                                border-radius: 6px;
+                                border-width: 1px;
+                                border-color: id-touch.has-hover ? Theme.accent : Theme.border;
+                                background: id-touch.has-hover ? Theme.accent-soft : Theme.grid;
+                                id-row := HorizontalLayout {
+                                    x: 7px;
+                                    width: parent.width - 14px;
+                                    height: parent.height;
+                                    spacing: 4px;
+                                    Text {
+                                        text: Analysis.session-detail.short-id;
+                                        color: id-touch.has-hover ? Theme.accent : Theme.text-muted;
+                                        font-family: Theme.mono-family;
+                                        font-size: 10.5px * Theme.scale;
+                                        vertical-alignment: center;
+                                    }
+                                    VerticalLayout {
+                                        alignment: center;
+                                        AppIcon { name: "copy"; width: 10px; height: 10px; tint: id-touch.has-hover ? Theme.accent : Theme.text-faint; }
+                                    }
+                                }
+                                id-touch := TouchArea {
+                                    mouse-cursor: pointer;
+                                    clicked => { Analysis.command("copy", Analysis.session-detail.full-id); }
+                                }
+                            }
+                            Rectangle { horizontal-stretch: 1; }
+                        }
+                    }
+                    VerticalLayout {
+                        alignment: start;
+                        IconButton { name: "close"; label: "关闭会话详情"; flat: true; clicked => { Analysis.details = false; } }
+                    }
+                }
+            }
+            Rectangle { y: parent.height - 1px; height: 1px; background: Theme.border; }
+        }
+
+        // Scrollable body
+        session-scroll := ScrollView {
+            vertical-stretch: 1;
+            viewport-width: self.width;
+            viewport-height: session-body.preferred-height;
+            horizontal-scrollbar-policy: always-off;
+            session-body := VerticalLayout {
+                width: session-scroll.visible-width;
+                padding-left: 20px;
+                padding-right: 20px;
+                padding-top: 16px;
+                padding-bottom: 18px;
+                spacing: 14px;
+
+                // Token Hero Card
+                Rectangle {
+                    border-radius: 12px;
+                    border-width: 1px;
+                    border-color: Theme.dark ? rgba(129, 140, 248, 0.28) : rgba(79, 91, 213, 0.18);
+                    background: @linear-gradient(
+                        180deg,
+                        Theme.accent-soft 0%,
+                        Theme.surface 100%
+                    );
+                    VerticalLayout {
+                        padding: 14px;
+                        spacing: 7px;
+                        HorizontalLayout {
+                            height: 20px;
+                            Text {
+                                text: "Token 用量 · " + Analysis.session-detail.range-label;
+                                color: Theme.text-muted;
+                                font-family: Theme.font-family;
+                                font-size: 11.5px * Theme.scale;
+                                vertical-alignment: center;
+                                horizontal-stretch: 1;
+                            }
+                            if Analysis.session-detail.model-count-label != "" : Rectangle {
+                                height: 20px;
+                                width: max(48px, mc-text.preferred-width + 14px);
+                                border-radius: 10px;
+                                background: Theme.dark ? rgba(255, 255, 255, 0.08) : rgba(255, 255, 255, 0.85);
+                                border-width: 1px;
+                                border-color: Theme.border;
+                                mc-text := Text {
+                                    text: Analysis.session-detail.model-count-label;
+                                    color: Theme.text-muted;
+                                    font-family: Theme.font-family;
+                                    font-size: 10.5px * Theme.scale;
+                                    font-weight: 500;
+                                    horizontal-alignment: center;
+                                    vertical-alignment: center;
+                                }
+                            }
+                        }
+                        Text {
+                            text: Analysis.session-detail.total-tokens;
+                            color: Theme.text;
+                            font-family: Theme.font-family;
+                            font-size: 26px * Theme.scale;
+                            font-weight: 700;
+                        }
+                        HorizontalLayout {
+                            spacing: 12px;
+                            if Analysis.session-detail.input-uncached != "" : Text {
+                                text: "非缓存输入 " + Analysis.session-detail.input-uncached;
+                                color: Theme.text-muted;
+                                font-family: Theme.font-family;
+                                font-size: 11px * Theme.scale;
+                            }
+                            if Analysis.session-detail.cache-read != "" : Text {
+                                text: "缓存读取 " + Analysis.session-detail.cache-read;
+                                color: Theme.text-muted;
+                                font-family: Theme.font-family;
+                                font-size: 11px * Theme.scale;
+                            }
+                            Rectangle { horizontal-stretch: 1; }
+                        }
+                        if Analysis.session-detail.cache-write != "" : Text {
+                            text: "缓存写入 " + Analysis.session-detail.cache-write;
+                            color: Theme.text-muted;
+                            font-family: Theme.font-family;
+                            font-size: 11px * Theme.scale;
+                        }
+                    }
+                }
+
+                // 2x2 KPI tiles
+                VerticalLayout {
+                    spacing: 8px;
+                    HorizontalLayout {
+                        spacing: 8px;
+                        SessionMetricTile {
+                            horizontal-stretch: 1;
+                            label: "响应次数";
+                            value: Analysis.session-detail.responses;
+                            note: Analysis.session-detail.responses-note;
+                        }
+                        SessionMetricTile {
+                            horizontal-stretch: 1;
+                            label: "用量记录";
+                            value: Analysis.session-detail.usage-records;
+                        }
+                    }
+                    HorizontalLayout {
+                        spacing: 8px;
+                        SessionMetricTile {
+                            horizontal-stretch: 1;
+                            label: "缓存率";
+                            value: Analysis.session-detail.cache-rate;
+                        }
+                        Rectangle {
+                            horizontal-stretch: 1;
+                            min-height: 66px * Theme.scale;
+                            border-radius: 10px;
+                            border-width: 1px;
+                            border-color: Theme.border;
+                            background: Theme.dark ? rgba(255, 255, 255, 0.03) : Theme.surface-hover;
+                            VerticalLayout {
+                                padding-left: 12px;
+                                padding-right: 12px;
+                                padding-top: 10px;
+                                padding-bottom: 10px;
+                                spacing: 6px;
+                                Text {
+                                    text: "记录精度";
+                                    color: Theme.text-muted;
+                                    font-family: Theme.font-family;
+                                    font-size: 11px * Theme.scale;
+                                }
+                                if Analysis.session-detail.precisions.length == 0 : Text {
+                                    text: "—";
+                                    color: Theme.text;
+                                    font-size: 14px * Theme.scale;
+                                    font-weight: 600;
+                                }
+                                if Analysis.session-detail.precisions.length > 0 : Rectangle {
+                                    height: (ceil(Analysis.session-detail.precisions.length / 2) * 24px - 4px);
+                                    for pill[idx] in Analysis.session-detail.precisions : SessionPrecisionBadge {
+                                        x: mod(idx, 2) * ((parent.width + 6px) / 2);
+                                        y: floor(idx / 2) * 24px;
+                                        pill: pill;
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+
+                // Models breakdown section
+                VerticalLayout {
+                    spacing: 4px;
+                    Text {
+                        text: "模型用量";
+                        color: Theme.text;
+                        font-family: Theme.font-family;
+                        font-size: 13px * Theme.scale;
+                        font-weight: 600;
+                    }
+                    if Analysis.session-detail.models.length == 0 : Text {
+                        text: "来源未提供模型用量。";
+                        color: Theme.text-muted;
+                        font-family: Theme.font-family;
+                        font-size: 12px * Theme.scale;
+                    }
+                    for item[idx] in Analysis.session-detail.models : VerticalLayout {
+                        padding-top: 10px;
+                        padding-bottom: 10px;
+                        spacing: 6px;
+                        HorizontalLayout {
+                            spacing: 8px;
+                            Text {
+                                text: item.name;
+                                color: Theme.text;
+                                font-family: Theme.font-family;
+                                font-size: 12.5px * Theme.scale;
+                                font-weight: 500;
+                                horizontal-stretch: 1;
+                                overflow: elide;
+                                wrap: no-wrap;
+                            }
+                            Text {
+                                text: item.tokens;
+                                color: Theme.text;
+                                font-family: Theme.mono-family;
+                                font-size: 12px * Theme.scale;
+                                font-weight: 600;
+                                horizontal-alignment: right;
+                            }
+                            Text {
+                                text: item.share-text;
+                                color: Theme.text-faint;
+                                font-family: Theme.mono-family;
+                                font-size: 11px * Theme.scale;
+                                min-width: 38px;
+                                horizontal-alignment: right;
+                            }
+                        }
+                        Rectangle {
+                            height: 6px;
+                            border-radius: 3px;
+                            background: Theme.dark ? rgba(255, 255, 255, 0.08) : Theme.grid;
+                            clip: true;
+                            Rectangle {
+                                x: 0;
+                                y: 0;
+                                height: parent.height;
+                                width: max(0px, min(1.0, item.fraction) * parent.width);
+                                border-radius: 3px;
+                                background: Theme.accent;
+                            }
+                        }
+                        Text {
+                            text: item.records;
+                            color: Theme.text-muted;
+                            font-family: Theme.font-family;
+                            font-size: 11px * Theme.scale;
+                        }
+                        if idx < Analysis.session-detail.models.length - 1 : Rectangle {
+                            height: 1px;
+                            background: Theme.border;
+                        }
+                    }
+                }
+
+                // Events meta card
+                Rectangle {
+                    border-radius: 10px;
+                    border-width: 1px;
+                    border-color: Theme.border;
+                    background: Theme.dark ? rgba(255, 255, 255, 0.02) : Theme.surface-hover;
+                    VerticalLayout {
+                        padding-left: 12px;
+                        padding-right: 12px;
+                        padding-top: 8px;
+                        padding-bottom: 8px;
+                        spacing: 6px;
+                        HorizontalLayout {
+                            height: 22px * Theme.scale;
+                            Text { text: "最近事件"; color: Theme.text-muted; font-size: 11.5px * Theme.scale; horizontal-stretch: 1; vertical-alignment: center; }
+                            Text { text: Analysis.session-detail.last-event; color: Theme.text; font-size: 12px * Theme.scale; font-weight: 500; horizontal-alignment: right; vertical-alignment: center; }
+                        }
+                        if Analysis.session-detail.last-observed != "" : Rectangle { height: 1px; background: Theme.border; }
+                        if Analysis.session-detail.last-observed != "" : HorizontalLayout {
+                            height: 22px * Theme.scale;
+                            Text { text: "最近检查"; color: Theme.text-muted; font-size: 11.5px * Theme.scale; horizontal-stretch: 1; vertical-alignment: center; }
+                            Text { text: Analysis.session-detail.last-observed; color: Theme.text; font-size: 12px * Theme.scale; font-weight: 500; horizontal-alignment: right; vertical-alignment: center; }
+                        }
+                        if Analysis.session-detail.untimed-records != "" : Rectangle { height: 1px; background: Theme.border; }
+                        if Analysis.session-detail.untimed-records != "" : HorizontalLayout {
+                            height: 22px * Theme.scale;
+                            Text { text: "时间未知的记录"; color: Theme.text-muted; font-size: 11.5px * Theme.scale; horizontal-stretch: 1; vertical-alignment: center; }
+                            Text { text: Analysis.session-detail.untimed-records; color: Theme.text; font-size: 12px * Theme.scale; font-weight: 500; horizontal-alignment: right; vertical-alignment: center; }
+                        }
+                    }
+                }
+            }
+        }
+
+        // Sticky footer
+        if !Theme.privacy : Rectangle {
+            height: 60px;
+            background: Theme.surface;
+            Rectangle { y: 0; height: 1px; background: Theme.border; }
+            if HistoryUi.live || HistoryUi.demo : HorizontalLayout {
+                padding-left: 20px;
+                padding-right: 20px;
+                spacing: 10px;
+                alignment: space-between;
+                if HistoryUi.live : VerticalLayout {
+                    alignment: center;
+                    Rectangle {
+                        height: 34px;
+                        width: 114px;
+                        border-radius: Theme.control-radius;
+                        border-width: 1px;
+                        border-color: rm-touch.has-hover ? Theme.danger : transparent;
+                        background: rm-touch.has-hover ? Theme.danger-soft : transparent;
+                        HorizontalLayout {
+                            alignment: center;
+                            spacing: 6px;
+                            VerticalLayout { alignment: center; AppIcon { name: "trash"; width: 13px; height: 13px; tint: Theme.danger; } }
+                            Text {
+                                text: "从统计移除";
+                                color: Theme.danger;
+                                font-family: Theme.font-family;
+                                font-size: 12px * Theme.scale;
+                                font-weight: 500;
+                                vertical-alignment: center;
+                            }
+                        }
+                        rm-touch := TouchArea {
+                            mouse-cursor: pointer;
+                            clicked => { HistoryUi.command("usage", 0); }
+                        }
+                    }
+                }
+                if !HistoryUi.live : Rectangle { horizontal-stretch: 1; }
+                VerticalLayout {
+                    alignment: center;
+                    AppButton {
+                        label: "历史会话";
+                        accent: true;
+                        width: 112px;
+                        clicked => { HistoryUi.command("open", 0); }
+                    }
+                }
+            }
+            if !HistoryUi.live && !HistoryUi.demo : Text {
+                x: 20px;
+                width: parent.width - 40px;
+                height: parent.height;
+                text: "在系统设置中连接本机后可查看会话正文。";
+                color: Theme.text-muted;
+                font-size: 12px * Theme.scale;
+                vertical-alignment: center;
+                wrap: word-wrap;
+            }
+        }
+    }
+
+    if !root.is-session : VerticalLayout {
         padding: 22px;
         spacing: 12px;
         HorizontalLayout {

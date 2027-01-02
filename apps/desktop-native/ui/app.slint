@@ -23,6 +23,7 @@ import {
 import { ModelsCard, ProjectsCard } from "components/rank_cards.slint";
 import { SessionsCard } from "components/session_card.slint";
 import { SupportCard } from "components/support_card.slint";
+import { CardShimmerOverlay, PageLoadingSkeleton, ProgressBarLine, SessionLoadingSkeleton } from "components/loading.slint";
 
 import { ExportButton, Sidebar, Topbar, TopNavigation, Page, Navigation, NavItem } from "components/shell.slint";
 export { Navigation, Page, NavItem }
@@ -696,6 +697,7 @@ export component AppWindow inherits Window {
                     }
                 }
             }
+            if root.refreshing && root.has-data : ProgressBarLine { }
             if Navigation.page == Page.settings : SettingsPage { vertical-stretch: 1; cny: root.currency-cny; }
             if Navigation.page == Page.pricing : PricingPage { vertical-stretch: 1; cny: root.currency-cny; }
             if Navigation.page == Page.instructions : InstructionsPage { vertical-stretch: 1; }
@@ -704,8 +706,10 @@ export component AppWindow inherits Window {
             if Navigation.analytics && !root.overview && !root.has-data : PageBody {
                 vertical-stretch: 1;
                 PageHeader { label: Navigation.current.label; }
-                EmptyState { text: root.error-visible ? root.error-text : "正在读取数据…"; }
+                if root.error-visible : EmptyState { text: root.error-text; }
                 if root.error-visible : MiniButton { label: "重试"; clicked => { Navigation.action("refresh"); } }
+                if !root.error-visible && Navigation.page == Page.sessions : SessionLoadingSkeleton { min-height: 460px * Theme.scale; }
+                if !root.error-visible && Navigation.page != Page.sessions : PageLoadingSkeleton { min-height: 360px * Theme.scale; }
             }
             if root.has-data && (Navigation.page == Page.models || Navigation.page == Page.tools || Navigation.page == Page.projects) : Rankings {
                 vertical-stretch: 1;
@@ -883,6 +887,7 @@ export component AppWindow inherits Window {
                                         generated-label: root.generated-label;
                                         mode-label: root.mode-label;
                                         loading: root.loading && !root.has-data;
+                                        refreshing: root.refreshing && root.has-data && !root.layout-editing;
                                         compact: card.width < 828px * Theme.scale;
                                     }
 
@@ -993,6 +998,14 @@ export component AppWindow inherits Window {
                                         card: card.support;
                                         row-limit: card.row-limit;
                                         loading: root.loading && !root.has-data;
+                                    }
+
+                                    if card.kind != 0 && root.refreshing && root.has-data && !root.layout-editing : CardShimmerOverlay {
+                                        x: 0;
+                                        y: 0;
+                                        width: parent.width;
+                                        height: parent.height;
+                                        phase: card.kind * 55ms;
                                     }
                                 }
 

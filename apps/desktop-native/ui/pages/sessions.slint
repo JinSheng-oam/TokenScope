@@ -3,6 +3,7 @@ import { PageBody, PageHeader, BodyText, Tag, Panel, Choice, SearchBox, Meter, P
 import { ExportButton, Navigation, Page } from "../components/shell.slint";
 import { AppIcon } from "../components/icons.slint";
 import { MiniButton } from "../components/controls.slint";
+import { ProgressBarLine, SessionLoadingSkeleton } from "../components/loading.slint";
 import { Analysis, SessionLine } from "analysis.slint";
 
 component SessionEntry inherits Rectangle {
@@ -129,17 +130,26 @@ export component Sessions inherits PageBody {
         Rectangle { horizontal-stretch: 1; }
         BodyText { text: Analysis.pending ? "正在读取…" : "共 " + Analysis.paging.total + " 个会话"; muted: true; }
     }
-    if Analysis.sessions.length == 0 : Panel {
-        EmptyState { text: Analysis.pending ? "正在读取会话…" : Analysis.empty; }
+    if Analysis.pending && Analysis.sessions.length == 0 : SessionLoadingSkeleton {
+        min-height: 460px * Theme.scale;
     }
-    VerticalLayout {
-        for entry in Analysis.sessions : VerticalLayout {
-            if entry.date != "" : HorizontalLayout {
-                height: 32px;
-                Tag { label: entry.date; tone: 4; }
-                Rectangle { horizontal-stretch: 1; }
+    if !Analysis.pending && Analysis.sessions.length == 0 : Panel {
+        EmptyState { text: Analysis.empty; }
+    }
+    if Analysis.sessions.length > 0 : VerticalLayout {
+        spacing: 0px;
+        if Analysis.pending : ProgressBarLine { }
+        VerticalLayout {
+            opacity: Analysis.pending ? 0.58 : 1.0;
+            animate opacity { duration: 150ms; easing: ease-out; }
+            for entry in Analysis.sessions : VerticalLayout {
+                if entry.date != "" : HorizontalLayout {
+                    height: 32px;
+                    Tag { label: entry.date; tone: 4; }
+                    Rectangle { horizontal-stretch: 1; }
+                }
+                SessionEntry { item: entry; }
             }
-            SessionEntry { item: entry; }
         }
     }
     if Analysis.sessions.length > 0 : Pager {

@@ -1,10 +1,9 @@
 import { Theme } from "../theme.slint";
 import { ModelRowData } from "../models.slint";
+import { ShimmerBar } from "loading.slint";
 
-component RankSkeleton inherits Rectangle {
-    height: 12px;
-    border-radius: 6px;
-    background: Theme.skeleton;
+component RankSkeleton inherits ShimmerBar {
+    bar-height: 12px;
 }
 
 export component RankDonutCard inherits Rectangle {
@@ -41,16 +40,17 @@ export component RankDonutCard inherits Rectangle {
     if root.loading : VerticalLayout {
         padding: 16px;
         spacing: 10px;
-        RankSkeleton { height: 15px; width: 42%; }
+        RankSkeleton { bar-height: 15px; width: 42%; }
         Rectangle {
             vertical-stretch: 1;
             background: transparent;
-            RankSkeleton { x: 2px; y: 26px; width: 80px; height: 80px; border-radius: 40px; }
-            for item in 5 : RankSkeleton {
+            RankSkeleton { x: 2px; y: 26px; width: 80px; bar-height: 80px; radius: 40px; }
+            for item[idx] in 5 : RankSkeleton {
                 x: 104px;
-                y: item * 38px;
+                y: idx * 38px;
                 width: parent.width - 104px;
-                height: 12px;
+                bar-height: 12px;
+                phase: idx * 65ms;
             }
         }
     }

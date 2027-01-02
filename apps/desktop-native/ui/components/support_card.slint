@@ -1,12 +1,11 @@
 import { Theme } from "../theme.slint";
 import { CardRowData, SupportCardData } from "../models.slint";
 import { StatusPill } from "controls.slint";
+import { ShimmerBar } from "loading.slint";
 
-component SupportSkeleton inherits Rectangle {
+component SupportSkeleton inherits ShimmerBar {
     in property <length> block-height: 12px;
-    height: root.block-height;
-    border-radius: 6px;
-    background: Theme.skeleton;
+    bar-height: root.block-height;
 }
 
 component SupportRow inherits Rectangle {
@@ -133,7 +132,7 @@ export component SupportCard inherits Rectangle {
             vertical-alignment: center;
         }
         SupportSkeleton { block-height: 16px; width: 36%; }
-        for item in 4 : SupportSkeleton { block-height: 34px * Theme.scale; }
+        for item[idx] in 4 : SupportSkeleton { block-height: 34px * Theme.scale; phase: idx * 70ms; }
     }
 
     if !root.loading : VerticalLayout {

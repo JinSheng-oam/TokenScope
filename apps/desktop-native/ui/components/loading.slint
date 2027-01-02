@@ -1,0 +1,257 @@
+import { Theme } from "../theme.slint";
+
+// Only mount these animated primitives under loading/refreshing/pending guards so idle windows draw zero frames.
+export component ShimmerBar inherits Rectangle {
+    in property <length> bar-height: 12px;
+    in property <length> radius: 6px;
+    in property <duration> phase: 0ms;
+    property <float> progress: mod((animation-tick() + root.phase) / 1350ms, 1);
+
+    height: root.bar-height;
+    border-radius: root.radius;
+    background: Theme.skeleton;
+    clip: true;
+
+    Rectangle {
+        x: (root.progress * 1.9 - 0.55) * parent.width;
+        y: 0;
+        width: max(28px, parent.width * 0.55);
+        height: parent.height;
+        background: @linear-gradient(
+            100deg,
+            transparent 0%,
+            Theme.skeleton-shine 50%,
+            transparent 100%
+        );
+    }
+}
+
+export component ShimmerCard inherits Rectangle {
+    in property <duration> phase: 0ms;
+    property <float> progress: mod((animation-tick() + root.phase) / 1350ms, 1);
+
+    background: Theme.surface;
+    border-width: 1px;
+    border-color: Theme.card-border;
+    border-radius: Theme.card-radius;
+    drop-shadow-color: Theme.shadow-card;
+    drop-shadow-blur: Theme.shadow-blur;
+    drop-shadow-offset-y: Theme.shadow-offset;
+    clip: true;
+
+    VerticalLayout {
+        padding-left: 15px;
+        padding-right: 15px;
+        padding-top: 13px * Theme.scale;
+        padding-bottom: 10px * Theme.scale;
+        spacing: 8px * Theme.scale;
+
+        HorizontalLayout {
+            height: 18px;
+            ShimmerBar { width: 42%; bar-height: 11px; phase: root.phase; }
+            Rectangle { horizontal-stretch: 1; }
+            ShimmerBar { width: 52px; bar-height: 18px; radius: 9px; phase: root.phase + 80ms; }
+        }
+        ShimmerBar { width: 64%; bar-height: 24px * Theme.scale; radius: 6px; phase: root.phase + 120ms; }
+        Rectangle { vertical-stretch: 1; }
+        ShimmerBar { width: 100%; bar-height: 4px; radius: 2px; phase: root.phase + 160ms; }
+        HorizontalLayout {
+            height: 10px;
+            ShimmerBar { width: 38%; bar-height: 9px; radius: 4px; phase: root.phase + 200ms; }
+            Rectangle { horizontal-stretch: 1; }
+            ShimmerBar { width: 24%; bar-height: 9px; radius: 4px; phase: root.phase + 240ms; }
+        }
+    }
+
+    Rectangle {
+        x: (root.progress * 2.1 - 0.65) * parent.width;
+        y: 0;
+        width: max(60px, parent.width * 0.55);
+        height: parent.height;
+        background: @linear-gradient(
+            108deg,
+            transparent 0%,
+            Theme.dark ? rgba(255, 255, 255, 0.06) : rgba(255, 255, 255, 0.52) 50%,
+            transparent 100%
+        );
+    }
+}
+
+export component CardShimmerOverlay inherits Rectangle {
+    in property <duration> phase: 0ms;
+    in property <length> radius: Theme.card-radius;
+    property <float> progress: mod((animation-tick() + root.phase) / 1050ms, 1);
+
+    border-radius: root.radius;
+    border-width: 1px;
+    border-color: Theme.dark ? rgba(129, 140, 248, 0.36) : rgba(79, 91, 213, 0.28);
+    background: Theme.dark ? rgba(15, 23, 42, 0.14) : rgba(255, 255, 255, 0.18);
+    clip: true;
+
+    Rectangle {
+        x: (root.progress * 2.2 - 0.7) * parent.width;
+        y: 0;
+        width: max(64px, parent.width * 0.52);
+        height: parent.height;
+        background: @linear-gradient(
+            108deg,
+            transparent 0%,
+            Theme.dark ? rgba(129, 140, 248, 0.10) : rgba(255, 255, 255, 0.52) 50%,
+            transparent 100%
+        );
+    }
+}
+
+export component ProgressBarLine inherits Rectangle {
+    property <float> progress: mod(animation-tick() / 1150ms, 1);
+
+    height: 2px;
+    background: transparent;
+    clip: true;
+
+    Rectangle {
+        x: (root.progress * 1.45 - 0.36) * parent.width;
+        y: 0;
+        width: max(96px, parent.width * 0.34);
+        height: parent.height;
+        border-radius: 1px;
+        background: @linear-gradient(
+            90deg,
+            transparent 0%,
+            Theme.accent 50%,
+            transparent 100%
+        );
+    }
+}
+
+export component SessionLoadingSkeleton inherits Rectangle {
+    background: Theme.surface;
+    border-width: 1px;
+    border-color: Theme.card-border;
+    border-radius: Theme.card-radius;
+    clip: true;
+
+    ProgressBarLine { x: 0; y: 0; width: parent.width; z: 2; }
+
+    VerticalLayout {
+        padding: 16px;
+        spacing: 12px;
+
+        for group in [
+            { tag: 76px, rows: 4, start: 0 },
+            { tag: 92px, rows: 3, start: 4 }
+        ] : VerticalLayout {
+            spacing: 6px;
+            HorizontalLayout {
+                height: 24px;
+                ShimmerBar { width: group.tag; bar-height: 20px; radius: 10px; phase: group.start * 55ms; }
+                Rectangle { horizontal-stretch: 1; }
+            }
+            for item[idx] in group.rows : Rectangle {
+                height: 60px * Theme.scale;
+                Rectangle { x: 8px; width: 1px; background: Theme.border; }
+                Rectangle {
+                    x: 4px;
+                    y: (parent.height - 9px) / 2;
+                    width: 9px;
+                    height: 9px;
+                    border-radius: 5px;
+                    border-width: 1px;
+                    border-color: Theme.border-strong;
+                    background: Theme.surface;
+                }
+                HorizontalLayout {
+                    x: 28px;
+                    width: parent.width - 32px;
+                    height: parent.height;
+                    spacing: 16px;
+                    VerticalLayout {
+                        alignment: center;
+                        spacing: 7px;
+                        horizontal-stretch: 1;
+                        ShimmerBar {
+                            width: mod(group.start + idx, 3) == 0 ? 52% : (mod(group.start + idx, 3) == 1 ? 66% : 44%);
+                            bar-height: 13px;
+                            phase: (group.start + idx) * 60ms;
+                        }
+                        ShimmerBar {
+                            width: mod(group.start + idx, 2) == 0 ? 36% : 46%;
+                            bar-height: 10px;
+                            radius: 5px;
+                            phase: (group.start + idx) * 60ms + 40ms;
+                        }
+                    }
+                    VerticalLayout {
+                        alignment: center;
+                        spacing: 7px;
+                        width: 120px;
+                        ShimmerBar { width: 84px; bar-height: 13px; phase: (group.start + idx) * 60ms + 60ms; }
+                        ShimmerBar { width: 62px; bar-height: 5px; radius: 3px; phase: (group.start + idx) * 60ms + 90ms; }
+                    }
+                    VerticalLayout {
+                        alignment: center;
+                        spacing: 6px;
+                        width: 68px;
+                        ShimmerBar { width: 44px; bar-height: 12px; phase: (group.start + idx) * 60ms + 80ms; }
+                        ShimmerBar { width: 58px; bar-height: 9px; radius: 4px; phase: (group.start + idx) * 60ms + 110ms; }
+                    }
+                }
+                Rectangle { y: parent.height - 1px; height: 1px; background: Theme.border; }
+            }
+        }
+    }
+}
+
+export component PageLoadingSkeleton inherits Rectangle {
+    background: Theme.surface;
+    border-width: 1px;
+    border-color: Theme.card-border;
+    border-radius: Theme.card-radius;
+    drop-shadow-color: Theme.shadow-card;
+    drop-shadow-blur: Theme.shadow-blur;
+    drop-shadow-offset-y: Theme.shadow-offset;
+    clip: true;
+
+    ProgressBarLine { x: 0; y: 0; width: parent.width; z: 2; }
+
+    VerticalLayout {
+        padding: 18px;
+        spacing: 14px;
+        HorizontalLayout {
+            height: 28px;
+            VerticalLayout {
+                spacing: 6px;
+                horizontal-stretch: 1;
+                ShimmerBar { width: 148px; bar-height: 14px; }
+                ShimmerBar { width: 224px; bar-height: 10px; radius: 5px; phase: 60ms; }
+            }
+            ShimmerBar { width: 68px; bar-height: 24px; radius: 12px; phase: 100ms; }
+        }
+        Rectangle { height: 1px; background: Theme.border; }
+        for item[idx] in 6 : HorizontalLayout {
+            height: 46px * Theme.scale;
+            spacing: 14px;
+            VerticalLayout {
+                alignment: center;
+                spacing: 7px;
+                horizontal-stretch: 1;
+                ShimmerBar {
+                    width: mod(idx, 3) == 0 ? 58% : (mod(idx, 3) == 1 ? 72% : 46%);
+                    bar-height: 12px;
+                    phase: idx * 70ms;
+                }
+                ShimmerBar {
+                    width: mod(idx, 2) == 0 ? 32% : 42%;
+                    bar-height: 9px;
+                    radius: 4px;
+                    phase: idx * 70ms + 40ms;
+                }
+            }
+            VerticalLayout {
+                alignment: center;
+                width: 88px;
+                ShimmerBar { width: 88px; bar-height: 12px; phase: idx * 70ms + 60ms; }
+            }
+        }
+    }
+}

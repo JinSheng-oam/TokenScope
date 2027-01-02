@@ -1,6 +1,7 @@
 use chrono::{Datelike, TimeZone};
 use chrono_tz::Tz;
 use serde_json::json;
+use slint::SharedString;
 use tokenscope_local_store::{
     SessionAnalysisPage, SessionFilterOption, SessionFilterOptions, SessionUsage, SessionUsagePage,
 };
@@ -8,7 +9,7 @@ use tokenscope_local_store::{
 use super::worker::{Filters, Query, ResultPage};
 use super::{
     fact, int, model, strings, Analysis, AnalysisState, Context, DataMode, Details, DeviceScope,
-    Report,
+    PrecisionPill, Report, SessionDetailData, SessionModelDetail,
 };
 use crate::format::{format_number, format_ratio, format_relative_time, format_tool_label};
 use crate::privacy;
@@ -251,7 +252,6 @@ impl AnalysisState {
                     Some(ResultPage::Sessions(data)) => data.clone(),
                     _ => {
                         ui.set_pending(true);
-                        ui.set_sessions(Default::default());
                         self.session_filters(context, ui);
                         return Ok(());
                     }
@@ -379,8 +379,8 @@ impl AnalysisState {
             let mut items = vec![
                 fact("当前状态", status, format!("{date} {time}")),
                 fact("使用工具", card.tool.as_str(), ""),
-                fact("关联项目", project, ""),
-                fact("总 Token", card.tokens_full, rate),
+                fact("关联项目", project.as_str(), ""),
+                fact("总 Token", card.tokens_full.as_str(), rate),
                 fact("未缓存输入", format_number(row.input_uncached_tokens), ""),
                 fact(
                     "缓存读取",
@@ -390,7 +390,7 @@ impl AnalysisState {
                 fact("缓存写入", format_number(row.cache_write_tokens), ""),
                 fact(
                     "响应次数",
-                    card.responses,
+                    card.responses.as_str(),
                     row.unknown_response_count
                         .map(|count| format!("另有 {} 条未知", format_number(count)))
                         .unwrap_or_default(),
@@ -436,6 +436,127 @@ impl AnalysisState {
                     format!("{} 笔记录{share}", format_number(model_row.record_count)),
                 ));
             }
+            let mut precisions = Vec::new();
+            if row.exact_records > 0 {
+                precisions.push(PrecisionPill {
+                    label: format!("精确 {}", format_number(row.exact_records)).into(),
+                    kind: 0,
+                });
+            }
+            if row.aggregate_records > 0 {
+                precisions.push(PrecisionPill {
+                    label: format!("聚合 {}", format_number(row.aggregate_records)).into(),
+                    kind: 1,
+                });
+            }
+            if row.estimated_records > 0 {
+                precisions.push(PrecisionPill {
+                    label: format!("估算 {}", format_number(row.estimated_records)).into(),
+                    kind: 2,
+                });
+            }
+            if row.unknown_precision_records > 0 {
+                precisions.push(PrecisionPill {
+                    label: format!("未知 {}", format_number(row.unknown_precision_records)).into(),
+                    kind: 3,
+                });
+            }
+            let model_details = row
+                .models
+                .iter()
+                .map(|model_row| {
+                    let frac = if row.total_tokens > 0 {
+                        (model_row.total_tokens as f64 / row.total_tokens as f64).clamp(0.0, 1.0)
+                    } else {
+                        0.0
+                    };
+                    let share_text = if row.total_tokens > 0 {
+                        format!("{:.1}%", frac * 100.0)
+                    } else {
+                        "—".to_owned()
+                    };
+                    SessionModelDetail {
+                        name: model_row
+                            .model_id
+                            .as_deref()
+                            .unwrap_or("来源未提供模型")
+                            .into(),
+                        tokens: format_number(model_row.total_tokens).into(),
+                        share_text: share_text.into(),
+                        fraction: frac as f32,
+                        records: format!("记录 {} 笔", format_number(model_row.record_count))
+                            .into(),
+                    }
+                })
+                .collect::<Vec<_>>();
+            let short_id = if context.privacy {
+                identifier.clone()
+            } else {
+                let tail: Vec<char> = key.chars().collect();
+                if tail.len() > 8 {
+                    format!("…{}", tail[tail.len() - 8..].iter().collect::<String>())
+                } else {
+                    key.clone()
+                }
+            };
+            let projects_line = if project == "—" {
+                String::new()
+            } else {
+                project.clone()
+            };
+            let session_detail = SessionDetailData {
+                active: true,
+                title: name.as_str().into(),
+                projects: projects_line.into(),
+                tool: card.tool.as_str().into(),
+                short_id: short_id.into(),
+                full_id: key.as_str().into(),
+                status: status.into(),
+                status_tone: tone,
+                range_label: context.selection.label().into(),
+                model_count_label: if row.models.is_empty() {
+                    SharedString::default()
+                } else {
+                    format!("{} 个模型", format_number(row.models.len() as u64)).into()
+                },
+                total_tokens: card.tokens_full.as_str().into(),
+                input_uncached: format_number(row.input_uncached_tokens).into(),
+                cache_read: format_number(row.cache_read_tokens).into(),
+                cache_write: if row.cache_write_tokens > 0 {
+                    format_number(row.cache_write_tokens).into()
+                } else {
+                    SharedString::default()
+                },
+                responses: card.responses.as_str().into(),
+                responses_note: row
+                    .unknown_response_count
+                    .filter(|&count| count > 0)
+                    .map(|count| format!("另有 {} 次未识别", format_number(count)))
+                    .unwrap_or_default()
+                    .into(),
+                usage_records: format!("{} 笔", format_number(row.usage_record_count)).into(),
+                cache_rate: cache.as_str().into(),
+                precisions: model(precisions),
+                models: model(model_details),
+                last_event: if event(&row).is_none() {
+                    "时间未知".into()
+                } else {
+                    format_relative_time(event(&row), context.now).into()
+                },
+                last_observed: if row.tool_id == "antigravity" {
+                    row.activity_observed_at_ms
+                        .map(|ms| format_relative_time(Some(ms), context.now))
+                        .unwrap_or_default()
+                        .into()
+                } else {
+                    SharedString::default()
+                },
+                untimed_records: if row.untimed_records > 0 {
+                    format!("{} 笔", format_number(row.untimed_records)).into()
+                } else {
+                    SharedString::default()
+                },
+            };
             self.details.push(Details {
                 key: key.clone(),
                 label: "会话详情".into(),
@@ -443,6 +564,7 @@ impl AnalysisState {
                 identifier,
                 items,
                 filter: None,
+                session: Some(session_detail),
             });
         }
         self.report = Some(Report::sessions(export, total)?);

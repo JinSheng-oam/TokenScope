@@ -890,9 +890,15 @@ impl RuntimeState {
             return;
         }
         self.current_generation = self.controller.request(selection.clone(), false);
-        window.set_loading(true);
-        window.set_has_data(false);
-        window.set_refreshing(false);
+        let keep_content = window.get_has_data() && self.current.is_some();
+        if keep_content {
+            window.set_loading(false);
+            window.set_refreshing(true);
+        } else {
+            window.set_loading(true);
+            window.set_has_data(false);
+            window.set_refreshing(false);
+        }
     }
 
     fn refresh(&mut self, window: &AppWindow) {

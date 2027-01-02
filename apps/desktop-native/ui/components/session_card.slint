@@ -1,10 +1,9 @@
 import { Theme } from "../theme.slint";
 import { SessionRowData } from "../models.slint";
+import { ShimmerBar } from "loading.slint";
 
-component SessionSkeleton inherits Rectangle {
-    height: 12px;
-    border-radius: 6px;
-    background: Theme.skeleton;
+component SessionSkeleton inherits ShimmerBar {
+    bar-height: 12px;
 }
 
 export component SessionsCard inherits Rectangle {
@@ -28,14 +27,14 @@ export component SessionsCard inherits Rectangle {
     if root.loading : VerticalLayout {
         padding: 16px;
         spacing: 10px;
-        SessionSkeleton { height: 15px; width: 34%; }
-        for item in 5 : HorizontalLayout {
+        SessionSkeleton { bar-height: 15px; width: 34%; }
+        for item[idx] in 5 : HorizontalLayout {
             height: 36px * Theme.scale;
             spacing: 10px;
-            SessionSkeleton { width: 20px; height: 10px; }
-            SessionSkeleton { width: 28px; height: 28px; border-radius: 14px; }
-            SessionSkeleton { horizontal-stretch: 1; height: 12px; }
-            SessionSkeleton { width: 76px; height: 12px; }
+            SessionSkeleton { width: 20px; bar-height: 10px; phase: idx * 65ms; }
+            SessionSkeleton { width: 28px; bar-height: 28px; radius: 14px; phase: idx * 65ms + 30ms; }
+            SessionSkeleton { horizontal-stretch: 1; bar-height: 12px; phase: idx * 65ms + 50ms; }
+            SessionSkeleton { width: 76px; bar-height: 12px; phase: idx * 65ms + 80ms; }
         }
     }
 

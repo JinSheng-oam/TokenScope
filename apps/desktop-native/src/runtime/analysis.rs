@@ -13,7 +13,10 @@ use crate::format::DisplayCurrency;
 use crate::projection::DeviceScope;
 use crate::report::{save_download, Report};
 use crate::view_model::OverviewViewModel;
-use crate::{Analysis, AppWindow, Fact, Navigation, Page, PageInfo};
+use crate::{
+    Analysis, AppWindow, Fact, Navigation, Page, PageInfo, PrecisionPill, SessionDetailData,
+    SessionModelDetail,
+};
 use worker::{Filters, Queries};
 
 mod rankings;
@@ -97,6 +100,7 @@ struct Details {
     identifier: String,
     items: Vec<Fact>,
     filter: Option<Filters>,
+    session: Option<SessionDetailData>,
 }
 
 struct Context<'view> {
@@ -242,6 +246,7 @@ impl AnalysisState {
                     ui.set_detail_label(detail.label.as_str().into());
                     ui.set_detail_key(detail.identifier.as_str().into());
                     ui.set_detail_items(model(detail.items.clone()));
+                    ui.set_session_detail(detail.session.clone().unwrap_or_default());
                     self.linked.clone_from(&detail.filter);
                     ui.set_detail_action(
                         if self.linked.is_some() {
@@ -398,6 +403,7 @@ impl RuntimeState {
         ui.set_detail_items(ModelRc::default());
         ui.set_detail_key(Default::default());
         ui.set_detail_name(Default::default());
+        ui.set_session_detail(SessionDetailData::default());
         ui.set_rows(ModelRc::default());
         ui.set_sessions(ModelRc::default());
         ui.set_projects(ModelRc::default());

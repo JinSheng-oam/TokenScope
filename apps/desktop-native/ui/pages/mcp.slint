@@ -375,10 +375,12 @@ export component McpPage inherits Rectangle {
                     spacing: 12px;
                     for col-idx in mcp-grid.mcp-cols : mcell := Rectangle {
                         horizontal-stretch: 1;
+                        height: 132px;
                         property <int> idx: row-idx * mcp-grid.mcp-cols + col-idx;
                         visible: mcell.idx < McpUi.rows.length;
                         if mcell.idx < McpUi.rows.length : McpCard {
                             width: parent.width;
+                            height: 132px;
                             item: McpUi.rows[mcell.idx];
                             compact: false;
                         }
@@ -421,6 +423,7 @@ export component McpPage inherits Rectangle {
                     edited => { McpUi.raw-edited(self.text); }
                 }
             }
+            Rectangle { vertical-stretch: 1; }
         }
     }
 }

@@ -20,7 +20,7 @@ export struct Fact {
 
 export component PageBody inherits ScrollView {
     viewport-width: self.width;
-    viewport-height: body.preferred-height + 42px;
+    viewport-height: body.preferred-height + 54px;
     horizontal-scrollbar-policy: always-off;
     vertical-scrollbar-policy: as-needed;
     body := VerticalLayout {
@@ -135,6 +135,8 @@ export component SummaryStrip inherits HorizontalLayout {
     spacing: 14px;
     for fact in root.items : Panel {
         horizontal-stretch: 1;
+        min-width: 0px;
+        clip: true;
         inset: 15px;
         gap: 4px;
         BodyText { text: fact.label; muted: true; height: 17px * Theme.scale; }

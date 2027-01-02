@@ -1009,7 +1009,7 @@ export component AppWindow inherits Window {
         width: root.width;
         height: root.height;
         z: 30;
-        background: root.about-open || root.share-open || Analysis.details || HistoryUi.open ? rgba(11, 15, 25, 0.56) : transparent;
+        background: root.about-open || root.share-open || Analysis.details || HistoryUi.open ? #0b0f199e : transparent;
         TouchArea { clicked => { if (!HistoryUi.open) { root.dismiss-popups(); } } }
     }
 

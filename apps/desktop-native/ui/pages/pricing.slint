@@ -2,6 +2,7 @@ import { ScrollView } from "std-widgets.slint";
 import { Theme } from "../theme.slint";
 import { BodyText, Choice, EmptyState, PageBody, PageHeader, PageInfo, Pager, Panel, SearchBox, Tabs, Tag } from "../components/page.slint";
 import { AppButton, MiniButton, TextField, IconButton } from "../components/controls.slint";
+import { AppIcon } from "../components/icons.slint";
 import { SubscriptionSection } from "finance.slint";
 import { PreferencesUi } from "settings.slint";
 
@@ -224,9 +225,8 @@ component BillingControls inherits VerticalLayout {
                         border-width: 1px;
                         border-color: Pricing.matching ? Theme.accent : Theme.border-strong;
                         background: Pricing.matching ? Theme.accent : Theme.surface;
-                        if Pricing.matching : Text {
-                            text: "✓"; color: Theme.accent-text; font-size: 10px; font-weight: 700;
-                            horizontal-alignment: center; vertical-alignment: center;
+                        if Pricing.matching : AppIcon {
+                            name: "check"; width: 11px; height: 11px; tint: Theme.accent-text;
                         }
                     }
                 }

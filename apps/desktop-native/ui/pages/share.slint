@@ -101,12 +101,33 @@ component ShareOptions inherits ScrollView {
         VerticalLayout {
             spacing: 5px;
             Caption { text: "统计设备范围"; }
-            if Share.devices.length <= 4 : HorizontalLayout {
+            if Share.devices.length <= 4 : VerticalLayout {
                 spacing: 6px;
-                for label[index] in Share.devices : Chip {
-                    label: label; selected: Share.scope == index;
-                    horizontal-stretch: index == 2 ? 3 : 2;
-                    clicked => { Share.change("scope",index); }
+                if Share.devices.length > 0 : HorizontalLayout {
+                    spacing: 6px;
+                    Chip {
+                        label: Share.devices[0]; selected: Share.scope == 0;
+                        horizontal-stretch: 1;
+                        clicked => { Share.change("scope", 0); }
+                    }
+                    if Share.devices.length > 1 : Chip {
+                        label: Share.devices[1]; selected: Share.scope == 1;
+                        horizontal-stretch: 1;
+                        clicked => { Share.change("scope", 1); }
+                    }
+                }
+                if Share.devices.length > 2 : HorizontalLayout {
+                    spacing: 6px;
+                    Chip {
+                        label: Share.devices[2]; selected: Share.scope == 2;
+                        horizontal-stretch: 1;
+                        clicked => { Share.change("scope", 2); }
+                    }
+                    if Share.devices.length > 3 : Chip {
+                        label: Share.devices[3]; selected: Share.scope == 3;
+                        horizontal-stretch: 1;
+                        clicked => { Share.change("scope", 3); }
+                    }
                 }
             }
             if Share.devices.length > 4 : Choice { labels: Share.devices; selected: Share.scope; choose(index) => { Share.change("scope",index); } }

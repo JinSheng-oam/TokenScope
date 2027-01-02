@@ -196,7 +196,8 @@ component RuntimePanel inherits Panel {
             label: "开机自启动"; note: "登录后在后台启动原生版。";
             HorizontalLayout {
                 spacing: 8px;
-                BodyText { text: PreferencesUi.autostart ? "已开启" : "已关闭"; muted: true; font-size: 11px * Theme.scale; }
+                Rectangle { horizontal-stretch: 1; }
+                BodyText { text: PreferencesUi.autostart ? "已开启" : "已关闭"; muted: true; font-size: 11px * Theme.scale; horizontal-stretch: 0; }
                 VerticalLayout { alignment: center; Switch { label: "开机自启动"; checked: PreferencesUi.autostart; toggled(on) => { PreferencesUi.change("autostart", on ? 1 : 0); } } }
             }
         }

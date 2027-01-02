@@ -74,8 +74,9 @@ component QuotaGroup inherits Panel {
         height: 22px * Theme.scale;
         spacing: 8px;
         if root.protocol != "" : Rectangle {
+            horizontal-stretch: 0;
             height: 20px * Theme.scale;
-            preferred-width: proto-txt.preferred-width + 14px;
+            width: proto-txt.preferred-width + 14px;
             border-radius: 10px;
             border-width: 1px;
             border-color: Theme.dark ? #1e4b6b : #bae6fd;
@@ -105,10 +106,11 @@ component QuotaGroup inherits Panel {
             height: 26px * Theme.scale;
             spacing: 10px;
             HorizontalLayout {
-                width: 168px * Theme.scale;
+                width: 184px * Theme.scale;
                 spacing: 6px;
-                BodyText { text: item.name; strong: true; font-size: 12.5px * Theme.scale; horizontal-stretch: 1; }
-                VerticalLayout { alignment: center; Tag { label: item.period; } }
+                BodyText { text: item.name; strong: true; font-size: 12.5px * Theme.scale; horizontal-stretch: 0; }
+                VerticalLayout { alignment: center; Tag { label: item.period; horizontal-stretch: 0; } }
+                Rectangle { horizontal-stretch: 1; }
             }
             VerticalLayout {
                 alignment: center;

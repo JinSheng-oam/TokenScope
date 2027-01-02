@@ -43,9 +43,11 @@ component ModelEntry inherits Rectangle {
             BodyText { text: root.item.tokens; strong: true; font-family: Theme.mono-family; horizontal-alignment: right; }
             VerticalLayout {
                 alignment: center;
+                horizontal-stretch: 0;
                 Rectangle {
+                    horizontal-stretch: 0;
+                    width: max(62px, cost-txt.preferred-width + 16px);
                     height: 22px * Theme.scale;
-                    preferred-width: max(62px, cost-txt.preferred-width + 16px);
                     border-radius: 11px;
                     border-width: 1px;
                     border-color: Theme.border;
@@ -199,7 +201,14 @@ export component Rankings inherits PageBody {
                 height: 40px * Theme.scale;
                 HorizontalLayout {
                     padding-left: 12px; padding-right: 12px; spacing: 12px;
-                    VerticalLayout { alignment: center; width: 120px; Tag { label: entry.subtitle; tone: 0; } }
+                    HorizontalLayout {
+                        width: 120px;
+                        VerticalLayout {
+                            alignment: center;
+                            Tag { label: entry.subtitle; tone: 0; horizontal-stretch: 0; }
+                        }
+                        Rectangle { horizontal-stretch: 1; }
+                    }
                     BodyText { text: entry.name; strong: true; horizontal-stretch: 1; }
                     BodyText { text: entry.tokens + " 次"; width: 110px; horizontal-alignment: right; strong: true; }
                     VerticalLayout {
@@ -243,15 +252,20 @@ export component Rankings inherits PageBody {
                     if hcell.idx < Analysis.extra.length : VerticalLayout {
                         padding: 12px;
                         spacing: 6px;
-                        HorizontalLayout {
+                        hrow := HorizontalLayout {
                             height: 22px * Theme.scale;
                             spacing: 7px;
+                            property <string> state-label: Analysis.extra[hcell.idx].value;
+                            property <int> state-tone: self.state-label == "正常" ? 1 : (self.state-label == "部分" ? 2 : (self.state-label == "异常" ? 3 : 0));
                             VerticalLayout {
                                 alignment: center;
-                                Rectangle { width: 8px; height: 8px; border-radius: 4px; background: Theme.success; }
+                                Rectangle {
+                                    width: 8px; height: 8px; border-radius: 4px;
+                                    background: hrow.state-tone == 1 ? Theme.success : (hrow.state-tone == 2 ? Theme.warning : (hrow.state-tone == 3 ? Theme.danger : Theme.text-faint));
+                                }
                             }
                             BodyText { text: Analysis.extra[hcell.idx].label; strong: true; horizontal-stretch: 1; }
-                            Tag { label: Analysis.extra[hcell.idx].value; tone: 1; }
+                            Tag { label: Analysis.extra[hcell.idx].value; tone: hrow.state-tone; horizontal-stretch: 0; }
                         }
                         BodyText {
                             text: Analysis.extra[hcell.idx].note;

@@ -69,6 +69,7 @@ pub(super) struct SkillsState {
     batch_ok: usize,
     batch_fail: usize,
     batch_errors: Vec<String>,
+    batch_failed_keys: Vec<String>,
 }
 
 impl SkillsState {
@@ -94,12 +95,15 @@ impl SkillsState {
         self.batch_ok = 0;
         self.batch_fail = 0;
         self.batch_errors.clear();
+        self.batch_failed_keys.clear();
         let ui = window.global::<SkillsUi>();
         ui.set_batch_running(false);
         ui.set_batch_total(0);
         ui.set_batch_done(0);
         ui.set_batch_ok(0);
         ui.set_batch_fail(0);
+        ui.set_batch_has_failed(false);
+        ui.set_menu_open(false);
         ui.set_batch_status(Default::default());
         ui.set_batch_errors(Default::default());
         ui.set_available(!matches!(mode, DataMode::ReadOnly(_)));
@@ -159,7 +163,7 @@ impl SkillsState {
             _ => None,
         };
 
-        let rows: Vec<SkillCardRow> = self
+        let mut rows: Vec<SkillCardRow> = self
             .items
             .iter()
             .filter(|item| {
@@ -252,6 +256,26 @@ impl SkillsState {
                 }
             })
             .collect();
+
+        match ui.get_sort_index() {
+            1 => rows.sort_by(|a, b| a.name.to_lowercase().cmp(&b.name.to_lowercase())),
+            2 => {
+                let tok = |k: &str| {
+                    self.items
+                        .iter()
+                        .find(|i| i.key == k)
+                        .map(|i| i.total_tokens)
+                        .unwrap_or(0)
+                };
+                rows.sort_by(|a, b| {
+                    tok(b.key.as_str())
+                        .cmp(&tok(a.key.as_str()))
+                        .then_with(|| a.name.cmp(&b.name))
+                });
+            }
+            3 => rows.sort_by(|a, b| b.enabled.cmp(&a.enabled).then_with(|| a.name.cmp(&b.name))),
+            _ => {}
+        }
 
         ui.set_total_count(total as i32);
         ui.set_enabled_count(enabled_total as i32);
@@ -531,12 +555,14 @@ impl RuntimeState {
                         }
                         Err(err) => {
                             self.skills.batch_fail += 1;
+                            self.skills.batch_failed_keys.push(key);
                             self.skills.batch_errors.push(format!("{name}: {err}"));
                         }
                     }
                     ui.set_batch_done(self.skills.batch_done as i32);
                     ui.set_batch_ok(self.skills.batch_ok as i32);
                     ui.set_batch_fail(self.skills.batch_fail as i32);
+                    ui.set_batch_has_failed(!self.skills.batch_failed_keys.is_empty());
                     ui.set_batch_errors(self.skills.batch_errors.join("\n").into());
                     ui.set_batch_status(
                         format!(
@@ -637,6 +663,47 @@ impl RuntimeState {
                     ui.set_provider_filter(v);
                     self.skills.render_list(&ui);
                 }
+            }
+            "sort" => {
+                if let Ok(v) = arg.parse() {
+                    ui.set_sort_index(v);
+                    self.skills.render_list(&ui);
+                }
+            }
+            "menu-enable-all" | "menu-disable-all" => {
+                let enabled = action == "menu-enable-all";
+                let Some(id) = self
+                    .skills
+                    .items
+                    .iter()
+                    .find(|i| i.key == arg)
+                    .map(|i| i.primary_id.clone())
+                else {
+                    return;
+                };
+                let providers = self.skills.installed_providers.clone();
+                self.skills.dispatch(
+                    &ui,
+                    &self.mode,
+                    ops::Action::ToggleAll {
+                        id,
+                        enabled,
+                        providers,
+                    },
+                );
+            }
+            "menu-ai" => {
+                let Some(id) = self
+                    .skills
+                    .items
+                    .iter()
+                    .find(|i| i.key == arg)
+                    .map(|i| i.primary_id.clone())
+                else {
+                    return;
+                };
+                self.skills
+                    .dispatch(&ui, &self.mode, ops::Action::GenerateSummary { id });
             }
             "toggle-builtin" => {
                 ui.set_show_builtin(!ui.get_show_builtin());
@@ -953,22 +1020,32 @@ impl RuntimeState {
                 }
                 ui.set_batch_status("正在停止…".into());
             }
-            "batch-start" => {
+            "batch-start" | "batch-retry-failed" => {
                 if self.skills.batch_rx.is_some() || matches!(self.mode, DataMode::Demo) {
                     return;
                 }
+                let retry_only = action == "batch-retry-failed";
                 let only_missing = ui.get_batch_scope() == 0;
+                let failed_set: Vec<String> = if retry_only {
+                    self.skills.batch_failed_keys.clone()
+                } else {
+                    Vec::new()
+                };
                 let targets: Vec<(String, CustomizationId, String)> = self
                     .skills
                     .items
                     .iter()
                     .filter(|item| !item.builtin && item.exists)
                     .filter(|item| {
-                        !only_missing
-                            || item
-                                .summary
-                                .as_ref()
-                                .is_none_or(|s| s.brief.trim().is_empty() || s.stale)
+                        if retry_only {
+                            failed_set.iter().any(|k| k == &item.key)
+                        } else {
+                            !only_missing
+                                || item
+                                    .summary
+                                    .as_ref()
+                                    .is_none_or(|s| s.brief.trim().is_empty() || s.stale)
+                        }
                     })
                     .map(|item| (item.key.clone(), item.primary_id.clone(), item.name.clone()))
                     .collect();
@@ -988,11 +1065,13 @@ impl RuntimeState {
                 self.skills.batch_ok = 0;
                 self.skills.batch_fail = 0;
                 self.skills.batch_errors.clear();
+                self.skills.batch_failed_keys.clear();
                 ui.set_batch_running(true);
                 ui.set_batch_total(total as i32);
                 ui.set_batch_done(0);
                 ui.set_batch_ok(0);
                 ui.set_batch_fail(0);
+                ui.set_batch_has_failed(false);
                 ui.set_batch_errors(Default::default());
                 ui.set_batch_status(format!("分析中 0 / {total}（并发 {workers}）").into());
                 thread::spawn(move || {

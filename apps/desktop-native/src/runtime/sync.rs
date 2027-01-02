@@ -51,6 +51,7 @@ fn device_rows(items: Vec<DeviceSummary>) -> ModelRc<RemoteDeviceRow> {
                     name: d.display_name.into(),
                     detail: format!("{} · v{} · {}", d.os_name, d.app_version, d.time_zone).into(),
                     seen: seen.into(),
+                    revoked: d.revoked_at_ms.is_some(),
                 }
             })
             .collect::<Vec<_>>(),
@@ -70,6 +71,8 @@ impl SyncState {
         ui.set_hub_pairing_code(Default::default());
         ui.set_webdav_devices(Default::default());
         ui.set_hub_devices(Default::default());
+        ui.set_webdav_confirm_disconnect(false);
+        ui.set_hub_confirm_disconnect(false);
         ui.set_renaming_local(false);
     }
 

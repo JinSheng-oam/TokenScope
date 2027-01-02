@@ -20,6 +20,7 @@ enum Reply {
     HubPaired(String),
     UpdateStatus(String),
     ProxySaved(String),
+    ProxyTested(String),
     AiSaved(crate::ai_ops::AiConfig),
     AiModels(Vec<String>),
 }
@@ -28,6 +29,7 @@ enum Reply {
 pub(super) struct SyncState {
     job: Job<Reply>,
     loaded: bool,
+    ai_models: Vec<String>,
 }
 
 fn device_rows(items: Vec<DeviceSummary>) -> ModelRc<RemoteDeviceRow> {
@@ -108,9 +110,11 @@ pub(super) fn install(window: &AppWindow, state: &Rc<RefCell<RuntimeState>>) {
 
     let weak = window.as_weak();
     let shared = Rc::clone(state);
-    ui.on_command(move |action, _arg| {
+    ui.on_command(move |action, arg| {
         if let Some(window) = weak.upgrade() {
-            shared.borrow_mut().sync_command(&window, action.as_str());
+            shared
+                .borrow_mut()
+                .sync_command(&window, action.as_str(), arg.as_str());
         }
     });
 }
@@ -184,6 +188,11 @@ impl RuntimeState {
                 self.show_toast(window, &status, 0);
             }
             Ok(Reply::ProxySaved(msg)) => {
+                ui.set_proxy_status(msg.as_str().into());
+                self.show_toast(window, &msg, 0);
+            }
+            Ok(Reply::ProxyTested(msg)) => {
+                ui.set_proxy_status(msg.as_str().into());
                 self.show_toast(window, &msg, 0);
             }
             Ok(Reply::AiSaved(cfg)) => {
@@ -196,12 +205,22 @@ impl RuntimeState {
                 self.show_toast(window, "已保存 AI 助手设置", 0);
             }
             Ok(Reply::AiModels(models)) => {
+                self.sync.ai_models = models.clone();
+                let current = ui.get_ai_model().to_string();
+                let idx = models.iter().position(|m| m == &current).unwrap_or(0);
+                let slint_models: Vec<slint::SharedString> =
+                    models.iter().map(|m| m.as_str().into()).collect();
+                ui.set_ai_models(ModelRc::new(VecModel::from(slint_models)));
                 let msg = if let Some(first) = models.first() {
-                    if ui.get_ai_model().trim().is_empty() {
+                    if current.trim().is_empty() {
                         ui.set_ai_model(first.as_str().into());
+                        ui.set_ai_model_index(0);
+                    } else {
+                        ui.set_ai_model_index(idx as i32);
                     }
                     format!("已读取 {} 个模型（首个：{first}）", models.len())
                 } else {
+                    ui.set_ai_model_index(-1);
                     "接口未返回可用模型".into()
                 };
                 ui.set_ai_status(msg.as_str().into());
@@ -214,7 +233,7 @@ impl RuntimeState {
         }
     }
 
-    fn sync_command(&mut self, window: &AppWindow, action: &str) {
+    fn sync_command(&mut self, window: &AppWindow, action: &str, arg: &str) {
         let ui = window.global::<SyncUi>();
         match action {
             "proxy-save" => {
@@ -224,6 +243,24 @@ impl RuntimeState {
                     sync_ops::save_proxy_config(mode, &url)?;
                     Ok(Reply::ProxySaved("已保存网络代理设置".into()))
                 });
+                return;
+            }
+            "proxy-test" => {
+                let mode = ui.get_proxy_mode();
+                let url = ui.get_proxy_url().to_string();
+                ui.set_proxy_status("正在测试连接…".into());
+                self.sync.dispatch(&ui, move || {
+                    sync_ops::test_proxy_connection(mode, &url).map(Reply::ProxyTested)
+                });
+                return;
+            }
+            "ai-pick-model" => {
+                if let Ok(index) = arg.parse::<usize>() {
+                    if let Some(model) = self.sync.ai_models.get(index) {
+                        ui.set_ai_model_index(index as i32);
+                        ui.set_ai_model(model.as_str().into());
+                    }
+                }
                 return;
             }
             "check-update" => {

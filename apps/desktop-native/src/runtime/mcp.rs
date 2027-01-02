@@ -78,9 +78,18 @@ pub(super) struct McpState {
     raw_original: String,
     raw_revision: String,
     raw_dirty: bool,
+    pending_discard: Option<(String, String)>,
 }
 
 impl McpState {
+    fn active_profile(ui: &McpUi<'_>) -> Option<String> {
+        Some(if ui.get_dsh_profile() == 1 {
+            "web".to_owned()
+        } else {
+            "desktop".to_owned()
+        })
+    }
+
     pub(super) fn reset(&mut self, window: &AppWindow, mode: &DataMode) {
         self.job = None;
         self.library = ops::LibraryDto::default();
@@ -88,6 +97,7 @@ impl McpState {
         self.raw_original.clear();
         self.raw_revision.clear();
         self.raw_dirty = false;
+        self.pending_discard = None;
         let ui = window.global::<McpUi>();
         ui.set_available(!matches!(mode, DataMode::ReadOnly(_)));
         ui.set_demo(matches!(mode, DataMode::Demo));
@@ -96,6 +106,7 @@ impl McpState {
         ui.set_notice(Default::default());
         ui.set_error(Default::default());
         ui.set_panel(Default::default());
+        ui.set_confirm_discard(false);
         ui.set_rows(Default::default());
         ui.set_providers(Default::default());
         ui.set_raw_dirty(false);
@@ -355,8 +366,9 @@ impl RuntimeState {
         ui.set_available(available);
         ui.set_demo(matches!(self.mode, DataMode::Demo));
         if available && !self.mcp.loaded {
+            let profile = McpState::active_profile(&ui);
             self.mcp
-                .dispatch(&ui, &self.mode, ops::Action::List { profile: None });
+                .dispatch(&ui, &self.mode, ops::Action::List { profile });
         }
     }
 
@@ -385,6 +397,7 @@ impl RuntimeState {
             return;
         };
         let source_entry = item.canonical.clone();
+        let profile = McpState::active_profile(&ui);
         self.mcp.dispatch(
             &ui,
             &self.mode,
@@ -392,7 +405,7 @@ impl RuntimeState {
                 name: name.to_owned(),
                 source_entry,
                 provider: provider.to_owned(),
-                profile: None,
+                profile,
                 enabled,
             },
         );
@@ -416,41 +429,94 @@ impl RuntimeState {
                     self.mcp.render_list(&ui);
                 }
             }
+            "view-mode" => {
+                ui.set_list_view(arg == "1");
+            }
+            "dsh-profile" => {
+                let next = i32::from(arg == "1");
+                if next != ui.get_dsh_profile() {
+                    if ui.get_raw_mode() && self.mcp.raw_dirty {
+                        self.mcp.pending_discard = Some((action.to_owned(), arg.to_owned()));
+                        ui.set_confirm_discard(true);
+                        return;
+                    }
+                    ui.set_dsh_profile(next);
+                    let profile = McpState::active_profile(&ui);
+                    if ui.get_raw_mode() {
+                        let provider = toolbox::PROVIDERS[self.mcp.raw_provider_index].0.to_owned();
+                        self.mcp.dispatch(
+                            &ui,
+                            &self.mode,
+                            ops::Action::ReadRaw { provider, profile },
+                        );
+                    } else {
+                        self.mcp
+                            .dispatch(&ui, &self.mode, ops::Action::List { profile });
+                    }
+                }
+            }
+            "discard-cancel" => {
+                self.mcp.pending_discard = None;
+                ui.set_confirm_discard(false);
+            }
+            "discard-confirm" => {
+                ui.set_confirm_discard(false);
+                if let Some((pending_action, pending_arg)) = self.mcp.pending_discard.take() {
+                    self.mcp.raw_dirty = false;
+                    ui.set_raw_dirty(false);
+                    self.mcp_command(window, &pending_action, &pending_arg);
+                }
+            }
+            "export-json" => {
+                let mut servers = serde_json::Map::new();
+                for item in &self.mcp.library.items {
+                    if let Ok(val) = serde_json::to_value(&item.canonical) {
+                        servers.insert(item.name.clone(), val);
+                    }
+                }
+                let root = serde_json::json!({ "mcpServers": servers });
+                if let Ok(text) = serde_json::to_string_pretty(&root) {
+                    self.notify(window, super::analysis::copy_text(text));
+                }
+            }
             "panel" => {
                 ui.set_panel(arg.into());
                 ui.set_error(Default::default());
             }
             "mode" => {
                 let raw = arg == "1";
+                if !raw && ui.get_raw_mode() && self.mcp.raw_dirty {
+                    self.mcp.pending_discard = Some((action.to_owned(), arg.to_owned()));
+                    ui.set_confirm_discard(true);
+                    return;
+                }
                 ui.set_raw_mode(raw);
+                let profile = McpState::active_profile(&ui);
                 if raw {
                     let provider = toolbox::PROVIDERS[self.mcp.raw_provider_index].0.to_owned();
-                    self.mcp.dispatch(
-                        &ui,
-                        &self.mode,
-                        ops::Action::ReadRaw {
-                            provider,
-                            profile: None,
-                        },
-                    );
+                    self.mcp
+                        .dispatch(&ui, &self.mode, ops::Action::ReadRaw { provider, profile });
                 } else {
                     self.mcp
-                        .dispatch(&ui, &self.mode, ops::Action::List { profile: None });
+                        .dispatch(&ui, &self.mode, ops::Action::List { profile });
                 }
             }
             "raw-provider" => {
                 if let Ok(index) = arg.parse::<usize>() {
                     if index < toolbox::PROVIDERS.len() {
+                        if index != self.mcp.raw_provider_index && self.mcp.raw_dirty {
+                            self.mcp.pending_discard = Some((action.to_owned(), arg.to_owned()));
+                            ui.set_confirm_discard(true);
+                            return;
+                        }
                         self.mcp.raw_provider_index = index;
                         ui.set_raw_provider_index(index as i32);
                         let provider = toolbox::PROVIDERS[index].0.to_owned();
+                        let profile = McpState::active_profile(&ui);
                         self.mcp.dispatch(
                             &ui,
                             &self.mode,
-                            ops::Action::ReadRaw {
-                                provider,
-                                profile: None,
-                            },
+                            ops::Action::ReadRaw { provider, profile },
                         );
                     }
                 }
@@ -459,31 +525,27 @@ impl RuntimeState {
                 let provider = toolbox::PROVIDERS[self.mcp.raw_provider_index].0.to_owned();
                 let expected = self.mcp.raw_revision.clone();
                 let draft = ui.get_raw_draft().to_string();
+                let profile = McpState::active_profile(&ui);
                 self.mcp.dispatch(
                     &ui,
                     &self.mode,
                     ops::Action::SaveRaw {
                         provider,
-                        profile: None,
+                        profile,
                         expected,
                         draft,
                     },
                 );
             }
             "refresh" => {
+                let profile = McpState::active_profile(&ui);
                 if ui.get_raw_mode() {
                     let provider = toolbox::PROVIDERS[self.mcp.raw_provider_index].0.to_owned();
-                    self.mcp.dispatch(
-                        &ui,
-                        &self.mode,
-                        ops::Action::ReadRaw {
-                            provider,
-                            profile: None,
-                        },
-                    );
+                    self.mcp
+                        .dispatch(&ui, &self.mode, ops::Action::ReadRaw { provider, profile });
                 } else {
                     self.mcp
-                        .dispatch(&ui, &self.mode, ops::Action::List { profile: None });
+                        .dispatch(&ui, &self.mode, ops::Action::List { profile });
                 }
             }
             "new" => {
@@ -554,6 +616,7 @@ impl RuntimeState {
                     }
                 }
                 ui.set_panel(Default::default());
+                let profile = McpState::active_profile(&ui);
                 self.mcp.dispatch(
                     &ui,
                     &self.mode,
@@ -563,7 +626,7 @@ impl RuntimeState {
                         target_providers: targets,
                         remove_from_providers: removals,
                         provider_states: None,
-                        profile: None,
+                        profile,
                         save_to_central: ui.get_edit_central(),
                     },
                 );
@@ -579,6 +642,7 @@ impl RuntimeState {
                     .map(|p| p.provider.clone())
                     .collect();
                 let overwrite_existing = ui.get_import_overwrite();
+                let profile = McpState::active_profile(&ui);
                 ui.set_panel(Default::default());
                 self.mcp.dispatch(
                     &ui,
@@ -586,7 +650,7 @@ impl RuntimeState {
                     ops::Action::ImportBatch {
                         raw_json,
                         target_providers: targets,
-                        profile: None,
+                        profile,
                         overwrite_existing,
                     },
                 );
@@ -608,6 +672,7 @@ impl RuntimeState {
                     .find(|i| i.name == name)
                     .map(|i| i.deployments.iter().map(|d| d.provider.clone()).collect())
                     .unwrap_or_default();
+                let profile = McpState::active_profile(&ui);
                 ui.set_panel(Default::default());
                 self.mcp.dispatch(
                     &ui,
@@ -615,7 +680,7 @@ impl RuntimeState {
                     ops::Action::DeleteServer {
                         name,
                         target_providers: targets,
-                        profile: None,
+                        profile,
                         delete_central: true,
                     },
                 );
@@ -634,6 +699,7 @@ impl RuntimeState {
                     .map(|p| p.provider.clone())
                     .collect();
                 let source_entry = item.canonical.clone();
+                let profile = McpState::active_profile(&ui);
                 self.mcp.dispatch(
                     &ui,
                     &self.mode,
@@ -641,7 +707,7 @@ impl RuntimeState {
                         name: arg.to_owned(),
                         source_entry,
                         providers,
-                        profile: None,
+                        profile,
                         enabled,
                     },
                 );

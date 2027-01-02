@@ -43,10 +43,17 @@ export global McpUi {
     in-out property <string> search;
     in-out property <int> status-filter: 0; // 0=all, 1=enabled, 2=disabled
     in-out property <int> provider-filter: 0;
+    in-out property <int> dsh-profile: 0; // 0=desktop, 1=web
+    in-out property <bool> list-view: false;
     in-out property <int> total-count: 0;
     in-out property <int> enabled-count: 0;
     in-out property <[McpServerRow]> rows;
     in-out property <[McpProviderRow]> providers;
+
+    // Discard confirmation guard
+    in-out property <bool> confirm-discard: false;
+    in-out property <string> confirm-action;
+    in-out property <string> confirm-arg;
 
     // Active panel: "", "edit", "import", "delete"
     in-out property <string> panel;
@@ -107,13 +114,29 @@ component McpChip inherits Rectangle {
 
 component McpCard inherits Rectangle {
     in property <McpServerRow> item;
-    height: 80px;
+    in property <bool> compact: false;
+    height: root.compact ? 48px : 80px;
     border-radius: 10px;
     border-width: 1px;
     border-color: hit.has-hover ? Theme.accent : Theme.border;
     background: Theme.surface;
     hit := TouchArea { mouse-cursor: pointer; clicked => { McpUi.command("edit", root.item.name); } }
-    VerticalLayout {
+    if root.compact : HorizontalLayout {
+        padding-left: 12px; padding-right: 12px; spacing: 8px;
+        BodyText { text: root.item.name; strong: true; font-size: 13px * Theme.scale; }
+        VerticalLayout { alignment: center; Tag { label: root.item.transport; tone: 4; } }
+        if root.item.in-central : VerticalLayout { alignment: center; Tag { label: "统一库"; tone: 1; } }
+        if root.item.has-divergence : VerticalLayout { alignment: center; Tag { label: "差异"; tone: 2; } }
+        BodyText { text: Theme.privacy ? "已隐藏命令/地址" : root.item.endpoint; muted: true; font-size: 11px * Theme.scale; horizontal-stretch: 1; }
+        VerticalLayout { alignment: center; McpChip { label: "Codex"; active: root.item.codex; enabled: !McpUi.busy; clicked => { McpUi.toggle-provider(root.item.name, "codex", !root.item.codex); } } }
+        VerticalLayout { alignment: center; McpChip { label: "Claude"; active: root.item.claude; enabled: !McpUi.busy; clicked => { McpUi.toggle-provider(root.item.name, "claude", !root.item.claude); } } }
+        VerticalLayout { alignment: center; McpChip { label: "AG"; active: root.item.antigravity; enabled: !McpUi.busy; clicked => { McpUi.toggle-provider(root.item.name, "antigravity", !root.item.antigravity); } } }
+        VerticalLayout { alignment: center; McpChip { label: "Pi"; active: root.item.pi; enabled: !McpUi.busy; clicked => { McpUi.toggle-provider(root.item.name, "pi", !root.item.pi); } } }
+        VerticalLayout { alignment: center; McpChip { label: "DSH"; active: root.item.deepseek; enabled: !McpUi.busy; clicked => { McpUi.toggle-provider(root.item.name, "deepseek", !root.item.deepseek); } } }
+        VerticalLayout { alignment: center; MiniButton { label: "编辑"; dense: true; enabled: !McpUi.busy; clicked => { McpUi.command("edit", root.item.name); } } }
+        VerticalLayout { alignment: center; MiniButton { label: "删"; dense: true; danger: true; enabled: !McpUi.busy; clicked => { McpUi.command("delete-confirm", root.item.name); } } }
+    }
+    if !root.compact : VerticalLayout {
         padding: 14px;
         spacing: 8px;
         HorizontalLayout {
@@ -184,6 +207,7 @@ export component McpPage inherits Rectangle {
                 Rectangle { horizontal-stretch: 1; }
                 if !McpUi.raw-mode : VerticalLayout { alignment: center; AppButton { label: "＋ 新增"; compact: true; accent: true; enabled: McpUi.available && !McpUi.busy; clicked => { McpUi.command("new", ""); } } }
                 if !McpUi.raw-mode : VerticalLayout { alignment: center; AppButton { label: "批量导入"; compact: true; enabled: McpUi.available && !McpUi.busy; clicked => { McpUi.command("panel", "import"); } } }
+                if !McpUi.raw-mode : VerticalLayout { alignment: center; AppButton { label: "导出 JSON"; compact: true; enabled: McpUi.available && !McpUi.busy && McpUi.rows.length > 0; clicked => { McpUi.command("export-json", ""); } } }
                 VerticalLayout { alignment: center; IconButton { name: "refresh"; label: "刷新 MCP 配置"; enabled: McpUi.available && !McpUi.busy; clicked => { McpUi.command("refresh", ""); } } }
             }
 
@@ -211,6 +235,18 @@ export component McpPage inherits Rectangle {
                     x: parent.width - 32px; y: (parent.height - self.height) / 2;
                     width: 24px; height: 24px; flat: true; name: "close"; label: "关闭提示";
                     clicked => { McpUi.error = ""; McpUi.notice = ""; }
+                }
+            }
+
+            if McpUi.available && McpUi.confirm-discard : Panel {
+                title: "放弃未保存的原始配置修改？";
+                inset: 14px; gap: 8px;
+                BodyText { text: "当前原始配置文件有未保存改动，切换后将丢失这些修改。"; color: Theme.warning; }
+                HorizontalLayout {
+                    spacing: 8px;
+                    Rectangle { horizontal-stretch: 1; }
+                    AppButton { label: "取消"; compact: true; clicked => { McpUi.command("discard-cancel", ""); } }
+                    AppButton { label: "放弃并切换"; danger: true; compact: true; clicked => { McpUi.command("discard-confirm", ""); } }
                 }
             }
 
@@ -304,7 +340,9 @@ export component McpPage inherits Rectangle {
                     padding: 8px; spacing: 8px;
                     SearchBox { horizontal-stretch: 1; value <=> McpUi.search; placeholder: "搜索 MCP 服务器名或命令/URL"; search(v) => { McpUi.search-edited(v); } }
                     Tabs { width: 170px; labels: ["全部", "已启用", "未启用"]; selected: McpUi.status-filter; choose(i) => { McpUi.command("status-filter", "" + i); } }
-                    Choice { width: 126px; labels: ["全部工具", "Codex", "Claude Code", "Antigravity", "Pi Agent", "DeepSeek"]; selected: McpUi.provider-filter; choose(i) => { McpUi.command("provider-filter", "" + i); } }
+                    Choice { width: 120px; labels: ["全部工具", "Codex", "Claude Code", "Antigravity", "Pi Agent", "DeepSeek"]; selected: McpUi.provider-filter; choose(i) => { McpUi.command("provider-filter", "" + i); } }
+                    Choice { width: 98px; labels: ["DS 桌面", "DS 网页"]; selected: McpUi.dsh-profile; choose(i) => { McpUi.command("dsh-profile", "" + i); } }
+                    Tabs { width: 88px; labels: ["卡片", "列表"]; selected: McpUi.list-view ? 1 : 0; choose(i) => { McpUi.command("view-mode", "" + i); } }
                 }
             }
 
@@ -314,7 +352,7 @@ export component McpPage inherits Rectangle {
 
             if McpUi.available && !McpUi.raw-mode && McpUi.rows.length > 0 : VerticalLayout {
                 spacing: 8px;
-                for item in McpUi.rows : McpCard { item: item; }
+                for item in McpUi.rows : McpCard { item: item; compact: McpUi.list-view; }
             }
 
             if McpUi.available && McpUi.raw-mode : Panel {
@@ -322,10 +360,16 @@ export component McpPage inherits Rectangle {
                 HorizontalLayout {
                     height: 34px; spacing: 10px;
                     Tabs {
-                        width: min(600px, root.width - 260px);
+                        width: min(560px, root.width - 360px);
                         labels: ["Codex", "Claude Code", "Antigravity", "Pi Agent", "DeepSeek Harness"];
                         selected: McpUi.raw-provider-index;
                         choose(i) => { McpUi.command("raw-provider", "" + i); }
+                    }
+                    if McpUi.raw-provider-index == 4 : Choice {
+                        width: 96px;
+                        labels: ["桌面版", "网页版"];
+                        selected: McpUi.dsh-profile;
+                        choose(i) => { McpUi.command("dsh-profile", "" + i); }
                     }
                     Rectangle { horizontal-stretch: 1; }
                     if McpUi.raw-dirty : VerticalLayout { alignment: center; Tag { label: "未保存"; tone: 2; } }

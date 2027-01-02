@@ -394,6 +394,33 @@ pub(crate) fn save_proxy_config(mode: i32, url: &str) -> Result<UpdateNetworkCon
     )
 }
 
+pub(crate) fn test_proxy_connection(mode: i32, url: &str) -> Result<String, String> {
+    let proxy_mode = match mode {
+        1 => UpdateProxyMode::Direct,
+        2 => UpdateProxyMode::Custom,
+        _ => UpdateProxyMode::System,
+    };
+    let cfg = UpdateNetworkConfig {
+        mode: proxy_mode,
+        url: url.trim().to_owned(),
+    };
+    let started = std::time::Instant::now();
+    let builder = reqwest::blocking::Client::builder()
+        .timeout(std::time::Duration::from_secs(10))
+        .user_agent("TokenScope-Native/0.1");
+    let client = update_network::apply_proxy_blocking(builder, &cfg)?
+        .build()
+        .map_err(|e| format!("无法创建网络客户端：{e}"))?;
+    let resp = client
+        .get("https://api.github.com/zen")
+        .send()
+        .map_err(|e| format!("连接测试失败：{e}"))?;
+    if !resp.status().is_success() {
+        return Err(format!("连接测试返回 HTTP {}", resp.status()));
+    }
+    Ok(format!("连接正常（{} ms）", started.elapsed().as_millis()))
+}
+
 pub(crate) fn check_latest_release() -> Result<String, String> {
     let cfg = load_proxy_config();
     let builder = reqwest::blocking::Client::builder()

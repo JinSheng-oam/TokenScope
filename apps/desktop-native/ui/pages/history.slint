@@ -71,12 +71,27 @@ component HistoryCard inherits Rectangle {
         }
         if root.editing : VerticalLayout {
             spacing: 9px;
-            editor := TextEdit {
+            FocusScope {
                 height: 160px;
-                wrap: word-wrap;
-                font-family: Theme.mono-family;
-                text <=> HistoryUi.draft;
-                enabled: !HistoryUi.busy;
+                capture-key-pressed(event) => {
+                    if (event.text == Key.Escape && !HistoryUi.busy) {
+                        HistoryUi.command("cancel", 0);
+                        return accept;
+                    }
+                    if (event.modifiers.control && (event.text == Key.Return || event.text == "\n") && !HistoryUi.busy && HistoryUi.draft != "") {
+                        HistoryUi.command("save", root.index);
+                        return accept;
+                    }
+                    reject
+                }
+                editor := TextEdit {
+                    width: parent.width;
+                    height: parent.height;
+                    wrap: word-wrap;
+                    font-family: Theme.mono-family;
+                    text <=> HistoryUi.draft;
+                    enabled: !HistoryUi.busy;
+                }
             }
             HorizontalLayout {
                 height: 30px; spacing: 8px;

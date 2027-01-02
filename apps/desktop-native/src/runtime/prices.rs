@@ -20,7 +20,7 @@ pub(super) struct Prices {
     table: Table,
     providers: Vec<String>,
     catalog_job: Job<Catalog>,
-    quote_job: Job<Quote>,
+    pub(super) quote_job: Job<Quote>,
     save_job: Job<PricingPreferences>,
 }
 
@@ -193,7 +193,7 @@ impl RuntimeState {
         Ok(())
     }
 
-    fn fetch_quote(&mut self, window: &AppWindow) -> Result<(), String> {
+    pub(super) fn fetch_quote(&mut self, window: &AppWindow) -> Result<(), String> {
         if self.prices.quote_job.is_some() {
             return Ok(());
         }
@@ -205,6 +205,10 @@ impl RuntimeState {
         ui.set_online(true);
         ui.set_quote_loading(true);
         ui.set_quote("刷新中…".into());
+        let prefs_ui = window.global::<crate::PreferencesUi>();
+        prefs_ui.set_online_rate(true);
+        prefs_ui.set_rate_loading(true);
+        prefs_ui.set_rate_quote("刷新中…".into());
         Ok(())
     }
 
@@ -241,6 +245,8 @@ impl RuntimeState {
         }
         if let Some(result) = receive(&mut self.prices.quote_job) {
             ui.set_quote_loading(false);
+            let prefs_ui = window.global::<crate::PreferencesUi>();
+            prefs_ui.set_rate_loading(false);
             match result {
                 Ok(quote) => {
                     self.preferences.display.online_quote = Some(quote);
@@ -248,7 +254,11 @@ impl RuntimeState {
                     self.apply_display(window);
                     ui.set_error(Default::default());
                 }
-                Err(error) => ui.set_error(format!("{error}，沿用已有汇率").into()),
+                Err(error) => {
+                    let msg = format!("{error}，沿用已有汇率");
+                    ui.set_error(msg.as_str().into());
+                    prefs_ui.set_rate_quote(msg.into());
+                }
             }
             self.render_prices(window);
         }
@@ -357,7 +367,7 @@ impl RuntimeState {
         ui.set_rows(model(rows));
     }
 
-    fn select_price(&mut self, window: &AppWindow, action: &str, index: i32) {
+    pub(super) fn select_price(&mut self, window: &AppWindow, action: &str, index: i32) {
         let ui = window.global::<Pricing>();
         ui.set_error(Default::default());
         let selection = &mut self.prices.selection;
@@ -365,11 +375,15 @@ impl RuntimeState {
             "online" => {
                 if index == 1 {
                     if let Err(error) = self.fetch_quote(window) {
-                        ui.set_error(error.into());
+                        ui.set_error(error.as_str().into());
+                        self.show_toast(window, &error, 1);
                     }
                 } else {
                     self.prices.quote_job = None;
                     ui.set_quote_loading(false);
+                    let prefs_ui = window.global::<crate::PreferencesUi>();
+                    prefs_ui.set_online_rate(false);
+                    prefs_ui.set_rate_loading(false);
                     self.preferences.display.rate_online = false;
                     self.apply_display(window);
                 }

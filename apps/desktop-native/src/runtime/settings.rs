@@ -166,6 +166,11 @@ pub(super) fn install(window: &AppWindow, state: &Rc<RefCell<RuntimeState>>) {
                 state.preferences.display.rate_online = false;
                 state.apply_display(&window);
             }
+            "quote" => {
+                if let Err(error) = state.fetch_quote(&window) {
+                    state.show_toast(&window, &error, 1);
+                }
+            }
             "browse" => state.browse_source(&window, false),
             "live" if ui.get_live_confirm() => state.browse_source(&window, true),
             "probe" => state.agent_action(&window, false),
@@ -229,6 +234,20 @@ impl RuntimeState {
         ui.set_billing_day(i32::from(self.billing_day()));
         ui.set_decimals(i32::from(self.settings.decimals));
         ui.set_exchange(decimal(display.rate_millionths, 6).into());
+        ui.set_online_rate(
+            !matches!(self.mode, DataMode::Demo)
+                && (display.rate_online || self.prices.quote_job.is_some()),
+        );
+        if self.prices.quote_job.is_none() {
+            ui.set_rate_quote(
+                display
+                    .online_quote
+                    .as_ref()
+                    .map(|quote| format!("{} · {}", decimal(quote.rate, 6), quote.label()))
+                    .unwrap_or_else(|| "等待报价".into())
+                    .into(),
+            );
+        }
         ui.set_mode(self.mode_label.as_str().into());
         ui.set_demo(matches!(self.mode, DataMode::Demo));
         ui.set_live(matches!(self.mode, DataMode::Live(_)));
@@ -391,6 +410,10 @@ impl RuntimeState {
                 display.refresh_seconds = REFRESH[index as usize]
             }
             "currency" => display.currency_cny = Some(on),
+            "online-rate" => {
+                self.select_price(window, "online", index);
+                return Ok(());
+            }
             "decimals" if (0..=6).contains(&index) => {
                 if self.settings.currency_cny {
                     display.cny_decimals = index as u8;

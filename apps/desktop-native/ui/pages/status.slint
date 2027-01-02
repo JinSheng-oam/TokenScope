@@ -45,12 +45,15 @@ export global SyncUi {
     // Network proxy & updates (shown in Settings)
     in-out property <int> proxy-mode: 0; // 0=system, 1=direct, 2=custom
     in-out property <string> proxy-url;
+    in-out property <string> proxy-status;
     in-out property <string> update-status;
 
     // AI Assistant config (API key stored strictly in OS keyring)
     in-out property <int> ai-mode: 0; // 0=OpenAI API, 1=Codex CLI
     in-out property <string> ai-api-url;
     in-out property <string> ai-model;
+    in-out property <[string]> ai-models;
+    in-out property <int> ai-model-index: -1;
     in-out property <string> ai-api-key;
     in-out property <bool> ai-has-key;
     in-out property <string> ai-status;

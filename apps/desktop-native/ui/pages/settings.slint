@@ -86,6 +86,9 @@ export global PreferencesUi {
     in-out property <[string]> billing-options;
     in-out property <int> decimals;
     in-out property <string> exchange;
+    in-out property <bool> online-rate;
+    in-out property <bool> rate-loading;
+    in-out property <string> rate-quote;
     in-out property <[Fact]> diagnostics;
     in-out property <[Fact]> sources;
     in-out property <string> clock;
@@ -231,7 +234,7 @@ component RuntimePanel inherits Panel {
             height: 40px; text: PreferencesUi.db-file; wrap: word-wrap; muted: true;
         }
         PrefRow {
-            label: "更新与仓库代理"; note: "用于技能仓库拉取、更新检查与版本查询。";
+            label: "更新与仓库代理"; note: SyncUi.proxy-status != "" ? SyncUi.proxy-status : "用于技能仓库拉取、更新检查与版本查询。";
             HorizontalLayout {
                 height: 32px; spacing: 6px;
                 Tabs {
@@ -240,9 +243,10 @@ component RuntimePanel inherits Panel {
                     choose(i) => { SyncUi.proxy-mode = i; }
                 }
                 if SyncUi.proxy-mode == 2 : TextField {
-                    width: 170px; text <=> SyncUi.proxy-url; placeholder: "http://127.0.0.1:7890";
+                    width: 156px; text <=> SyncUi.proxy-url; placeholder: "http://127.0.0.1:7890";
                 }
-                AppButton { compact: true; label: "保存"; width: 58px; enabled: !SyncUi.busy; clicked => { SyncUi.command("proxy-save", ""); } }
+                AppButton { compact: true; label: "测试"; width: 52px; enabled: !SyncUi.busy; clicked => { SyncUi.command("proxy-test", ""); } }
+                AppButton { compact: true; label: "保存"; width: 54px; enabled: !SyncUi.busy; clicked => { SyncUi.command("proxy-save", ""); } }
             }
         }
         PrefRow {
@@ -258,9 +262,27 @@ component RuntimePanel inherits Panel {
                     selected: SyncUi.ai-mode;
                     choose(i) => { SyncUi.ai-mode = i; }
                 }
-                TextField { width: 132px; text <=> SyncUi.ai-model; placeholder: SyncUi.ai-mode == 1 ? "留空用默认" : "模型名"; }
+                if SyncUi.ai-models.length > 0 : Choice {
+                    width: 140px;
+                    labels: SyncUi.ai-models;
+                    selected: max(0, SyncUi.ai-model-index);
+                    choose(i) => { SyncUi.command("ai-pick-model", "" + i); }
+                }
+                if SyncUi.ai-models.length == 0 : TextField {
+                    width: 132px; text <=> SyncUi.ai-model; placeholder: SyncUi.ai-mode == 1 ? "留空用默认" : "模型名";
+                }
                 AppButton { compact: true; label: "拉取模型"; width: 78px; enabled: !SyncUi.busy && (SyncUi.ai-mode == 1 || SyncUi.ai-api-url != ""); clicked => { SyncUi.command("ai-models", ""); } }
                 AppButton { compact: true; accent: true; label: "保存"; width: 56px; enabled: !SyncUi.busy; clicked => { SyncUi.command("ai-save", ""); } }
+            }
+        }
+        if SyncUi.ai-mode == 0 : PrefRow {
+            label: "常用服务商预设"; note: "快速填入接口地址，模型可点击「拉取模型」获取。";
+            HorizontalLayout {
+                height: 24px; spacing: 5px;
+                MiniButton { label: "OpenAI"; dense: true; clicked => { SyncUi.ai-api-url = "https://api.openai.com/v1"; } }
+                MiniButton { label: "DeepSeek"; dense: true; clicked => { SyncUi.ai-api-url = "https://api.deepseek.com/v1"; } }
+                MiniButton { label: "通义千问"; dense: true; clicked => { SyncUi.ai-api-url = "https://dashscope.aliyuncs.com/compatible-mode/v1"; } }
+                MiniButton { label: "Ollama"; dense: true; clicked => { SyncUi.ai-api-url = "http://127.0.0.1:11434/v1"; } }
             }
         }
         if SyncUi.ai-mode == 0 : PrefRow {
@@ -565,11 +587,17 @@ component CostSettings inherits Panel {
             }
         }
         if root.cny : PrefRow {
-            label: "美元兑人民币汇率"; note: "1 USD 折合人民币金额。";
+            label: "美元兑人民币汇率"; note: PreferencesUi.online-rate && PreferencesUi.rate-quote != "" ? PreferencesUi.rate-quote : "1 USD 折合人民币金额。";
             HorizontalLayout {
                 height: 34px; spacing: 6px;
-                TextField { width: 122px; text <=> PreferencesUi.exchange; placeholder: "汇率"; accepted => { PreferencesUi.action("rate"); } }
-                AppButton { width: 60px; compact: true; label: "应用"; clicked => { PreferencesUi.action("rate"); } }
+                Tabs {
+                    width: 102px; labels: ["手动","在线"];
+                    selected: PreferencesUi.online-rate ? 1 : 0;
+                    choose(index) => { PreferencesUi.change("online-rate", index); }
+                }
+                if !PreferencesUi.online-rate : TextField { width: 104px; text <=> PreferencesUi.exchange; placeholder: "汇率"; accepted => { PreferencesUi.action("rate"); } }
+                if !PreferencesUi.online-rate : AppButton { width: 58px; compact: true; label: "应用"; clicked => { PreferencesUi.action("rate"); } }
+                if PreferencesUi.online-rate : AppButton { width: 84px; compact: true; label: PreferencesUi.rate-loading ? "刷新中…" : "刷新汇率"; enabled: !PreferencesUi.rate-loading; clicked => { PreferencesUi.action("quote"); } }
             }
         }
         PrefRow {

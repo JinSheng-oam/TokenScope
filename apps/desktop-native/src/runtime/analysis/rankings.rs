@@ -418,7 +418,12 @@ impl AnalysisState {
                 .skip(self.activity.offset())
                 .take(self.activity.size)
                 .map(|row| UsageLine {
-                    name: row.model_id.as_str().into(),
+                    name: if row.model_id == "unknown-model" {
+                        "来源未提供模型"
+                    } else {
+                        row.model_id.as_str()
+                    }
+                    .into(),
                     subtitle: format_tool_label(&row.tool_id).into(),
                     tokens: format_number(row.response_count).into(),
                     fraction: row.response_count as f32 / top as f32,

@@ -267,6 +267,15 @@ impl AnalysisState {
 }
 
 pub(super) fn install(window: &AppWindow, state: &Rc<RefCell<RuntimeState>>) {
+    {
+        let mut st = state.borrow_mut();
+        let ap = st.preferences.analysis.clone();
+        st.analysis.models.size = ap.models_size;
+        st.analysis.projects.size = ap.projects_size;
+        st.analysis.tools.size = ap.tools_size;
+        st.analysis.sessions.size = ap.sessions_size;
+        st.analysis.activity.size = ap.activity_size;
+    }
     let ui = window.global::<Analysis>();
     let weak = window.as_weak();
     let shared = Rc::clone(state);
@@ -307,6 +316,14 @@ pub(super) fn install(window: &AppWindow, state: &Rc<RefCell<RuntimeState>>) {
         let page = window.global::<Navigation>().get_current().id;
         state.analysis.search_due = None;
         state.analysis.change(page, action.as_str(), value);
+        if matches!(action.as_str(), "size" | "secondary-size") {
+            state.preferences.analysis.models_size = state.analysis.models.size;
+            state.preferences.analysis.projects_size = state.analysis.projects.size;
+            state.preferences.analysis.tools_size = state.analysis.tools.size;
+            state.preferences.analysis.sessions_size = state.analysis.sessions.size;
+            state.preferences.analysis.activity_size = state.analysis.activity.size;
+            state.persist_preferences(&window);
+        }
         state.populate_page(&window);
     });
     let weak = window.as_weak();
@@ -352,6 +369,12 @@ pub(super) fn install(window: &AppWindow, state: &Rc<RefCell<RuntimeState>>) {
                 }
             }
             "copy" => state.notify(&window, copy_text(value.to_string())),
+            "all-dates" => {
+                state.analysis.filters = Filters::default();
+                state.analysis.sessions.search.clear();
+                state.analysis.sessions.page = 1;
+                state.request_preset(&window, "all");
+            }
             _ => {}
         }
     });

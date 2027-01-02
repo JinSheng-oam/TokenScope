@@ -2,7 +2,7 @@ import { Theme } from "../theme.slint";
 import { PageBody, PageHeader, BodyText, Tag, Panel, Tabs, SearchBox, SummaryStrip, Meter, Pager, EmptyState } from "../components/page.slint";
 import { ExportButton, Navigation, Page } from "../components/shell.slint";
 import { AppIcon } from "../components/icons.slint";
-import { IconButton } from "../components/controls.slint";
+import { IconButton, MiniButton } from "../components/controls.slint";
 import { Analysis, UsageLine } from "analysis.slint";
 
 component RankNumber inherits Rectangle {
@@ -112,7 +112,9 @@ component MatrixLine inherits Rectangle {
             if root.heading : BodyText { text: "所属设备 / 工具"; muted: true; }
             if !root.heading : HorizontalLayout {
                 spacing: 4px;
-                Tag { label: root.item.badges[0]; tone: 0; }
+                if root.item.badges.length > 0 : Tag { label: root.item.badges[0]; tone: 0; }
+                if root.item.badges.length > 1 : Tag { label: "+" + (root.item.badges.length - 1); tone: 4; }
+                IconButton { name: "copy"; label: "复制项目标识"; width: 20px; height: 20px; flat: true; clicked => { Analysis.command("copy", root.item.key); } }
                 Rectangle { horizontal-stretch: 1; }
             }
         }
@@ -183,7 +185,14 @@ export component Rankings inherits PageBody {
     if root.models : Panel {
         title: "模型响应与调用量";
         tag: "仅本机";
-        if Analysis.activity.length == 0 : EmptyState { text: Analysis.pending ? "正在读取响应记录…" : Analysis.message; }
+        if Analysis.activity.length == 0 : VerticalLayout {
+            spacing: 8px;
+            EmptyState { text: Analysis.pending ? "正在读取响应记录…" : Analysis.message; }
+            if !Analysis.pending && Analysis.message != "" : HorizontalLayout {
+                alignment: center;
+                MiniButton { label: "重试读取"; clicked => { Navigation.action("refresh"); } }
+            }
+        }
         if Analysis.activity.length > 0 : VerticalLayout {
             Rectangle {
                 height: 32px * Theme.scale;

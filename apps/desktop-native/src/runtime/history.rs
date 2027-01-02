@@ -148,7 +148,7 @@ impl Dialog {
         let edited = ui.get_saving();
         clear(ui);
         if edited {
-            ui.set_message("已保存，原文件已备份".into());
+            ui.set_message("已保存，原文件已备份至同目录 .bak 文件".into());
         }
         let generating = self.target.as_ref().is_some_and(|item| item.generating);
         ui.set_generating(generating);

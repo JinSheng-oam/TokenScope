@@ -37,6 +37,8 @@ component SessionEntry inherits Rectangle {
                         text: root.item.name; strong: true; font-size: 13px * Theme.scale;
                         horizontal-stretch: 1;
                     }
+                    if root.item.exact-badge != "" : Tag { label: root.item.exact-badge; tone: 1; }
+                    if root.item.extra-models != "" : Tag { label: root.item.extra-models; tone: 0; }
                     Tag { label: root.item.status; tone: root.item.tone; }
                 }
                 BodyText { text: root.item.info; height: 18px * Theme.scale; font-size: 11px * Theme.scale; muted: true; }
@@ -53,7 +55,7 @@ component SessionEntry inherits Rectangle {
             VerticalLayout {
                 width: 132px * Theme.scale; alignment: center; spacing: 3px;
                 BodyText { text: root.item.tokens; height: 21px * Theme.scale; strong: true; font-size: 13.5px * Theme.scale; horizontal-alignment: right; }
-                BodyText { text: root.item.speed; height: 17px * Theme.scale; muted: true; font-size: 11px * Theme.scale; horizontal-alignment: right; }
+                BodyText { text: root.item.speed; height: 17px * Theme.scale; color: root.item.is-live ? Theme.accent : Theme.text-muted; font-size: 11px * Theme.scale; horizontal-alignment: right; }
             }
             VerticalLayout {
                 width: 82px * Theme.scale; alignment: center; spacing: 3px;
@@ -110,6 +112,16 @@ export component Sessions inherits PageBody {
             }
         }
     }
+    if Analysis.query != "" || Analysis.tool-index + Analysis.model-index + Analysis.project-index != 0 : HorizontalLayout {
+        height: 26px;
+        spacing: 6px;
+        BodyText { text: "当前筛选："; muted: true; font-size: 11px * Theme.scale; }
+        if Analysis.query != "" : MiniButton { label: "关键词: " + Analysis.query + " ×"; dense: true; selected: true; clicked => { Analysis.search(""); } }
+        if Analysis.tool-index > 0 && Analysis.tool-index < Analysis.tools.length : MiniButton { label: "工具: " + Analysis.tools[Analysis.tool-index] + " ×"; dense: true; selected: true; clicked => { Analysis.change("tool", 0); } }
+        if Analysis.model-index > 0 && Analysis.model-index < Analysis.models.length : MiniButton { label: "模型: " + Analysis.models[Analysis.model-index] + " ×"; dense: true; selected: true; clicked => { Analysis.change("model", 0); } }
+        if Analysis.project-index > 0 && Analysis.project-index < Analysis.projects.length : MiniButton { label: "项目: " + Analysis.projects[Analysis.project-index] + " ×"; dense: true; selected: true; clicked => { Analysis.change("project", 0); } }
+        Rectangle { horizontal-stretch: 1; }
+    }
     HorizontalLayout {
         height: 30px; spacing: 6px;
         if root.width > 820px : BodyText { text: "本页排序："; muted: true; }
@@ -135,6 +147,18 @@ export component Sessions inherits PageBody {
     }
     if !Analysis.pending && Analysis.sessions.length == 0 : Panel {
         EmptyState { text: Analysis.empty; }
+        HorizontalLayout {
+            alignment: center;
+            spacing: 8px;
+            if Analysis.query != "" || Analysis.tool-index + Analysis.model-index + Analysis.project-index != 0 : MiniButton {
+                label: "清除筛选";
+                clicked => { Analysis.change("clear", 0); }
+            }
+            MiniButton {
+                label: "查看全部日期";
+                clicked => { Analysis.command("all-dates", ""); }
+            }
+        }
     }
     if Analysis.sessions.length > 0 : VerticalLayout {
         spacing: 0px;

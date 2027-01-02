@@ -14,6 +14,7 @@ export struct UsageLine {
 export struct SessionLine {
     key: string, name: string, status: string, tone: int, date: string, time: string, info: string,
     tokens: string, speed: string, responses: string, records: string, cache: string, fraction: float, tool: string,
+    exact-badge: string, extra-models: string, is-live: bool,
 }
 
 export struct QuotaLine {
@@ -587,7 +588,7 @@ export component Details inherits Rectangle {
                 VerticalLayout {
                     alignment: center;
                     AppButton {
-                        label: "历史会话";
+                        label: Analysis.session-detail.tool == "Antigravity" || Analysis.session-detail.tool == "Pi Agent" ? "查看历史" : "编辑历史";
                         accent: true;
                         width: 112px;
                         clicked => { HistoryUi.command("open", 0); }
@@ -673,8 +674,8 @@ export component Details inherits Rectangle {
 }
 
 export component ExportMenu inherits Rectangle {
-    width: 188px;
-    height: 190px;
+    width: 224px;
+    height: 230px;
     background: Theme.surface-raised;
     border-color: Theme.border-strong;
     border-radius: 9px;
@@ -684,22 +685,41 @@ export component ExportMenu inherits Rectangle {
     drop-shadow-offset-y: 5px;
     VerticalLayout {
         padding: 5px;
+        spacing: 2px;
         for item in [
-            {label:"导出 CSV", icon:"grid", format:"csv"}, {label:"导出 JSON", icon:"database", format:"json"},
-            {label:"导出 Markdown", icon:"download", format:"md"}, {label:"复制 Markdown", icon:"copy", format:"copy"},
-            {label:"生成分享图", icon:"share", format:"share"}
+            {label:"导出 CSV", hint:"Excel 兼容", icon:"grid", format:"csv"},
+            {label:"导出 JSON", hint:"结构化数据", icon:"database", format:"json"},
+            {label:"导出 Markdown", hint:".md 文档", icon:"download", format:"md"},
+            {label:"复制 Markdown", hint:"剪贴板", icon:"copy", format:"copy"},
         ] : Rectangle {
-            height: 36px;
+            height: 40px;
             border-radius: 5px;
             background: touch.has-hover ? Theme.accent-soft : transparent;
             accessible-role: button;
             accessible-label: item.label;
             accessible-action-default => { Navigation.action(item.format); }
             AppIcon { x: 10px; name: item.icon; width: 14px; height: 14px; }
-            BodyText { x: 34px; width: parent.width - 38px; text: item.label; color: touch.has-hover ? Theme.accent : Theme.text; }
+            BodyText { x: 34px; width: 108px; text: item.label; color: touch.has-hover ? Theme.accent : Theme.text; }
+            BodyText { x: 138px; width: 70px; text: item.hint; muted: true; font-size: 10px * Theme.scale; horizontal-alignment: right; }
             touch := TouchArea {
                 mouse-cursor: pointer;
                 clicked => { Navigation.action(item.format); }
+            }
+        }
+        Rectangle { height: 1px; background: Theme.border; }
+        Rectangle {
+            height: 42px;
+            border-radius: 5px;
+            background: stouch.has-hover ? Theme.accent-soft : transparent;
+            accessible-role: button;
+            accessible-label: "生成分享图";
+            accessible-action-default => { Navigation.action("share"); }
+            AppIcon { x: 10px; name: "share"; width: 14px; height: 14px; tint: Theme.accent; }
+            BodyText { x: 34px; width: 108px; text: "生成分享图"; strong: true; color: Theme.accent; }
+            BodyText { x: 138px; width: 70px; text: "PNG 长图"; muted: true; font-size: 10px * Theme.scale; horizontal-alignment: right; }
+            stouch := TouchArea {
+                mouse-cursor: pointer;
+                clicked => { Navigation.action("share"); }
             }
         }
     }

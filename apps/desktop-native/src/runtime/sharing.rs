@@ -289,11 +289,20 @@ impl RuntimeState {
             RangePreset::All => 4,
             RangePreset::Custom => 5,
         };
+        let sp = &self.preferences.share;
         ui.set_range(range);
         ui.set_start(window.get_custom_start());
         ui.set_end(window.get_custom_end());
-        ui.set_title(suggested_title(range).into());
-        ui.set_author(Default::default());
+        ui.set_theme(sp.theme);
+        ui.set_layout(sp.layout);
+        ui.set_trend(sp.trend);
+        ui.set_limit(sp.limit);
+        ui.set_title(if sp.title.is_empty() {
+            suggested_title(range).into()
+        } else {
+            sp.title.as_str().into()
+        });
+        ui.set_author(sp.author.as_str().into());
         ui.set_scope(selected as i32);
         ui.set_devices(model(
             view.devices
@@ -307,17 +316,12 @@ impl RuntimeState {
                 })
                 .collect(),
         ));
-        ui.set_flags(model(vec![
-            true,
-            true,
-            true,
-            true,
-            true,
-            true,
-            true,
-            self.preferences.display.privacy,
-            false,
-        ]));
+        let mut flags = sp.flags.clone();
+        if flags.len() != 9 {
+            flags = vec![true, true, true, true, true, true, true, false, false];
+        }
+        flags[7] |= self.preferences.display.privacy;
+        ui.set_flags(model(flags));
         ui.set_can_copy(cfg!(windows));
         studio.update(&ui, false);
         self.studio = Some(studio);
@@ -393,6 +397,16 @@ pub(super) fn install(window: &AppWindow, state: &Rc<RefCell<RuntimeState>>) {
             }
             _ => return,
         }
+        state.preferences.share = crate::preferences::SharePreferences {
+            theme: ui.get_theme(),
+            layout: ui.get_layout(),
+            trend: ui.get_trend(),
+            limit: ui.get_limit(),
+            author: ui.get_author().to_string(),
+            title: ui.get_title().to_string(),
+            flags: ui.get_flags().iter().collect(),
+        };
+        state.persist_preferences(&window);
         if let Some(studio) = &mut state.studio {
             studio.update(&ui, false);
         }

@@ -1693,7 +1693,7 @@ impl RuntimeState {
                     drop_target: reorder.is_some_and(|session| {
                         session.active && session.target_id == Some(rect.id)
                     }),
-                    support: support_card_data(support_view, meta.title),
+                    support: support_card_data(rect.id, support_view, meta.title),
                 }
             })
             .collect::<Vec<_>>();
@@ -2662,10 +2662,31 @@ fn rendered_row_limit(
     }
 }
 
-fn support_card_data(view: Option<&SupportCardView>, fallback_title: &str) -> SupportCardData {
+fn support_card_action(id: CardId) -> (&'static str, &'static str) {
+    match id {
+        CardId::Tools => ("查看工具 →", "tools"),
+        CardId::Devices => ("设备网络 →", "devices"),
+        CardId::Quotas | CardId::Resets => ("刷新额度", "refresh-quota"),
+        CardId::Activity => ("查看会话 →", "sessions"),
+        CardId::Budget | CardId::SubscriptionRoi => ("预算与订阅 →", "settings"),
+        CardId::Cost => ("模型定价 →", "pricing"),
+        CardId::Efficiency => ("模型排行 →", "models"),
+        CardId::Integrity => ("系统诊断 →", "settings"),
+        _ => ("", ""),
+    }
+}
+
+fn support_card_data(
+    id: CardId,
+    view: Option<&SupportCardView>,
+    fallback_title: &str,
+) -> SupportCardData {
+    let (action_label, action_target) = support_card_action(id);
     let Some(view) = view else {
         return SupportCardData {
             title: fallback_title.into(),
+            action_label: action_label.into(),
+            action_target: action_target.into(),
             empty_text: "正在加载卡片内容".into(),
             ..Default::default()
         };
@@ -2695,6 +2716,8 @@ fn support_card_data(view: Option<&SupportCardView>, fallback_title: &str) -> Su
         title: view.title.as_str().into(),
         subtitle: view.subtitle.as_str().into(),
         badge: view.badge.as_str().into(),
+        action_label: action_label.into(),
+        action_target: action_target.into(),
         hero_label: view.hero_label.as_str().into(),
         hero: view.hero.as_str().into(),
         hero_note: view.hero_note.as_str().into(),
@@ -3506,9 +3529,10 @@ mod tests {
             ..Default::default()
         });
 
-        let data = support_card_data(Some(&view), "fallback");
+        let data = support_card_data(CardId::Quotas, Some(&view), "fallback");
         assert_eq!(data.title, "额度");
         assert_eq!(data.badge, "最新");
+        assert_eq!(data.action_target, "refresh-quota");
         assert_eq!(data.facts.row_count(), 1);
         assert_eq!(data.rows.row_count(), 1);
         let row = data.rows.row_data(0).expect("row data");
@@ -3516,7 +3540,7 @@ mod tests {
         assert_eq!(row.status_kind, 2);
         assert!((row.bar - 0.42).abs() < 0.001);
 
-        let loading = support_card_data(None, "工具用量");
+        let loading = support_card_data(CardId::Tools, None, "工具用量");
         assert_eq!(loading.title, "工具用量");
         assert!(loading.empty_text.contains("加载"));
     }

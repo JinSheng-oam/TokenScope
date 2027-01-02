@@ -106,6 +106,7 @@ export component SupportCard inherits Rectangle {
     in property <SupportCardData> card;
     in property <bool> loading;
     in property <int> row-limit: 5;
+    callback card-action(string);
 
     property <bool> has-hero: root.card.hero != "";
     property <bool> has-content: root.has-hero || root.card.facts.length > 0 || root.card.rows.length > 0;
@@ -163,6 +164,31 @@ export component SupportCard inherits Rectangle {
                     font-size: 10px * Theme.scale;
                     overflow: elide;
                     wrap: no-wrap;
+                }
+            }
+            Rectangle {
+                visible: root.card.action-label != "";
+                height: 24px;
+                width: max(56px, act-txt.preferred-width + 16px);
+                border-radius: 12px;
+                border-width: 1px;
+                border-color: act-touch.has-hover ? Theme.accent : Theme.brand-border;
+                background: act-touch.has-hover ? Theme.accent-soft : Theme.surface-raised;
+                act-txt := Text {
+                    x: 8px;
+                    width: parent.width - 16px;
+                    height: parent.height;
+                    text: root.card.action-label;
+                    color: Theme.accent;
+                    font-family: Theme.font-family;
+                    font-size: 10px * Theme.scale;
+                    font-weight: 600;
+                    horizontal-alignment: center;
+                    vertical-alignment: center;
+                }
+                act-touch := TouchArea {
+                    mouse-cursor: pointer;
+                    clicked => { root.card-action(root.card.action-target); }
                 }
             }
             Rectangle {

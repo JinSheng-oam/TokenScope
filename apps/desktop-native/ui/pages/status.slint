@@ -133,6 +133,7 @@ component QuotaGroup inherits Panel {
         HorizontalLayout {
             height: 17px * Theme.scale; spacing: 8px;
             if item.status != "" : Tag { label: item.status; tone: item.tone; }
+            if item.countdown != "" : Tag { label: item.countdown; tone: item.tone == 3 ? 3 : 4; }
             BodyText { text: item.reset; muted: true; font-size: 10.5px * Theme.scale; horizontal-stretch: 1; }
             BodyText { text: item.observed; muted: true; font-size: 10.5px * Theme.scale; horizontal-alignment: right; }
         }

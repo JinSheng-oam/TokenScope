@@ -1009,6 +1009,16 @@ export component AppWindow inherits Window {
                                         card: card.support;
                                         row-limit: card.row-limit;
                                         loading: root.loading && !root.has-data;
+                                        card-action(target) => {
+                                            if (target == "tools") { Navigation.navigate(Page.tools); }
+                                            else if (target == "devices") { Navigation.navigate(Page.devices); }
+                                            else if (target == "quotas") { Navigation.navigate(Page.quota); }
+                                            else if (target == "sessions") { Navigation.navigate(Page.sessions); }
+                                            else if (target == "settings") { Navigation.navigate(Page.settings); }
+                                            else if (target == "pricing") { Navigation.navigate(Page.pricing); }
+                                            else if (target == "models") { Navigation.navigate(Page.models); }
+                                            else if (target == "refresh-quota") { Navigation.action("quota"); }
+                                        }
                                     }
 
                                     if card.kind != 0 && root.refreshing && root.has-data && !root.layout-editing : CardShimmerOverlay {

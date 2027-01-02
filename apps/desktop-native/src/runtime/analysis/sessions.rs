@@ -350,10 +350,22 @@ impl AnalysisState {
                 1 => 1,
                 _ => 0,
             };
+            let is_live = card.status_kind == 2 && !card.rate_label.is_empty();
             let rate = if card.rate_label.is_empty() {
                 format_relative_time(event(&row), context.now)
             } else {
                 card.rate_label
+            };
+            let exact_badge =
+                if row.usage_record_count > 0 && row.exact_records == row.usage_record_count {
+                    "精确"
+                } else {
+                    ""
+                };
+            let extra_models = if row.models.len() > 1 {
+                format!("+{}", row.models.len() - 1)
+            } else {
+                String::new()
             };
             shown.push(SessionLine {
                 key: key.as_str().into(),
@@ -370,6 +382,9 @@ impl AnalysisState {
                 cache: cache.as_str().into(),
                 fraction: fraction.unwrap_or_default() as f32,
                 tool: card.tool.as_str().into(),
+                exact_badge: exact_badge.into(),
+                extra_models: extra_models.into(),
+                is_live,
             });
             export.push(json!({
                 "title":name,"tool":card.tool,"project":project,"model":primary,

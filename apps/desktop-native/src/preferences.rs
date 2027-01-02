@@ -93,6 +93,100 @@ impl McpPreferences {
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(default)]
+pub struct SharePreferences {
+    pub theme: i32,
+    pub layout: i32,
+    pub trend: i32,
+    pub limit: i32,
+    pub author: String,
+    pub title: String,
+    pub flags: Vec<bool>,
+}
+
+impl Default for SharePreferences {
+    fn default() -> Self {
+        Self {
+            theme: 0,
+            layout: 0,
+            trend: 0,
+            limit: 5,
+            author: String::new(),
+            title: String::new(),
+            flags: vec![true, true, true, true, true, true, true, false, false],
+        }
+    }
+}
+
+impl SharePreferences {
+    fn is_default(&self) -> bool {
+        *self == Self::default()
+    }
+
+    fn normalized(mut self) -> Self {
+        self.theme = self.theme.clamp(0, 3);
+        self.layout = self.layout.clamp(0, 2);
+        self.trend = self.trend.clamp(0, 2);
+        if !matches!(self.limit, 3 | 5) {
+            self.limit = 5;
+        }
+        self.author = self.author.chars().take(64).collect();
+        self.title = self.title.chars().take(64).collect();
+        if self.flags.len() != 9 {
+            self.flags = Self::default().flags;
+        }
+        self
+    }
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct AnalysisPreferences {
+    pub models_size: usize,
+    pub projects_size: usize,
+    pub tools_size: usize,
+    pub sessions_size: usize,
+    pub activity_size: usize,
+}
+
+impl Default for AnalysisPreferences {
+    fn default() -> Self {
+        Self {
+            models_size: 4,
+            projects_size: 12,
+            tools_size: 12,
+            sessions_size: 7,
+            activity_size: 4,
+        }
+    }
+}
+
+impl AnalysisPreferences {
+    fn is_default(&self) -> bool {
+        *self == Self::default()
+    }
+
+    fn normalized(mut self) -> Self {
+        if !matches!(self.models_size, 4 | 8 | 15 | 30) {
+            self.models_size = 4;
+        }
+        if !matches!(self.projects_size, 12 | 20 | 30 | 50) {
+            self.projects_size = 12;
+        }
+        if !matches!(self.tools_size, 12 | 20 | 30 | 50) {
+            self.tools_size = 12;
+        }
+        if !matches!(self.sessions_size, 7 | 10 | 15 | 20 | 50 | 100) {
+            self.sessions_size = 7;
+        }
+        if !matches!(self.activity_size, 4 | 8 | 15 | 30) {
+            self.activity_size = 4;
+        }
+        self
+    }
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(default)]
 pub struct Preferences {
     #[serde(skip_serializing_if = "std::collections::BTreeMap::is_empty")]
     pub(crate) pricing:
@@ -108,6 +202,10 @@ pub struct Preferences {
     pub skills: SkillPreferences,
     #[serde(skip_serializing_if = "McpPreferences::is_default")]
     pub mcp: McpPreferences,
+    #[serde(skip_serializing_if = "SharePreferences::is_default")]
+    pub share: SharePreferences,
+    #[serde(skip_serializing_if = "AnalysisPreferences::is_default")]
+    pub analysis: AnalysisPreferences,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -176,6 +274,8 @@ impl Default for Preferences {
             layout: LayoutPreferences::default(),
             skills: SkillPreferences::default(),
             mcp: McpPreferences::default(),
+            share: SharePreferences::default(),
+            analysis: AnalysisPreferences::default(),
         }
     }
 }
@@ -217,6 +317,8 @@ impl Preferences {
         self.layout = self.layout.normalized();
         self.skills = self.skills.normalized();
         self.mcp = self.mcp.normalized();
+        self.share = self.share.normalized();
+        self.analysis = self.analysis.normalized();
         self
     }
 }
@@ -441,6 +543,8 @@ mod tests {
             },
             skills: SkillPreferences::default(),
             mcp: McpPreferences::default(),
+            share: SharePreferences::default(),
+            analysis: AnalysisPreferences::default(),
         };
         save_to_path(&path, &preferences).unwrap();
         let outcome = load_from_path(&path);

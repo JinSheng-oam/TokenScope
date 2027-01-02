@@ -38,6 +38,7 @@ serde_json = "1"
 slint = { version = "=1.16.1", default-features = false, features = [
     "std",
     "backend-winit",
+    "renderer-skia",
     "software-renderer-systemfonts",
     "compat-1-2",
     "unstable-winit-030",
@@ -59,5 +60,29 @@ tray-icon = { version = "0.21", default-features = false }
 members = ["ui"]
 default-members = ["."]
 
+[profile.dev]
+debug = "line-tables-only"
+
 [profile.dev.package.tokenscope-native-ui]
+opt-level = 2
+debug = 0
+
+[profile.dev.package.i-slint-core]
+opt-level = 2
+debug = 0
+
+[profile.dev.package.i-slint-renderer-skia]
+opt-level = 2
+debug = 0
+
+[profile.dev.package.i-slint-renderer-software]
+opt-level = 2
+debug = 0
+
+[profile.dev.package.resvg]
+opt-level = 2
+debug = 0
+
+[profile.dev.package.tiny-skia]
+opt-level = 2
 debug = 0

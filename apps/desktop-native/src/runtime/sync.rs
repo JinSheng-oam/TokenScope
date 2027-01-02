@@ -101,6 +101,7 @@ pub(super) fn install(window: &AppWindow, state: &Rc<RefCell<RuntimeState>>) {
     });
     ui.set_proxy_url(cfg.url.into());
     let ai = crate::ai_ops::load_config();
+    ui.set_ai_mode(i32::from(crate::ai_ops::is_codex_mode(&ai.mode)));
     ui.set_ai_api_url(ai.api_url.into());
     ui.set_ai_model(ai.model.into());
     ui.set_ai_has_key(ai.has_api_key);
@@ -186,6 +187,7 @@ impl RuntimeState {
                 self.show_toast(window, &msg, 0);
             }
             Ok(Reply::AiSaved(cfg)) => {
+                ui.set_ai_mode(i32::from(crate::ai_ops::is_codex_mode(&cfg.mode)));
                 ui.set_ai_api_url(cfg.api_url.into());
                 ui.set_ai_model(cfg.model.into());
                 ui.set_ai_has_key(cfg.has_api_key);
@@ -232,21 +234,31 @@ impl RuntimeState {
                 return;
             }
             "ai-save" | "ai-clear-key" => {
+                let mode = if ui.get_ai_mode() == 1 {
+                    "codex"
+                } else {
+                    "openai"
+                };
                 let api_url = ui.get_ai_api_url().to_string();
                 let model = ui.get_ai_model().to_string();
                 let api_key = ui.get_ai_api_key().to_string();
                 let clear_key = action == "ai-clear-key";
                 self.sync.dispatch(&ui, move || {
-                    crate::ai_ops::save_config(&api_url, &model, &api_key, clear_key)
+                    crate::ai_ops::save_config(mode, &api_url, &model, &api_key, clear_key)
                         .map(Reply::AiSaved)
                 });
                 return;
             }
             "ai-models" => {
+                let mode = if ui.get_ai_mode() == 1 {
+                    "codex"
+                } else {
+                    "openai"
+                };
                 let api_url = ui.get_ai_api_url().to_string();
                 let api_key = ui.get_ai_api_key().to_string();
                 self.sync.dispatch(&ui, move || {
-                    crate::ai_ops::fetch_models(&api_url, &api_key).map(Reply::AiModels)
+                    crate::ai_ops::fetch_models(mode, &api_url, &api_key).map(Reply::AiModels)
                 });
                 return;
             }

@@ -48,6 +48,7 @@ export global SyncUi {
     in-out property <string> update-status;
 
     // AI Assistant config (API key stored strictly in OS keyring)
+    in-out property <int> ai-mode: 0; // 0=OpenAI API, 1=Codex CLI
     in-out property <string> ai-api-url;
     in-out property <string> ai-model;
     in-out property <string> ai-api-key;

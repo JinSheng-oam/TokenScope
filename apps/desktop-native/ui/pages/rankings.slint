@@ -81,66 +81,104 @@ component MatrixLine inherits Rectangle {
     in property <bool> heading;
     in property <UsageLine> item;
     property <bool> wide: self.width > 760px * Theme.scale;
-    height: (root.heading ? 34px : 54px) * Theme.scale;
-    background: root.heading ? Theme.sidebar : hit.has-hover ? Theme.surface-hover : transparent;
+    property <bool> can-expand: !root.heading && root.projects && root.item.workspaces.length > 1;
+    property <bool> expanded: root.can-expand && Analysis.expanded-key == root.item.key;
+    height: ((root.heading ? 34px : 54px) + (root.expanded ? root.item.workspaces.length * 32px + 8px : 0px)) * Theme.scale;
+    background: root.heading ? Theme.sidebar : (hit.has-hover ? Theme.surface-hover : transparent);
     border-radius: root.heading ? 6px : 0px;
-    HorizontalLayout {
-        padding-left: 8px;
-        padding-right: 8px;
-        spacing: 10px;
-        BodyText { width: 24px; text: root.heading ? "#" : (root.item.position < 10 ? "0" : "") + root.item.position; muted: true; }
+    VerticalLayout {
+        spacing: 0px;
         Rectangle {
-            horizontal-stretch: 1;
-            BodyText {
-                x: 0px;
-                width: parent.width;
-                y: !root.heading && root.item.subtitle != "" ? 6px * Theme.scale : 0px;
-                height: !root.heading && root.item.subtitle != "" ? 21px * Theme.scale : parent.height;
-                text: root.heading ? (root.projects ? "项目名称" : "工具名称") : root.item.name;
-                strong: !root.heading; muted: root.heading;
+            height: (root.heading ? 34px : 54px) * Theme.scale;
+            hit := TouchArea {
+                enabled: !root.heading;
+                mouse-cursor: pointer;
+                clicked => { Navigation.inspect(Navigation.page, root.item.key); }
             }
-            if !root.heading && root.item.subtitle != "" : BodyText {
-                x: 0px; y: 27px * Theme.scale;
-                width: parent.width; height: 19px * Theme.scale;
-                text: root.item.subtitle;
-                muted: true; font-size: 11px * Theme.scale;
+            HorizontalLayout {
+                padding-left: 8px;
+                padding-right: 8px;
+                spacing: 10px;
+                BodyText { width: 24px; text: root.heading ? "#" : (root.item.position < 10 ? "0" : "") + root.item.position; muted: true; }
+                VerticalLayout {
+                    horizontal-stretch: 1;
+                    alignment: center;
+                    spacing: 1px;
+                    HorizontalLayout {
+                        height: 21px * Theme.scale;
+                        spacing: 4px;
+                        BodyText {
+                            text: root.heading ? (root.projects ? "项目名称" : "工具名称") : root.item.name;
+                            strong: !root.heading; muted: root.heading;
+                            horizontal-stretch: 0;
+                        }
+                        if !root.heading && root.projects : IconButton {
+                            name: "copy"; label: "复制项目标识"; width: 18px; height: 18px; flat: true;
+                            clicked => { Analysis.command("copy", root.item.key); }
+                        }
+                        Rectangle { horizontal-stretch: 1; }
+                    }
+                    if !root.heading && root.item.subtitle != "" : BodyText {
+                        height: 18px * Theme.scale;
+                        text: root.item.subtitle;
+                        muted: true; font-size: 11px * Theme.scale;
+                    }
+                }
+                if root.projects && root.wide : VerticalLayout {
+                    width: 212px;
+                    alignment: center;
+                    if root.heading : BodyText { text: "所属设备 / 工具"; muted: true; }
+                    if !root.heading : HorizontalLayout {
+                        spacing: 4px;
+                        if root.item.badges.length > 0 : Tag { label: root.item.badges[0]; tone: 0; }
+                        if root.item.badges.length > 1 : Tag { label: root.item.badges[1]; tone: 0; }
+                        if root.item.badges.length > 2 : Tag { label: "+" + (root.item.badges.length - 2); tone: 4; }
+                        Rectangle { horizontal-stretch: 1; }
+                    }
+                }
+                BodyText {
+                    text: root.heading ? (root.projects ? "Token 消耗量" : "Token 总量") : root.item.tokens;
+                    width: 124px * Theme.scale; horizontal-alignment: right; strong: !root.heading; muted: root.heading;
+                }
+                BodyText { text: root.heading ? (root.projects ? "记录数" : "用量记录数") : root.item.records; width: 80px * Theme.scale; horizontal-alignment: right; muted: true; }
+                if root.wide || !root.projects : BodyText {
+                    text: root.heading ? (root.projects ? "单笔均值" : "估算成本") : (root.projects ? root.item.average : root.item.amount);
+                    width: 102px * Theme.scale; horizontal-alignment: right; muted: root.heading;
+                }
+                Rectangle {
+                    width: root.wide ? 144px : 94px;
+                    if !root.heading : Meter { x: 0px; width: parent.width - 54px; fraction: root.item.fraction; }
+                    BodyText { x: 0px; width: parent.width; text: root.heading ? (root.projects ? "份额占比" : "当前范围占比") : root.item.share; muted: root.heading; horizontal-alignment: right; }
+                }
+                if !root.heading && !root.can-expand : AppIcon { name: "chevronRight"; width: 12px; height: parent.height; }
+                if root.can-expand : IconButton {
+                    name: root.expanded ? "chevronDown" : "chevronRight";
+                    label: root.expanded ? "收起工作区" : "展开工作区";
+                    width: 20px; height: 20px; flat: true;
+                    clicked => { Analysis.expanded-key = root.expanded ? "" : root.item.key; }
+                }
+                if root.heading : Rectangle { width: 12px; }
             }
         }
-        if root.projects && root.wide : VerticalLayout {
-            width: 204px;
-            alignment: center;
-            if root.heading : BodyText { text: "所属设备 / 工具"; muted: true; }
-            if !root.heading : HorizontalLayout {
-                spacing: 4px;
-                if root.item.badges.length > 0 : Tag { label: root.item.badges[0]; tone: 0; }
-                if root.item.badges.length > 1 : Tag { label: "+" + (root.item.badges.length - 1); tone: 4; }
-                IconButton { name: "copy"; label: "复制项目标识"; width: 20px; height: 20px; flat: true; clicked => { Analysis.command("copy", root.item.key); } }
-                Rectangle { horizontal-stretch: 1; }
+        if root.expanded : VerticalLayout {
+            padding-left: 42px;
+            padding-right: 18px;
+            padding-bottom: 8px;
+            spacing: 0px;
+            for ws in root.item.workspaces : Rectangle {
+                height: 32px * Theme.scale;
+                background: Theme.grid;
+                border-radius: 6px;
+                HorizontalLayout {
+                    padding-left: 10px; padding-right: 10px; spacing: 10px;
+                    BodyText { text: ws.label; muted: true; font-family: Theme.mono-family; font-size: 11px * Theme.scale; horizontal-stretch: 1; }
+                    BodyText { text: ws.note; muted: true; font-size: 10.5px * Theme.scale; horizontal-alignment: right; }
+                    BodyText { text: ws.value; strong: true; font-family: Theme.mono-family; font-size: 11.5px * Theme.scale; width: 108px; horizontal-alignment: right; }
+                }
             }
         }
-        BodyText {
-            text: root.heading ? (root.projects ? "Token 消耗量" : "Token 总量") : root.item.tokens;
-            width: 124px * Theme.scale; horizontal-alignment: right; strong: !root.heading; muted: root.heading;
-        }
-        BodyText { text: root.heading ? (root.projects ? "记录数" : "用量记录数") : root.item.records; width: 80px * Theme.scale; horizontal-alignment: right; muted: true; }
-        if root.wide || !root.projects : BodyText {
-            text: root.heading ? (root.projects ? "单笔均值" : "估算成本") : (root.projects ? root.item.average : root.item.amount);
-            width: 102px * Theme.scale; horizontal-alignment: right; muted: root.heading;
-        }
-        Rectangle {
-            width: root.wide ? 144px : 94px;
-            if !root.heading : Meter { x: 0px; width: parent.width - 54px; fraction: root.item.fraction; }
-            BodyText { x: 0px; width: parent.width; text: root.heading ? (root.projects ? "份额占比" : "当前范围占比") : root.item.share; muted: root.heading; horizontal-alignment: right; }
-        }
-        if !root.heading : AppIcon { name: "chevronRight"; width: 12px; height: parent.height; }
-        if root.heading : Rectangle { width: 12px; }
     }
     if !root.heading : Rectangle { y: parent.height - 1px; height: 1px; background: Theme.border; }
-    hit := TouchArea {
-        enabled: !root.heading;
-        mouse-cursor: pointer;
-        clicked => { Navigation.inspect(Navigation.page, root.item.key); }
-    }
 }
 
 export component Rankings inherits PageBody {

@@ -184,3 +184,86 @@ pub(super) fn devices(context: &Context<'_>, ui: &Analysis<'_>) {
             .collect(),
     ));
 }
+
+pub(in crate::runtime) fn refresh_remote_drilldown(
+    snapshot: &tokenscope_local_store::DashboardSnapshot,
+    selected_index: i32,
+    sync_ui: &crate::SyncUi<'_>,
+) {
+    let mut remote_ids: Vec<(String, String)> = snapshot
+        .remote_by_device
+        .iter()
+        .map(|d| {
+            let short = if d.owner_device_id.len() > 8 {
+                &d.owner_device_id[d.owner_device_id.len() - 8..]
+            } else {
+                d.owner_device_id.as_str()
+            };
+            (d.owner_device_id.clone(), format!("远端设备 {short}"))
+        })
+        .collect();
+    for entry in snapshot
+        .remote_by_tool
+        .iter()
+        .chain(snapshot.remote_by_model.iter())
+    {
+        if !remote_ids
+            .iter()
+            .any(|(id, _)| id == &entry.owner_device_id)
+        {
+            remote_ids.push((entry.owner_device_id.clone(), entry.owner_device_id.clone()));
+        }
+    }
+    if remote_ids.is_empty() {
+        sync_ui.set_remote_device_options(Default::default());
+        sync_ui.set_remote_device_index(0);
+        sync_ui.set_remote_tools(Default::default());
+        sync_ui.set_remote_models(Default::default());
+        return;
+    }
+    let mut options: Vec<slint::SharedString> = vec!["全部远端设备".into()];
+    options.extend(remote_ids.iter().map(|(_, name)| name.as_str().into()));
+    let clamped = (selected_index.max(0) as usize).min(remote_ids.len());
+    let target_id = clamped
+        .checked_sub(1)
+        .and_then(|idx| remote_ids.get(idx))
+        .map(|(id, _)| id.as_str());
+
+    let aggregate = |rows: &[tokenscope_local_store::RemoteUsageBreakdown], is_tool: bool| {
+        let mut map = std::collections::BTreeMap::<String, u64>::new();
+        for row in rows {
+            if target_id.is_some_and(|id| id != row.owner_device_id) {
+                continue;
+            }
+            let key = if is_tool {
+                crate::format::format_tool_label(&row.key).to_owned()
+            } else if row.label.trim().is_empty() || row.key == "unknown-model" {
+                "来源未提供模型".to_owned()
+            } else {
+                row.label.clone()
+            };
+            *map.entry(key).or_default() += row.total_tokens;
+        }
+        let total: u64 = map.values().sum::<u64>().max(1);
+        let mut items: Vec<(String, u64)> = map.into_iter().collect();
+        items.sort_by(|a, b| b.1.cmp(&a.1));
+        items.truncate(12);
+        model(
+            items
+                .into_iter()
+                .map(|(label, tokens)| {
+                    fact(
+                        label,
+                        format_compact_tokens(tokens),
+                        format!("{:.1}%", tokens as f64 / total as f64 * 100.0),
+                    )
+                })
+                .collect(),
+        )
+    };
+
+    sync_ui.set_remote_device_options(model(options));
+    sync_ui.set_remote_device_index(clamped as i32);
+    sync_ui.set_remote_tools(aggregate(&snapshot.remote_by_tool, true));
+    sync_ui.set_remote_models(aggregate(&snapshot.remote_by_model, false));
+}

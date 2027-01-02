@@ -21,7 +21,7 @@ use worker::{Filters, Queries};
 
 mod rankings;
 mod sessions;
-mod status;
+pub(in crate::runtime) mod status;
 mod worker;
 
 pub(super) fn model<Item: Clone + 'static>(rows: Vec<Item>) -> ModelRc<Item> {
@@ -495,6 +495,14 @@ impl RuntimeState {
             now: Local::now().timestamp_millis(),
         };
         let ui = window.global::<Analysis>();
+        if page == Page::Devices {
+            let sync_ui = window.global::<crate::SyncUi>();
+            status::refresh_remote_drilldown(
+                context.snapshot,
+                sync_ui.get_remote_device_index(),
+                &sync_ui,
+            );
+        }
         if let Err(error) = self.analysis.show(page, &context, &ui) {
             ui.set_pending(false);
             if self.analysis.report.is_none() {

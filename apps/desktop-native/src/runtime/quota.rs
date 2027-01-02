@@ -133,6 +133,8 @@ impl Quotas {
         *self = Self::default();
         let ui = window.global::<Analysis>();
         ui.set_quota_busy(false);
+        ui.set_codex_busy(false);
+        ui.set_ag_busy(false);
         ui.set_codex_error(Default::default());
         ui.set_ag_error(Default::default());
     }
@@ -154,6 +156,8 @@ impl Quotas {
                 Err(error) => ui.set_ag_error(error.into()),
             }
         }
+        ui.set_codex_busy(self.codex.is_some());
+        ui.set_ag_busy(self.ag.is_some());
         ui.set_quota_busy(self.codex.is_some() || self.ag.is_some());
     }
 }
@@ -190,6 +194,8 @@ impl RuntimeState {
                 Err(error) => ui.set_ag_error(error.into()),
             }
         }
+        ui.set_codex_busy(self.quotas.codex.is_some());
+        ui.set_ag_busy(self.quotas.ag.is_some());
         ui.set_quota_busy(self.quotas.codex.is_some() || self.quotas.ag.is_some());
         if changed {
             if let Some(current) = &mut self.current {

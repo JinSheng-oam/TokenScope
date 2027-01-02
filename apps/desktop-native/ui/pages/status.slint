@@ -1,5 +1,5 @@
 import { Theme } from "../theme.slint";
-import { PageBody, PageHeader, BodyText, Tag, Panel, SummaryStrip, Meter, EmptyState } from "../components/page.slint";
+import { PageBody, PageHeader, BodyText, Tag, Panel, SummaryStrip, Meter, EmptyState, Tabs, Choice, Fact } from "../components/page.slint";
 import { Navigation, Page } from "../components/shell.slint";
 import { AppIcon } from "../components/icons.slint";
 import { MiniButton, AppButton, TextField } from "../components/controls.slint";
@@ -19,19 +19,33 @@ export global SyncUi {
     in-out property <string> notice;
     in-out property <string> error;
 
+    // Sync tab: 0=WebDAV, 1=Hub
+    in-out property <int> tab: 0;
+
     // Local device rename
     in-out property <string> local-name;
     in-out property <string> local-id;
     in-out property <bool> renaming-local;
     in-out property <string> local-name-draft;
 
+    // Remote device drilldown
+    in-out property <[string]> remote-device-options;
+    in-out property <int> remote-device-index: 0;
+    in-out property <[Fact]> remote-tools;
+    in-out property <[Fact]> remote-models;
+
     // WebDAV
     in-out property <bool> webdav-enabled;
+    in-out property <bool> webdav-has-password;
+    in-out property <bool> webdav-show-password;
+    in-out property <string> webdav-last-sync;
     in-out property <string> webdav-url;
     in-out property <string> webdav-username;
     in-out property <string> webdav-password;
     in-out property <string> webdav-stats;
     in-out property <bool> webdav-migrating;
+    in-out property <int> migrate-mode: 0; // 0=copy, 1=republish, 2=switch
+    in-out property <bool> migrate-reset-cursor: false;
     in-out property <bool> webdav-confirm-disconnect;
     in-out property <string> migrate-url;
     in-out property <string> migrate-username;
@@ -39,6 +53,9 @@ export global SyncUi {
     in-out property <[RemoteDeviceRow]> webdav-devices;
 
     // Hub
+    in-out property <bool> hub-paired;
+    in-out property <bool> hub-renaming;
+    in-out property <string> hub-rename-draft;
     in-out property <string> hub-url;
     in-out property <string> hub-pairing-code;
     in-out property <string> hub-display-name;
@@ -50,6 +67,10 @@ export global SyncUi {
     in-out property <string> proxy-url;
     in-out property <string> proxy-status;
     in-out property <string> update-status;
+    in-out property <bool> update-available;
+    in-out property <string> update-latest-version;
+    in-out property <string> update-release-url;
+    in-out property <bool> auto-check-updates: true;
 
     // AI Assistant config (API key stored strictly in OS keyring)
     in-out property <int> ai-mode: 0; // 0=OpenAI API, 1=Codex CLI
@@ -68,6 +89,7 @@ component QuotaGroup inherits Panel {
     in property <[QuotaLine]> entries;
     in property <string> error;
     in property <string> protocol;
+    in property <bool> provider-busy;
     if root.error != "" : BodyText { text: root.error; color: Theme.warning; wrap: word-wrap; }
     tag: "";
     HorizontalLayout {
@@ -94,6 +116,10 @@ component QuotaGroup inherits Panel {
             text: root.entries.length == 0 ? "暂无快照" : root.entries.length + " 个额度窗口";
             muted: true;
             font-size: 11px * Theme.scale;
+        }
+        if root.provider-busy : VerticalLayout {
+            alignment: center;
+            Tag { label: "查询中…"; tone: 4; }
         }
         Rectangle { horizontal-stretch: 1; }
     }
@@ -134,7 +160,8 @@ component QuotaGroup inherits Panel {
             height: 17px * Theme.scale; spacing: 8px;
             if item.status != "" : Tag { label: item.status; tone: item.tone; }
             if item.countdown != "" : Tag { label: item.countdown; tone: item.tone == 3 ? 3 : 4; }
-            BodyText { text: item.reset; muted: true; font-size: 10.5px * Theme.scale; horizontal-stretch: 1; }
+            if !(item.reset == "未提供重置时间" && item.countdown != "") : BodyText { text: item.reset; muted: true; font-size: 10.5px * Theme.scale; horizontal-stretch: 1; }
+            if item.reset == "未提供重置时间" && item.countdown != "" : Rectangle { horizontal-stretch: 1; }
             BodyText { text: item.observed; muted: true; font-size: 10.5px * Theme.scale; horizontal-alignment: right; }
         }
         if idx < root.entries.length - 1 : Rectangle { height: 1px; background: Theme.border; }
@@ -153,8 +180,8 @@ export component Quotas inherits PageBody {
         spacing: 14px;
         VerticalLayout {
             horizontal-stretch: 1; spacing: 14px;
-            QuotaGroup { title: "Codex 可用额度"; protocol: "CODEX APP-SERVER"; entries: Analysis.codex; error: Analysis.codex-error; }
-            QuotaGroup { title: "Antigravity 可用额度"; protocol: "LOOPBACK RPC"; entries: Analysis.antigravity; error: Analysis.ag-error; }
+            QuotaGroup { title: "Codex 可用额度"; protocol: "CODEX APP-SERVER"; provider-busy: Analysis.codex-busy || root.refreshing; entries: Analysis.codex; error: Analysis.codex-error; }
+            QuotaGroup { title: "Antigravity 可用额度"; protocol: "LOOPBACK RPC"; provider-busy: Analysis.ag-busy || root.refreshing; entries: Analysis.antigravity; error: Analysis.ag-error; }
             if Analysis.extra.length > 0 : Panel {
                 title: "本机活动";
                 for fact in Analysis.extra : HorizontalLayout {
@@ -343,95 +370,232 @@ export component Devices inherits PageBody {
             AppButton { label: "保存"; accent: true; compact: true; enabled: !SyncUi.busy; clicked => { SyncUi.command("rename-save", ""); } }
         }
     }
-    if SyncUi.live : Panel {
-        title: "WebDAV 云盘同步";
-        tag: SyncUi.webdav-enabled ? "已启用" : "未配置";
-        if SyncUi.webdav-stats != "" : BodyText { text: SyncUi.webdav-stats; muted: true; font-size: 11px * Theme.scale; }
+    if SyncUi.remote-device-options.length > 0 : Panel {
+        title: "远端设备用量";
+        tag: SyncUi.remote-tools.length + " 个工具 · " + SyncUi.remote-models.length + " 个模型";
         HorizontalLayout {
-            height: 24px; spacing: 6px;
-            BodyText { text: "快速预设"; width: 72px; muted: true; font-size: 11px * Theme.scale; }
-            MiniButton { label: "坚果云"; dense: true; clicked => { SyncUi.webdav-url = "https://dav.jianguoyun.com/dav/TokenScope/"; } }
-            MiniButton { label: "Nextcloud"; dense: true; clicked => { SyncUi.webdav-url = "https://your-nextcloud.example.com/remote.php/dav/files/USERNAME/TokenScope/"; } }
-            MiniButton { label: "AList"; dense: true; clicked => { SyncUi.webdav-url = "http://127.0.0.1:5244/dav/TokenScope/"; } }
-            MiniButton { label: "InfiniCLOUD"; dense: true; clicked => { SyncUi.webdav-url = "https://jill.infini-cloud.net/dav/TokenScope/"; } }
-            Rectangle { horizontal-stretch: 1; }
-        }
-        HorizontalLayout {
+            height: 32px;
             spacing: 8px;
-            BodyText { text: "服务器地址"; width: 72px; strong: true; }
-            TextField { horizontal-stretch: 1; text <=> SyncUi.webdav-url; placeholder: "https://dav.example.com/tokenscope/"; }
-        }
-        HorizontalLayout {
-            spacing: 8px;
-            BodyText { text: "用户名"; width: 72px; strong: true; }
-            TextField { horizontal-stretch: 1; text <=> SyncUi.webdav-username; placeholder: "WebDAV 用户名"; }
-            BodyText { text: "密码"; width: 40px; strong: true; }
-            TextField { horizontal-stretch: 1; password: true; text <=> SyncUi.webdav-password; placeholder: "仅存入系统凭据库"; }
-        }
-        HorizontalLayout {
-            height: 34px; spacing: 8px;
-            AppButton { label: "测试连接"; compact: true; enabled: !SyncUi.busy; clicked => { SyncUi.command("webdav-test", ""); } }
-            AppButton { label: "保存配置"; accent: true; compact: true; enabled: !SyncUi.busy; clicked => { SyncUi.command("webdav-save", ""); } }
-            if SyncUi.webdav-enabled : AppButton { label: "立即同步"; compact: true; enabled: !SyncUi.busy; clicked => { SyncUi.command("webdav-sync", ""); } }
-            if SyncUi.webdav-enabled : AppButton { label: "远端设备"; compact: true; enabled: !SyncUi.busy; clicked => { SyncUi.command("webdav-devices", ""); } }
-            if SyncUi.webdav-enabled : AppButton { label: "重置游标同步"; compact: true; enabled: !SyncUi.busy; clicked => { SyncUi.command("webdav-resync", ""); } }
-            if SyncUi.webdav-enabled : AppButton { label: "迁移服务器"; compact: true; enabled: !SyncUi.busy; clicked => { SyncUi.webdav-migrating = !SyncUi.webdav-migrating; } }
-            Rectangle { horizontal-stretch: 1; }
-            if SyncUi.webdav-enabled && !SyncUi.webdav-confirm-disconnect : MiniButton { label: "断开"; danger: true; enabled: !SyncUi.busy; clicked => { SyncUi.webdav-confirm-disconnect = true; } }
-            if SyncUi.webdav-enabled && SyncUi.webdav-confirm-disconnect : MiniButton { label: "取消"; enabled: !SyncUi.busy; clicked => { SyncUi.webdav-confirm-disconnect = false; } }
-            if SyncUi.webdav-enabled && SyncUi.webdav-confirm-disconnect : AppButton { label: "确认断开"; danger: true; compact: true; enabled: !SyncUi.busy; clicked => { SyncUi.webdav-confirm-disconnect = false; SyncUi.command("webdav-disconnect", ""); } }
-        }
-        if SyncUi.webdav-enabled && SyncUi.webdav-migrating : VerticalLayout {
-            spacing: 8px;
-            Rectangle { height: 1px; background: Theme.border; }
-            BodyText { text: "迁移到新 WebDAV 服务器（先测试连接并复制所有设备与历史批次，再切换本机配置）"; muted: true; font-size: 11px * Theme.scale; }
-            HorizontalLayout {
-                spacing: 8px;
-                TextField { horizontal-stretch: 1; text <=> SyncUi.migrate-url; placeholder: "新 WebDAV 地址"; }
-                TextField { width: 150px; text <=> SyncUi.migrate-username; placeholder: "新用户名"; }
-                TextField { width: 150px; password: true; text <=> SyncUi.migrate-password; placeholder: "新密码"; }
-                AppButton { label: "开始迁移"; accent: true; compact: true; enabled: !SyncUi.busy && SyncUi.migrate-url != "" && SyncUi.migrate-username != ""; clicked => { SyncUi.command("webdav-migrate", ""); } }
+            BodyText { text: "筛选远端设备"; muted: true; font-size: 11.5px * Theme.scale; horizontal-stretch: 0; }
+            Choice {
+                width: 240px;
+                labels: SyncUi.remote-device-options;
+                selected: max(0, SyncUi.remote-device-index);
+                choose(i) => { SyncUi.command("remote-pick", "" + i); }
             }
+            Rectangle { horizontal-stretch: 1; }
         }
-        for d in SyncUi.webdav-devices : HorizontalLayout {
-            height: 28px; spacing: 8px;
-            BodyText { text: Theme.privacy ? "远端设备" : d.name; strong: true; max-width: 220px; }
-            if d.revoked : VerticalLayout { alignment: center; Tag { label: "已注销"; tone: 3; } }
-            BodyText { text: d.detail; muted: true; horizontal-stretch: 1; }
-            BodyText { text: d.seen; muted: true; font-size: 11px * Theme.scale; }
+        HorizontalLayout {
+            spacing: 16px;
+            VerticalLayout {
+                horizontal-stretch: 1;
+                spacing: 6px;
+                BodyText { text: "远端工具分布"; strong: true; font-size: 12px * Theme.scale; }
+                if SyncUi.remote-tools.length == 0 : EmptyState { text: "当前范围无远端工具记录"; }
+                for item in SyncUi.remote-tools : HorizontalLayout {
+                    height: 24px * Theme.scale; spacing: 8px;
+                    BodyText { text: item.label; horizontal-stretch: 1; }
+                    BodyText { text: item.value; strong: true; font-family: Theme.mono-family; horizontal-alignment: right; }
+                    BodyText { text: item.note; muted: true; width: 56px; font-size: 11px * Theme.scale; horizontal-alignment: right; }
+                }
+            }
+            Rectangle { width: 1px; background: Theme.border; }
+            VerticalLayout {
+                horizontal-stretch: 1;
+                spacing: 6px;
+                BodyText { text: "远端模型分布"; strong: true; font-size: 12px * Theme.scale; }
+                if SyncUi.remote-models.length == 0 : EmptyState { text: "当前范围无远端模型记录"; }
+                for item in SyncUi.remote-models : HorizontalLayout {
+                    height: 24px * Theme.scale; spacing: 8px;
+                    BodyText { text: item.label; horizontal-stretch: 1; }
+                    BodyText { text: item.value; strong: true; font-family: Theme.mono-family; horizontal-alignment: right; }
+                    BodyText { text: item.note; muted: true; width: 56px; font-size: 11px * Theme.scale; horizontal-alignment: right; }
+                }
+            }
         }
     }
     if SyncUi.live : Panel {
-        title: "自建 Hub 配对同步";
-        tag: SyncUi.hub-url != "" ? "已配置地址" : "未配对";
+        title: "多设备同步配置";
+        tag: SyncUi.tab == 0
+            ? (SyncUi.webdav-enabled ? "WebDAV 已启用" : "WebDAV 未配置")
+            : (SyncUi.hub-paired ? "Hub 已配对" : (SyncUi.hub-url != "" ? "已配置地址" : "Hub 未配对"));
         HorizontalLayout {
+            height: 32px;
             spacing: 8px;
-            BodyText { text: "Hub 地址"; width: 72px; strong: true; }
-            TextField { horizontal-stretch: 1; text <=> SyncUi.hub-url; placeholder: "https://hub.example.com（本机可使用 http://localhost）"; }
-        }
-        HorizontalLayout {
-            spacing: 8px;
-            BodyText { text: "配对码"; width: 72px; strong: true; }
-            TextField { horizontal-stretch: 1; password: true; text <=> SyncUi.hub-pairing-code; placeholder: "一次性配对码（配对成功后自动清空）"; }
-            BodyText { text: "设备名"; width: 52px; strong: true; }
-            TextField { horizontal-stretch: 1; text <=> SyncUi.hub-display-name; placeholder: "可选显示名称"; }
-        }
-        HorizontalLayout {
-            height: 34px; spacing: 8px;
-            AppButton { label: "配对本机"; accent: true; compact: true; enabled: !SyncUi.busy && SyncUi.hub-url != "" && SyncUi.hub-pairing-code != ""; clicked => { SyncUi.command("hub-pair", ""); } }
-            AppButton { label: "刷新设备"; compact: true; enabled: !SyncUi.busy && SyncUi.hub-url != ""; clicked => { SyncUi.command("hub-devices", ""); } }
-            AppButton { label: "轮换凭证"; compact: true; enabled: !SyncUi.busy && SyncUi.hub-url != ""; clicked => { SyncUi.command("hub-rotate", ""); } }
+            Tabs {
+                width: 248px;
+                labels: ["WebDAV 云盘同步", "自建 Hub 配对"];
+                selected: SyncUi.tab;
+                choose(i) => { SyncUi.tab = i; }
+            }
             Rectangle { horizontal-stretch: 1; }
-            if SyncUi.hub-url != "" && !SyncUi.hub-confirm-disconnect : AppButton { label: "断开本地连接"; compact: true; enabled: !SyncUi.busy; clicked => { SyncUi.hub-confirm-disconnect = true; } }
-            if SyncUi.hub-confirm-disconnect : MiniButton { label: "取消"; enabled: !SyncUi.busy; clicked => { SyncUi.hub-confirm-disconnect = false; } }
-            if SyncUi.hub-confirm-disconnect : AppButton { label: "确认断开"; danger: true; compact: true; enabled: !SyncUi.busy; clicked => { SyncUi.hub-confirm-disconnect = false; SyncUi.command("hub-disconnect", ""); } }
+            if SyncUi.tab == 0 && SyncUi.webdav-has-password : VerticalLayout {
+                alignment: center;
+                Tag { label: "已加密 · 系统凭据库"; tone: 1; }
+            }
+            if SyncUi.tab == 0 && SyncUi.webdav-last-sync != "" : VerticalLayout {
+                alignment: center;
+                Tag { label: "上次同步 " + SyncUi.webdav-last-sync; tone: 4; }
+            }
+            if SyncUi.tab == 1 && SyncUi.hub-paired : VerticalLayout {
+                alignment: center;
+                Tag { label: "已配对 · 系统凭据库"; tone: 1; }
+            }
         }
-        for d in SyncUi.hub-devices : HorizontalLayout {
-            height: 28px; spacing: 8px;
-            BodyText { text: Theme.privacy ? "Hub 设备" : d.name; strong: true; max-width: 220px; }
-            if d.revoked : VerticalLayout { alignment: center; Tag { label: "已注销"; tone: 3; } }
-            BodyText { text: d.detail; muted: true; horizontal-stretch: 1; }
-            BodyText { text: d.seen; muted: true; font-size: 11px * Theme.scale; }
+        if SyncUi.tab == 0 : VerticalLayout {
+            spacing: 8px;
+            if SyncUi.webdav-stats != "" : BodyText { text: SyncUi.webdav-stats; muted: true; font-size: 11px * Theme.scale; }
+            HorizontalLayout {
+                height: 24px; spacing: 6px;
+                BodyText { text: "快速预设"; width: 72px; muted: true; font-size: 11px * Theme.scale; }
+                MiniButton { label: "坚果云"; dense: true; clicked => { SyncUi.webdav-url = "https://dav.jianguoyun.com/dav/TokenScope/"; } }
+                MiniButton { label: "Nextcloud"; dense: true; clicked => { SyncUi.webdav-url = "https://your-nextcloud.example.com/remote.php/dav/files/USERNAME/TokenScope/"; } }
+                MiniButton { label: "AList"; dense: true; clicked => { SyncUi.webdav-url = "http://127.0.0.1:5244/dav/TokenScope/"; } }
+                MiniButton { label: "InfiniCLOUD"; dense: true; clicked => { SyncUi.webdav-url = "https://jill.infini-cloud.net/dav/TokenScope/"; } }
+                Rectangle { horizontal-stretch: 1; }
+            }
+            if SyncUi.webdav-url != "" : BodyText {
+                text: SyncUi.webdav-url == "https://dav.jianguoyun.com/dav/TokenScope/"
+                    ? "提示：坚果云请使用「安全选项」生成的第三方应用密码，勿填登录密码。"
+                    : (SyncUi.webdav-url == "http://127.0.0.1:5244/dav/TokenScope/"
+                        ? "提示：AList 仅限本机回环 HTTP 使用，请确认已开启 WebDAV 写入权限。"
+                        : "提示：请确认服务器支持 PROPFIND / MKCOL / PUT 并为 TokenScope 准备独立目录。");
+                muted: true; font-size: 10.5px * Theme.scale; wrap: word-wrap;
+            }
+            HorizontalLayout {
+                spacing: 8px;
+                BodyText { text: "服务器地址"; width: 72px; strong: true; }
+                TextField { horizontal-stretch: 1; text <=> SyncUi.webdav-url; placeholder: "https://dav.example.com/tokenscope/"; }
+            }
+            HorizontalLayout {
+                spacing: 8px;
+                BodyText { text: "用户名"; width: 72px; strong: true; }
+                TextField { horizontal-stretch: 1; text <=> SyncUi.webdav-username; placeholder: "WebDAV 用户名"; }
+                BodyText { text: "密码"; width: 40px; strong: true; }
+                TextField { horizontal-stretch: 1; password: !SyncUi.webdav-show-password; text <=> SyncUi.webdav-password; placeholder: SyncUi.webdav-has-password ? "留空保持已保存密码" : "仅存入系统凭据库"; }
+                MiniButton {
+                    label: SyncUi.webdav-show-password ? "隐藏" : "显示";
+                    dense: true;
+                    clicked => { SyncUi.webdav-show-password = !SyncUi.webdav-show-password; }
+                }
+            }
+            HorizontalLayout {
+                height: 34px; spacing: 6px;
+                AppButton { label: "测试连接"; compact: true; horizontal-stretch: 0; enabled: !SyncUi.busy; clicked => { SyncUi.command("webdav-test", ""); } }
+                AppButton { label: "保存配置"; accent: true; compact: true; horizontal-stretch: 0; enabled: !SyncUi.busy; clicked => { SyncUi.command("webdav-save", ""); } }
+                if SyncUi.webdav-enabled : AppButton { label: "立即同步"; compact: true; horizontal-stretch: 0; enabled: !SyncUi.busy; clicked => { SyncUi.command("webdav-sync", ""); } }
+                if SyncUi.webdav-enabled : AppButton { label: "远端设备"; compact: true; horizontal-stretch: 0; enabled: !SyncUi.busy; clicked => { SyncUi.command("webdav-devices", ""); } }
+                if SyncUi.webdav-enabled : AppButton { label: "重置游标同步"; compact: true; horizontal-stretch: 0; enabled: !SyncUi.busy; clicked => { SyncUi.command("webdav-resync", ""); } }
+                if SyncUi.webdav-enabled : AppButton { label: "迁移服务器"; compact: true; horizontal-stretch: 0; selected: SyncUi.webdav-migrating; enabled: !SyncUi.busy; clicked => { SyncUi.webdav-migrating = !SyncUi.webdav-migrating; } }
+                Rectangle { horizontal-stretch: 1; }
+                if SyncUi.webdav-enabled && !SyncUi.webdav-confirm-disconnect : MiniButton { label: "断开"; danger: true; enabled: !SyncUi.busy; clicked => { SyncUi.webdav-confirm-disconnect = true; } }
+                if SyncUi.webdav-enabled && SyncUi.webdav-confirm-disconnect : MiniButton { label: "取消"; enabled: !SyncUi.busy; clicked => { SyncUi.webdav-confirm-disconnect = false; } }
+                if SyncUi.webdav-enabled && SyncUi.webdav-confirm-disconnect : AppButton { label: "确认断开"; danger: true; compact: true; horizontal-stretch: 0; enabled: !SyncUi.busy; clicked => { SyncUi.webdav-confirm-disconnect = false; SyncUi.command("webdav-disconnect", ""); } }
+            }
+            if SyncUi.webdav-enabled && SyncUi.webdav-migrating : VerticalLayout {
+                spacing: 8px;
+                Rectangle { height: 1px; background: Theme.border; }
+                HorizontalLayout {
+                    height: 28px; spacing: 8px;
+                    BodyText { text: "迁移策略"; width: 62px; strong: true; font-size: 11px * Theme.scale; }
+                    Tabs {
+                        width: 318px;
+                        labels: ["复制原服数据", "重传本机记录", "仅切换地址"];
+                        selected: SyncUi.migrate-mode;
+                        choose(i) => { SyncUi.migrate-mode = i; }
+                    }
+                    MiniButton {
+                        label: SyncUi.migrate-reset-cursor ? "重置拉取游标：开" : "重置拉取游标：关";
+                        dense: true;
+                        selected: SyncUi.migrate-reset-cursor;
+                        clicked => { SyncUi.migrate-reset-cursor = !SyncUi.migrate-reset-cursor; }
+                    }
+                    Rectangle { horizontal-stretch: 1; }
+                }
+                BodyText {
+                    text: SyncUi.migrate-mode == 0
+                        ? "先测试新服务器连接，复制全部设备、项目名与历史批次后再切换本机配置。"
+                        : (SyncUi.migrate-mode == 1
+                            ? "切换到新服务器并重置本机游标，重新上传全部本机历史记录。"
+                            : "仅验证新服务器并切换配置（适用于已完成服务端搬迁）。");
+                    muted: true; font-size: 11px * Theme.scale; wrap: word-wrap;
+                }
+                HorizontalLayout {
+                    spacing: 8px;
+                    TextField { horizontal-stretch: 1; text <=> SyncUi.migrate-url; placeholder: "新 WebDAV 地址"; }
+                    TextField { width: 146px; text <=> SyncUi.migrate-username; placeholder: "新用户名"; }
+                    TextField { width: 146px; password: true; text <=> SyncUi.migrate-password; placeholder: "新密码"; }
+                    AppButton { label: "开始迁移"; accent: true; compact: true; horizontal-stretch: 0; enabled: !SyncUi.busy && SyncUi.migrate-url != "" && SyncUi.migrate-username != ""; clicked => { SyncUi.command("webdav-migrate", ""); } }
+                }
+            }
+            if SyncUi.webdav-devices.length > 0 : Rectangle { height: 1px; background: Theme.border; }
+            for d in SyncUi.webdav-devices : HorizontalLayout {
+                height: 30px; spacing: 8px;
+                BodyText { text: Theme.privacy ? "远端设备" : d.name; strong: true; max-width: 220px; }
+                if d.revoked : VerticalLayout { alignment: center; Tag { label: "已注销"; tone: 3; } }
+                BodyText { text: d.detail; muted: true; horizontal-stretch: 1; }
+                BodyText { text: d.seen; muted: true; font-size: 11px * Theme.scale; }
+            }
+        }
+        if SyncUi.tab == 1 : VerticalLayout {
+            spacing: 8px;
+            HorizontalLayout {
+                spacing: 8px;
+                BodyText { text: "Hub 地址"; width: 72px; strong: true; }
+                TextField { horizontal-stretch: 1; text <=> SyncUi.hub-url; placeholder: "https://hub.example.com（本机可使用 http://localhost）"; }
+            }
+            HorizontalLayout {
+                spacing: 8px;
+                BodyText { text: "配对码"; width: 72px; strong: true; }
+                TextField { horizontal-stretch: 1; password: true; text <=> SyncUi.hub-pairing-code; placeholder: "一次性配对码（配对成功后自动清空）"; }
+                BodyText { text: "设备名"; width: 52px; strong: true; }
+                TextField { horizontal-stretch: 1; text <=> SyncUi.hub-display-name; placeholder: "可选显示名称"; }
+            }
+            HorizontalLayout {
+                height: 34px; spacing: 8px;
+                AppButton { label: "配对本机"; accent: true; compact: true; horizontal-stretch: 0; enabled: !SyncUi.busy && SyncUi.hub-url != "" && SyncUi.hub-pairing-code != ""; clicked => { SyncUi.command("hub-pair", ""); } }
+                AppButton { label: "刷新设备"; compact: true; horizontal-stretch: 0; enabled: !SyncUi.busy && SyncUi.hub-url != ""; clicked => { SyncUi.command("hub-devices", ""); } }
+                AppButton { label: "轮换凭证"; compact: true; horizontal-stretch: 0; enabled: !SyncUi.busy && SyncUi.hub-url != ""; clicked => { SyncUi.command("hub-rotate", ""); } }
+                if SyncUi.hub-paired && !SyncUi.hub-renaming : AppButton { label: "重命名本机"; compact: true; horizontal-stretch: 0; enabled: !SyncUi.busy; clicked => { SyncUi.hub-rename-draft = SyncUi.local-name; SyncUi.hub-renaming = true; } }
+                Rectangle { horizontal-stretch: 1; }
+                if SyncUi.hub-url != "" && !SyncUi.hub-confirm-disconnect : AppButton { label: "断开本地连接"; compact: true; horizontal-stretch: 0; enabled: !SyncUi.busy; clicked => { SyncUi.hub-confirm-disconnect = true; } }
+                if SyncUi.hub-confirm-disconnect : MiniButton { label: "取消"; enabled: !SyncUi.busy; clicked => { SyncUi.hub-confirm-disconnect = false; } }
+                if SyncUi.hub-confirm-disconnect : AppButton { label: "确认断开"; danger: true; compact: true; horizontal-stretch: 0; enabled: !SyncUi.busy; clicked => { SyncUi.hub-confirm-disconnect = false; SyncUi.command("hub-disconnect", ""); } }
+            }
+            if SyncUi.hub-renaming : HorizontalLayout {
+                height: 34px; spacing: 8px;
+                BodyText { text: "新名称"; width: 52px; strong: true; }
+                TextField { horizontal-stretch: 1; text <=> SyncUi.hub-rename-draft; placeholder: "同步到 Hub 的显示名称（最多 64 字符）"; accepted => { SyncUi.command("hub-rename", ""); } }
+                AppButton { label: "取消"; compact: true; horizontal-stretch: 0; clicked => { SyncUi.hub-renaming = false; } }
+                AppButton { label: "提交"; accent: true; compact: true; horizontal-stretch: 0; enabled: !SyncUi.busy && SyncUi.hub-rename-draft != ""; clicked => { SyncUi.command("hub-rename", ""); } }
+            }
+            if SyncUi.hub-devices.length > 0 : Rectangle { height: 1px; background: Theme.border; }
+            for d in SyncUi.hub-devices : Rectangle {
+                height: 44px;
+                border-radius: 8px;
+                border-width: 1px;
+                border-color: d.id == SyncUi.local-id ? Theme.brand-border : Theme.border;
+                background: d.id == SyncUi.local-id ? Theme.accent-soft : Theme.surface-hover;
+                HorizontalLayout {
+                    padding-left: 10px; padding-right: 10px; spacing: 8px;
+                    VerticalLayout {
+                        horizontal-stretch: 1; alignment: center; spacing: 2px;
+                        HorizontalLayout {
+                            spacing: 6px;
+                            BodyText { text: Theme.privacy ? "Hub 设备" : d.name; strong: true; horizontal-stretch: 0; }
+                            if d.id == SyncUi.local-id : Tag { label: "本机"; tone: 1; }
+                            if d.revoked : Tag { label: "已注销"; tone: 3; }
+                            Rectangle { horizontal-stretch: 1; }
+                        }
+                        BodyText { text: d.detail; muted: true; font-size: 10.5px * Theme.scale; }
+                    }
+                    BodyText { text: "上次同步 " + d.seen; muted: true; font-size: 10.5px * Theme.scale; horizontal-alignment: right; }
+                    if d.id == SyncUi.local-id && !SyncUi.hub-renaming : VerticalLayout {
+                        alignment: center;
+                        MiniButton { label: "重命名"; dense: true; clicked => { SyncUi.hub-rename-draft = d.name; SyncUi.hub-renaming = true; } }
+                    }
+                }
+            }
         }
     }
 }

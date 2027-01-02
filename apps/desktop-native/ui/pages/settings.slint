@@ -201,7 +201,7 @@ component RuntimePanel inherits Panel {
                 VerticalLayout { alignment: center; Switch { label: "开机自启动"; checked: PreferencesUi.autostart; toggled(on) => { PreferencesUi.change("autostart", on ? 1 : 0); } } }
             }
         }
-        if PreferencesUi.supports-autostart : PrefRow {
+        PrefRow {
             label: "低内存模式"; note: "收到托盘时释放界面和缓存。";
             Switch { label: "低内存模式"; checked: PreferencesUi.low-memory; toggled(on) => { PreferencesUi.change("low-memory", on ? 1 : 0); } }
         }
@@ -255,8 +255,15 @@ component RuntimePanel inherits Panel {
             }
         }
         PrefRow {
-            label: "项目版本更新"; note: SyncUi.update-status != "" ? SyncUi.update-status : "检查 GitHub 最新发行版。";
-            AppButton { compact: true; label: "检查更新"; width: 92px; enabled: !SyncUi.busy; clicked => { SyncUi.command("check-update", ""); } }
+            label: "项目版本更新"; note: SyncUi.update-status != "" ? SyncUi.update-status : "优先读取 latest.json，失败时回退 GitHub Releases API。";
+            HorizontalLayout {
+                height: 32px; spacing: 6px;
+                BodyText { text: "自动检查"; muted: true; font-size: 11px * Theme.scale; horizontal-stretch: 0; }
+                VerticalLayout { alignment: center; Switch { label: "每日自动检查更新"; checked: SyncUi.auto-check-updates; toggled(on) => { PreferencesUi.change("auto-update", on ? 1 : 0); } } }
+                AppButton { compact: true; label: "检查更新"; width: 84px; enabled: !SyncUi.busy; clicked => { SyncUi.command("check-update", ""); } }
+                if SyncUi.update-available : AppButton { compact: true; accent: true; label: "下载页"; width: 72px; clicked => { SyncUi.command("open-release", ""); } }
+                if SyncUi.update-available : MiniButton { label: "忽略"; dense: true; clicked => { SyncUi.command("ignore-update", ""); } }
+            }
         }
         PrefRow {
             label: "AI 助手模式"; note: SyncUi.ai-status != "" ? SyncUi.ai-status : (SyncUi.ai-mode == 1 ? "复用本地已登录的 Codex CLI 生成技能中文摘要。" : (SyncUi.ai-has-key ? "已保存密钥至系统凭据库（用于生成技能中文摘要）。" : "支持 OpenAI 兼容接口（密钥仅存入系统凭据库）。"));
@@ -606,12 +613,16 @@ component CostSettings inherits Panel {
             }
         }
         PrefRow {
-            label: "费用小数位数"; divider: false;
+            label: "费用小数位数";
             Choice {
                 width: 184px; selected: PreferencesUi.decimals;
                 labels: ["0 位","1 位","2 位","3 位","4 位","5 位","6 位"];
                 choose(index) => { PreferencesUi.change("decimals",index); }
             }
+        }
+        PrefRow {
+            label: "系统通知测试"; note: "验证额度耗尽或预算阈值告警能否正常弹出桌面通知。"; divider: false;
+            AppButton { compact: true; label: "发送测试通知"; width: 112px; clicked => { PreferencesUi.action("test-notification"); } }
         }
         BudgetSection { }
     }
@@ -658,6 +669,28 @@ component AboutPanel inherits Panel {
             horizontal-stretch: 1; alignment: center; spacing: 3px;
             BodyText { text: "TokenScope"; height: 25px; font-size: 18px; strong: true; }
             BodyText { text: "多设备 AI Token 用量监控 · Rust + Slint"; muted: true; height: 20px; }
+        }
+    }
+    HorizontalLayout {
+        spacing: 10px;
+        for card in [
+            { title: "作者", value: "JinSheng-oam", note: "个人开源维护" },
+            { title: "源码仓库", value: "GitHub", note: "JinSheng-oam/TokenScope" },
+            { title: "版本发行", value: "Releases", note: "查看更新日志与安装包" }
+        ] : Rectangle {
+            horizontal-stretch: 1;
+            height: 60px;
+            border-radius: 10px;
+            border-width: 1px;
+            border-color: Theme.border;
+            background: Theme.surface-hover;
+            VerticalLayout {
+                padding: 10px;
+                spacing: 2px;
+                BodyText { text: card.title; muted: true; font-size: 10.5px * Theme.scale; }
+                BodyText { text: card.value; strong: true; font-size: 13px * Theme.scale; }
+                BodyText { text: card.note; muted: true; font-size: 10px * Theme.scale; }
+            }
         }
     }
     HorizontalLayout {

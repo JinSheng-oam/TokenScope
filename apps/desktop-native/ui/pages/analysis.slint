@@ -8,7 +8,7 @@ import { ScrollView } from "std-widgets.slint";
 
 export struct UsageLine {
     key: string, name: string, subtitle: string, tokens: string, records: string, average: string,
-    amount: string, share: string, fraction: float, badges: [string], position: int,
+    amount: string, share: string, fraction: float, badges: [string], workspaces: [Fact], position: int,
 }
 
 export struct SessionLine {
@@ -63,8 +63,11 @@ export struct SessionDetailData {
 
 export global Analysis {
     in-out property <bool> quota-busy;
+    in-out property <bool> codex-busy;
+    in-out property <bool> ag-busy;
     in-out property <string> codex-error;
     in-out property <string> ag-error;
+    in-out property <string> expanded-key;
     in-out property <[UsageLine]> rows;
     in-out property <[Fact]> summary;
     in-out property <[Fact]> extra;

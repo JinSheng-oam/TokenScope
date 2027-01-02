@@ -17,8 +17,9 @@ enum Reply {
     Renamed(String),
     WebDavDevices(Vec<DeviceSummary>),
     HubDevices(Vec<DeviceSummary>),
+    HubRenamed(String),
     HubPaired(String),
-    UpdateStatus(String),
+    UpdateChecked(sync_ops::ReleaseCheck),
     ProxySaved(String),
     ProxyTested(String),
     AiSaved(crate::ai_ops::AiConfig),
@@ -71,6 +72,10 @@ impl SyncState {
         ui.set_hub_pairing_code(Default::default());
         ui.set_webdav_devices(Default::default());
         ui.set_hub_devices(Default::default());
+        ui.set_webdav_has_password(false);
+        ui.set_webdav_last_sync(Default::default());
+        ui.set_hub_paired(false);
+        ui.set_hub_renaming(false);
         ui.set_webdav_confirm_disconnect(false);
         ui.set_hub_confirm_disconnect(false);
         ui.set_renaming_local(false);
@@ -120,6 +125,23 @@ pub(super) fn install(window: &AppWindow, state: &Rc<RefCell<RuntimeState>>) {
                 .sync_command(&window, action.as_str(), arg.as_str());
         }
     });
+
+    let auto_update = state.borrow().preferences.display.auto_check_updates;
+    let last_check = state.borrow().preferences.display.last_update_check_ms;
+    ui.set_auto_check_updates(auto_update);
+    if cfg!(not(test))
+        && auto_update
+        && std::env::var_os("TOKENSCOPE_CAPTURE_DIR").is_none()
+        && std::env::var_os("TOKENSCOPE_NATIVE_NO_UPDATE_CHECK").is_none()
+    {
+        let now_ms = chrono::Utc::now().timestamp_millis();
+        let day_ms = 24 * 60 * 60 * 1000;
+        if last_check.is_none_or(|prev| now_ms.saturating_sub(prev) >= day_ms) {
+            state.borrow_mut().sync.dispatch(&ui, || {
+                sync_ops::check_latest_release().map(Reply::UpdateChecked)
+            });
+        }
+    }
 }
 
 impl RuntimeState {
@@ -146,23 +168,38 @@ impl RuntimeState {
             Ok(Reply::Loaded(info)) => {
                 self.sync.loaded = true;
                 ui.set_webdav_enabled(info.webdav_enabled);
+                ui.set_webdav_has_password(info.webdav_has_password);
                 ui.set_webdav_url(info.webdav_url.into());
                 ui.set_webdav_username(info.webdav_username.into());
                 ui.set_hub_url(info.hub_url.into());
+                ui.set_hub_paired(info.hub_paired);
                 ui.set_local_device_name_or_clear(&info.local_device_name, &info.local_device_id);
                 ui.set_webdav_stats(info.stats_text.into());
             }
             Ok(Reply::Message(msg)) => {
                 ui.set_notice(msg.as_str().into());
                 ui.set_webdav_password(Default::default());
+                if msg.contains("同步完成") || msg.contains("迁移") {
+                    ui.set_webdav_last_sync(
+                        chrono::Local::now().format("%H:%M:%S").to_string().into(),
+                    );
+                }
                 if let DataMode::Live(db) = self.mode.clone() {
                     if let Ok(info) = sync_ops::load_overview(&db) {
                         ui.set_webdav_enabled(info.webdav_enabled);
+                        ui.set_webdav_has_password(info.webdav_has_password);
                         ui.set_webdav_stats(info.stats_text.into());
                         ui.set_hub_url(info.hub_url.into());
+                        ui.set_hub_paired(info.hub_paired);
                     }
                 }
                 self.show_toast(window, &msg, 0);
+            }
+            Ok(Reply::HubRenamed(name)) => {
+                ui.set_hub_renaming(false);
+                ui.set_local_name(name.as_str().into());
+                ui.set_notice(format!("已在 Hub 更新本机名称为「{name}」").into());
+                self.show_toast(window, "已更新 Hub 设备名称", 0);
             }
             Ok(Reply::Renamed(name)) => {
                 ui.set_local_name(name.as_str().into());
@@ -183,12 +220,26 @@ impl RuntimeState {
             Ok(Reply::HubPaired(msg)) => {
                 // One-use pairing code must be cleared from transient form state.
                 ui.set_hub_pairing_code(Default::default());
+                ui.set_hub_paired(true);
                 ui.set_notice(msg.as_str().into());
                 self.show_toast(window, &msg, 0);
             }
-            Ok(Reply::UpdateStatus(status)) => {
-                ui.set_update_status(status.as_str().into());
-                self.show_toast(window, &status, 0);
+            Ok(Reply::UpdateChecked(check)) => {
+                let ignored = self.preferences.display.ignored_update_version.as_str();
+                let show_badge = check.has_update && check.latest_version != ignored;
+                self.preferences.display.last_update_check_ms =
+                    Some(chrono::Utc::now().timestamp_millis());
+                self.persist_preferences(window);
+                ui.set_update_available(check.has_update);
+                ui.set_update_latest_version(check.latest_version.as_str().into());
+                ui.set_update_release_url(check.release_url.as_str().into());
+                ui.set_update_status(check.summary_text.as_str().into());
+                window
+                    .global::<crate::Navigation>()
+                    .set_has_update(show_badge);
+                if show_badge {
+                    self.show_toast(window, &check.summary_text, 0);
+                }
             }
             Ok(Reply::ProxySaved(msg)) => {
                 ui.set_proxy_status(msg.as_str().into());
@@ -266,11 +317,46 @@ impl RuntimeState {
                 }
                 return;
             }
+            "remote-pick" => {
+                if let Ok(index) = arg.parse::<i32>() {
+                    if let Some(current) = self.current.as_ref() {
+                        super::analysis::status::refresh_remote_drilldown(
+                            &current.data.snapshot,
+                            index,
+                            &ui,
+                        );
+                    }
+                }
+                return;
+            }
             "check-update" => {
                 ui.set_update_status("正在检查更新…".into());
                 self.sync.dispatch(&ui, || {
-                    sync_ops::check_latest_release().map(Reply::UpdateStatus)
+                    sync_ops::check_latest_release().map(Reply::UpdateChecked)
                 });
+                return;
+            }
+            "open-release" => {
+                let url = ui.get_update_release_url().to_string();
+                let target = if url.is_empty() {
+                    "https://github.com/JinSheng-oam/TokenScope/releases/latest"
+                } else {
+                    url.as_str()
+                };
+                if webbrowser::open(target).is_err() {
+                    self.show_toast(window, "无法打开默认浏览器", 2);
+                }
+                return;
+            }
+            "ignore-update" => {
+                let ver = ui.get_update_latest_version().to_string();
+                if !ver.is_empty() {
+                    self.preferences.display.ignored_update_version = ver.clone();
+                    self.persist_preferences(window);
+                    window.global::<crate::Navigation>().set_has_update(false);
+                    ui.set_update_status(format!("已忽略 v{ver} 提醒").into());
+                    self.show_toast(window, &format!("已忽略 v{ver} 提醒"), 0);
+                }
                 return;
             }
             "ai-save" | "ai-clear-key" => {
@@ -359,10 +445,20 @@ impl RuntimeState {
                 let url = ui.get_migrate_url().to_string();
                 let username = ui.get_migrate_username().to_string();
                 let password = ui.get_migrate_password().to_string();
+                let mode = ui.get_migrate_mode();
+                let reset_cursor = ui.get_migrate_reset_cursor();
                 ui.set_webdav_migrating(false);
                 ui.set_migrate_password(Default::default());
                 self.sync.dispatch(&ui, move || {
-                    sync_ops::migrate_webdav(&db, &url, &username, password).map(Reply::Message)
+                    sync_ops::migrate_webdav(&db, &url, &username, password, mode, reset_cursor)
+                        .map(Reply::Message)
+                });
+            }
+            "hub-rename" => {
+                let hub_url = ui.get_hub_url().to_string();
+                let new_name = ui.get_hub_rename_draft().to_string();
+                self.sync.dispatch(&ui, move || {
+                    sync_ops::rename_hub_device(&db, &hub_url, &new_name).map(Reply::HubRenamed)
                 });
             }
             "hub-pair" => {

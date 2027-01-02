@@ -33,12 +33,23 @@ fn platform_os_name() -> &'static str {
 #[derive(Clone, Debug, Default)]
 pub(crate) struct SyncOverview {
     pub webdav_enabled: bool,
+    pub webdav_has_password: bool,
     pub webdav_url: String,
     pub webdav_username: String,
     pub hub_url: String,
+    pub hub_paired: bool,
     pub local_device_name: String,
     pub local_device_id: String,
     pub stats_text: String,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub(crate) struct ReleaseCheck {
+    pub current_version: String,
+    pub latest_version: String,
+    pub has_update: bool,
+    pub release_url: String,
+    pub summary_text: String,
 }
 
 fn read_webdav_optional(app: &Path) -> Result<Option<WebDavConfigFile>, String> {
@@ -103,11 +114,26 @@ pub(crate) fn load_overview(db: &Path) -> Result<SyncOverview, String> {
             )
         })
         .unwrap_or_default();
+    let webdav_has_password = webdav.as_ref().is_some_and(|w| {
+        let key = WebDavCredentialKey::for_endpoint(&w.url, &w.username);
+        KeyringWebDavStore.load(&key).ok().flatten().is_some()
+    });
+    let hub_paired = if !hub_url.is_empty() && !local_device_id.is_empty() {
+        HubUrl::parse(&hub_url)
+            .ok()
+            .and_then(|hub| CredentialKey::for_device(&hub, &local_device_id).ok())
+            .and_then(|key| KeyringCredentialStore.load(&key).ok().flatten())
+            .is_some()
+    } else {
+        false
+    };
     Ok(SyncOverview {
         webdav_enabled: webdav.as_ref().is_some_and(|w| w.enabled),
+        webdav_has_password,
         webdav_url: webdav.as_ref().map(|w| w.url.clone()).unwrap_or_default(),
         webdav_username: webdav.map(|w| w.username).unwrap_or_default(),
         hub_url,
+        hub_paired,
         local_device_name,
         local_device_id,
         stats_text,
@@ -153,11 +179,21 @@ pub(crate) fn save_webdav(url: &str, username: &str, password: String) -> Result
     if username.is_empty() {
         return Err("WebDAV 用户名不能为空".into());
     }
+    let store = KeyringWebDavStore;
+    let new_key = WebDavCredentialKey::for_endpoint(parsed_url.as_str(), &username);
+    let effective_password = if password.is_empty() {
+        store
+            .load(&new_key)
+            .map_err(|e| format!("读取已保存密码失败：{e}"))?
+            .ok_or_else(|| "请输入 WebDAV 密码".to_owned())?
+    } else {
+        Zeroizing::new(password)
+    };
     let client = WebDavClient::new(
         parsed_url.clone(),
         WebDavCredentials {
             username: username.clone(),
-            password: Zeroizing::new(password.clone()),
+            password: effective_password.clone(),
         },
     )
     .map_err(|e| e.to_string())?;
@@ -166,13 +202,11 @@ pub(crate) fn save_webdav(url: &str, username: &str, password: String) -> Result
         .map_err(|e| format!("WebDAV 连接测试未通过：{e}"))?;
 
     let old_config = read_webdav_optional(&app).ok().flatten();
-    let store = KeyringWebDavStore;
     store
         .preflight()
         .map_err(|e| format!("系统凭据库预检失败：{e}"))?;
-    let new_key = WebDavCredentialKey::for_endpoint(parsed_url.as_str(), &username);
     store
-        .save(&new_key, &password)
+        .save(&new_key, &effective_password)
         .map_err(|e| format!("保存 WebDAV 密码到系统凭据库失败：{e}"))?;
     let json = serde_json::to_string_pretty(&WebDavConfigFile {
         enabled: true,
@@ -259,9 +293,10 @@ pub(crate) fn migrate_webdav(
     new_url: &str,
     new_username: &str,
     new_password: String,
+    mode: i32,
+    reset_cursor: bool,
 ) -> Result<String, String> {
     let app = paths::config_dir()?;
-    let (_, old_client) = require_saved_webdav_client(&app)?;
     let parsed_new = WebDavUrl::parse(new_url).map_err(|e| e.to_string())?;
     let user = new_username.trim().to_owned();
     if user.is_empty() {
@@ -278,15 +313,25 @@ pub(crate) fn migrate_webdav(
     new_client
         .test_connection()
         .map_err(|e| format!("新 WebDAV 连接测试未通过：{e}"))?;
-    let report =
-        tokenscope_sync_client::webdav::migrate_webdav_server_data(&old_client, &new_client)
+    let detail = match mode {
+        1 => "已切换至新服务器并准备重传本机全部记录".to_owned(),
+        2 => "已切换至新 WebDAV 服务器".to_owned(),
+        _ => {
+            let (_, old_client) = require_saved_webdav_client(&app)?;
+            let report = tokenscope_sync_client::webdav::migrate_webdav_server_data(
+                &old_client,
+                &new_client,
+            )
             .map_err(|e| format!("迁移数据失败：{e}"))?;
+            format!(
+                "已迁移 {} 台设备（{} 条记录）",
+                report.copied_devices, report.copied_records
+            )
+        }
+    };
     save_webdav(parsed_new.as_str(), &user, new_password)?;
-    let sync_msg = sync_webdav(db, false)?;
-    Ok(format!(
-        "已迁移 {} 台设备（{} 条记录）；{sync_msg}",
-        report.copied_devices, report.copied_records
-    ))
+    let sync_msg = sync_webdav(db, reset_cursor || mode == 1)?;
+    Ok(format!("{detail}；{sync_msg}"))
 }
 
 pub(crate) fn pair_hub(
@@ -342,6 +387,24 @@ pub(crate) fn list_hub_devices(db: &Path, hub_url: &str) -> Result<Vec<DeviceSum
         .and_then(|c| c.list_devices(&token))
         .map_err(|e| e.to_string())?;
     Ok(response.devices)
+}
+
+pub(crate) fn rename_hub_device(
+    db: &Path,
+    hub_url: &str,
+    display_name: &str,
+) -> Result<String, String> {
+    let hub = HubUrl::parse(hub_url).map_err(|e| e.to_string())?;
+    let (device_id, _, _) = read_local_identity(db)?;
+    let key = CredentialKey::for_device(&hub, &device_id).map_err(|e| e.to_string())?;
+    let token = KeyringCredentialStore
+        .load(&key)
+        .map_err(|e| e.to_string())?
+        .ok_or_else(|| "本机尚未与该 Hub 配对".to_owned())?;
+    let response = HubClient::new(hub)
+        .and_then(|c| c.rename_self(&token, display_name))
+        .map_err(|e| e.to_string())?;
+    Ok(response.display_name)
 }
 
 pub(crate) fn rotate_hub_token(db: &Path, hub_url: &str) -> Result<String, String> {
@@ -421,7 +484,32 @@ pub(crate) fn test_proxy_connection(mode: i32, url: &str) -> Result<String, Stri
     Ok(format!("连接正常（{} ms）", started.elapsed().as_millis()))
 }
 
-pub(crate) fn check_latest_release() -> Result<String, String> {
+pub(crate) fn parse_semver(raw: &str) -> Option<(u64, u64, u64, bool)> {
+    let trimmed = raw.trim().trim_start_matches(['v', 'V']);
+    let (core, pre) = match trimmed.split_once('-') {
+        Some((c, p)) => (c, !p.is_empty()),
+        None => (trimmed, false),
+    };
+    let core = core.split('+').next().unwrap_or(core);
+    let mut parts = core.split('.');
+    let major = parts.next()?.parse::<u64>().ok()?;
+    let minor = parts.next()?.parse::<u64>().ok()?;
+    let patch = parts.next()?.parse::<u64>().ok()?;
+    if parts.next().is_some() {
+        return None;
+    }
+    Some((major, minor, patch, pre))
+}
+
+pub(crate) fn is_newer_version(latest: &str, current: &str) -> bool {
+    let (Some(l), Some(c)) = (parse_semver(latest), parse_semver(current)) else {
+        return false;
+    };
+    (l.0, l.1, l.2, !l.3) > (c.0, c.1, c.2, !c.3)
+}
+
+pub(crate) fn check_latest_release() -> Result<ReleaseCheck, String> {
+    let current = env!("CARGO_PKG_VERSION").to_owned();
     let cfg = load_proxy_config();
     let builder = reqwest::blocking::Client::builder()
         .timeout(update_network::GIT_HTTP_TIMEOUT)
@@ -429,6 +517,36 @@ pub(crate) fn check_latest_release() -> Result<String, String> {
     let client = update_network::apply_proxy_blocking(builder, &cfg)?
         .build()
         .map_err(|e| format!("无法创建网络客户端：{e}"))?;
+
+    // Prefer direct latest.json manifest to avoid GitHub API 60/h rate limit.
+    let manifest_url =
+        "https://github.com/JinSheng-oam/TokenScope/releases/latest/download/latest.json";
+    if let Ok(resp) = client.get(manifest_url).send() {
+        if resp.status().is_success() {
+            if let Ok(body) = resp.json::<serde_json::Value>() {
+                if let Some(version) = body.get("version").and_then(serde_json::Value::as_str) {
+                    let latest = version.trim_start_matches(['v', 'V']).to_owned();
+                    let has_update = is_newer_version(&latest, &current);
+                    let release_url = format!(
+                        "https://github.com/JinSheng-oam/TokenScope/releases/tag/v{latest}"
+                    );
+                    let summary_text = if has_update {
+                        format!("发现新版本 v{latest}（当前 v{current}）")
+                    } else {
+                        format!("已是最新版本 v{current}（远程 v{latest}）")
+                    };
+                    return Ok(ReleaseCheck {
+                        current_version: current,
+                        latest_version: latest,
+                        has_update,
+                        release_url,
+                        summary_text,
+                    });
+                }
+            }
+        }
+    }
+
     let resp = client
         .get("https://api.github.com/repos/JinSheng-oam/TokenScope/releases/latest")
         .send()
@@ -440,9 +558,38 @@ pub(crate) fn check_latest_release() -> Result<String, String> {
     let tag = body
         .get("tag_name")
         .and_then(serde_json::Value::as_str)
-        .unwrap_or("未知");
-    Ok(format!(
-        "当前 v{} · 最新发布 {tag}",
-        env!("CARGO_PKG_VERSION")
-    ))
+        .ok_or_else(|| "更新响应缺少 tag_name".to_owned())?;
+    let latest = tag.trim_start_matches(['v', 'V']).to_owned();
+    let release_url = body
+        .get("html_url")
+        .and_then(serde_json::Value::as_str)
+        .unwrap_or("https://github.com/JinSheng-oam/TokenScope/releases/latest")
+        .to_owned();
+    let has_update = is_newer_version(&latest, &current);
+    let summary_text = if has_update {
+        format!("发现新版本 v{latest}（当前 v{current}）")
+    } else {
+        format!("已是最新版本 v{current}（远程 v{latest}）")
+    };
+    Ok(ReleaseCheck {
+        current_version: current,
+        latest_version: latest,
+        has_update,
+        release_url,
+        summary_text,
+    })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn semver_comparison_handles_v_prefix_and_prerelease() {
+        assert!(is_newer_version("v0.9.0", "0.1.0"));
+        assert!(is_newer_version("1.0.0", "1.0.0-beta.1"));
+        assert!(!is_newer_version("0.9.0-rc.1", "0.9.0"));
+        assert!(!is_newer_version("0.9.0", "v0.9.0"));
+        assert!(!is_newer_version("invalid", "0.9.0"));
+    }
 }

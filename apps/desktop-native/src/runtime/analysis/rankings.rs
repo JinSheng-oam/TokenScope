@@ -296,13 +296,15 @@ impl AnalysisState {
             if !tools.is_empty() {
                 items.push(fact("关联工具", tools.as_str(), ""));
             }
+            let mut workspace_facts = Vec::new();
             if page == Page::Projects {
-                let owner_label = devices.join("、");
-                badges = vec![[owner_label.as_str(), tools.as_str()]
-                    .into_iter()
-                    .filter(|name| !name.is_empty())
-                    .collect::<Vec<_>>()
-                    .join(" · ")];
+                badges.clear();
+                for dev in &devices {
+                    badges.push((*dev).to_owned());
+                }
+                for tool in &row.tool_ids {
+                    badges.push(format_tool_label(tool).to_owned());
+                }
                 for workspace in workspaces {
                     let owners = owners
                         .get(&workspace.key)
@@ -314,6 +316,7 @@ impl AnalysisState {
                         format_number(workspace.total_tokens),
                         format!("{key} · {owners}"),
                     ));
+                    workspace_facts.push(fact(key, format_number(workspace.total_tokens), owners));
                 }
             }
             visible.push(UsageLine {
@@ -327,6 +330,7 @@ impl AnalysisState {
                 average: average.into(),
                 fraction: row.total_tokens as f32 / top as f32,
                 badges: strings(badges),
+                workspaces: model(workspace_facts),
                 position: positions[&row.key],
             });
             let filter = if matches!(context.scope, DeviceScope::Remote(_))

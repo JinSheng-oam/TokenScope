@@ -246,6 +246,14 @@ impl RuntimeState {
             ui.set_supports_autostart(true);
             ui.set_autostart(super::desktop::autostart_enabled());
         }
+        #[cfg(any(target_os = "macos", target_os = "linux"))]
+        {
+            ui.set_supports_autostart(true);
+            ui.set_autostart(unix_autostart_enabled());
+        }
+        window
+            .global::<crate::SyncUi>()
+            .set_auto_check_updates(display.auto_check_updates);
         ui.set_refresh_seconds(display.refresh_seconds as i32);
         ui.set_refresh_index(
             REFRESH
@@ -424,8 +432,11 @@ impl RuntimeState {
             "wait" => display.wait_inclusive = on,
             "rolling" => display.rolling = on,
             "low-memory" => display.low_memory = on,
+            "auto-update" => display.auto_check_updates = on,
             #[cfg(windows)]
             "autostart" => super::desktop::set_autostart(on, &self.mode)?,
+            #[cfg(any(target_os = "macos", target_os = "linux"))]
+            "autostart" => set_unix_autostart(on, &self.mode)?,
             "navigation" => display.horizontal = on,
             "billing" if (1..=31).contains(&index) => display.billing_day = index as u8,
             "refresh" if (0..6).contains(&index) => {
@@ -615,6 +626,70 @@ impl RuntimeState {
         self.diagnostics(window);
         self.show_toast(window, "已切换用量数据源", 0);
     }
+}
+
+#[cfg(target_os = "macos")]
+fn unix_autostart_path() -> Option<std::path::PathBuf> {
+    std::env::var_os("HOME").map(|h| {
+        std::path::PathBuf::from(h)
+            .join("Library")
+            .join("LaunchAgents")
+            .join("io.tokenscope.desktop-native.plist")
+    })
+}
+
+#[cfg(target_os = "linux")]
+fn unix_autostart_path() -> Option<std::path::PathBuf> {
+    if let Some(root) = std::env::var_os("XDG_CONFIG_HOME") {
+        return Some(
+            std::path::PathBuf::from(root)
+                .join("autostart")
+                .join("tokenscope-native.desktop"),
+        );
+    }
+    std::env::var_os("HOME").map(|h| {
+        std::path::PathBuf::from(h)
+            .join(".config")
+            .join("autostart")
+            .join("tokenscope-native.desktop")
+    })
+}
+
+#[cfg(any(target_os = "macos", target_os = "linux"))]
+fn unix_autostart_enabled() -> bool {
+    unix_autostart_path().is_some_and(|p| p.is_file())
+}
+
+#[cfg(any(target_os = "macos", target_os = "linux"))]
+fn set_unix_autostart(enable: bool, mode: &DataMode) -> Result<(), String> {
+    let path = unix_autostart_path().ok_or("无法确定登录自启动目录")?;
+    if !enable {
+        if let Err(err) = std::fs::remove_file(&path) {
+            if err.kind() != std::io::ErrorKind::NotFound {
+                return Err(format!("无法移除自启动项：{err}"));
+            }
+        }
+        return Ok(());
+    }
+    let exe = std::env::current_exe().map_err(|_| "无法取得程序位置")?;
+    let exe_str = exe.to_string_lossy();
+    let arg = match mode {
+        DataMode::Demo => "--demo".to_owned(),
+        DataMode::Live(_) => "--live".to_owned(),
+        DataMode::ReadOnly(db) => format!("--db {}", db.to_string_lossy()),
+    };
+    if let Some(parent) = path.parent() {
+        std::fs::create_dir_all(parent).map_err(|e| format!("无法创建自启动目录：{e}"))?;
+    }
+    #[cfg(target_os = "macos")]
+    let content = format!(
+        "<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n<!DOCTYPE plist PUBLIC \"-//Apple//DTD PLIST 1.0//EN\" \"http://www.apple.com/DTDs/PropertyList-1.0.dtd\">\n<plist version=\"1.0\"><dict><key>Label</key><string>io.tokenscope.desktop-native</string><key>ProgramArguments</key><array><string>{exe_str}</string><string>--background</string><string>{arg}</string></array><key>RunAtLoad</key><true/></dict></plist>\n"
+    );
+    #[cfg(target_os = "linux")]
+    let content = format!(
+        "[Desktop Entry]\nType=Application\nName=TokenScope Native\nExec=\"{exe_str}\" --background {arg}\nTerminal=false\nX-GNOME-Autostart-enabled=true\n"
+    );
+    std::fs::write(&path, content).map_err(|e| format!("无法写入自启动项：{e}"))
 }
 
 #[cfg(test)]

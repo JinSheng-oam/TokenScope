@@ -601,7 +601,8 @@ export component AppWindow inherits Window {
     property <bool> overview: Navigation.page == Page.overview;
     in-out property <bool> export-open: false;
     in-out property <bool> share-open: false;
-    property <bool> any-popup: root.device-menu-open || root.custom-panel-open || root.about-open || root.export-open || root.share-open || Analysis.details || HistoryUi.open;
+    in-out property <bool> jump-open: false;
+    property <bool> any-popup: root.device-menu-open || root.custom-panel-open || root.about-open || root.export-open || root.share-open || root.jump-open || Analysis.details || HistoryUi.open;
     property <bool> show-grid: (!root.error-visible || root.has-data) && (root.has-data || root.loading);
 
     public function dismiss-popups() {
@@ -609,6 +610,7 @@ export component AppWindow inherits Window {
         root.custom-panel-open = false;
         root.about-open = false;
         root.export-open = false;
+        root.jump-open = false;
         Analysis.details = false;
         root.share-open = false;
     }
@@ -653,6 +655,10 @@ export component AppWindow inherits Window {
             }
             if (root.any-popup && event.text == Key.Escape) {
                 root.dismiss-popups();
+                return accept;
+            }
+            if (event.modifiers.control && (event.text == "k" || event.text == "K")) {
+                root.jump-open = !root.jump-open;
                 return accept;
             }
             if (!root.any-popup && (event.text == Key.F5 || (event.modifiers.control && event.text == "r"))) {
@@ -1111,8 +1117,82 @@ export component AppWindow inherits Window {
         width: root.width;
         height: root.height;
         z: 30;
-        background: root.about-open || root.share-open || Analysis.details || HistoryUi.open ? #0b0f199e : transparent;
+        background: root.about-open || root.share-open || root.jump-open || Analysis.details || HistoryUi.open ? #0b0f199e : transparent;
         TouchArea { clicked => { if (!HistoryUi.open) { root.dismiss-popups(); } } }
+    }
+
+    if root.jump-open : Rectangle {
+        x: (root.width - self.width) / 2;
+        y: max(60px, (root.height - self.height) / 3);
+        width: min(520px, root.width - 48px);
+        height: jump-body.preferred-height;
+        z: 45;
+        border-radius: 14px;
+        border-width: 1px;
+        border-color: Theme.border-strong;
+        background: Theme.surface-raised;
+        drop-shadow-color: Theme.shadow-modal;
+        drop-shadow-blur: 28px;
+        drop-shadow-offset-y: 8px;
+        jump-body := VerticalLayout {
+            padding: 14px;
+            spacing: 10px;
+            HorizontalLayout {
+                height: 24px;
+                Text {
+                    text: "快速跳转页面";
+                    color: Theme.text;
+                    font-family: Theme.font-family;
+                    font-size: 13.5px * Theme.scale;
+                    font-weight: 700;
+                    vertical-alignment: center;
+                    horizontal-stretch: 1;
+                }
+                Text {
+                    text: "Ctrl+K 开关 · Esc 关闭";
+                    color: Theme.text-faint;
+                    font-family: Theme.font-family;
+                    font-size: 11px * Theme.scale;
+                    vertical-alignment: center;
+                }
+            }
+            Rectangle { height: 1px; background: Theme.border; }
+            jump-grid := Rectangle {
+                property <int> cols: 3;
+                property <int> rows: ceil(Navigation.items.length / self.cols);
+                property <length> cell-w: (self.width - (self.cols - 1) * 8px) / self.cols;
+                height: max(36px, self.rows * 40px - 6px);
+                for item[idx] in Navigation.items : Rectangle {
+                    x: mod(idx, jump-grid.cols) * (jump-grid.cell-w + 8px);
+                    y: floor(idx / jump-grid.cols) * 40px;
+                    width: jump-grid.cell-w;
+                    height: 34px;
+                    border-radius: 8px;
+                    border-width: 1px;
+                    border-color: Navigation.page == item.id ? Theme.accent : (jt.has-hover ? Theme.border-strong : Theme.border);
+                    background: Navigation.page == item.id ? Theme.accent-soft : (jt.has-hover ? Theme.surface-hover : Theme.surface);
+                    Text {
+                        x: 10px;
+                        width: parent.width - 20px;
+                        height: parent.height;
+                        text: item.label;
+                        color: Navigation.page == item.id ? Theme.accent : Theme.text;
+                        font-family: Theme.font-family;
+                        font-size: 12px * Theme.scale;
+                        font-weight: Navigation.page == item.id ? 600 : 500;
+                        vertical-alignment: center;
+                        overflow: elide;
+                    }
+                    jt := TouchArea {
+                        mouse-cursor: pointer;
+                        clicked => {
+                            root.jump-open = false;
+                            Navigation.navigate(item.id);
+                        }
+                    }
+                }
+            }
+        }
     }
 
     if root.share-open : ShareDialog {

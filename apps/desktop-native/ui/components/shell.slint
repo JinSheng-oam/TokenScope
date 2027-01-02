@@ -18,6 +18,7 @@ export global Navigation {
     in-out property <int> exhausted;
     in-out property <int> warning;
     out property <int> badge: exhausted > 0 ? exhausted : warning;
+    in-out property <bool> has-update: false;
     in-out property <NavItem> current;
     in-out property <bool> collapsed: false;
     in-out property <bool> horizontal: false;
@@ -103,6 +104,14 @@ component NavRow inherits Rectangle {
     if root.item.id == Page.quota && Navigation.badge > 0 : QuotaBadge {
         x: parent.width - self.width - (root.compact ? 2px : 10px);
         y: root.compact ? 2px : (parent.height - self.height)/2;
+    }
+    if root.item.id == Page.settings && Navigation.has-update : Rectangle {
+        x: parent.width - (root.compact ? 8px : 18px);
+        y: root.compact ? 5px : (parent.height - 7px) / 2;
+        width: 7px;
+        height: 7px;
+        border-radius: 3.5px;
+        background: Theme.accent;
     }
     keyboard := FocusScope {
         focus-on-click: false;

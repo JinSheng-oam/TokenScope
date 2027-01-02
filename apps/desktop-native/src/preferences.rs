@@ -229,6 +229,9 @@ pub struct DisplayPreferences {
     pub rolling: bool,
     pub refresh_seconds: u32,
     pub low_memory: bool,
+    pub auto_check_updates: bool,
+    pub ignored_update_version: String,
+    pub last_update_check_ms: Option<i64>,
     pub rate_millionths: u64,
     pub cny_decimals: u8,
     pub usd_decimals: u8,
@@ -255,6 +258,9 @@ impl Default for DisplayPreferences {
             rolling: false,
             refresh_seconds: 300,
             low_memory: true,
+            auto_check_updates: true,
+            ignored_update_version: String::new(),
+            last_update_check_ms: None,
             rate_millionths: crate::format::DisplayCurrency::DEFAULT_CNY_RATE_MILLIONTHS,
             cny_decimals: 0,
             usd_decimals: 2,
@@ -312,6 +318,13 @@ impl Preferences {
         if !matches!(self.display.theme.as_str(), "dark" | "light" | "system") {
             self.display.theme = "light".to_owned();
         }
+        self.display.ignored_update_version = self
+            .display
+            .ignored_update_version
+            .trim()
+            .chars()
+            .take(64)
+            .collect();
         self.tooltip_fields = normalize_tooltip_fields(self.tooltip_fields);
         self.heatmap = normalize_heatmap_config(self.heatmap);
         self.layout = self.layout.normalized();
